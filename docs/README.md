@@ -49,17 +49,9 @@ Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A d�
 Les guides suivent le code de la branche consultée. Pour une version publiée, consultez
 les guides du tag correspondant.
 
-- **Suivre les changements** dans le [journal des versions](../CHANGELOG.md) et consulter les
-  [règles de stabilité de l’API](VERSIONS-STABLES.md).
+- **Suivre les changements** dans le [journal des versions](../CHANGELOG.md).
 - **Transférer des données persistantes** avec la [sauvegarde et la restauration](guides/persistance.md).
 - **Comprendre les choix techniques** avec l’[architecture](../ARCHITECTURE.md) et les
   [mesures de performances](../scripts/performance/README.md).
-- **Vérifier une version** avec le [plan de qualification](QUALIFICATION.md).
-- **Publier une version** avec la [procédure actuelle](../README.md#publier-une-version).
-- **Préparer une version** avec le [catalogue des fonctionnalités](CATALOGUE.md).
 - **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularite.md).
-- **Examiner la proposition d’architecture** pour [démarrer avec les maps et ajouter des services par membre](CAPACITES-DES-MEMBRES.md).
-- **Consulter la [feuille de route](../ROADMAP.md)**.
-  Les documents sur le [calcul autonome](CALCUL-AUTONOME.md) et les
-  [lots de tâches](LOTS-DE-TACHES.md) contiennent des propositions d’API.
-  La note sur les [lots durables](LOTS-DURABLES.md) explique les choix de la version 1.6.0.
+- **Choisir les services par membre** avec le [guide des capacités](CAPACITES-DES-MEMBRES.md).

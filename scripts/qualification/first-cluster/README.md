@@ -1,6 +1,6 @@
 # Premier cluster Legio en trois JVM
 
-Ce parcours exécute la [qualification du premier déploiement](../../../docs/CAPACITES-DES-MEMBRES.md#première-réalisation-et-critères-de-réussite).
+Ce parcours exécute la [qualification du premier déploiement](../../../docs/CAPACITES-DES-MEMBRES.md#tester-le-placement-des-calculs).
 Il nécessite un JDK 25, le wrapper du dépôt, un accès à Maven Central et des
 ports disponibles sur la boucle locale. Depuis la racine du dépôt, lancer
 

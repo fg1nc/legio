@@ -15,16 +15,18 @@ peut lire et écrire dans la seule map `cities`. Utiliser un jeton unique en
 dehors de cette démonstration et HTTPS pour les connexions distantes.
 
 ```sh
-LEGIO_MULTICAST=false LEGIO_HTTP_PORT=8080 LEGIO_HTTP_CLIENTS='demo:local-demo-token-1234:rw=cities' ./gradlew :legio-server:run
+mkdir -p build
+(umask 077 && openssl rand -hex 32 > build/demo.token) || exit 1
+LEGIO_MULTICAST=false LEGIO_HTTP_PORT=8080 LEGIO_HTTP_CLIENTS="demo:$(cat build/demo.token):rw=cities" ./gradlew :legio-server:run
 ```
 
-Dans un autre terminal, lancer un ou plusieurs clients. Chacun écrit
+Dans un autre terminal à la racine du dépôt, lancer un ou plusieurs clients. Chacun écrit
 `Paris` suivi d’un saut de ligne sous une clé unique, vérifie la valeur,
 supprime l’entrée et affiche `Legio v1 OK`.
 
 ```sh
 export LEGIO_URL=http://127.0.0.1:8080
-export LEGIO_HTTP_TOKEN=local-demo-token-1234
+export LEGIO_HTTP_TOKEN="$(cat build/demo.token)"
 ```
 
 ### Avec la bibliothèque Python
@@ -54,7 +56,7 @@ Pour retrouver les fonctionnalités du client HTTP Java, importez
 `client.map("cities").remove("FR")` renvoie la valeur retirée. Le client
 `Legio` de la v1 renvoie un booléen avec `delete`.
 
-Voir aussi la [préparation du paquet et sa publication](PUBLICATION.md).
+Après le test, arrêtez le serveur, effacez `build/demo.token` et exécutez `unset LEGIO_HTTP_TOKEN` dans le terminal client.
 
 ### Avec les bibliothèques standard
 

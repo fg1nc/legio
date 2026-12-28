@@ -247,7 +247,7 @@ legio-console --data                  # sur chaque machine de cet exemple sans s
 
 ```
 Legio node 192.168.0.10:5701 (7237dd87) in cluster 'legio', 1 member (1 data), redundancy AT_RISK (271 partitions at risk)
-Logs in /home/moi/legio-console.log, warnings also here (logs on: all)
+Logs in ~/legio-console.log, warnings also here (logs on: all)
 Type help for the commands, quit or Ctrl-D to leave
 legio> use salutations
 legio:salutations> put bonjour monde
@@ -2522,7 +2522,7 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
 - **Agrégation détachée.** Pour que le cluster additionne aussi les sous-totaux après
   l’arrêt du client, soumettre `JobDefinition.of(Mandatum.aggregate("scores", sum, Long::sum))`
   avec [`submitDetached`](#calcul-détaché). Le réducteur et ses captures voyagent avec la tâche.
-  Voir [les paiements](docs/CALCUL-AUTONOME.md#ce-qui-fonctionne-déjà).
+  Voir [le guide de calcul](docs/guides/calcul.md).
 - **Erreurs, délais, annulation.** Une exception levée par la tâche fait échouer le `CompletableFuture`
   avec cette exception. Sans membre qui accepte la tâche avant `operationTimeout`, il échoue avec une
   `LegioException`. Annuler le future (`cancel`) ou le terminer autrement (`orTimeout(30, SECONDS)`)
@@ -3467,16 +3467,15 @@ Lancez `./gradlew :legio-bench:jmh` pour mesurer les opérations sur les maps, l
 sérialisation, les fichiers et le calcul. Les [mesures de référence](legio-bench/README.md)
 précisent la machine et les paramètres. Le build normal ne lance aucune mesure.
 
-## Comparaison
-
-Legio face à Hazelcast, Apache Ignite, Infinispan et Coherence CE : voir
-[docs/COMPARAISON.md](docs/COMPARAISON.md).
-
 ## Contribuer
 
 Il faut un JDK 25 et Git. Docker sert seulement au [banc de pannes](#banc-de-pannes-réelles).
 Pour un défaut ou une idée, ouvrez d’abord une issue. Signalez une faille de sécurité par
 l’onglet Security du dépôt, sans issue publique.
+
+Utilisez des données fictives dans les exemples. Avant de publier un extrait de journal ou une capture,
+masquez les identifiants, les adresses internes et les chemins personnels. Gardez les jetons et les
+clés hors du dépôt, y compris dans les exemples de configuration.
 
 1. Créez une branche depuis `main`.
 2. Écrivez le changement avec un test qui échoue sans lui.
@@ -3532,20 +3531,6 @@ Les actions GitHub sont épinglées par SHA. Le wrapper Gradle vérifie l’empr
 distribution et l’image de base de `legio-server` est désignée par son empreinte. Dependabot propose
 les mises à jour chaque semaine, sauf celle de l’image de base (commande en commentaire dans
 `legio-server/build.gradle.kts`).
-
-### Pour les mainteneurs
-
-Lancez Nightly à la main depuis Actions ou avec `gh workflow run nightly.yml`. Sur une branche, il joue le
-nombre de graines demandé, tirées au hasard. Sur `main`, choisissez le mode.
-
-| Mode | Contenu |
-| --- | --- |
-| `night` | Les simulations seules : les graines 1 à 50 et 50 graines tirées de la date |
-| `full` | Le build complet, la reprise, Windows, les paquets, les essais Docker et 2 000 graines par scénario |
-
-Le mode `full` découpe les graines en seize lots. Une exécution interrompue ne valide pas la campagne.
-Quand une série échoue sur `main`, [un script](scripts/ci/simulation_issues.py) ouvre une issue
-`simulation-nocturne` par test en échec, ou complète celle qui existe.
 
 ### Community sans rien de privé
 
@@ -3668,8 +3653,6 @@ pas la cohérence de toutes les répliques.
   reçoit l’écriture avant la mémoire : une écriture refusée faute de mémoire hors tas a déjà atteint
   la base, et la map ne la montre pas (elle la relira de la base si elle charge à la demande).
 
-Consulter la [feuille de route](ROADMAP.md) et le [catalogue des fonctionnalités à planifier ou à étudier](docs/CATALOGUE.md).
-
 ## Dépendance Gradle et publication
 
 Les modules sont publiés sur Maven Central. Dans le `gradle.properties` de votre application,
@@ -3690,71 +3673,3 @@ Le cœur suffit pour les maps partitionnées. Pour les autres fonctions, [choisi
 Pour vérifier localement, lancez `./gradlew build publishAllPublicationsToStagingRepository :legio-server:jibBuildTar`.
 Les jars, sources, Javadoc et POM vont dans `build/staging`, l’image dans
 `legio-server/build/jib-image.tar`.
-
-### Publier une version
-
-Cette partie s’adresse aux mainteneurs. Fusionnez d’abord la PR de version. Elle inscrit `version=X.Y.Z` dans
-`gradle.properties` et les notes dans le [journal](CHANGELOG.md), sous `## X.Y.Z`. Lancez ensuite `./release` avec
-le niveau à incrémenter depuis le plus grand tag stable `vX.Y.Z` d’`origin`.
-
-Le script travaille sur le dernier commit de `main` sur GitHub. Votre branche et vos fichiers ne changent pas.
-Il faut Git, Python 3.10+ et `gh` connecté au dépôt. Avec `--dry-run`, il fait les mêmes contrôles et ne
-publie rien.
-
-Exemples indépendants à partir de `v1.2.3`
-
-| Commande | Tag poussé | Version proposée ensuite pour main |
-| --- | --- | --- |
-| `./release patch` | `v1.2.4` | `1.2.5-SNAPSHOT` |
-| `./release minor` | `v1.3.0` | `1.4.0-SNAPSHOT` |
-| `./release major` | `v2.0.0` | `3.0.0-SNAPSHOT` |
-| `./release patch --next minor` | `v1.2.4` | `1.3.0-SNAPSHOT` |
-
-L’option `--next` change uniquement le SNAPSHOT suivant. Sous Windows, utilisez par exemple
-`python -B scripts/release/tag.py patch --dry-run`.
-
-1. Le script vérifie que `main` porte la version demandée et ses notes, et que `build` et `modularity-review` sont verts sur ce commit. Sinon, il s’arrête sans rien créer.
-2. Il pousse en une seule opération un tag annoté sur ce commit et une branche `release/prepare-…` avec la version SNAPSHOT suivante. Si le serveur refuse l’un des deux, aucun n’est créé. Le tag lance la publication.
-3. Il ouvre la PR de cette branche. Fusionnez-la pour faire avancer `main`.
-
-Si seule l’ouverture de la PR échoue, ouvrez-la à la main, sans relancer `./release`.
-
-Le tag fixe la version de tous les artefacts, y compris [le paquet Python](clients/PUBLICATION.md).
-Pour les builds de développement, `X.Y.Z-SNAPSHOT` devient `X.Y.Z.dev0` en Python.
-La publication sur PyPI reste manuelle.
-
-[Release](.github/workflows/release.yml) construit puis publie l’image Linux AMD64 et ARM64, les modules Maven
-et la release GitHub : exécutables de la CLI, [paquets avec Java inclus](#paquets-avec-java-inclus), wheel Python et
-son archive source, chart Helm et empreintes SHA-256. Les notes viennent de la section `## X.Y.Z` du journal.
-Si une Nightly complète est verte sur les mêmes sources, ses tests sont réutilisés. Sinon, Release les rejoue.
-Un lancement manuel sans paramètres vérifie la version du dépôt sans rien publier.
-
-Les modules Maven attendent ensuite une validation : ouvrez [Maven Central](https://central.sonatype.com/publishing/deployments)
-et appuyez sur **Publish**. Une version publiée n’est plus modifiable ni supprimable.
-
-### Reprendre une livraison
-
-Pour une panne passagère, relancez les jobs en échec. Ils réutilisent le workflow du tag. Si le correctif
-est dans le workflow de `main`, un administrateur peut relancer **Release** depuis `main` avec
-`recovery_run` égal à l’identifiant de la livraison en échec, visible dans son URL. Cette commande
-**publie** la version du tag.
-
-```sh
-gh workflow run release.yml --ref main -f recovery_run=IDENTIFIANT_DU_RUN
-```
-
-La reprise reconstruit les artefacts depuis le commit d’origine. Une image versionnée n’est jamais remplacée.
-Si l’échec survient après le début de la publication, vérifiez d’abord les versions déjà présentes dans
-GHCR, Maven Central et les releases GitHub.
-
-### Essai en charge avant publication
-
-[`legio-stress`](legio-stress/README.md) applique une charge croissante et cinq pannes à trois machines
-virtuelles, puis compare le rapport à celui de la version précédente. Il se lance sur votre machine.
-
-### Qualification indépendante
-
-Ces campagnes se lancent à la main et ne retardent aucune publication : les simulations sur davantage
-de graines et [24 heures de charge Docker](legio-chaos/README.md#endurance).
-
-Pour le chart, utilisez `--set image.repository=ghcr.io/fg1nc/legio-server`.
