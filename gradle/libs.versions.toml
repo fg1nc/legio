@@ -20,7 +20,7 @@ postgresql = "42.7.15"
 graalvm-native = "1.1.21"
 fastcsv = "4.4.1"
 kafka = "4.4.0"
-lz4 = "1.16.0"
+lz4 = "1.17.0"
 snappy = "1.1.10.13"
 bouncycastle = "1.87"
 # GraalVM Polyglot and GraalPy, the release line of the JDK (25).
