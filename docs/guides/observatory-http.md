@@ -105,8 +105,7 @@ ni le rendu du navigateur ni l’ouverture d’une fiche distante.
 
 ## Préparer l’essai sur 5 Go
 
-1. Reprendre [les paramètres de redistribution](../../scripts/performance/REDISTRIBUTION.md)
-   sur trois membres, avec une copie, 50 000 valeurs de 100 000 octets et un
+1. Préparer un cluster de trois membres, avec une copie, 50 000 valeurs de 100 000 octets et un
    quatrième membre à ajouter. Isoler les essais sur disque et en mémoire.
 2. Appliquer le même trafic HTTP de fond sur le premier serveur à chaque passe.
    Utiliser une map dédiée et une cadence identique. Le chargement Java de la

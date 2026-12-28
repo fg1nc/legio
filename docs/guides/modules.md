@@ -30,12 +30,12 @@ Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez
 Pour essayer sur un seul poste, `legio-console --ui --data` suffit.
 
 La préparation d’une requête utilise Apache Calcite, que le serveur n’embarque pas pour rester léger. Il ne reçoit donc
-pas de texte SQL : passez par la console ou par une application Java. Voir [les raisons et l’accès à distance](../SQL-DEPUIS-LE-SERVEUR.md).
+pas de texte SQL : passez par la console ou par une application Java. Voir [les modes d’accès SQL](../SQL-DEPUIS-LE-SERVEUR.md).
 
 ## Application Java
 
 Partez du cœur. Il suffit pour les maps partitionnées, leur réplication et les opérations atomiques sur une clé.
-Le [dépôt et le jeton d’accès](../../README.md#dépendance-gradle-et-publication) sont à configurer une seule fois.
+Configurez [Maven Central et la version de Legio](../../README.md#dépendance-gradle-et-publication) dans votre projet Gradle.
 
 ```kotlin
 dependencies {

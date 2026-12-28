@@ -5,15 +5,6 @@
 Community est ce dépôt, en entier. Il se compile, fonctionne et récupère ses données sans compte, sans clé, sans
 serveur de licence et sans connexion à un service de Legio.
 
-> Ce dont une équipe a besoin sur un cluster est dans Community. Ce que demande une organisation (plusieurs équipes,
-> plusieurs sites, des auditeurs) relève d’Enterprise : des [extensions](../legio-server/README.md#extensions)
-> facultatives, tenues hors de ce dépôt.
-
-- **Rien ne revient en arrière.** Une fonction livrée dans Community y reste.
-- **Pas de plafond commercial.** Aucune limite de nœuds, de processeurs, de mémoire, d’utilisateurs ou de durée.
-- **Une sécurité complète.** Un correctif de sécurité ou une protection de base n’est jamais réservé à Enterprise.
-- **Vos données sortent.** Lecture page par page, téléchargement des fichiers et sauvegarde complète.
-
 ## Fonctions livrées
 
 | Fonction | Community | Modules |
