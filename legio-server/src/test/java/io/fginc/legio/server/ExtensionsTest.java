@@ -20,7 +20,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -287,9 +292,9 @@ class ExtensionsTest {
         ldap.audit = seen::add;
         serve(extensions("broken,ldap", broken, ldap), Map.of(), api -> {
             assertEquals(200, status(api, "PUT", "/cluster/state?value=ACTIVE", "Authorization", "Person operator"));
-            // The audit follows the answer: without this wait, the next request can be recorded first.
-            for (int i = 0; i < 500 && seen.isEmpty(); i++) Thread.sleep(10);
+            assertEquals(1, seen.size(), "recorded before the answer");
             assertEquals(401, status(api, "PUT", "/cluster/state?value=PASSIVE"));
+            // An unknown caller is refused first, then recorded.
             for (int i = 0; i < 500 && seen.size() < 2; i++) Thread.sleep(10);
             assertEquals(
                     List.of("ldap:operator state.active accepted 200", "unauthenticated state.passive refused 401"),
@@ -298,6 +303,37 @@ class ExtensionsTest {
                             .toList());
             assertEquals(legio.localMember().uuid(), seen.getFirst().member());
             assertEquals("127.0.0.1", seen.getFirst().source());
+        });
+    }
+
+    @Test
+    void theAnswerWaitsForTheAudit() throws Exception {
+        var recording = new CountDownLatch(1);
+        var recorded = new CountDownLatch(1);
+        var slow = new Sample("slow");
+        slow.audit = action -> {
+            recording.countDown();
+            try {
+                recorded.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        serve(extensions("slow", slow), Map.of(), api -> {
+            var answer = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return status(api, "PUT", "/cluster/state?value=ACTIVE");
+                } catch (Exception e) {
+                    throw new CompletionException(e);
+                }
+            });
+            try {
+                assertTrue(recording.await(30, TimeUnit.SECONDS));
+                assertThrows(TimeoutException.class, () -> answer.get(300, TimeUnit.MILLISECONDS));
+            } finally {
+                recorded.countDown();
+            }
+            assertEquals(200, answer.get(30, TimeUnit.SECONDS));
         });
     }
 

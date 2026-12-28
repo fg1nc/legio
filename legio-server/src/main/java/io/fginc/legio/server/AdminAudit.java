@@ -12,11 +12,15 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntConsumer;
 import org.slf4j.LoggerFactory;
 
 /** One bounded log per server. Never include a raw URL, header, argument or error message. */
 final class AdminAudit extends Filter {
     static final int CAPACITY = 256;
+    /** Records the change this thread is about to answer. Empty once done, and for every other request. */
+    private static final ThreadLocal<IntConsumer> PENDING = new ThreadLocal<>();
+
     private final ArrayDeque<String> records = new ArrayDeque<>();
     private final String member;
     private final long generation;
@@ -52,21 +56,34 @@ final class AdminAudit extends Filter {
         }
         Instant start = Instant.now();
         String source = ex.getRemoteAddress().getAddress().getHostAddress();
+        PENDING.set(code -> record(ex, start, source, action, code));
         try {
             chain.doFilter(ex);
         } finally {
-            int code = ex.getResponseCode();
-            var principal = ex.getPrincipal();
-            String actor = principal == null
-                    ? (ex.getHttpContext().getAuthenticator() == null ? "anonymous" : "unauthenticated")
-                    : principal.getUsername();
-            String result = code >= 200 && code < 300 ? "accepted" : code >= 400 && code < 500 ? "refused" : "error";
-            var change = new AdminAction(start, member, generation, source, actor, action, result, code);
-            String entry = json(change);
-            append(entry);
-            LoggerFactory.getLogger(AdminAudit.class).info("{}", entry);
-            sink.record(change);
+            // Still pending when no handler answered: the authenticator refuses an unknown caller itself.
+            answering(ex.getResponseCode());
         }
+    }
+
+    /** Call before sending this status: a change is recorded before its caller hears of it. */
+    static void answering(int code) {
+        IntConsumer change = PENDING.get();
+        if (change == null) return;
+        PENDING.remove();
+        change.accept(code);
+    }
+
+    private void record(HttpExchange ex, Instant start, String source, String action, int code) {
+        var principal = ex.getPrincipal();
+        String actor = principal == null
+                ? (ex.getHttpContext().getAuthenticator() == null ? "anonymous" : "unauthenticated")
+                : principal.getUsername();
+        String result = code >= 200 && code < 300 ? "accepted" : code >= 400 && code < 500 ? "refused" : "error";
+        var change = new AdminAction(start, member, generation, source, actor, action, result, code);
+        String entry = json(change);
+        append(entry);
+        LoggerFactory.getLogger(AdminAudit.class).info("{}", entry);
+        sink.record(change);
     }
 
     private static String json(AdminAction change) {
