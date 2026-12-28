@@ -164,6 +164,16 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 - **Résultat.** Le membre qui termine le calcul vérifie la relecture du résultat avant de publier `SUCCEEDED`. Un échec du stockage ou de la validation donne `FAILED`. Les lecteurs doivent disposer des classes et des sérialiseurs du résultat.
 - **Limites.** L’arrêt de tous les membres perd le job. Une action Dataset ou `aggregate` lancée hors d’un job reste liée à son appelant.
 
+### Reprendre après un arrêt complet
+
+Le détachement protège le calcul contre la déconnexion du client. Si tous les membres peuvent s’arrêter, préparez un lot durable avec `DurableBatches` avant de le lancer. Activer la persistance des maps ne suffit pas à rendre durable un job soumis avec `submitDetached`.
+
+1. Configurez la persistance sur chaque membre de données et chaque votant. Le lot conserve une copie des JAR et des entrées avant son acceptation.
+2. Après le redémarrage, attendez que toutes les partitions soient disponibles. Un lot en cours repart après le dernier segment validé. Un lot en pause reste en pause.
+3. Si le journal signale un objet manquant, restaurez cet objet puis appelez `DurableBatches.resume(node)`.
+
+Consultez la [configuration d’un lot durable](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées) pour les paramètres Java et les conditions de reprise.
+
 ### Suivre ses calculs dans la console
 
 Dans `legio-console --ui`, l’onglet **Calculs → Détachés** liste les calculs détachés, les planifiés et les services. Il permet

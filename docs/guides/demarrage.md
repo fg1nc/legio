@@ -7,6 +7,9 @@ Utilisez un JDK 25 et deux terminaux ouverts à la racine du même dépôt. Les 
 ## 1. Construire la console
 
 ```bash
+# Si vous avez déjà cloné Legio, ouvrez le dossier du projet et passez à java -version.
+git clone https://github.com/fg1nc/legio.git
+cd legio
 java -version
 ./gradlew :legio-console:installDist
 ```

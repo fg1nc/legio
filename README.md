@@ -4,7 +4,7 @@
 
 *Divide et impera.*
 
-**[Guide utilisateur](docs/README.md)** · [Premier cluster local](docs/guides/demarrage.md) · [Calcul en Java](docs/guides/calcul.md) · [Sauvegarde et restauration](docs/guides/persistance.md)
+**[Documentation en ligne](https://docs.getlegio.dev/)** · [Index du dépôt](docs/README.md) · [Premier cluster local](docs/guides/demarrage.md) · [Calcul en Java](docs/guides/calcul.md) · [Sauvegarde et restauration](docs/guides/persistance.md)
 
 Legio est une grille de données et de calcul distribuée pour la JVM. Le cœur fonctionne avec
 un JDK 25 sans dépendance externe. Les connecteurs et intégrations sont des [modules](#modules) séparés.
