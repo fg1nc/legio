@@ -15,12 +15,9 @@
       #feature-map h3 { font-size: clamp(26px, 3vw, 40px); margin: 0 0 12px; }
       #feature-map p { max-width: 76ch; color: var(--muted); margin: 10px 0; }
       #feature-map a { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
-      #feature-map select { color: inherit; background: var(--paper); font: inherit; padding: 8px; border: 1px solid var(--muted); border-radius: 4px; margin: 12px 12px 12px 4px; }
       .milestone { display: grid; grid-template-columns: minmax(145px, 18%) 1fr 145px; gap: 18px; border-top: 1px solid var(--line); padding: 18px 0; }
-      .milestone[hidden] { display: none; }
       .milestone b, .milestone span { font: 600 14px/1.6 var(--mono); color: var(--accent); }
       .milestone span { text-align: right; }
-      .milestone small { display: block; color: var(--muted); font: 13px/1.6 var(--mono); }
       #feature-map .milestone p { margin: 4px 0 0; font-size: 16px; }
       @media (max-width: 700px) {
         .milestone { grid-template-columns: 1fr auto; gap: 10px; }
@@ -119,7 +116,7 @@
       <section class="wrap band" id="fonctions">
         <div class="tag">II · Capacités</div>
         <h2>Fonctionnalités</h2>
-        <p><a href="#feature-map" style="color: var(--accent)">Comparer les versions et les offres ↓</a></p>
+        <p><a href="#feature-map" style="color: var(--accent)">Choisir un mode de calcul ↓</a></p>
         <p class="lead">
           Le cœur fonctionne avec le JDK 25 seul. Ajoutez les modules dont vous avez besoin pour connecter vos
           outils ou déployer le cluster.
@@ -355,110 +352,19 @@
           </article>
         </div>
         <div id="feature-map">
-          <h3>Carte des fonctionnalités</h3>
-          <p>Community couvre les besoins d’une équipe sur un cluster. Enterprise reprend Community et ajoute la gestion de plusieurs équipes ou sites. Les fonctions des versions 1.5 et 1.6 sont intégrées au code source. Ces anciennes versions ne sont pas proposées au téléchargement. La branche de développement vise la 1.7. Les objectifs suivants restent à confirmer.</p>
-          <p>Un astérisque (*) indique que le choix de l’offre reste à confirmer. <a href="https://github.com/fg1nc/legio/blob/main/docs/VERSIONS-STABLES.md">Feuille de route détaillée ↗</a></p>
-          <label hidden>Afficher
-            <select>
-              <option value="">Tous les statuts</option>
-              <option>Disponible</option>
-              <option>En développement</option>
-              <option>Objectif</option>
-              <option>À l’étude</option>
-            </select>
-          </label>
-          <output aria-live="polite"></output>
-          <div class="milestone" data-status="Disponible">
-            <b>1.5<small>Disponible</small></b>
-            <div><strong>Piloter un lot à distance</strong><p>Lancez un calcul détaché, déconnectez le client et retrouvez le résultat plus tard. Le cluster permet la reprise à chaud.</p></div>
-            <span>Community</span>
+          <h3>Quel mode de calcul choisir ?</h3>
+          <p>Le choix dépend de ce qui doit continuer à fonctionner quand le client se déconnecte ou que le cluster redémarre.</p>
+          <div class="milestone">
+            <b>Lot détaché</b>
+            <div><strong>Fermer le client sans interrompre le calcul</strong><p>Le cluster poursuit le travail. Reconnectez-vous avec l’identifiant du calcul pour suivre son avancement et récupérer le résultat.</p></div>
+            <span><a href="https://docs.getlegio.dev/calcul/">Guide du calcul</a></span>
           </div>
-          <div class="milestone" data-status="Disponible">
-            <b>1.6<small>Disponible</small></b>
-            <div><strong>Reprendre après un arrêt complet</strong><p>Un <a href="https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées">lot durable</a> conserve son code et ses entrées sur disque. Après redémarrage, il reprend après le dernier segment validé.</p></div>
-            <span>Community</span>
-          </div>
-          <div class="milestone" data-status="En développement">
-            <b>1.7<small>En développement</small></b>
-            <div><strong>Partager le cluster</strong><p>Définir des priorités et répartir les ressources équitablement entre applications.</p></div>
-            <span>Community</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.8<small>Objectif</small></b>
-            <div><strong>Enchaîner des calculs</strong><p>Décrire les dépendances entre tâches et reprendre un traitement interrompu sans relancer les étapes terminées.</p></div>
-            <span>Community</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.9<small>Objectif</small></b>
-            <div><strong>Suivre les changements</strong><p>Conserver les abonnements aux modifications des maps et rejouer les flux à partir de points de reprise.</p></div>
-            <span>Community *</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.10<small>Objectif</small></b>
-            <div><strong>Sauvegarder à chaud</strong><p>Copier les données sans interrompre les écritures.</p></div>
-            <span>Community</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.10<small>Objectif</small></b>
-            <div><strong>Restaurer à un instant précis</strong><p>Automatiser les sauvegardes incrémentales et choisir le moment de la restauration.</p></div>
-            <span>Enterprise</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.11<small>Objectif</small></b>
-            <div><strong>Comprendre le coût des requêtes</strong><p>Examiner les plans SQL avec EXPLAIN et ANALYZE et optimiser les jointures.</p></div>
-            <span>Community *</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.12<small>Objectif</small></b>
-            <div><strong>Sécuriser un cluster</strong><p>Se connecter avec OpenID Connect et renouveler les clés de chiffrement.</p></div>
-            <span>Community</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.12<small>Objectif</small></b>
-            <div><strong>Gérer plusieurs équipes</strong><p>Relier les annuaires, attribuer des rôles et des quotas par équipe et exporter un journal de conformité.</p></div>
-            <span>Enterprise</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.13<small>Objectif</small></b>
-            <div><strong>Exploiter et analyser</strong><p>Ajuster la capacité du cluster avec un opérateur Kubernetes et consulter les résultats dans Jupyter.</p></div>
-            <span>Community *</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>1.14<small>Objectif</small></b>
-            <div><strong>Étendre les maps</strong><p>Combiner plusieurs champs dans un index, compresser les données et définir des quotas par application.</p></div>
-            <span>Community *</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>2.0<small>Objectif</small></b>
-            <div><strong>Répliquer entre deux sites</strong><p>Administrer deux clusters autonomes et orchestrer la reprise après sinistre.</p></div>
-            <span>Enterprise</span>
-          </div>
-          <div class="milestone" data-status="Objectif">
-            <b>2.1<small>Objectif</small></b>
-            <div><strong>Fédérer plusieurs sites</strong><p>Relier les clusters par un réseau multisite avec relais.</p></div>
-            <span>Enterprise *</span>
-          </div>
-          <div class="milestone" data-status="À l’étude">
-            <b>2.2 à 2.6<small>À l’étude</small></b>
-            <div><strong>Pistes à arbitrer</strong><p>Collections supplémentaires, échanges analytiques, clients, stockage avancé et recherche vectorielle.</p></div>
-            <span>À définir</span>
+          <div class="milestone">
+            <b>Lot durable</b>
+            <div><strong>Reprendre après un arrêt complet</strong><p>Le lot conserve son code et ses entrées sur disque. Une fois les partitions disponibles, le calcul reprend après le dernier segment validé.</p></div>
+            <span><a href="https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées">Configuration</a></span>
           </div>
         </div>
-        <script>
-          (() => {
-            const map = document.getElementById("feature-map");
-            const filter = map.querySelector("select");
-            const rows = [...map.querySelectorAll(".milestone")];
-            function refresh() {
-              for (const row of rows) row.hidden = !!filter.value && row.dataset.status !== filter.value;
-              const count = rows.filter(row => !row.hidden).length;
-              map.querySelector("output").textContent = count + " sur " + rows.length;
-            }
-            filter.parentElement.hidden = false;
-            filter.addEventListener("change", refresh);
-            refresh();
-          })();
-        </script>
       </section>
       <section class="wrap band" id="demarrage">
         <div class="tag">III · Démarrage</div>
