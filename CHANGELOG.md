@@ -6,7 +6,7 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 ## 1.6.1
 
 Première version publiée sous licence [Apache 2.0](LICENSE). Ses fonctions sont celles de la 1.6.0, avec un
-changement dans l’audit.
+changement dans l’audit et une correction au redémarrage.
 
 - **Nouveau nom.** Le groupe Maven et les paquets Java s’appellent `io.fginc.legio` au lieu de `io.legio`. Depuis une
   version précédente, changez vos dépendances et vos `import`, puis recompilez.
@@ -17,6 +17,8 @@ changement dans l’audit.
 - **Audit avant la réponse.** Une demande d’administration est transmise aux extensions d’audit avant que l’appelant
   reçoive sa réponse. Une extension qui l’écrit sur disque ne perd donc plus une demande confirmée si le serveur est
   tué. Une [extension d’audit](legio-server/README.md#extensions) fait attendre l’appelant : limitez sa durée.
+- **Arrêt juste après le premier démarrage.** Un cluster tué en entier peu après son premier démarrage pouvait, au
+  retour, déclarer perdues des données intactes et les refuser. Il les sert maintenant.
 
 ## 1.6.0
 
