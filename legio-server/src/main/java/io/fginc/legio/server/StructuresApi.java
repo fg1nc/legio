@@ -113,6 +113,7 @@ record StructuresApi(LegioNode node) {
 
     private static void string(HttpExchange ex, String value, boolean json) throws IOException {
         if (value == null) {
+            AdminAudit.answering(204);
             ex.sendResponseHeaders(204, -1);
             ex.close();
         } else send(ex, json ? Json.quote(value) : value, json);

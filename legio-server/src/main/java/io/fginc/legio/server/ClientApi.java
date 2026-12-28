@@ -76,6 +76,7 @@ record ClientApi(LegioNode legio, HttpKeyLimit keys, Observatory observatory) {
         if (value != null) {
             Http.sendBytes(ex, 200, value.getBytes(StandardCharsets.UTF_8), TEXT);
         } else if (put) {
+            AdminAudit.answering(201);
             ex.sendResponseHeaders(201, -1);
             ex.close();
         } else {

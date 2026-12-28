@@ -18,7 +18,7 @@ import java.util.Optional;
  * that a lost sign-in cannot open it.
  *
  * <p>Calls come in this order: {@link Provider#start}, {@link #services}, {@link #joined},
- * {@link #signIn} and {@link #audit} once each, then {@link #close}.
+ * {@link #signIn}, {@link #audit} and {@link #operationAudit} once each, then {@link #close}.
  */
 public interface ServerExtension extends AutoCloseable {
 
@@ -43,6 +43,15 @@ public interface ServerExtension extends AutoCloseable {
 
     /** Receives the administration changes. Empty when the extension does not audit. */
     default Optional<AuditSink> audit() {
+        return Optional.empty();
+    }
+
+    /**
+     * Optional high-volume HTTP data and compute requests. Separate from administration so existing
+     * extensions receive no extra traffic. The outcome describes the HTTP response, not completion of
+     * remote work. No resource names, keys, payloads, job IDs or query parameters are passed.
+     */
+    default Optional<AuditSink> operationAudit() {
         return Optional.empty();
     }
 

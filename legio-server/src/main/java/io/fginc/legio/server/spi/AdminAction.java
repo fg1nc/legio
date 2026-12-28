@@ -3,7 +3,7 @@ package io.fginc.legio.server.spi;
 import java.time.Instant;
 
 /**
- * A request to change the cluster, accepted or not. It never holds a URL, a header, an argument or an
+ * An administration, data or compute request, accepted or not. It never holds a URL, a header, an argument or an
  * error message, which could carry a secret.
  *
  * @param time       when the request arrived

@@ -7,6 +7,7 @@ import io.fginc.legio.server.spi.AuditSink;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -19,14 +20,20 @@ import java.util.stream.Collectors;
  * @param allowedHosts  the extra host names a request may address without a token, lower case
  *                      ({@code *}: any; see {@link BrowserGuard})
  * @param audit         also told of each administration change, besides {@link AdminAudit}
+ * @param operations    optional data and compute audit, separate from the administration history
  */
-record HttpSecurity(TlsConfig tls, Authenticator authenticator, Set<String> allowedHosts, AuditSink audit) {
+record HttpSecurity(
+        TlsConfig tls,
+        Authenticator authenticator,
+        Set<String> allowedHosts,
+        AuditSink audit,
+        Optional<AuditSink> operations) {
 
     /** The shortest token accepted: a short token can be guessed, nothing slows the guesses down. */
     static final int MIN_TOKEN_LENGTH = 16;
 
     /** Plain HTTP, no authentication: the default on a laptop. */
-    static final HttpSecurity NONE = new HttpSecurity(null, null, Set.of(), action -> {});
+    static final HttpSecurity NONE = new HttpSecurity(null, null, Set.of(), action -> {}, Optional.empty());
 
     HttpSecurity {
         allowedHosts = Set.copyOf(allowedHosts);
@@ -96,7 +103,8 @@ record HttpSecurity(TlsConfig tls, Authenticator authenticator, Set<String> allo
                 config,
                 token != null || clients != null ? new BearerTokenAuthenticator(token, clients) : null,
                 allowed,
-                NONE.audit());
+                NONE.audit(),
+                NONE.operations());
     }
 
     /**

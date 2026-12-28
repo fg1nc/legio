@@ -1,6 +1,7 @@
 package io.fginc.legio.server;
 
 import com.sun.net.httpserver.Filter;
+import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberInfo;
@@ -12,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.IntConsumer;
 import org.slf4j.LoggerFactory;
 
@@ -26,7 +28,10 @@ final class AdminAudit extends Filter {
     private final long generation;
     private final AuditSink sink;
 
-    AdminAudit(LegioNode legio, AuditSink sink) {
+    private final Optional<AuditSink> operations;
+
+    AdminAudit(LegioNode legio, AuditSink sink, Optional<AuditSink> operations) {
+        this.operations = operations;
         this.sink = sink;
         member = legio.localMember().uuid();
         generation = legio.info().members().stream()
@@ -41,22 +46,24 @@ final class AdminAudit extends Filter {
         return "Record cluster administration changes, including rejected requests";
     }
 
+    void watch(HttpContext context) {
+        if (operations.isPresent()) context.getFilters().addFirst(this);
+    }
+
     @Override
     public void doFilter(HttpExchange ex, Chain chain) throws IOException {
-        if (!ex.getRequestMethod().equals("PUT")
-                && !ex.getRequestMethod().equals("POST")
-                && !ex.getRequestMethod().equals("DELETE")) {
-            chain.doFilter(ex);
-            return;
-        }
-        String action = action(ex);
+        String admin = switch (ex.getRequestMethod()) {
+            case "PUT", "POST", "DELETE" -> action(ex);
+            default -> null;
+        };
+        String action = admin != null ? admin : operations.isPresent() ? OperationAudit.action(ex) : null;
         if (action == null) {
             chain.doFilter(ex);
             return;
         }
         Instant start = Instant.now();
         String source = ex.getRemoteAddress().getAddress().getHostAddress();
-        PENDING.set(code -> record(ex, start, source, action, code));
+        PENDING.set(code -> record(ex, start, source, action, code, admin != null));
         try {
             chain.doFilter(ex);
         } finally {
@@ -73,13 +80,18 @@ final class AdminAudit extends Filter {
         change.accept(code);
     }
 
-    private void record(HttpExchange ex, Instant start, String source, String action, int code) {
+    private void record(
+            HttpExchange ex, Instant start, String source, String action, int code, boolean administration) {
         var principal = ex.getPrincipal();
         String actor = principal == null
                 ? (ex.getHttpContext().getAuthenticator() == null ? "anonymous" : "unauthenticated")
                 : principal.getUsername();
         String result = code >= 200 && code < 300 ? "accepted" : code >= 400 && code < 500 ? "refused" : "error";
         var change = new AdminAction(start, member, generation, source, actor, action, result, code);
+        if (!administration) {
+            operations.orElseThrow().record(change);
+            return;
+        }
         String entry = json(change);
         append(entry);
         LoggerFactory.getLogger(AdminAudit.class).info("{}", entry);
@@ -103,9 +115,10 @@ final class AdminAudit extends Filter {
 
     private static String action(HttpExchange ex) {
         String path = ex.getRequestURI().getRawPath();
-        if (path.startsWith("/map-ops/")) {
-            if (path.endsWith("/indexes")) return ex.getRequestMethod().equals("DELETE") ? "index.drop" : "index.add";
-            if (path.endsWith("/load")) return "map.load";
+        if (path.startsWith("/map-ops/") && path.split("/", 5).length == 4) {
+            if (path.endsWith("/indexes") && !ex.getRequestMethod().equals("POST"))
+                return ex.getRequestMethod().equals("DELETE") ? "index.drop" : "index.add";
+            if (path.endsWith("/load") && ex.getRequestMethod().equals("POST")) return "map.load";
             return null;
         }
         return switch (ex.getRequestURI().getPath()) {

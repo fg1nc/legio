@@ -323,6 +323,17 @@ serveur : gardez `LEGIO_HTTP_TOKEN` comme accès de secours. Seule une liste `LE
 | Erreur pendant une connexion ou un contrôle de droit | Continue | Refus de cette demande |
 | Erreur pendant l’écriture de l’audit | Continue | Inchangée, erreur dans le log. L’audit du serveur garde la ligne |
 
+**Accès aux données et calculs.** Une extension peut fournir un récepteur facultatif via
+`ServerExtension.operationAudit()`. Il reçoit les requêtes HTTP de données (`data.*`) et de calcul
+(`compute.*`), y compris les refus. Les noms d’actions sont prédéfinis et excluent les noms des ressources,
+les clés, les valeurs et les arguments. L’acteur, l’adresse source, le membre et le code HTTP restent visibles.
+Les opérations ne remplissent ni l’historique de `/cluster/audit` ni son log d’administration.
+
+Le serveur appelle le récepteur sur le fil de la requête. Une écriture lente augmente donc la latence.
+Le résultat décrit la réponse HTTP du membre contacté. Un code 2xx indique une demande acceptée, un 4xx
+un refus (y compris 404 et 409). Une soumission acceptée ne garantit pas la réussite du calcul.
+Les appels Java internes et les étapes exécutées par les autres membres ne produisent pas de ligne supplémentaire.
+
 **Écrire la vôtre.** Implémentez `ServerExtension` et son `Provider` (paquet `io.fginc.legio.server.spi`), puis déclarez le
 fournisseur dans `META-INF/services`.
 [`BadgeExtension`](../legio-examples/src/main/java/io/fginc/legio/examples/security/BadgeExtension.java) est un exemple

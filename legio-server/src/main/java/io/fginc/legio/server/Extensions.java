@@ -41,6 +41,7 @@ final class Extensions implements AutoCloseable {
     private final Map<String, ServerExtension> running = new LinkedHashMap<>();
     private final Map<String, List<Capability>> services = new LinkedHashMap<>();
     private final Map<String, SignIn> signIns = new LinkedHashMap<>();
+    private final Map<String, AuditSink> operations = new LinkedHashMap<>();
     private final Map<String, AuditSink> audits = new LinkedHashMap<>();
     private boolean incomplete;
 
@@ -144,13 +145,16 @@ final class Extensions implements AutoCloseable {
                 extension.joined(node);
                 Optional<SignIn> signIn = extension.signIn();
                 Optional<AuditSink> audit = extension.audit();
+                Optional<AuditSink> operationAudit = extension.operationAudit();
+                operationAudit.ifPresent(a -> operations.put(name, a));
                 signIn.ifPresent(s -> signIns.put(name, s));
                 audit.ifPresent(a -> audits.put(name, a));
                 log.info(
-                        "Extension {} started{}{}",
+                        "Extension {} started{}{}{}",
                         name,
                         signIn.isPresent() ? ", signs callers in" : "",
-                        audit.isPresent() ? ", audits" : "");
+                        audit.isPresent() ? ", audits" : "",
+                        operationAudit.isPresent() ? ", audits operations" : "");
             } catch (RuntimeException | LinkageError e) {
                 failed(name, "cannot start", e);
             }
@@ -165,7 +169,10 @@ final class Extensions implements AutoCloseable {
             log.error("HTTP API closed to callers without a token: fix {}, or set LEGIO_HTTP_TOKEN", VARIABLE);
         }
         Map<String, AuditSink> sinks = ordered(audits);
-        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), action -> record(sinks, action));
+        Map<String, AuditSink> requests = ordered(operations);
+        Optional<AuditSink> extra =
+                requests.isEmpty() ? Optional.empty() : Optional.of(action -> record(requests, action));
+        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), action -> record(sinks, action), extra);
     }
 
     private static <T> Map<String, T> ordered(Map<String, T> map) {

@@ -192,6 +192,7 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                         if (value == null) return;
                         String previous = map.put(key, value);
                         if (previous == null) {
+                            AdminAudit.answering(201);
                             ex.sendResponseHeaders(201, -1);
                             ex.close();
                         } else {
