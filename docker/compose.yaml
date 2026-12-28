@@ -1,0 +1,43 @@
+# Three Legio server nodes that find each other through the service name.
+# Nodes on several hosts need a cluster secret: without it, a node refuses to start.
+#   ./gradlew :legio-server:jibDockerBuild
+#   export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"
+#   docker compose -f docker/compose.yaml up -d
+#   curl -X PUT --data world "localhost:$(docker compose -f docker/compose.yaml port --index 1 node 8080 | cut -d: -f2)/maps/demo/hello"
+#   curl "localhost:$(docker compose -f docker/compose.yaml port --index 2 node 8080 | cut -d: -f2)/maps/demo/hello"
+services:
+  node:
+    image: legio-server:latest
+    environment:
+      LEGIO_CLUSTER_NAME: compose
+      # The service name resolves to every replica: each node contacts all the others.
+      LEGIO_SEEDS: node
+      LEGIO_MULTICAST: "false"
+      # Only nodes holding it join; without TLS it authenticates but does not encrypt.
+      LEGIO_CLUSTER_SECRET: "${LEGIO_CLUSTER_SECRET:?export LEGIO_CLUSTER_SECRET=$(openssl rand -base64 32) first}"
+      # The file system is read-only and the data lives in memory: a restarted node joins under a new id.
+      LEGIO_PERSIST_IDENTITY: "false"
+    deploy:
+      replicas: 3
+    # The HTTP API on this machine's loopback only, on a port Docker chooses for each replica.
+    ports:
+      - "127.0.0.1::8080"
+    # Nothing to write but /tmp; no Linux capability, no privilege gained through setuid.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Time for a stopping node to hand its partitions over.
+    stop_grace_period: 30s
+    # The image has no curl: bash asks /health/ready itself.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"
+      interval: 5s
+      retries: 10

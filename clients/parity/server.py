@@ -1,0 +1,370 @@
+"""Run both installed clients against a private, disposable legio-server process."""
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+
+from legio_client import (
+    INTEGER,
+    LONG,
+    TEXT,
+    Legio,
+    LegioError,
+    Nuntius,
+    Processor,
+    Query,
+    SessionLost,
+    Task,
+    Update,
+)
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.folder = Path(folder.name)
+        cls.operator = secrets.token_hex(24)
+        cls.writer = secrets.token_hex(24)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("LEGIO_")}
+        env.update(
+            LEGIO_MULTICAST="false",
+            LEGIO_PERSIST_IDENTITY="false",
+            LEGIO_HTTP_PORT="0",
+            LEGIO_LOG_COLOR="never",
+            LEGIO_HTTP_TOKEN=cls.operator,
+            LEGIO_HTTP_CLIENTS=f"demo:{cls.writer}:rw=cities,rw=ids",
+        )
+        log = cls.folder / "server.log"
+        libs = Path("legio-server/build/install/legio-server/lib").resolve()
+        with log.open("wb") as stream:
+            server = subprocess.Popen(
+                ["java", "-cp", str(libs / "*"), "io.fginc.legio.server.LegioServer"],
+                cwd=cls.folder,
+                env=env,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+            )
+        cls.addClassCleanup(cls.stop, server)
+        deadline = time.monotonic() + 30
+        while server.poll() is None and time.monotonic() < deadline:
+            match = re.search(rb"API on port (\d+),", log.read_bytes())
+            if match:
+                cls.url = f"http://127.0.0.1:{int(match[1])}"
+                return
+            time.sleep(0.1)
+        raise RuntimeError(log.read_text(errors="replace"))
+
+    @staticmethod
+    def stop(server):
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+
+    def test_map_listing_obeys_read_grants_and_omits_values(self):
+        with Nuntius(self.url, token=self.operator) as admin:
+            admin.map("private").put("outside", "secret")
+        with Nuntius(self.url, token=self.writer) as client:
+            cities = client.map("cities")
+            cities.put("été +/", "Paris\n")
+            try:
+                view = client.observe()
+                self.assertIn("cities", view.map_names())
+                self.assertNotIn("private", view.map_names())
+                catalog = {m.name: m.health for m in view.maps().maps}
+                self.assertNotIn("private", catalog)
+                self.assertGreaterEqual(catalog["cities"].entries, 1)
+                page = view.page("cities", filter="ÉTÉ +/")
+                self.assertEqual(
+                    [("été +/", "Paris\n")], [(row.key, row.value) for row in page.rows]
+                )
+                keys = view.page("cities", columns="KEYS", filter="ÉTÉ +/")
+                self.assertIsNone(keys.rows[0].value)
+                with self.assertRaises(LegioError) as error:
+                    view.page("private")
+                self.assertEqual(403, error.exception.status)
+            finally:
+                cities.remove("été +/")
+
+    def test_map_interoperability_and_permissions(self):
+        v1 = Legio(self.url, token=self.writer)
+        key = "été + /?%2F"
+        with Nuntius(self.url, token=self.writer) as client:
+            cities = client.map("cities", "AVAILABLE")
+            self.assertTrue(cities.put_if_absent(key, "Paris"))
+            self.assertFalse(cities.put_if_absent(key, "Lyon"))
+            self.assertEqual("Paris", v1.get("cities", key, consistency="AVAILABLE"))
+            self.assertTrue(cities.contains_key(key))
+            self.assertEqual("Paris", v1.put("cities", key, ""))
+            self.assertEqual("", cities.put(key, "\ufeff東京\r\n", 0))
+            self.assertEqual("\ufeff東京\r\n", cities.get(key))
+            self.assertTrue(cities.replace(key, ""))
+            self.assertEqual("", cities.remove(key))
+            self.assertIsNone(v1.get("cities", key))
+            with self.assertRaises(LegioError) as error:
+                client.reports().info()
+            self.assertEqual(403, error.exception.status)
+
+    @unittest.skipUnless(os.getenv("NUNTIUS_CONSUMER"), "run clients/parity/consumer/verify.sh")
+    def test_published_java_client(self):
+        consumer = Path(os.environ["NUNTIUS_CONSUMER"])
+        java21 = Path(os.environ["JAVA_HOME_21_X64"]) / "bin/java"
+        client = Legio(self.url, token=self.writer)
+        for classes, libs in (
+            ("build/classes/java/main", "build/libs"),
+            ("target/classes", "target/dependency"),
+        ):
+            jars = sorted((consumer / libs).glob("*.jar"))
+            self.assertEqual(["api", "nuntius", "operations"], [jar.name.split("-")[1] for jar in jars])
+            for jar in jars:
+                with zipfile.ZipFile(jar) as archive:
+                    for name in archive.namelist():
+                        if name.endswith(".class"):
+                            self.assertEqual(
+                                65, int.from_bytes(archive.read(name)[6:8], "big"), name
+                            )
+            path = os.pathsep.join(map(str, [consumer / classes, *jars]))
+            for java in (java21, "java"):
+                for launch in (
+                    ["-cp", path, "smoke.Consumer"],
+                    ["-p", path, "-m", "example.consumer/smoke.Consumer"],
+                ):
+                    with Nuntius([self.url], token=self.writer) as python:
+                        python.map("ids", keys=INTEGER, values=LONG).put(-7, -(2**63))
+                    client.put("cities", "cross", "Python")
+                    subprocess.run(
+                        [java, *launch, self.url],
+                        check=True,
+                        timeout=30,
+                        env=dict(os.environ, CLIENT_TOKEN=self.writer),
+                    )
+                    self.assertEqual("Java", client.remove("cities", "cross"))
+                    with Nuntius([self.url], token=self.writer) as python:
+                        ids = python.map("ids", keys=INTEGER, values=LONG)
+                        self.assertEqual(2**63 - 1, ids.remove(-7))
+
+    def test_typed_batches_and_replicas(self):
+        with Nuntius(self.url, token=self.writer) as client:
+            ids = client.map("ids", "AVAILABLE", keys=INTEGER, values=TEXT)
+            data = {-4: "", 3: "Lyon\r\n", 17: "東京:+"}
+            ids.put_all(data)
+            self.assertEqual(data, ids.get_all([*data, 666]))
+            first = ids.page(None, 2)
+            self.assertIsNotNone(first.next)
+            last = ids.page(first.next, 2)
+            self.assertIsNone(last.next)
+            self.assertEqual(data, dict(first.items + last.items))
+            self.assertFalse(ids.replace(-4, "missing", "new"))
+            self.assertTrue(ids.replace(-4, "", "new"))
+            self.assertFalse(ids.remove(-4, "missing"))
+            self.assertTrue(ids.remove(-4, "new"))
+            del data[-4]
+            self.assertEqual(data, ids.remove_all(data))
+            copy = client.replicated_map("ids", keys=INTEGER, values=LONG)
+            self.assertIsNone(copy.put(42, -7))
+            self.assertEqual("-7", client.replicated_map("ids").get("42"))
+            self.assertEqual(-7, copy.remove(42))
+
+    def test_portable_compute(self):
+        with Nuntius(self.url, token=self.writer) as client:
+            calc = client.compute()
+            cities = client.map("cities")
+            cities.put("compute", "Par")
+            self.assertEqual(
+                "Par", calc.execute_on_key("cities", "compute", Processor("APPEND", "is")).previous
+            )
+            self.assertEqual("Paris", cities.get("compute"))
+            page = calc.query(Query("cities", "__key = 'compute'", ["this"]))
+            self.assertEqual("Paris", page.rows[0].values[0].value)
+            with self.assertRaises(LegioError) as denied:
+                client.open_session()
+            self.assertEqual(403, denied.exception.status)
+            cities.remove("compute")
+        with Nuntius(self.url, token=self.operator) as client:
+            client.map("prices").put_all({"id1": "42", "id2": "42"})
+            self.assertEqual(1, client.compute().count("prices", "DISTINCT").count)
+            self.assertEqual([], client.compute().applications())
+            self.assertIsNone(client.compute().job("unknown"))
+
+    def _cluster(self):
+        consumer = Path(os.environ["NUNTIUS_CONSUMER"])
+        libs = Path("legio-server/build/install/legio-server/lib").resolve()
+        source = consumer / "CpMembers.java"
+        subprocess.run(
+            [
+                "javac",
+                "-cp",
+                str(libs / "*"),
+                "-d",
+                self.folder,
+                source,
+                consumer / "DeferredTask.java",
+            ],
+            check=True,
+        )
+        log = self.folder / "cp.log"
+        with log.open("wb") as stream:
+            server = subprocess.Popen(
+                [
+                    "java",
+                    "-cp",
+                    os.pathsep.join([str(self.folder), str(libs / "*")]),
+                    "io.fginc.legio.server.CpMembers",
+                ],
+                cwd=self.folder,
+                env={**os.environ, "LEGIO_HTTP_TOKEN": self.operator},
+                stdin=subprocess.PIPE,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+            )
+        self.addCleanup(self.stop, server)
+        self.addCleanup(server.stdin.close)
+        deadline = time.monotonic() + 40
+        while server.poll() is None and time.monotonic() < deadline:
+            match = re.search(rb"CP ready on ports (\d+) (\d+)", log.read_bytes())
+            if match:
+                return tuple(f"http://127.0.0.1:{int(port)}" for port in match.groups())
+            time.sleep(0.1)
+        self.fail(log.read_text(errors="replace"))
+
+    @unittest.skipUnless(os.getenv("NUNTIUS_CONSUMER"), "run clients/parity/consumer/verify.sh")
+    def test_detached_handover(self):
+        submitter, morning = self._cluster()
+
+        def cli(url, *args):
+            result = subprocess.run(
+                [
+                    "java",
+                    "-cp",
+                    "legio-cli/build/install/legio/lib/*",
+                    "io.fginc.legio.cli.LegioCli",
+                    "--server",
+                    url,
+                    "job",
+                    *args,
+                    "--json",
+                ],
+                env={**os.environ, "LEGIO_TOKEN": self.operator},
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            return json.loads(result.stdout)
+
+        # The submitting JVM exits while the task is waiting. Reconnect to a different member.
+        receipt = cli(
+            submitter,
+            "detach",
+            "night",
+            "fixture-v1",
+            "example.DeferredTask",
+            "read=morning",
+            "control=ops",
+            "retain-ms=60000",
+        )
+        self.assertTrue(receipt["created"])
+        with Nuntius(morning, token=self.operator) as client:
+            calc = client.compute()
+            replay = calc.submit_detached(
+                "night", Task("fixture-v1", "example.DeferredTask"), ["morning"], ["ops"], 60000
+            )
+            self.assertFalse(replay.created)
+            self.assertEqual(receipt["definition"], replay.definition)
+            self.assertEqual(receipt["acceptedAt"], replay.accepted_at)
+            with self.assertRaises(LegioError) as denied:
+                calc.cancel("night")
+            self.assertEqual(403, denied.exception.status)
+            client.map("handover").put("release", "ok")
+            deadline = time.monotonic() + 20
+            while calc.job("night").state != "SUCCEEDED" and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertEqual("Paris\nété", calc.result("night").value)
+        self.assertEqual(1, cli(morning, "status", "night")["steps"])
+        self.assertEqual("Paris\nété", cli(morning, "result", "night"))
+        self.assertTrue(cli(submitter, "remove", "night"))
+
+    @unittest.skipUnless(os.getenv("NUNTIUS_CONSUMER"), "run clients/parity/consumer/verify.sh")
+    def test_cp_session(self):
+        url, _ = self._cluster()
+        with Nuntius(url, token=self.operator) as client, client.open_session() as other:
+            with client.open_session(lease_millis=2000) as owner:
+                fence = owner.try_lock("stock")
+                self.assertGreater(fence, 0)
+                self.assertEqual(0, other.try_lock("stock"))
+                self.assertTrue(owner.init_semaphore("seats", 1))
+                self.assertTrue(owner.try_acquire("seats", 1))
+                owner.renew()
+                deadline = time.monotonic() + 10
+                while other.is_locked("stock") and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                with self.assertRaises(SessionLost):
+                    owner.renew()
+            self.assertGreater(other.try_lock("stock"), fence)
+            self.assertEqual(1, other.available_permits("seats"))
+            self.assertEqual(2, other.add_and_get("count", 2))
+            changes = [Update("m", "k", None, "Paris"), Update("n", "clé", None, "")]
+            self.assertTrue(other.transact(changes))
+            self.assertFalse(other.transact(changes))
+            self.assertEqual("", other.map_get("n", "clé"))
+            self.assertEqual("Paris", other.map_remove("m", "k"))
+
+    def test_structures_and_events(self):
+        with Nuntius(self.url, token=self.operator) as client:
+            self.assertEqual(7, client.counter("total").add_and_get(7))
+            queue = client.queue("tasks", 5)
+            self.assertTrue(queue.offer("Lyon"))
+            self.assertEqual("Lyon", queue.poll())
+            self.assertIsNone(queue.peek())
+            cities = client.crdt_set("spots")
+            self.assertTrue(cities.add("é\n"))
+            self.assertEqual(["é\n"], cities.values())
+            topic = client.topic("news", 5)
+            topic.publish("Paris")
+            topic.publish("Lyon")
+            with topic.subscribe(1) as feed:
+                for _ in range(40):
+                    event = feed.poll()
+                    if event is not None:
+                        break
+                self.assertIsNotNone(event)
+                self.assertEqual("Lyon", event.value)
+                self.assertEqual(2, event.cursor)
+            with self.assertRaises(RuntimeError):
+                feed.poll()
+            observation = client.observe()
+            local = observation.cluster_info().local()
+            self.assertEqual(local, observation.info().local())
+            self.assertEqual(local.uuid, observation.jvm_info(local).uuid)
+            self.assertIsNotNone(observation.persistence().phase)
+            self.assertEqual(local.uuid, observation.route("cities", "key").owner_uuid)
+            self.assertEqual(local, client.admin().preview_maintenance(local).target)
+            client.admin().set_attribute("site", "Lyon")
+        with Nuntius(self.url, token=self.writer) as client:
+            with self.assertRaises(LegioError) as error:
+                client.admin().start_maintenance(local)
+            self.assertEqual(403, error.exception.status)
+
+    def test_file_round_trip(self):
+        source, target = self.folder / "source", self.folder / "target"
+        source.write_bytes(b"\x00\xff\n" * 100000)
+        with Nuntius(self.url, token=self.operator) as client:
+            self.assertEqual(300000, client.files("tree").upload("/sample", source))
+            self.assertEqual(300000, client.files("tree").download("/sample", target))
+            self.assertEqual(source.read_bytes(), target.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

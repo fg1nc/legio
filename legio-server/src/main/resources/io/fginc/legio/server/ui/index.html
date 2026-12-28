@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Legio Observatory</title>
+  <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/theme.css">
+  <link rel="stylesheet" href="/ui/app.css">
+  <link rel="stylesheet" href="/ui/icons.css">
+  <link rel="stylesheet" href="/ui/observatory.css">
+</head>
+<body class="shell">
+  <header class="rail">
+    <a class="wordmark" href="#cluster">
+      <img src="/ui/favicon.svg" alt="" width="26" height="26">
+      <span><strong>Legio</strong><span id="cluster-name">…</span></span>
+    </a>
+    <select id="nodes" hidden aria-label="Console d’un autre membre" title="Ouvrir la console d’un autre membre"></select>
+    <nav id="tabs" aria-label="Navigation principale">
+      <a href="#cluster"><i class="oi oi-home" aria-hidden="true"></i>Accueil</a>
+      <a href="#members"><i class="oi oi-server" aria-hidden="true"></i>Membres</a>
+      <a href="#partitions"><i class="oi oi-stack" aria-hidden="true"></i>Partitions</a>
+      <a href="#maps"><i class="oi oi-database" aria-hidden="true"></i>Données</a>
+      <a href="#datasets"><i class="oi oi-cpu" aria-hidden="true"></i>Calculs</a>
+      <a href="#events"><i class="oi oi-history" aria-hidden="true"></i>Journal</a>
+    </nav>
+    <div class="tools">
+      <button id="find" type="button" aria-label="Rechercher">
+        <i class="oi oi-search" aria-hidden="true"></i><span>Rechercher</span><kbd>⌘ K</kbd>
+      </button>
+      <button id="alerts" type="button" disabled></button>
+      <button id="theme" type="button" aria-label="Changer de thème"></button>
+      <span id="release"></span>
+    </div>
+    <div class="session">
+      <button id="live" class="live on" type="button"><span id="live-label">En direct</span></button>
+      <span class="muted"><i class="oi oi-lock" aria-hidden="true"></i>Lecture seule</span>
+    </div>
+  </header>
+  <div id="body"><main id="view"></main></div>
+  <dialog id="finder" aria-label="Recherche rapide">
+    <input autofocus type="search" aria-label="Rechercher" placeholder="Page, membre, map ou partition…">
+    <div id="matches"></div>
+  </dialog>
+  <script src="/ui/map-explorer.js"></script>
+  <script src="/ui/common.js"></script>
+  <script src="/ui/compute-monitor.js"></script>
+  <script src="/ui/durable-batches.js"></script>
+  <script src="/ui/network.js"></script>
+  <script src="/ui/flow.js"></script>
+  <script src="/ui/cp.js"></script>
+  <script src="/ui/event-log.js"></script>
+  <script src="/ui/observatory.js"></script>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

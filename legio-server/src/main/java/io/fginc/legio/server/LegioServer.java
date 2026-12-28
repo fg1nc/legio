@@ -1,0 +1,248 @@
+package io.fginc.legio.server;
+
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.batch.Batch;
+import io.fginc.legio.metrics.NodeMetrics;
+import io.fginc.legio.reports.HttpLimits;
+import io.fginc.legio.reports.LauncherOptions;
+import io.fginc.legio.reports.WebTheme;
+import io.fginc.legio.reports.spi.Telemetry;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import javax.management.JMException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * A standalone Legio node, for Docker and Kubernetes. Configured by options
+ * ({@link ServerCommandLine}) or by the {@code LEGIO_*} variables of the same names
+ * (see {@link io.fginc.legio.LegioConfig}), plus {@code LEGIO_HTTP_PORT} for the HTTP API: when it is not
+ * set, the API takes 8080 or, if that port is in use, the next free one (several nodes can then run
+ * on one machine); when it is set, that exact port or the server stops. The same port serves the
+ * web console at {@code /}, unless {@code LEGIO_UI=false}.
+ * The API is served over HTTPS and asks for a token as {@link HttpSecurity#fromEnvironment} says.
+ * The node publishes the API's base URL to the other members, whose consoles link to it: the bound
+ * port on the member's address, or {@code LEGIO_HTTP_ADVERTISE} (a URL, or host[:port]) when the
+ * node is reached through a proxy, a NAT or a Kubernetes service (see {@link AdvertisedUrl}).
+ * Any {@code LEGIO_<NAME>_FILE} variable sets {@code LEGIO_<NAME>} from a file ({@link io.fginc.legio.reports.SecretFiles}),
+ * for secrets mounted as files. {@code LEGIO_JMX=true} registers the node's local MXBean.
+ * SIGTERM hands the node's data over to the other members before exiting. Logs go to standard
+ * error through slf4j and Logback ({@code logback.xml} of this module), colored unless
+ * {@code LEGIO_LOG_COLOR=never}. {@code LEGIO_EXTENSIONS} names the installed
+ * {@link io.fginc.legio.server.spi.ServerExtension}s to start.
+ */
+public final class LegioServer {
+
+    private static final int DEFAULT_HTTP_PORT = 8080;
+
+    private LegioServer() {}
+
+    public static void main(String[] args) throws Exception {
+        LauncherOptions options = ServerCommandLine.read(args);
+        if (options.own().contains("--supervise")) {
+            System.exit(ServerSupervisor.run(args));
+            return;
+        }
+        // Logback and the banner look for this property before the variable: set it before the first logger.
+        if (options.given("LEGIO_LOG_COLOR")) {
+            System.setProperty("LEGIO_LOG_COLOR", options.environment().get("LEGIO_LOG_COLOR"));
+        }
+        if (options.environment().containsKey("LEGIO_LOG_LEVEL")) LogLevels.configure(options.environment());
+        Logger log = LoggerFactory.getLogger(LegioServer.class);
+        Map<String, String> env;
+        HttpSecurity security;
+        HttpKeyLimit keys;
+        LegioConfig config;
+        String configuredPort;
+        int port;
+        boolean webUi;
+        WebTheme theme;
+        boolean jmx;
+        RecentLogs recent;
+        String batchObjects;
+        Optional<Telemetry> telemetry = Optional.empty();
+        Extensions extensions = null;
+        try {
+            env = options.environment();
+            recent = RecentLogs.install(
+                    env.get("LEGIO_LOG_BUFFER"), env.get("LEGIO_LOG_DIR"), env.get("LEGIO_LOG_FILE_BYTES"));
+            telemetry = telemetry(env, log);
+            config = config(env, telemetry, List.of());
+            security = HttpSecurity.fromEnvironment(env, config.tls());
+            keys = HttpKeyLimit.fromEnvironment(env);
+            HttpLimits.install(env);
+            configuredPort = env.get("LEGIO_HTTP_PORT");
+            port = configuredPort == null ? DEFAULT_HTTP_PORT : httpPort(configuredPort);
+            webUi = webUi(env.get("LEGIO_UI"));
+            theme = WebTheme.of(env.get(WebTheme.VARIABLE));
+            jmx = jmx(env.get("LEGIO_JMX"));
+            batchObjects = DurableBatchesApi.objects(env);
+            // Last: a wrong setting of the server starts no extension.
+            extensions = Extensions.start(env);
+        } catch (RuntimeException e) {
+            log.error("Not configured: {}", options.explain(e.getMessage()));
+            telemetry.ifPresent(Telemetry::close);
+            System.exit(1);
+            return;
+        }
+        LegioNode legio;
+        try {
+            legio = join(config, env, telemetry, extensions);
+            legio.setMemberAttribute("legio.type", "Server");
+            if (ServerSupervisor.supervised()) legio.setMemberAttribute("legio.supervised", "true");
+        } catch (LegioException e) {
+            log.error("Not started: {}", options.explain(e.getMessage()), e.getCause());
+            extensions.close();
+            telemetry.ifPresent(Telemetry::close);
+            System.exit(1);
+            return;
+        }
+        telemetry.ifPresent(t -> t.joined(legio));
+        extensions.joined(legio);
+        security = extensions.protect(security);
+        String advertise = env.get("LEGIO_HTTP_ADVERTISE");
+        HttpApi api;
+        try {
+            api = HttpApi.start(
+                    legio,
+                    port,
+                    configuredPort == null,
+                    webUi,
+                    security,
+                    advertise,
+                    keys,
+                    config,
+                    theme,
+                    telemetry.orElse(HttpApi.NO_TELEMETRY),
+                    recent,
+                    batchObjects);
+        } catch (IOException | IllegalArgumentException e) {
+            log.error("HTTP API not started: {}", options.explain(e.getMessage()));
+            legio.shutdown();
+            extensions.close();
+            telemetry.ifPresent(Telemetry::close);
+            System.exit(1);
+            return;
+        }
+        NodeMetrics.Registration registration = jmx ? registerMetrics(legio, log) : null;
+        Telemetry sent = telemetry.orElse(null);
+        Extensions started = extensions;
+        Runtime.getRuntime()
+                .addShutdownHook(new Thread(
+                        () -> {
+                            log.info("Stopping: handing data over to the other members");
+                            if (registration != null) {
+                                try {
+                                    registration.close();
+                                } catch (JMException e) {
+                                    log.warn("Cannot unregister node metrics", e);
+                                }
+                            }
+                            api.stop();
+                            if (legio.isReady()) legio.shutdown();
+                            started.close();
+                            if (sent != null) sent.close();
+                            if (recent != null) recent.stop();
+                        },
+                        "legio-shutdown"));
+        log.info(
+                "Legio server {} ready, {} API on port {}, published as {}",
+                legio.localMember(),
+                security.describe(),
+                api.port(),
+                api.url());
+        if (webUi) {
+            log.info("Web console: {}://localhost:{}/", security.tls() == null ? "http" : "https", api.port());
+        }
+        System.exit(api.awaitExit());
+    }
+
+    private static LegioConfig config(
+            Map<String, String> env, Optional<Telemetry> telemetry, List<Capability> extensionServices) {
+        var builder = LegioConfig.builder()
+                .service(io.fginc.legio.dataset.api.Datasets.SERVICE)
+                .service(io.fginc.legio.stream.api.Streams.SERVICE)
+                .service(io.fginc.legio.files.api.LegioFiles.SERVICE)
+                .environment(env);
+        // A batch can only move to another coordinator with the registry that fixed voters keep.
+        LegioConfig.Builder.ifSet(env, "LEGIO_CP_VOTERS", v -> builder.service(Batch.COORDINATION));
+        extensionServices.forEach(builder::service);
+        telemetry.flatMap(Telemetry::mapTracer).ifPresent(builder::mapTracer);
+        return builder.build();
+    }
+
+    /** Starts the member with the services of the extensions, or without them when it cannot. */
+    private static LegioNode join(
+            LegioConfig own, Map<String, String> env, Optional<Telemetry> telemetry, Extensions extensions) {
+        List<Capability> services = extensions.services();
+        if (!services.isEmpty()) {
+            try {
+                return LegioNode.start(config(env, telemetry, services));
+            } catch (LegioException e) {
+                extensions.withoutServices(e);
+            }
+        }
+        return LegioNode.start(own);
+    }
+
+    /** Starts the first telemetry module that has a destination. A failure costs the telemetry, never the member. */
+    private static Optional<Telemetry> telemetry(Map<String, String> env, Logger log) {
+        try {
+            for (Telemetry.Provider provider : ServiceLoader.load(Telemetry.Provider.class)) {
+                Optional<Telemetry> started = provider.start(env);
+                if (started.isPresent()) return started;
+            }
+        } catch (RuntimeException | ServiceConfigurationError | LinkageError e) {
+            log.error("Telemetry not started: {}", e.getMessage());
+        }
+        return Optional.empty();
+    }
+
+    private static NodeMetrics.Registration registerMetrics(LegioNode node, Logger log) {
+        try {
+            return new NodeMetrics(node).register();
+        } catch (JMException | SecurityException e) {
+            log.warn("JMX metrics unavailable", e);
+            return null;
+        }
+    }
+
+    /** The port in {@code LEGIO_HTTP_PORT}, 0 for any free one; anything else is refused with the variable's name. */
+    static int httpPort(String setting) {
+        try {
+            int port = Integer.parseInt(setting.strip());
+            if (port >= 0 && port <= 65_535) return port;
+        } catch (NumberFormatException e) {
+            // reported below
+        }
+        throw new IllegalArgumentException("LEGIO_HTTP_PORT: expected a port from 0 to 65535, not '" + setting + "'");
+    }
+
+    /**
+     * Whether {@code LEGIO_JMX} registers the local MXBean: off by default (unset or blank), otherwise
+     * {@code true} or {@code false} (case ignored), anything else is refused with the variable's name.
+     */
+    static boolean jmx(String setting) {
+        return setting != null && !setting.isBlank() && LegioConfig.Builder.booleanOf("LEGIO_JMX", setting);
+    }
+
+    /** Whether {@code LEGIO_UI} leaves the web console on: unset or {@code true}; see {@link #flag}. */
+    static boolean webUi(String setting) {
+        return flag("LEGIO_UI", setting);
+    }
+
+    /**
+     * A boolean variable that is on by default: unset or blank is {@code true}, otherwise {@code true}
+     * or {@code false} (case ignored), anything else is refused with the variable's name.
+     */
+    static boolean flag(String name, String setting) {
+        return setting == null || setting.isBlank() || LegioConfig.Builder.booleanOf(name, setting);
+    }
+}

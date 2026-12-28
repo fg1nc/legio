@@ -1,0 +1,917 @@
+"""Portable service views. All views share the lifetime and credentials of the client."""
+
+from __future__ import annotations
+
+import base64
+import queue
+import re
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+from urllib.parse import quote_plus
+
+from ._http import _encode, _option, _segment, _text
+
+if TYPE_CHECKING:
+    from .nuntius import Nuntius
+
+
+def _fields(line: str) -> list[str | None]:
+    def decode(part: str) -> str | None:
+        if part == "~":
+            return None
+        if not part.startswith("+"):
+            raise ValueError("Invalid service response")
+        return base64.b64decode(
+            part[1:] + "=" * (-len(part[1:]) % 4), altchars=b"-_", validate=True
+        ).decode()
+
+    return [decode(part) for part in line.split(".")] if line else []
+
+
+def _required(text: str | None) -> str:
+    if text is None:
+        raise ValueError("Missing service field")
+    return text
+
+
+def _strings(line: str) -> list[str]:
+    return [_required(f) for f in _fields(line)]
+
+
+def _boolean(text: str) -> bool:
+    if text not in ("true", "false"):
+        raise ValueError("Invalid boolean")
+    return text == "true"
+
+
+def _name(name: str) -> str:
+    _segment(name)
+    if not name.strip() or name.startswith("__legio"):
+        raise ValueError("Invalid name")
+    return _encode(name)
+
+
+@dataclass(frozen=True)
+class Target:
+    uuid: str
+    generation: int
+
+    def __post_init__(self) -> None:
+        if not self.uuid.strip() or "@" in self.uuid:
+            raise ValueError("Invalid target")
+
+    @staticmethod
+    def _read(line: str) -> Target:
+        f = _fields(line)
+        if len(f) != 2:
+            raise ValueError("Invalid Target")
+        return Target(_required(f[0]), int(_required(f[1])))
+
+
+@dataclass(frozen=True)
+class MemberView:
+    target: Target
+    address: str
+    lite: bool
+    local: bool
+    state: str
+    primaries: int
+    backups: int
+    storage: Storage | None
+
+    @staticmethod
+    def _read(line: str) -> MemberView:
+        f = _fields(line)
+        if len(f) != 8:
+            raise ValueError("Invalid MemberView")
+        return MemberView(
+            Target._read(_required(f[0])),
+            _required(f[1]),
+            _boolean(_required(f[2])),
+            _boolean(_required(f[3])),
+            _required(f[4]),
+            int(_required(f[5])),
+            int(_required(f[6])),
+            Storage._read(_required(f[7])) if f[7] is not None else None,
+        )
+
+
+@dataclass(frozen=True)
+class Storage:
+    entries: int
+    bytes: int
+    backup_entries: int
+    backup_bytes: int
+    blocks: int
+    block_bytes: int
+
+    @staticmethod
+    def _read(line: str) -> Storage:
+        f = _fields(line)
+        if len(f) != 6:
+            raise ValueError("Invalid Storage")
+        return Storage(
+            int(_required(f[0])),
+            int(_required(f[1])),
+            int(_required(f[2])),
+            int(_required(f[3])),
+            int(_required(f[4])),
+            int(_required(f[5])),
+        )
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    cluster_name: str
+    version: str
+    state: str
+    ready: bool
+    in_maintenance: bool
+    complete: bool
+    partition_count: int
+    backup_count: int
+    partitions_at_risk: int
+    blocks_at_risk: int
+    members: list[MemberView]
+
+    def local(self) -> Target:
+        return next(m.target for m in self.members if m.local)
+
+    @staticmethod
+    def _read(line: str) -> Snapshot:
+        f = _fields(line)
+        if len(f) != 11:
+            raise ValueError("Invalid Snapshot")
+        return Snapshot(
+            _required(f[0]),
+            _required(f[1]),
+            _required(f[2]),
+            _boolean(_required(f[3])),
+            _boolean(_required(f[4])),
+            _boolean(_required(f[5])),
+            int(_required(f[6])),
+            int(_required(f[7])),
+            int(_required(f[8])),
+            int(_required(f[9])),
+            [MemberView._read(v) for v in _required(f[10]).splitlines()],
+        )
+
+
+@dataclass(frozen=True)
+class Jvm:
+    uuid: str
+    generation: int
+    sampled_at: int
+    java_version: str
+    uptime_ms: int
+    cpu_percent: int
+    heap_used: int
+    heap_max: int
+    direct_bytes: int
+    threads: int
+    collections: int
+    collection_ms: int
+
+    @staticmethod
+    def _read(line: str) -> Jvm:
+        f = _fields(line)
+        if len(f) != 12:
+            raise ValueError("Invalid Jvm")
+        return Jvm(
+            _required(f[0]),
+            int(_required(f[1])),
+            int(_required(f[2])),
+            _required(f[3]),
+            int(_required(f[4])),
+            int(_required(f[5])),
+            int(_required(f[6])),
+            int(_required(f[7])),
+            int(_required(f[8])),
+            int(_required(f[9])),
+            int(_required(f[10])),
+            int(_required(f[11])),
+        )
+
+
+@dataclass(frozen=True)
+class Persistence:
+    observer: Target
+    phase: str
+    awaited_members: list[str]
+    lost_partitions: list[int]
+    lost_members: list[str]
+    deadline: str | None
+
+    @staticmethod
+    def _read(line: str) -> Persistence:
+        f = _fields(line)
+        if len(f) != 6:
+            raise ValueError("Invalid Persistence")
+        return Persistence(
+            Target._read(_required(f[0])),
+            _required(f[1]),
+            _strings(_required(f[2])),
+            [int(v) for v in _strings(_required(f[3]))],
+            _strings(_required(f[4])),
+            f[5],
+        )
+
+
+@dataclass(frozen=True)
+class Health:
+    observer: Target
+    has_quorum: bool
+    entries: int
+    backup_entries: int
+    memory_bytes: int
+    hits: int
+    misses: int
+    puts: int
+    removals: int
+    expirations: int
+    evictions: int
+    processor_runs: int
+    events: int
+    listeners: int
+    pending_store_writes: int
+
+    @staticmethod
+    def _read(line: str) -> Health:
+        f = _fields(line)
+        if len(f) != 15:
+            raise ValueError("Invalid Health")
+        return Health(
+            Target._read(_required(f[0])),
+            _boolean(_required(f[1])),
+            int(_required(f[2])),
+            int(_required(f[3])),
+            int(_required(f[4])),
+            int(_required(f[5])),
+            int(_required(f[6])),
+            int(_required(f[7])),
+            int(_required(f[8])),
+            int(_required(f[9])),
+            int(_required(f[10])),
+            int(_required(f[11])),
+            int(_required(f[12])),
+            int(_required(f[13])),
+            int(_required(f[14])),
+        )
+
+
+@dataclass(frozen=True)
+class Route:
+    observer: Target
+    partition: int
+    owner_uuid: str | None
+
+    @staticmethod
+    def _read(line: str) -> Route:
+        f = _fields(line)
+        if len(f) != 3:
+            raise ValueError("Invalid Route")
+        return Route(Target._read(_required(f[0])), int(_required(f[1])), f[2])
+
+
+@dataclass(frozen=True)
+class Index:
+    path: str
+    type: str
+
+    @staticmethod
+    def _read(line: str) -> Index:
+        f = _fields(line)
+        if len(f) != 2:
+            raise ValueError("Invalid Index")
+        return Index(_required(f[0]), _required(f[1]))
+
+
+@dataclass(frozen=True)
+class Maintenance:
+    observer: Target
+    phase: str
+    partitions: int
+    blocks: int
+    block_bytes: int
+    checked_at: int
+    reason: str
+
+    @staticmethod
+    def _read(line: str) -> Maintenance:
+        f = _fields(line)
+        if len(f) != 7:
+            raise ValueError("Invalid Maintenance")
+        return Maintenance(
+            Target._read(_required(f[0])),
+            _required(f[1]),
+            int(_required(f[2])),
+            int(_required(f[3])),
+            int(_required(f[4])),
+            int(_required(f[5])),
+            _required(f[6]),
+        )
+
+
+@dataclass(frozen=True)
+class Destination:
+    uuid: str
+    address: str
+    copies: int
+    primaries: int
+    live_bytes: int
+    block_bytes: int
+    native_bytes: int
+
+    @staticmethod
+    def _read(line: str) -> Destination:
+        f = _fields(line)
+        if len(f) != 7:
+            raise ValueError("Invalid Destination")
+        return Destination(
+            _required(f[0]),
+            _required(f[1]),
+            int(_required(f[2])),
+            int(_required(f[3])),
+            int(_required(f[4])),
+            int(_required(f[5])),
+            int(_required(f[6])),
+        )
+
+
+@dataclass(frozen=True)
+class Plan:
+    target: Target
+    checked_at: int
+    destinations: list[Destination]
+    reason: str
+
+    @staticmethod
+    def _read(line: str) -> Plan:
+        f = _fields(line)
+        if len(f) != 4:
+            raise ValueError("Invalid Plan")
+        return Plan(
+            Target._read(_required(f[0])),
+            int(_required(f[1])),
+            [Destination._read(v) for v in _required(f[2]).splitlines()],
+            _required(f[3]),
+        )
+
+
+@dataclass(frozen=True)
+class Backup:
+    name: str
+    created_at: str
+    partitions: int
+    maps: list[str]
+    entries: int
+    bytes: int
+    took: str
+    directory: str
+
+    @staticmethod
+    def _read(line: str) -> Backup:
+        f = _fields(line)
+        if len(f) != 8:
+            raise ValueError("Invalid Backup")
+        return Backup(
+            _required(f[0]),
+            _required(f[1]),
+            int(_required(f[2])),
+            _strings(_required(f[3])),
+            int(_required(f[4])),
+            int(_required(f[5])),
+            _required(f[6]),
+            _required(f[7]),
+        )
+
+
+@dataclass(frozen=True)
+class Event:
+    cursor: int
+    kind: str
+    key: str | None
+    old_value: str | None
+    value: str | None
+    partition: int
+    count: int
+
+    @staticmethod
+    def _read(line: str) -> Event:
+        f = _fields(line)
+        if len(f) != 7:
+            raise ValueError("Invalid Event")
+        return Event(
+            int(_required(f[0])),
+            _required(f[1]),
+            f[2],
+            f[3],
+            f[4],
+            int(_required(f[5])),
+            int(_required(f[6])),
+        )
+
+
+@dataclass(frozen=True)
+class FileInfo:
+    directory: bool
+    size: int
+    modified: str
+
+    @staticmethod
+    def _read(line: str) -> FileInfo:
+        f = _fields(line)
+        if len(f) != 3:
+            raise ValueError("Invalid FileInfo")
+        return FileInfo(_boolean(_required(f[0])), int(_required(f[1])), _required(f[2]))
+
+
+@dataclass(frozen=True)
+class Preview:
+    text: str
+    truncated: bool
+
+    @staticmethod
+    def _read(line: str) -> Preview:
+        f = _fields(line)
+        if len(f) != 2:
+            raise ValueError("Invalid Preview")
+        return Preview(_required(f[0]), _boolean(_required(f[1])))
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    info: FileInfo
+
+
+class Feed:
+    """One bounded reader per subscription. Always close the feed or use a with block."""
+
+    def __init__(self, client: Nuntius, path: str, cursor: int = -1):
+        if cursor < -1:
+            raise ValueError("Invalid cursor")
+        self.cursor = cursor
+        self.stopped = threading.Event()
+        self.ready = threading.Event()
+        self._events: queue.Queue[Event] = queue.Queue(64)
+        self._failure: Exception | None = None
+        self._client = client
+        if client._closed:
+            raise RuntimeError("Client is closed")
+        client._feeds.add(self)
+
+        def read() -> None:
+            try:
+                client._follow(path, self._receive, self)
+            except Exception as exc:  # noqa: BLE001 - forward reader failures to poll
+                self._failure = exc
+            finally:
+                self.ready.set()
+                client._feeds.discard(self)
+
+        threading.Thread(target=read, daemon=True).start()
+        try:
+            self.ready.wait()
+            self._check()
+        except BaseException:
+            self.close()
+            raise
+
+    def _receive(self, line: str) -> None:
+        event = Event._read(line)
+        while not self.stopped.is_set():
+            try:
+                self._events.put(event, timeout=0.25)
+                return
+            except queue.Full:
+                continue
+
+    def _check(self) -> None:
+        if self._client._closed or self.stopped.is_set():
+            raise RuntimeError("Feed closed")
+        if self._failure and self._events.empty():
+            raise self._failure
+
+    def poll(self) -> Event | None:
+        self._check()
+        try:
+            return self._events.get(timeout=0.25)
+        except queue.Empty:
+            self._check()
+            return None
+
+    def close(self) -> None:
+        self.stopped.set()
+        self.ready.set()
+        self._client._feeds.discard(self)
+
+    def __enter__(self) -> Feed:  # noqa: PYI034 - Python 3.10
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+@dataclass(frozen=True)
+class _View:
+    _client: Nuntius
+
+
+class _Structure(_View):
+    _kind: str
+
+    def __init__(self, client: Nuntius, name: str):
+        super().__init__(client)
+        self._path = f"/structures/{self._kind}/{_name(name)}/"
+
+    def _run(self, action: str, value: str | None = None) -> str:
+        return self._client._request("GET" if value is None else "POST", self._path + action, value)
+
+
+class Counter(_Structure):
+    _kind = "counter"
+
+    def get(self) -> int:
+        return int(self._run("get"))
+
+    def add_and_get(self, delta: int) -> int:
+        return int(self._run("add", str(delta)))
+
+    def increment_and_get(self) -> int:
+        return self.add_and_get(1)
+
+    def decrement_and_get(self) -> int:
+        return self.add_and_get(-1)
+
+
+class StringSet(_Structure):
+    _kind = "set"
+
+    def add(self, value: str) -> bool:
+        return _boolean(self._run("add", value))
+
+    def remove(self, value: str) -> bool:
+        return _boolean(self._run("remove", value))
+
+    def values(self) -> list[str]:
+        return _strings(self._run("list?format=fields"))
+
+
+class _Bounded(_Structure):
+    def __init__(self, client: Nuntius, name: str, capacity: int):
+        super().__init__(client, name)
+        if not 1 <= capacity <= 2147483647:
+            raise ValueError("Invalid capacity")
+        self._capacity = capacity
+        self._name = name
+        self._options = f"?capacity={capacity}"
+
+
+class Queue(_Bounded):
+    _kind = "queue"
+
+    def offer(self, value: str) -> bool:
+        return _boolean(self._run("offer" + self._options, value))
+
+    def size(self) -> int:
+        return int(self._run("size" + self._options))
+
+    def peek(self) -> str | None:
+        with self._client._open("GET", self._path + "peek" + self._options) as response:
+            return None if response.status == 204 else _text(response)
+
+    def poll(self, wait_millis: int = 0) -> str | None:
+        if not 0 <= wait_millis <= 300000:
+            raise ValueError("Invalid wait")
+        path = self._path + "poll" + self._options + f"&waitMillis={wait_millis}"
+        with self._client._open(
+            "POST", path, b"", timeout=self._client._timeout + wait_millis / 1000
+        ) as response:
+            return None if response.status == 204 else _text(response)
+
+
+class Topic(_Bounded):
+    _kind = "topic"
+
+    def publish(self, message: str) -> int:
+        return int(self._run("publish" + self._options, message))
+
+    def subscribe(self, cursor: int = -1) -> Feed:
+        return Feed(
+            self._client,
+            f"/events/topics/{_encode(self._name)}?format=fields&capacity={self._capacity}",
+            cursor,
+        )
+
+
+class Files(_View):
+    def __init__(self, client: Nuntius, tree: str):
+        super().__init__(client)
+        self._tree = tree
+        self._base = f"?tree={_name(tree)}&format=fields"
+
+    def _run(self, method: str, action: str, path: str, target: str | None = None) -> str:
+        return self._client._request(
+            method,
+            "/file-ops/"
+            + action
+            + self._base
+            + _option("path", path or None)
+            + _option("target", target),
+        )
+
+    def directory(self, path: str) -> list[Item]:
+        items = []
+        for line in self._run("GET", "directory", path).splitlines():
+            name, info = line.split(".", 1)
+            items.append(Item(_strings(name)[0], FileInfo._read(info)))
+        return items
+
+    def list(self, path: str) -> list[str]:
+        return _strings(self._run("GET", "ls", path))
+
+    def stat(self, path: str) -> FileInfo:
+        return FileInfo._read(self._run("GET", "stat", path))
+
+    def preview(self, path: str) -> Preview:
+        return Preview._read(self._run("GET", "cat", path))
+
+    def create_directories(self, path: str) -> None:
+        self._run("POST", "mkdir", path)
+
+    def move(self, path: str, target: str) -> None:
+        self._run("POST", "mv", path, target)
+
+    def delete(self, path: str) -> None:
+        self._run("DELETE", "rm", path)
+
+    def upload(self, path: str, local: str | Path) -> int:
+        return self._client._upload(self._tree, path, local)
+
+    def download(self, path: str, local: str | Path) -> int:
+        return self._client._download(self._tree, path, local)
+
+
+def _map_path(name: str, op: str) -> str:
+    return f"/map-ops/{_name(name)}/{op}?format=fields"
+
+
+@dataclass(frozen=True)
+class MapHealth:
+    name: str
+    health: Health
+
+
+@dataclass(frozen=True)
+class Catalog:
+    complete: bool
+    maps: list[MapHealth]
+
+    @staticmethod
+    def _read(line: str) -> Catalog:
+        complete, rows = _strings(line)
+        items = []
+        for row in rows.splitlines():
+            name, health = _strings(row)
+            items.append(MapHealth(name, Health._read(health)))
+        return Catalog(_boolean(complete), items)
+
+
+@dataclass(frozen=True)
+class MapRow:
+    key: str
+    value: str | None
+
+
+@dataclass(frozen=True)
+class Listing:
+    matched: int | None
+    offset: int
+    limit: int
+    more: bool
+    columns: str
+    rows: list[MapRow]
+
+    @staticmethod
+    def _read(line: str) -> Listing:
+        matched, offset, limit, more, columns, rows = _fields(line)
+        start, size = int(_required(offset)), int(_required(limit))
+        if start < 0 or not 1 <= size <= 500 or columns not in ("KEYS", "ENTRIES"):
+            raise ValueError("Invalid page")
+        items: list[MapRow] = []
+        for row in _required(rows).splitlines():
+            key, value = _fields(row)
+            if (value is None) != (columns == "KEYS") or len(items) >= size:
+                raise ValueError("Invalid page row")
+            items.append(MapRow(_required(key), value))
+        return Listing(
+            None if matched is None else int(matched),
+            start,
+            size,
+            _boolean(_required(more)),
+            columns,
+            items,
+        )
+
+
+class Observation(_View):
+    def _get(self, op: str) -> str:
+        return self._client._request("GET", "/cluster/observe/" + op)
+
+    def info(self) -> Snapshot:
+        return Snapshot._read(self._get("info"))
+
+    def cluster_info(self) -> Snapshot:
+        return Snapshot._read(self._get("cluster"))
+
+    def persistence(self) -> Persistence:
+        return Persistence._read(self._get("persistence"))
+
+    def maintenance_status(self) -> Maintenance:
+        return Maintenance._read(self._get("maintenance"))
+
+    def jvm_info(self, target: Target) -> Jvm:
+        return Jvm._read(
+            self._get(f"jvm?uuid={_encode(target.uuid)}&generation={target.generation}")
+        )
+
+    def map_names(self) -> list[str]:
+        return self._client._map_names()
+
+    def maps(self) -> Catalog:
+        return Catalog._read(self._client._request("GET", "/api/maps?details=stats&format=fields"))
+
+    def page(
+        self,
+        name: str,
+        kind: Literal["PARTITIONED", "REPLICATED"] = "PARTITIONED",
+        columns: Literal["KEYS", "ENTRIES"] = "ENTRIES",
+        filter: str = "",
+        offset: int = 0,
+        limit: int = 50,
+    ) -> Listing:
+        if kind not in ("PARTITIONED", "REPLICATED") or columns not in ("KEYS", "ENTRIES"):
+            raise ValueError("Invalid page options")
+        base = "/replicated/" if kind == "REPLICATED" else "/map-ops/"
+        op = "/keys" if columns == "KEYS" else "/list"
+        query = quote_plus(filter, safe="*").replace("~", "%7E")
+        return Listing._read(
+            self._client._request(
+                "GET",
+                base + _name(name) + op + f"?format=fields&offset={offset}&limit={limit}&q={query}",
+            )
+        )
+
+    def stats(self, name: str) -> Health:
+        return Health._read(self._client._request("GET", _map_path(name, "stats")))
+
+    def indexes(self, name: str) -> list[Index]:
+        return [
+            Index._read(line)
+            for line in self._client._request("GET", _map_path(name, "indexes")).splitlines()
+        ]
+
+    def route(self, name: str, key: str) -> Route:
+        return Route._read(
+            self._client._request("GET", _map_path(name, "route") + _option("key", key))
+        )
+
+
+class Administration(_View):
+    def set_cluster_state(self, state: Literal["ACTIVE", "FROZEN", "PASSIVE"]) -> None:
+        self._client._request("PUT", "/cluster/state?format=text&value=" + _encode(state))
+
+    def set_attribute(self, key: str, value: str) -> None:
+        self._client._request(
+            "PUT", "/cluster/attribute?format=text&key=" + _encode(key) + "&value=" + _encode(value)
+        )
+
+    def accept_data_loss(self) -> None:
+        self._client._request("POST", "/cluster/persistence/accept-loss")
+
+    def load_all(self, name: str) -> int:
+        return int(self._client._request("POST", _map_path(name, "load"), timeout=3600))
+
+    def change_index(
+        self, name: str, path: str, index_type: Literal["HASH", "SORTED"] | None
+    ) -> None:
+        self._client._request(
+            "DELETE" if index_type is None else "PUT",
+            _map_path(name, "indexes") + _option("path", path) + _option("type", index_type),
+        )
+
+    def deploy(self, id: str, jar: str | Path) -> bool:
+        return _boolean(
+            self._client._send_file("POST", f"/compute/deploy?id={_encode(id)}&format=fields", jar)
+        )
+
+    def backup_maps(self, name: str | None = None) -> Backup:
+        return Backup._read(
+            self._client._request(
+                "POST",
+                "/cluster/persistence/backup?format=fields" + _option("name", name),
+                timeout=3600,
+            )
+        )
+
+    def restore_maps(
+        self,
+        name: str,
+        mode: Literal["REQUIRE_PERSISTENCE", "ALLOW_VOLATILE_MAPS"] = "REQUIRE_PERSISTENCE",
+    ) -> Backup:
+        return Backup._read(
+            self._client._request(
+                "POST",
+                "/cluster/persistence/restore?format=fields&name="
+                + _encode(name)
+                + _option("mode", mode),
+                timeout=3600,
+            )
+        )
+
+    def _maintenance(self, target: Target, action: str) -> str:
+        return self._client._request(
+            "GET" if action == "preview" else "PUT",
+            "/cluster/maintenance?format=fields"
+            + _option("key", f"{target.uuid}@{target.generation}")
+            + _option("value", action),
+        )
+
+    def preview_maintenance(self, target: Target) -> Plan:
+        return Plan._read(self._maintenance(target, "preview"))
+
+    def start_maintenance(self, target: Target) -> Maintenance:
+        return Maintenance._read(self._maintenance(target, "start"))
+
+    def resume_member(self, target: Target) -> None:
+        self._maintenance(target, "resume")
+
+    def shutdown_after_maintenance(self, target: Target) -> None:
+        self._maintenance(target, "stop")
+
+
+Format = Literal["TEXT", "JSON"]
+View = Literal["MEMBERS", "PARTITIONS", "MIGRATIONS", "QUORUM", "METRICS", "STATE"]
+MaintenanceAction = Literal["STATUS", "PREVIEW", "START", "RESUME", "STOP", "RESTART"]
+
+
+def _format(value: Format) -> str:
+    if value not in ("TEXT", "JSON"):
+        raise ValueError("Invalid document format")
+    return value.lower()
+
+
+@dataclass(frozen=True)
+class Progress:
+    body: str
+    running: bool
+
+
+class OperatorReports(_View):
+    """Detailed operator documents as rendered by the contacted server."""
+
+    def info(self, format: Format = "JSON") -> str:
+        return self._client._request(
+            "GET", "/info" if _format(format) == "json" else "/info?format=text"
+        )
+
+    def cluster(self, view: View, format: Format = "JSON") -> str:
+        if view not in ("MEMBERS", "PARTITIONS", "MIGRATIONS", "QUORUM", "METRICS", "STATE"):
+            raise ValueError("Invalid cluster view")
+        return self._client._request("GET", f"/cluster/{view.lower()}?format={_format(format)}")
+
+    def attribute(self, key: str, format: Format = "JSON") -> str:
+        return self._client._request(
+            "GET", f"/cluster/attribute?format={_format(format)}&key={_encode(key)}"
+        )
+
+    def persistence(self, format: Format = "JSON") -> str:
+        return self._client._request("GET", f"/cluster/persistence?format={_format(format)}")
+
+    def maintenance(
+        self, target: str | None, action: MaintenanceAction, format: Format = "JSON"
+    ) -> str:
+        if action not in ("STATUS", "PREVIEW", "START", "RESUME", "STOP", "RESTART"):
+            raise ValueError("Invalid maintenance action")
+        if action != "STATUS" and not re.fullmatch(r"[^@]+@[0-9]{1,19}", target or ""):
+            raise ValueError("Expected uuid@generation")
+        value = None if action == "STATUS" else action.lower()
+        path = (
+            f"/cluster/maintenance?format={_format(format)}"
+            + _option("key", target)
+            + _option("value", value)
+        )
+        return self._client._request("GET" if action in ("STATUS", "PREVIEW") else "PUT", path)
+
+    def datasets(self, id: str | None = None, format: Format = "JSON") -> Progress:
+        path = f"/api/datasets/jobs?format={_format(format)}" + _option("id", id)
+        with self._client._open("GET", path) as response:
+            return Progress(_text(response), response.getheader("X-Legio-Job-State") == "RUNNING")
+
+    def outcome(self, id: str, format: Format = "JSON") -> str:
+        return self._client._request(
+            "GET", f"/api/datasets/outcome?format={_format(format)}&id={_encode(id)}"
+        )

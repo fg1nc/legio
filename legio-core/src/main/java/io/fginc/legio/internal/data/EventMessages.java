@@ -1,0 +1,163 @@
+package io.fginc.legio.internal.data;
+
+import io.fginc.legio.Member;
+import io.fginc.legio.internal.net.Wire;
+import io.fginc.legio.internal.partition.EventMark;
+import io.fginc.legio.spi.BoundedInput;
+import io.fginc.legio.spi.Message;
+import io.fginc.legio.spi.MessageType;
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Messages of map events (ids 90–99): subscriptions, and the events primaries send to subscribers. */
+public final class EventMessages {
+
+    private EventMessages() {}
+
+    /**
+     * Asks a data member to send the events of {@code map} to {@code subscriber}; answered by an
+     * {@link io.fginc.legio.internal.net.Ack}. Sent again periodically: a member that already has the
+     * subscription changes nothing.
+     *
+     * @param resets the subscriber reads {@link Item#CLEARED} and {@link Item#RESET} items; a
+     *               subscriber of the previous generation (field absent, false) gets a
+     *               {@link Item#MARK} instead of the first, which it reports as a lost event, and
+     *               nothing for the second
+     */
+    public record Subscribe(String id, String map, boolean includeValues, Member subscriber, boolean resets)
+            implements Message {
+        public static final MessageType<Subscribe> TYPE = new MessageType<>(
+                90,
+                Subscribe.class,
+                in -> new Subscribe(
+                        in.readUTF(),
+                        in.readUTF(),
+                        in.readBoolean(),
+                        Wire.readMember(in),
+                        Wire.appended(in, DataInput::readBoolean, false)));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(id);
+            out.writeUTF(map);
+            out.writeBoolean(includeValues);
+            Wire.writeMember(out, subscriber);
+            out.writeBoolean(resets);
+        }
+    }
+
+    /** Ends a subscription on a data member; answered by an {@link io.fginc.legio.internal.net.Ack}. */
+    public record Unsubscribe(String id) implements Message {
+        public static final MessageType<Unsubscribe> TYPE =
+                new MessageType<>(91, Unsubscribe.class, in -> new Unsubscribe(in.readUTF()));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(id);
+        }
+    }
+
+    /** Events of one subscription, in the order the primary gave them out; answered by an {@link EventsAck}. */
+    public record Events(String id, List<Item> items) implements Message {
+        public static final MessageType<Events> TYPE = new MessageType<>(92, Events.class, in -> {
+            String id = in.readUTF();
+            int n = BoundedInput.count(in, 1);
+            List<Item> items = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                items.add(new Item(
+                        in.readInt(),
+                        new EventMark(in.readLong(), in.readLong()),
+                        new EventMark(in.readLong(), in.readLong()),
+                        in.readByte(),
+                        Wire.readBytes(in),
+                        Wire.readBytes(in),
+                        Wire.readBytes(in)));
+            }
+            return new Events(id, items);
+        });
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(id);
+            out.writeInt(items.size());
+            for (Item item : items) {
+                out.writeInt(item.partition());
+                out.writeLong(item.mark().epoch());
+                out.writeLong(item.mark().seq());
+                out.writeLong(item.prior().epoch());
+                out.writeLong(item.prior().seq());
+                out.writeByte(item.kind());
+                Wire.writeBytes(out, item.key());
+                Wire.writeBytes(out, item.oldValue());
+                Wire.writeBytes(out, item.newValue());
+            }
+        }
+    }
+
+    /** {@code known} false: the subscription is gone on the subscriber, stop sending. */
+    public record EventsAck(boolean known) implements Message {
+        public static final MessageType<EventsAck> TYPE =
+                new MessageType<>(93, EventsAck.class, in -> new EventsAck(in.readBoolean()));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeBoolean(known);
+        }
+    }
+
+    /**
+     * One event, or a {@link #MARK}: where the stream of a partition stood when the subscription
+     * reached its primary.
+     *
+     * @param mark  the event's place in its partition's stream for the map
+     * @param prior the latest event of earlier epochs its primary knew when it took the partition
+     * @param kind  {@link Maps.EventType} ordinal, {@link #MARK}, {@link #CLEARED} or {@link #RESET}
+     */
+    public record Item(
+            int partition, EventMark mark, EventMark prior, byte kind, byte[] key, byte[] oldValue, byte[] newValue) {
+
+        /** Kind of an item that carries no event, only a place in the stream. */
+        public static final byte MARK = -1;
+
+        /**
+         * Kind of a numbered item that says the map was cleared in the partition: no key, a place in
+         * the stream like an event. Sent only to subscriptions that announced {@link Subscribe#resets}.
+         */
+        public static final byte CLEARED = -2;
+
+        boolean isMark() {
+            return kind == MARK;
+        }
+
+        /**
+         * Kind of an unnumbered item that says the partition changed on its primary outside the
+         * numbered changes: a member took it under the epoch of {@link #mark}, or merged entries
+         * from another copy. Read outside the stream's order. Sent only to subscriptions that
+         * announced {@link Subscribe#resets}.
+         */
+        public static final byte RESET = -3;
+
+        boolean isCleared() {
+            return kind == CLEARED;
+        }
+
+        boolean isReset() {
+            return kind == RESET;
+        }
+
+        /** The same place as a {@link #MARK}, for a subscriber that does not read {@link #CLEARED}. */
+        Item asMark() {
+            return new Item(partition, mark, prior, MARK, null, null, null);
+        }
+
+        /** The same item without values, for a subscription that does not want them. */
+        Item withoutValues() {
+            return oldValue == null && newValue == null
+                    ? this
+                    : new Item(partition, mark, prior, kind, key, null, null);
+        }
+    }
+}

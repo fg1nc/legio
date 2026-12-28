@@ -1,0 +1,32 @@
+#!/bin/bash
+# Runs server N of this machine in the foreground (legio@N.service).
+set -euo pipefail
+n=$1
+[[ $n =~ ^[1-8]$ ]] || { echo "Server number 1 to 8" >&2; exit 64; }
+. /etc/legio-stress/cluster.env
+address=$(/usr/local/sbin/legio-stress-ctl address)
+data=/srv/legio/node-$n
+install -d -o 1000 -g 1000 -m 700 "$data"
+# What the machine has, less 1 GiB for the system, shared by its servers.
+total=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
+memory=$(((total - 1024) / LEGIO_STRESS_SERVERS))
+
+exec docker run --rm --name "legio-$n" --network host \
+  --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges \
+  --memory "${memory}m" --log-driver none \
+  --volume "$data:/data" --volume /etc/legio-stress/secrets:/run/legio:ro \
+  --env LEGIO_CLUSTER_NAME=stress \
+  --env LEGIO_CLUSTER_SECRET_FILE=/run/legio/cluster \
+  --env LEGIO_HTTP_TOKEN_FILE=/run/legio/token \
+  --env LEGIO_SEEDS="$LEGIO_STRESS_SEEDS" \
+  --env LEGIO_MULTICAST=false \
+  --env LEGIO_PUBLIC_ADDRESS="$address" \
+  --env LEGIO_PORT=$((5700 + n)) \
+  --env LEGIO_HTTP_PORT=$((8080 + n)) \
+  --env LEGIO_HOST="$(hostname)" \
+  --env LEGIO_BACKUP_COUNT="$LEGIO_STRESS_BACKUPS" \
+  --env LEGIO_DATA_DIR=/data \
+  --env 'LEGIO_PERSISTENT_MAPS=stress-*' \
+  --env LEGIO_FILES_STORE=disk \
+  --env LEGIO_BANNER=false \
+  legio-server:latest

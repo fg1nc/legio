@@ -1,0 +1,40 @@
+package io.fginc.legio.api;
+
+/** The same application contract for an embedded member and an HTTP client. */
+public interface Legio extends AutoCloseable, Services {
+    /// Looks up a local view implemented by this member or client. A missing service
+    /// does not affect the availability of the other views.
+    default <T> java.util.Optional<T> service(Class<T> contract) {
+        return java.util.Optional.empty();
+    }
+
+    Compute compute();
+
+    Coordination openSession(java.time.Duration lease) throws java.io.IOException, InterruptedException;
+
+    /** Open a partitioned text map. A view lives only as long as its owner. */
+    LegioMap<String, String> map(String name);
+
+    /** Select a threshold for single-key and batch operations. Null selects the cluster default.
+     * Size, clear and page are cluster-wide operations independent of this threshold. */
+    LegioMap<String, String> map(String name, Consistency level);
+
+    default <K, V> LegioMap<K, V> map(String name, Codec<K> keys, Codec<V> values) {
+        return map(name, keys, values, null);
+    }
+
+    default <K, V> LegioMap<K, V> map(String name, Codec<K> keys, Codec<V> values, Consistency level) {
+        return new EncodedMap<>(map(name, level), keys, values);
+    }
+
+    /** Local copy on the contacted member. Updates propagate asynchronously. */
+    LegioEntries<String, String> replicatedMap(String name);
+
+    default <K, V> LegioEntries<K, V> replicatedMap(String name, Codec<K> keys, Codec<V> values) {
+        return new EncodedEntries<>(replicatedMap(name), keys, values);
+    }
+
+    /** Release the resource opened by the caller. Closing a client never stops a server. */
+    @Override
+    void close();
+}

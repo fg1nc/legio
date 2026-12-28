@@ -1,0 +1,429 @@
+package io.fginc.legio.batch;
+
+import io.fginc.legio.LegioMap;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.batch.internal.BatchProvider;
+import io.fginc.legio.engine.Codec;
+import io.fginc.legio.engine.Compute;
+import io.fginc.legio.engine.EngineHost;
+import io.fginc.legio.engine.EngineHost.KeyValue;
+import io.fginc.legio.engine.Fields;
+import io.fginc.legio.spi.BoundedInput;
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+
+/// The objects a durable batch freezes, in the application's persistent map. A copied map has its own map
+/// under the same prefix, readable by key.
+final class ObjectStore {
+    private static final int PAGE = 1024 * 1024;
+    private static final int TRIES = 20;
+    private static final String SNAPSHOT = "snapshot/";
+    /// Dates each copy of a map until a snapshot names it.
+    private static final String COPY = "copy/";
+    private static final String ROWS = "/rows/";
+
+    private final LegioNode node;
+    private final MemberContext local;
+    private final EngineHost host;
+    private final String name;
+    private final LegioMap<String, byte[]> objects;
+    private final Blobs blobs;
+
+    ObjectStore(LegioNode node, String name) {
+        this.node = node;
+        this.name = name;
+        local = MemberContext.of(node);
+        var engine = local.engine(BatchProvider.class);
+        if (engine == null) throw new IllegalStateException("Enable Batch.COORDINATION on this member");
+        host = engine.host();
+        objects = node.<String, byte[]>memberMap(name).withConsistency(Consistency.QUORUM);
+        blobs = new Blobs(local, objects);
+    }
+
+    /// One name per family of maps this store writes to, to check their settings.
+    static List<String> maps(String name) {
+        return List.of(name, name + "/rows/check", name + "/pages/check");
+    }
+
+    static String pages(String name, String job) {
+        return name + "/pages/" + job;
+    }
+
+    /// Returns once two copies hold every byte.
+    String put(String kind, byte[] bytes) {
+        return blobs.put(kind, bytes);
+    }
+
+    /// Reads and checks an object.
+    /// @throws MissingArtifactException if it is absent, incomplete or altered
+    byte[] get(String kind, String digest) {
+        return blobs.get(kind, digest);
+    }
+
+    /// Protects an object from the next cleaning.
+    /// @throws MissingArtifactException if it is absent
+    void touch(String kind, String digest) {
+        blobs.touch(kind, digest);
+    }
+
+    // --- snapshots
+
+    static String key(String snapshot) {
+        return SNAPSHOT + snapshot;
+    }
+
+    Snapshot.Header header(String snapshot) {
+        byte[] bytes = objects.get(key(snapshot));
+        return bytes == null ? null : Snapshot.Header.decode(bytes);
+    }
+
+    private LegioMap<byte[], byte[]> rows(String map) {
+        return node.<byte[], byte[]>memberMap(map).withConsistency(Consistency.QUORUM);
+    }
+
+    Snapshot freeze(String snapshot, String source) throws InterruptedException {
+        if (host.config().encrypted().test(source)) {
+            throw new IllegalArgumentException("Map '" + source + "' is encrypted: members cannot compute on it");
+        }
+        String run = local.newId();
+        String map = name + ROWS + run;
+        var rows = rows(map);
+        byte[] started = stamp(local.clock().millis());
+        objects.set(COPY + run, started);
+        Snapshot.Header header;
+        try {
+            var before = versions(source);
+            var page = new HashMap<byte[], byte[]>();
+            long[] size = {0};
+            var copied = scan(source, (key, value) -> {
+                page.put(key, value);
+                size[0] += key.length + value.length;
+                if (size[0] >= PAGE) {
+                    rows.putAll(page);
+                    page.clear();
+                    size[0] = 0;
+                }
+            });
+            if (!page.isEmpty()) rows.putAll(page);
+            if (copied.count() == 0) throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
+            // Every version still there after the copy, and nothing else: the copy is what the map held.
+            var after = versions(source);
+            var stored = scanCopy(map, (key, value) -> {});
+            if (!before.value().equals(after.value())
+                    || copied.count() != after.count()
+                    || !copied.value().equals(stored.value())) {
+                throw new IllegalStateException(
+                        "Map '" + source + "' changed while being frozen: stop its writers and try again");
+            }
+            header = new Snapshot.Header(
+                    new Snapshot(snapshot, source, copied.count(), copied.value()),
+                    map,
+                    local.clock().millis());
+            if (!objects.replace(COPY + run, started, stamp(header.used()))) {
+                throw new IllegalStateException("The copy of '" + source + "' took so long that it was cleaned");
+            }
+        } catch (RuntimeException | InterruptedException failure) {
+            try {
+                discard(run);
+            } catch (RuntimeException unavailable) {
+                failure.addSuppressed(unavailable);
+            }
+            throw failure;
+        }
+        byte[] known = objects.putIfAbsent(key(snapshot), header.encode());
+        if (known == null) {
+            objects.delete(COPY + run);
+            return header.snapshot();
+        }
+        discard(run);
+        var previous = Snapshot.Header.decode(known).snapshot();
+        if (!previous.equals(header.snapshot())) {
+            throw new IllegalStateException("Snapshot '" + snapshot + "' already names other data");
+        }
+        // Written again: reading it does not prove that two copies hold it.
+        touch(previous);
+        return previous;
+    }
+
+    /// Protects a snapshot from the next cleaning.
+    /// @throws MissingArtifactException if it is absent or altered
+    void touch(Snapshot snapshot) {
+        while (true) {
+            byte[] known = objects.get(key(snapshot.name()));
+            var header = known == null ? null : Snapshot.Header.decode(known);
+            if (header == null || !header.snapshot().equals(snapshot)) throw missing(snapshot);
+            var next =
+                    new Snapshot.Header(snapshot, header.rows(), local.clock().millis());
+            if (objects.replace(key(snapshot.name()), known, next.encode())) return;
+        }
+    }
+
+    private MissingArtifactException missing(Snapshot snapshot) {
+        return new MissingArtifactException("snapshot " + snapshot.name(), "is missing from map '" + name + "'");
+    }
+
+    private static byte[] stamp(long millis) {
+        return ByteBuffer.allocate(8).putLong(millis).array();
+    }
+
+    /// Deletes a copy that no header names.
+    private void discard(String run) {
+        rows(name + ROWS + run).clear();
+        objects.delete(COPY + run);
+    }
+
+    // --- cleaning
+
+    /// Deletes what nobody asked to keep since `limit` and no batch uses. An object takes its place among
+    /// those used before a batch names it. Reading the dates first, the batches second, then deleting only
+    /// what did not change is therefore enough, without stopping anyone.
+    ///
+    /// @param used keys the batches need, asked for once the dates are read
+    /// @return objects deleted
+    List<String> clean(long limit, Supplier<Set<String>> used) {
+        var frozen = blobs.unused(limit);
+        var snapshots = new TreeMap<String, byte[]>();
+        var copies = new TreeMap<String, byte[]>();
+        for (String key : List.copyOf(objects.keySet())) {
+            byte[] value = key.startsWith(SNAPSHOT) || key.startsWith(COPY) ? objects.get(key) : null;
+            if (value == null) continue;
+            if (key.startsWith(COPY)) {
+                if (ByteBuffer.wrap(value).getLong() < limit) copies.put(key, value);
+            } else if (Snapshot.Header.decode(value).used() < limit) snapshots.put(key, value);
+        }
+        var kept = used.get();
+        var deleted = new ArrayList<String>();
+        frozen.forEach((key, header) -> {
+            if (!kept.contains(key) && blobs.delete(key, header)) deleted.add(key.replace('/', ' '));
+        });
+        snapshots.forEach((key, header) -> {
+            if (kept.contains(key)) return;
+            String run = Snapshot.Header.decode(header).rows().substring((name + ROWS).length());
+            // An interruption between these steps leaves the copy to the next cleaning.
+            objects.set(COPY + run, stamp(0));
+            if (objects.remove(key, header)) {
+                discard(run);
+                deleted.add("snapshot " + key.substring(SNAPSHOT.length()));
+            } else objects.delete(COPY + run);
+        });
+        if (!copies.isEmpty()) abandoned(copies);
+        blobs.sweep(limit);
+        return List.copyOf(deleted);
+    }
+
+    /// Copies whose author stopped before naming them, or after.
+    private void abandoned(Map<String, byte[]> copies) {
+        var named = new HashSet<String>();
+        for (String key : List.copyOf(objects.keySet())) {
+            byte[] header = key.startsWith(SNAPSHOT) ? objects.get(key) : null;
+            if (header != null) named.add(Snapshot.Header.decode(header).rows());
+        }
+        copies.forEach((key, stamp) -> {
+            String run = key.substring(COPY.length());
+            if (named.contains(name + ROWS + run)) objects.remove(key, stamp);
+            else if (objects.replace(key, stamp, stamp(0))) discard(run);
+        });
+    }
+
+    /// Reads a whole copy again and gives each entry to `visitor`, possibly twice.
+    /// @throws MissingArtifactException if the copy is absent, incomplete or altered
+    void check(Snapshot expected, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
+        String artifact = "snapshot " + expected.name();
+        var header = header(expected.name());
+        if (header == null) throw new MissingArtifactException(artifact, "is missing from map '" + name + "'");
+        if (!header.snapshot().equals(expected)) throw new MissingArtifactException(artifact, "was altered");
+        for (int attempt = 0; ; attempt++) {
+            var found = scanCopy(header.rows(), visitor);
+            if (found.count() == expected.entries() && found.value().equals(expected.digest())) return;
+            // A copy being moved can look incomplete for a moment.
+            if (attempt == 2) {
+                throw new MissingArtifactException(
+                        artifact, "was altered: " + found.count() + " of " + expected.entries() + " entries");
+            }
+            Thread.sleep(500);
+        }
+    }
+
+    LegioMap<byte[], byte[]> copy(Snapshot snapshot) {
+        var header = header(snapshot.name());
+        if (header == null || !header.snapshot().equals(snapshot)) throw missing(snapshot);
+        return node.memberMap(header.rows());
+    }
+
+    /// Key, date and author of every write a map holds now. Writing a value again, even the same one,
+    /// changes the result.
+    RowDigest versions(String map) throws InterruptedException {
+        var compute = local.engine(Compute.class);
+        var context = new Compute.Context(local.newId(), "BATCH", -1, 0);
+        byte[] read = MemberContext.encodeTask(new Versions(map));
+        for (int attempt = 0; ; attempt++) {
+            var total = new RowDigest();
+            var seen = new BitSet();
+            for (var member : node.members()) {
+                if (member.lite()) continue;
+                try {
+                    Codec.decodeExact(compute.await(compute.submit(member, read, context)), in -> {
+                        for (int i = BoundedInput.count(in, 4); i > 0; i--) {
+                            int partition = in.readInt();
+                            var part = RowDigest.read(in);
+                            if (!seen.get(partition)) total.add(part);
+                            seen.set(partition);
+                        }
+                        return null;
+                    });
+                } catch (ExecutionException failure) {
+                    throw new LegioException("Cannot read the versions of map '" + map + "' on " + member, failure);
+                }
+            }
+            if (seen.cardinality() == host.partitions().partitionCount()) return total;
+            if (attempt == TRIES) throw new LegioException("Partitions keep moving: try again");
+            Thread.sleep(100);
+        }
+    }
+
+    /// The versions of the partitions a member is the primary of.
+    private record Versions(String map) implements MemberContext.BinaryTask {
+        @Override
+        public byte[] call(LegioNode member) {
+            var host = MemberContext.of(member).engine(BatchProvider.class).host();
+            var parts = new TreeMap<Integer, RowDigest>();
+            for (int partition = 0; partition < host.partitions().partitionCount(); partition++) {
+                var part = new RowDigest();
+                boolean primary = host.data().versions(map, partition, version -> {
+                    if (!version.removed()) {
+                        part.add(version.key(), Codec.encode(out -> {
+                            out.writeLong(version.timestamp());
+                            out.writeUTF(version.writer());
+                        }));
+                    }
+                });
+                if (primary) parts.put(partition, part);
+            }
+            return Codec.encode(out -> {
+                out.writeInt(parts.size());
+                for (var part : parts.entrySet()) {
+                    out.writeInt(part.getKey());
+                    part.getValue().write(out);
+                }
+            });
+        }
+    }
+
+    private RowDigest scanCopy(String map, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
+        var format = local.serializer();
+        return scan(map, visitor, bytes -> (byte[]) format.fromBytes(bytes));
+    }
+
+    /// Reads the stored bytes, without the classes of the entries.
+    private RowDigest scan(String map, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
+        return scan(map, visitor, bytes -> bytes);
+    }
+
+    private RowDigest scan(String map, BiConsumer<byte[], byte[]> visitor, UnaryOperator<byte[]> open)
+            throws InterruptedException {
+        var total = new RowDigest();
+        for (int partition = 0; partition < host.partitions().partitionCount(); partition++) {
+            for (int attempt = 0; ; attempt++) {
+                Batch.checkInterrupted();
+                var part = new RowDigest();
+                boolean whole = host.data().scan(map, partition, page -> {
+                    for (KeyValue entry : page) {
+                        byte[] key = open.apply(MemberContext.unframe(entry.key()));
+                        byte[] value = open.apply(entry.value());
+                        part.add(key, value);
+                        visitor.accept(key, value);
+                    }
+                });
+                if (whole) {
+                    total.add(part);
+                    break;
+                }
+                if (attempt == TRIES) {
+                    throw new LegioException("Partition " + partition + " keeps moving: try again");
+                }
+                Thread.sleep(100);
+            }
+        }
+        return total;
+    }
+
+    /// Digest of a set of entries, whatever the order they are read in: the sum of their SHA-256.
+    /// It detects losses and damage, not a forger who chooses the entries.
+    static final class RowDigest {
+        private static final BigInteger LIMIT = BigInteger.ONE.shiftLeft(256);
+        private BigInteger sum = BigInteger.ZERO;
+        private long count;
+
+        void add(byte[] key, byte[] value) {
+            var sha = Blobs.sha256();
+            sha.update(ByteBuffer.allocate(4).putInt(key.length).array());
+            sha.update(key);
+            sha.update(value);
+            sum = sum.add(new BigInteger(1, sha.digest())).mod(LIMIT);
+            count++;
+        }
+
+        void add(RowDigest part) {
+            sum = sum.add(part.sum).mod(LIMIT);
+            count += part.count;
+        }
+
+        void write(DataOutput out) throws IOException {
+            out.writeLong(count);
+            Fields.writeBytes(out, sum.toByteArray());
+        }
+
+        static RowDigest read(DataInput in) throws IOException {
+            var part = new RowDigest();
+            part.count = in.readLong();
+            part.sum = new BigInteger(Fields.readBytes(in));
+            return part;
+        }
+
+        long count() {
+            return count;
+        }
+
+        String value() {
+            return Blobs.digest(Codec.encode(this::write));
+        }
+    }
+
+    /// Files by path, in the order that gives the same bytes on every JVM.
+    static byte[] encodeFiles(SortedMap<String, byte[]> files) {
+        return Codec.encode(out -> {
+            out.writeInt(files.size());
+            for (var file : files.entrySet()) {
+                out.writeUTF(file.getKey());
+                Fields.writeBytes(out, file.getValue());
+            }
+        });
+    }
+
+    static Map<String, byte[]> decodeFiles(byte[] bytes) {
+        return Codec.decodeExact(bytes, in -> {
+            var files = new HashMap<String, byte[]>();
+            for (int i = BoundedInput.count(in, 6); i > 0; i--) files.put(in.readUTF(), Fields.readBytes(in));
+            return files;
+        });
+    }
+}

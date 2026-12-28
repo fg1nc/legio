@@ -1,0 +1,20 @@
+module io.fginc.legio.compute {
+    requires io.fginc.legio.query;
+    requires transitive io.fginc.legio;
+    requires transitive io.fginc.legio.operations;
+    requires java.management;
+    requires static jdk.management;
+
+    exports io.fginc.legio.compute.protocol;
+
+    // The member's structural serializer reads the private job and deployment records.
+    opens io.fginc.legio.compute to
+            io.fginc.legio;
+
+    provides io.fginc.legio.spi.MemberService with
+            io.fginc.legio.compute.ComputeProvider;
+    provides io.fginc.legio.MemberContext.Operations with
+            io.fginc.legio.compute.JavaOperations;
+    provides io.fginc.legio.spi.DeploymentTrust with
+            io.fginc.legio.compute.JavaOperations;
+}

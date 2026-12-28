@@ -1,0 +1,137 @@
+package io.fginc.legio;
+
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.internal.data.MapOperation;
+import io.fginc.legio.internal.data.Maps;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.util.List;
+
+/// Operations on a trusted service's reserved maps. Conditional writes preserve the
+/// distinction between an unknown outcome and a definitive refusal.
+public final class ServiceMaps {
+    private final Maps maps;
+    private final io.fginc.legio.internal.node.Node node;
+    private final String prefix;
+    private final String dataPrefix;
+    private final Capability service;
+
+    ServiceMaps(io.fginc.legio.internal.node.Node node, Capability service) {
+        this.maps = node.maps();
+        this.node = node;
+        prefix = service.controlPrefix();
+        this.service = service;
+        dataPrefix = service.dataPrefix();
+    }
+
+    static boolean reserved(String name) {
+        return name.startsWith(Capability.DATA_PREFIX) || name.startsWith(Capability.CONTROL_PREFIX);
+    }
+
+    private String checked(String name) {
+        if (!name.startsWith(prefix)) throw new IllegalArgumentException("Outside namespace " + prefix);
+        return name;
+    }
+
+    public <K, V> LegioMap<K, V> systemMap(String name) {
+        return new LegioMap<>(checked(name), maps, MemberContext.systemFormat());
+    }
+
+    /// Reserved service data subject to normal maintenance admission, unlike control records.
+    public <K, V> LegioMap<K, V> dataMap(String name) {
+        return new LegioMap<>(dataPrefix + name, maps, MemberContext.systemFormat());
+    }
+
+    /// Raw service data stays subject to user-write admission, including maintenance.
+    public byte[] readData(String name, byte[] key) {
+        return maps.invoke(dataPrefix + name, key, new MapOperation.Get()).value();
+    }
+
+    public boolean compareData(String name, byte[] key, byte[] expected, byte[] update) {
+        MapOperation change = expected == null
+                ? new MapOperation.PutIfAbsent(update, 0)
+                : new MapOperation.ReplaceIf(expected, update);
+        return maps.invokeConditional(dataPrefix + name, key, change).flag();
+    }
+
+    public io.fginc.legio.spi.EntryCommand.Reply execute(
+            String name, byte[] key, io.fginc.legio.spi.EntryCommand command) {
+        var op = new MapOperation.Extension(service, command);
+        var result = op.isRead()
+                ? maps.invoke(dataPrefix + name, key, op)
+                : maps.invokeConditional(dataPrefix + name, key, op);
+        return new io.fginc.legio.spi.EntryCommand.Reply(result.value(), result.flag());
+    }
+
+    /// The primary's answer to an atomic change, including the previous value for a conflicting insert.
+    public record Change(boolean applied, byte[] previous) {}
+
+    /// Null expected inserts if absent. Null update removes a matching value.
+    public Change exchange(Consistency level, String name, byte[] key, byte[] expected, byte[] update) {
+        MapOperation change = expected == null
+                ? new MapOperation.PutIfAbsent(java.util.Objects.requireNonNull(update))
+                : update == null ? new MapOperation.RemoveIf(expected) : new MapOperation.ReplaceIf(expected, update);
+        var result = maps.invoke(level, checked(name), key, change);
+        return new Change(result.flag(), result.value());
+    }
+
+    public enum Failure {
+        SUPERSEDED,
+        PARTIAL,
+        REFUSED,
+        RETRYABLE,
+        OTHER
+    }
+
+    /// Preserve the primary's distinction between a partial write and a safe retry.
+    public static Failure classify(io.fginc.legio.api.LegioException cause) {
+        if (cause instanceof Maps.SupersededException) return Failure.SUPERSEDED;
+        if (cause instanceof Maps.ReadOnlyException) return Failure.RETRYABLE;
+        if (cause instanceof Maps.NotEnoughCopiesException copies) {
+            if (copies.applied()) return Failure.PARTIAL;
+            return copies.refused() ? Failure.REFUSED : Failure.RETRYABLE;
+        }
+        return Failure.OTHER;
+    }
+
+    /// Tie-breaker for divergent copies of a control record. Must not block.
+    public void settleWith(String name, java.util.Comparator<byte[]> order) {
+        node.settleWith(checked(name), order::compare);
+    }
+
+    public int partitionOf(String name, byte[] key) {
+        return maps.partitionOf(checked(name), key);
+    }
+
+    public void clear(String name) {
+        maps.clear(checked(name));
+    }
+
+    public byte[] get(String name, byte[] key) {
+        return maps.invoke(checked(name), key, new MapOperation.Get()).value();
+    }
+
+    public byte[] primary(String name, byte[] key) {
+        return maps.readPrimary(null, checked(name), key).value();
+    }
+
+    public long countPresent(String name, List<byte[]> keys) {
+        return maps.invokeAll(null, checked(name), keys, new MapOperation.Get()).stream()
+                .filter(r -> r.value() != null)
+                .count();
+    }
+
+    public void deleteAll(String name, List<byte[]> keys) {
+        maps.invokeAll(null, checked(name), keys, new MapOperation.Delete());
+    }
+
+    public void set(Consistency level, String name, byte[] key, byte[] value, long ttl) {
+        maps.invoke(level, checked(name), key, new MapOperation.Set(value, ttl));
+    }
+
+    public boolean compareAndSet(String name, byte[] key, byte[] expected, byte[] value, long ttl) {
+        MapOperation op = expected == null
+                ? new MapOperation.PutIfAbsent(value, ttl)
+                : new MapOperation.ReplaceIf(expected, value, ttl);
+        return maps.invokeConditional(checked(name), key, op).flag();
+    }
+}

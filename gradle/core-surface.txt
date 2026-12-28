@@ -1,0 +1,1191 @@
+io.fginc.legio.AffinityKey
+io.fginc.legio.Aggregator
+io.fginc.legio.Applications
+io.fginc.legio.Applications$Application
+io.fginc.legio.Applications$Classes
+io.fginc.legio.BackupInfo
+io.fginc.legio.ClusterExecutor
+io.fginc.legio.ClusterInfo
+io.fginc.legio.ClusterInfo$Renderer
+io.fginc.legio.ClusterInfo$Renderer.banner(java.lang.String, io.fginc.legio.Member, java.lang.String, java.util.Optional<java.time.Instant>, java.util.Optional<java.lang.Boolean>): java.lang.String
+io.fginc.legio.ClusterInfo$Renderer.cluster(io.fginc.legio.ClusterInfo): java.lang.String
+io.fginc.legio.ClusterInfo$Renderer.find(): java.util.Optional<io.fginc.legio.ClusterInfo$Renderer>
+io.fginc.legio.ClusterJobs
+io.fginc.legio.ClusterJobs$Kind
+io.fginc.legio.ClusterJobs$MapOutput
+io.fginc.legio.ClusterJobs$Registration
+io.fginc.legio.ClusterJobs$State
+io.fginc.legio.ClusterJobs$Status
+io.fginc.legio.ClusterJobs$Step
+io.fginc.legio.ClusterState
+io.fginc.legio.CpAtomicLong
+io.fginc.legio.CpConflictException
+io.fginc.legio.CpGroupInfo
+io.fginc.legio.CpMap
+io.fginc.legio.CpMap$Transaction
+io.fginc.legio.CpSemaphore
+io.fginc.legio.CpSnapshot
+io.fginc.legio.CpSnapshot$Contact
+io.fginc.legio.CpSnapshot$Group
+io.fginc.legio.CpSnapshot$HeldLock
+io.fginc.legio.CpSnapshot$Monitor
+io.fginc.legio.CpSnapshot$Monitor.sample(io.fginc.legio.CpGroupInfo, io.fginc.legio.spi.StateMachine): io.fginc.legio.CpSnapshot$Group
+io.fginc.legio.CpSnapshot$Sample
+io.fginc.legio.CpSubsystem
+io.fginc.legio.CrdtCounter
+io.fginc.legio.EntryDescription
+io.fginc.legio.EntryEvent
+io.fginc.legio.EntryEvent$Type
+io.fginc.legio.EntryListener
+io.fginc.legio.EntryPredicate
+io.fginc.legio.EntryProcessor
+io.fginc.legio.EntryProcessor$Entry
+io.fginc.legio.EventsLost
+io.fginc.legio.FencedLock
+io.fginc.legio.JobDefinition
+io.fginc.legio.JobReceipt
+io.fginc.legio.JobRefusedException
+io.fginc.legio.JobRefusedException$Reason
+io.fginc.legio.JobResultExpiredException
+io.fginc.legio.JvmInfo
+io.fginc.legio.JvmInfo$Sampler
+io.fginc.legio.JvmInfo$Sampler.sample(java.lang.String, long): io.fginc.legio.JvmInfo
+io.fginc.legio.KeyActivity
+io.fginc.legio.KeyActivity$Sample
+io.fginc.legio.LegioConfig
+io.fginc.legio.LegioConfig$Builder
+io.fginc.legio.LegioConfig$FileStorage
+io.fginc.legio.LegioConfig$Option
+io.fginc.legio.LegioConfig$Options
+io.fginc.legio.LegioConfig$Options.get(io.fginc.legio.LegioConfig$Option<T>): T [java.lang.Object]
+io.fginc.legio.LegioConfig$PersistenceSync
+io.fginc.legio.LegioConfig$ServiceEnvironment
+io.fginc.legio.LegioConfig$ServiceEnvironment.configure(io.fginc.legio.LegioConfig$Builder, java.util.Map<java.lang.String, java.lang.String>): void
+io.fginc.legio.LegioConfig$StoragePolicy
+io.fginc.legio.LegioConfig$StoragePolicy.deduplicated(): boolean
+io.fginc.legio.LegioConfig$StoragePolicy.encrypted(): boolean
+io.fginc.legio.LegioMap
+io.fginc.legio.LegioNode
+io.fginc.legio.LegioNode.acceptDataLoss(): void
+io.fginc.legio.LegioNode.admin(): io.fginc.legio.api.Administration
+io.fginc.legio.LegioNode.applications(): io.fginc.legio.Applications
+io.fginc.legio.LegioNode.backupMaps(java.lang.String): io.fginc.legio.BackupInfo
+io.fginc.legio.LegioNode.backupMaps(java.nio.file.Path): io.fginc.legio.BackupInfo
+io.fginc.legio.LegioNode.banner(boolean): java.lang.String
+io.fginc.legio.LegioNode.changeIndex(java.lang.String, java.lang.String, io.fginc.legio.MapConfig$IndexType): void
+io.fginc.legio.LegioNode.close(): void
+io.fginc.legio.LegioNode.clusterInfo(): java.util.concurrent.CompletableFuture<io.fginc.legio.ClusterInfo>
+io.fginc.legio.LegioNode.clusterState(): io.fginc.legio.ClusterState
+io.fginc.legio.LegioNode.compareMaps(java.util.List<java.lang.String>): java.util.List<io.fginc.legio.MapSummary>
+io.fginc.legio.LegioNode.compute(): io.fginc.legio.api.Compute
+io.fginc.legio.LegioNode.counter(java.lang.String): io.fginc.legio.CrdtCounter
+io.fginc.legio.LegioNode.counter(java.lang.String): io.fginc.legio.api.Services$Counter
+io.fginc.legio.LegioNode.cp(): io.fginc.legio.CpSubsystem
+io.fginc.legio.LegioNode.crdtSet(java.lang.String): io.fginc.legio.api.Services$StringSet
+io.fginc.legio.LegioNode.executor(): io.fginc.legio.ClusterExecutor
+io.fginc.legio.LegioNode.executorService(): java.util.concurrent.ExecutorService
+io.fginc.legio.LegioNode.followTls(io.fginc.legio.TlsConfig): javax.net.ssl.SSLContext
+io.fginc.legio.LegioNode.inMaintenance(): boolean
+io.fginc.legio.LegioNode.indexes(java.lang.String): java.util.Map<java.lang.String, io.fginc.legio.MapConfig$IndexType>
+io.fginc.legio.LegioNode.info(): io.fginc.legio.ClusterInfo
+io.fginc.legio.LegioNode.isReady(): boolean
+io.fginc.legio.LegioNode.jobs(): io.fginc.legio.ClusterJobs
+io.fginc.legio.LegioNode.jvmInfo(java.lang.String, long): java.util.concurrent.CompletableFuture<io.fginc.legio.JvmInfo>
+io.fginc.legio.LegioNode.keyActivity(java.lang.String, java.lang.Object): java.util.concurrent.CompletableFuture<io.fginc.legio.KeyActivity>
+io.fginc.legio.LegioNode.localMapNames(): java.util.Set<java.lang.String>
+io.fginc.legio.LegioNode.localMember(): io.fginc.legio.Member
+io.fginc.legio.LegioNode.maintenanceStatus(): io.fginc.legio.MaintenanceStatus
+io.fginc.legio.LegioNode.map(java.lang.String): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.mapTraffic(java.lang.String, long): java.util.concurrent.CompletableFuture<io.fginc.legio.MapTraffic>
+io.fginc.legio.LegioNode.memberAttributes(): java.util.Map<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.memberGenerations(): java.util.Map<java.lang.String, java.lang.Long>
+io.fginc.legio.LegioNode.memberMap(java.lang.String): io.fginc.legio.LegioMap<K, V>
+io.fginc.legio.LegioNode.memberQueue(java.lang.String): java.util.concurrent.BlockingQueue<E>
+io.fginc.legio.LegioNode.memberQueue(java.lang.String, int): java.util.concurrent.BlockingQueue<E>
+io.fginc.legio.LegioNode.memberQueue(java.lang.String, int, java.lang.Class<E>): java.util.concurrent.BlockingQueue<E>
+io.fginc.legio.LegioNode.memberReplicatedMap(java.lang.String): io.fginc.legio.ReplicatedMap<K, V>
+io.fginc.legio.LegioNode.memberSet(java.lang.String): java.util.Set<E>
+io.fginc.legio.LegioNode.memberTopic(java.lang.String, int): io.fginc.legio.ReliableTopic<E>
+io.fginc.legio.LegioNode.members(): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.LegioNode.nextId(): java.lang.String
+io.fginc.legio.LegioNode.observe(): io.fginc.legio.api.Observation
+io.fginc.legio.LegioNode.openSession(java.time.Duration): io.fginc.legio.api.Coordination
+io.fginc.legio.LegioNode.persistence(): io.fginc.legio.PersistenceInfo
+io.fginc.legio.LegioNode.previewMaintenance(java.lang.String, long): io.fginc.legio.MaintenancePreview
+io.fginc.legio.LegioNode.probe(io.fginc.legio.Member): java.util.concurrent.CompletableFuture<java.lang.Void>
+io.fginc.legio.LegioNode.queue(java.lang.String, int): io.fginc.legio.api.Services$Queue
+io.fginc.legio.LegioNode.reloadTls(): void
+io.fginc.legio.LegioNode.reloadTls(io.fginc.legio.TlsConfig): void
+io.fginc.legio.LegioNode.replicatedMap(java.lang.String): io.fginc.legio.api.LegioEntries<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.restoreMaps(java.lang.String): io.fginc.legio.BackupInfo
+io.fginc.legio.LegioNode.restoreMaps(java.lang.String, io.fginc.legio.RestoreMode): io.fginc.legio.BackupInfo
+io.fginc.legio.LegioNode.restoreMaps(java.nio.file.Path): io.fginc.legio.BackupInfo
+io.fginc.legio.LegioNode.restoreMaps(java.nio.file.Path, io.fginc.legio.RestoreMode): io.fginc.legio.BackupInfo
+io.fginc.legio.LegioNode.resumeMember(java.lang.String, long): void
+io.fginc.legio.LegioNode.service(java.lang.Class<T>): java.util.Optional<T>
+io.fginc.legio.LegioNode.serviceDirectory(): io.fginc.legio.spi.ServiceDirectory
+io.fginc.legio.LegioNode.setClusterState(io.fginc.legio.ClusterState): void
+io.fginc.legio.LegioNode.setMemberAttribute(java.lang.String, java.lang.String): void
+io.fginc.legio.LegioNode.shutdown(): void
+io.fginc.legio.LegioNode.shutdownAfterMaintenance(java.lang.String, long): void
+io.fginc.legio.LegioNode.start(): io.fginc.legio.LegioNode
+io.fginc.legio.LegioNode.start(io.fginc.legio.LegioConfig): io.fginc.legio.LegioNode
+io.fginc.legio.LegioNode.startMaintenance(java.lang.String, long): io.fginc.legio.MaintenanceStatus
+io.fginc.legio.LegioNode.tcpLink(java.lang.String, long, java.lang.String, long): java.util.concurrent.CompletableFuture<io.fginc.legio.TcpLinkStats>
+io.fginc.legio.LegioNode.tcpStats(): java.util.Optional<io.fginc.legio.TcpStats>
+io.fginc.legio.LegioNode.tlsStatus(): java.util.Optional<io.fginc.legio.TlsStatus>
+io.fginc.legio.LegioNode.topic(java.lang.String, int): io.fginc.legio.api.Services$Topic
+io.fginc.legio.LegioNode.watch(java.lang.String, java.lang.String): io.fginc.legio.api.Services$Feed
+io.fginc.legio.ListenerRegistration
+io.fginc.legio.LocalEvents
+io.fginc.legio.LocalEvents$MapWatch
+io.fginc.legio.LocalEvents$Pause
+io.fginc.legio.MaintenancePreview
+io.fginc.legio.MaintenancePreview$Destination
+io.fginc.legio.MaintenanceStatus
+io.fginc.legio.MaintenanceStatus$Phase
+io.fginc.legio.Mandatum
+io.fginc.legio.Mandatum$Reducer
+io.fginc.legio.MapConfig
+io.fginc.legio.MapConfig$Builder
+io.fginc.legio.MapConfig$IndexType
+io.fginc.legio.MapConfig$QuorumOn
+io.fginc.legio.MapConfig$Storage
+io.fginc.legio.MapInfo
+io.fginc.legio.MapInspection
+io.fginc.legio.MapInspection$DescribedPage
+io.fginc.legio.MapQueries
+io.fginc.legio.MapQueries$Client
+io.fginc.legio.MapQueries$Client.aggregate(io.fginc.legio.Aggregator<? super K, ? super V, ?, R>): R [java.lang.Object]
+io.fginc.legio.MapQueries$Client.aggregate(io.fginc.legio.Aggregator<? super K, ? super V, ?, R>, io.fginc.legio.EntryPredicate<? super K, ? super V>): R [java.lang.Object]
+io.fginc.legio.MapQueries$Client.entrySet(io.fginc.legio.EntryPredicate<? super K, ? super V>): java.util.Set<java.util.Map$Entry<K, V>>
+io.fginc.legio.MapQueries$Client.keySet(io.fginc.legio.EntryPredicate<? super K, ? super V>): java.util.Set<K>
+io.fginc.legio.MapQueries$Client.project(io.fginc.legio.Projection<? super K, ? super V, ? extends R>): java.util.List<R>
+io.fginc.legio.MapQueries$Client.project(io.fginc.legio.Projection<? super K, ? super V, ? extends R>, io.fginc.legio.EntryPredicate<? super K, ? super V>): java.util.List<R>
+io.fginc.legio.MapQueries$Client.values(io.fginc.legio.EntryPredicate<? super K, ? super V>): java.util.Collection<V>
+io.fginc.legio.MapQueries.attribute(java.lang.String): io.fginc.legio.Projection<K, V, R>
+io.fginc.legio.MapQueries.client(io.fginc.legio.spi.Serializer, java.util.function.Function<java.io.Serializable, java.util.List<byte[]>>): io.fginc.legio.MapQueries$Client<K, V>
+io.fginc.legio.MapQueries.dataPath(java.lang.String): java.lang.String
+io.fginc.legio.MapQueries.validate(java.lang.String): void
+io.fginc.legio.MapStats
+io.fginc.legio.MapStoreConfig
+io.fginc.legio.MapStoreConfig$Builder
+io.fginc.legio.MapSummary
+io.fginc.legio.MapTraffic
+io.fginc.legio.MapTraffic$Histogram
+io.fginc.legio.Member
+io.fginc.legio.MemberConsensus
+io.fginc.legio.MemberConsensus.atomicLong(java.lang.String): io.fginc.legio.CpAtomicLong
+io.fginc.legio.MemberConsensus.bind(io.fginc.legio.MemberContext, java.util.function.BiFunction<java.lang.String, java.util.function.Supplier<io.fginc.legio.spi.StateMachine>, io.fginc.legio.spi.ConsensusGroup>, java.time.Duration, java.time.Duration, java.util.function.LongSupplier): void
+io.fginc.legio.MemberConsensus.close(): void
+io.fginc.legio.MemberConsensus.lock(java.lang.String): io.fginc.legio.FencedLock
+io.fginc.legio.MemberConsensus.map(java.lang.String): io.fginc.legio.CpMap<K, V>
+io.fginc.legio.MemberConsensus.openSession(java.time.Duration): io.fginc.legio.api.Coordination
+io.fginc.legio.MemberConsensus.semaphore(java.lang.String): io.fginc.legio.CpSemaphore
+io.fginc.legio.MemberContext
+io.fginc.legio.MemberContext$Attachment
+io.fginc.legio.MemberContext$Attachment.attach(io.fginc.legio.LegioNode): java.util.List<?>
+io.fginc.legio.MemberContext$Attachment.joined(): void
+io.fginc.legio.MemberContext$BinaryTask
+io.fginc.legio.MemberContext$BinaryTask.call(io.fginc.legio.LegioNode): [B
+io.fginc.legio.MemberContext$Formats
+io.fginc.legio.MemberContext$Formats.codecs(): java.util.SortedSet<java.lang.String>
+io.fginc.legio.MemberContext$Formats.equals(java.lang.Object): boolean
+io.fginc.legio.MemberContext$Formats.hashCode(): int
+io.fginc.legio.MemberContext$Formats.javaSerialization(): boolean
+io.fginc.legio.MemberContext$Formats.toString(): java.lang.String
+io.fginc.legio.MemberContext$Formats.types(): java.util.SortedMap<java.lang.String, java.lang.Integer>
+io.fginc.legio.MemberContext$Operations
+io.fginc.legio.MemberContext$Operations.applications(io.fginc.legio.LegioNode): io.fginc.legio.Applications
+io.fginc.legio.MemberContext$Operations.compute(io.fginc.legio.LegioNode): io.fginc.legio.api.Compute
+io.fginc.legio.MemberContext$Side
+io.fginc.legio.MemberContext$Side.allowed(): boolean
+io.fginc.legio.MemberContext$Side.equals(java.lang.Object): boolean
+io.fginc.legio.MemberContext$Side.hashCode(): int
+io.fginc.legio.MemberContext$Side.settled(): boolean
+io.fginc.legio.MemberContext$Side.suspended(): java.lang.String
+io.fginc.legio.MemberContext$Side.toString(): java.lang.String
+io.fginc.legio.MemberContext.backupCount(): int
+io.fginc.legio.MemberContext.binaryMaps(io.fginc.legio.spi.ServiceDirectory$Capability): io.fginc.legio.engine.BinaryMaps
+io.fginc.legio.MemberContext.builtInSerializer(): boolean
+io.fginc.legio.MemberContext.changeIndex(java.lang.String, java.lang.String, io.fginc.legio.MapConfig$IndexType): void
+io.fginc.legio.MemberContext.clock(): io.fginc.legio.spi.Clock
+io.fginc.legio.MemberContext.clusterName(): java.lang.String
+io.fginc.legio.MemberContext.decodeTask([B): java.lang.Object
+io.fginc.legio.MemberContext.decodeTask([B, java.util.function.UnaryOperator<java.lang.Object>): java.lang.Object
+io.fginc.legio.MemberContext.encodeTask(java.io.Serializable): [B
+io.fginc.legio.MemberContext.engine(java.lang.Class<T>): T [io.fginc.legio.engine.EngineHost$Engine]
+io.fginc.legio.MemberContext.formats(): io.fginc.legio.MemberContext$Formats
+io.fginc.legio.MemberContext.frame(int, [B): [B
+io.fginc.legio.MemberContext.isRunning(): boolean
+io.fginc.legio.MemberContext.link(java.util.concurrent.CompletableFuture<T>, java.util.function.Function<T, R>): java.util.concurrent.CompletableFuture<R>
+io.fginc.legio.MemberContext.maps(io.fginc.legio.spi.ServiceDirectory$Capability): io.fginc.legio.ServiceMaps
+io.fginc.legio.MemberContext.newId(): java.lang.String
+io.fginc.legio.MemberContext.of(io.fginc.legio.LegioNode): io.fginc.legio.MemberContext
+io.fginc.legio.MemberContext.partitionCount(): int
+io.fginc.legio.MemberContext.physicalMillis(long): long
+io.fginc.legio.MemberContext.requireReadable(java.lang.String): void
+io.fginc.legio.MemberContext.scheduler(): io.fginc.legio.spi.ServiceScheduler
+io.fginc.legio.MemberContext.self(): io.fginc.legio.Member
+io.fginc.legio.MemberContext.serializer(): io.fginc.legio.spi.Serializer
+io.fginc.legio.MemberContext.serializer(io.fginc.legio.MemberContext$Formats, java.lang.ClassLoader): io.fginc.legio.spi.Serializer
+io.fginc.legio.MemberContext.side(): io.fginc.legio.MemberContext$Side
+io.fginc.legio.MemberContext.storagePolicy(java.lang.String): io.fginc.legio.LegioConfig$StoragePolicy
+io.fginc.legio.MemberContext.systemFormat(): io.fginc.legio.spi.Serializer
+io.fginc.legio.MemberContext.textEdit(io.fginc.legio.api.Compute$Processor): io.fginc.legio.EntryProcessor<java.lang.String, java.lang.String, java.lang.String>
+io.fginc.legio.MemberContext.timestamp(): long
+io.fginc.legio.MemberContext.unframe([B): [B
+io.fginc.legio.MemberContext.voters(): java.util.List<java.lang.String>
+io.fginc.legio.MemberContext.watchSide(): void
+io.fginc.legio.MemberInfo
+io.fginc.legio.MemberInfo$OffHeap
+io.fginc.legio.MemberInfo$State
+io.fginc.legio.MemberInfo$Storage
+io.fginc.legio.MemberStructures
+io.fginc.legio.MemberStructures.bind(io.fginc.legio.MemberContext, io.fginc.legio.engine.PeerReplication$Channel): io.fginc.legio.engine.PeerReplication
+io.fginc.legio.MemberStructures.counter(java.lang.String): io.fginc.legio.CrdtCounter
+io.fginc.legio.MemberStructures.queue(java.lang.String, int, java.lang.Class<E>): java.util.concurrent.BlockingQueue<E>
+io.fginc.legio.MemberStructures.replicatedMap(java.lang.String): io.fginc.legio.ReplicatedMap<K, V>
+io.fginc.legio.MemberStructures.set(java.lang.String): java.util.Set<E>
+io.fginc.legio.MemberStructures.topic(java.lang.String, int): io.fginc.legio.ReliableTopic<E>
+io.fginc.legio.MigrationInfo
+io.fginc.legio.NearCacheConfig
+io.fginc.legio.NearCacheConfig$Builder
+io.fginc.legio.NearCacheStats
+io.fginc.legio.PartitionInfo
+io.fginc.legio.PartitionInfo$Load
+io.fginc.legio.PartitionMapper
+io.fginc.legio.PersistenceInfo
+io.fginc.legio.PersistenceInfo$Journal
+io.fginc.legio.PersistenceInfo$Phase
+io.fginc.legio.PlacementInfo
+io.fginc.legio.Projection
+io.fginc.legio.QuorumException
+io.fginc.legio.QuorumInfo
+io.fginc.legio.Redundancy
+io.fginc.legio.ReliableTopic
+io.fginc.legio.ReliableTopic$Batch
+io.fginc.legio.ReliableTopic$Subscription
+io.fginc.legio.ReplicaState
+io.fginc.legio.ReplicatedMap
+io.fginc.legio.RestoreMode
+io.fginc.legio.ServiceMaps
+io.fginc.legio.ServiceMaps$Change
+io.fginc.legio.ServiceMaps$Failure
+io.fginc.legio.ServiceMaps.classify(io.fginc.legio.api.LegioException): io.fginc.legio.ServiceMaps$Failure
+io.fginc.legio.ServiceMaps.clear(java.lang.String): void
+io.fginc.legio.ServiceMaps.compareAndSet(java.lang.String, [B, [B, [B, long): boolean
+io.fginc.legio.ServiceMaps.compareData(java.lang.String, [B, [B, [B): boolean
+io.fginc.legio.ServiceMaps.countPresent(java.lang.String, java.util.List<byte[]>): long
+io.fginc.legio.ServiceMaps.dataMap(java.lang.String): io.fginc.legio.LegioMap<K, V>
+io.fginc.legio.ServiceMaps.deleteAll(java.lang.String, java.util.List<byte[]>): void
+io.fginc.legio.ServiceMaps.exchange(io.fginc.legio.api.Consistency, java.lang.String, [B, [B, [B): io.fginc.legio.ServiceMaps$Change
+io.fginc.legio.ServiceMaps.execute(java.lang.String, [B, io.fginc.legio.spi.EntryCommand): io.fginc.legio.spi.EntryCommand$Reply
+io.fginc.legio.ServiceMaps.get(java.lang.String, [B): [B
+io.fginc.legio.ServiceMaps.partitionOf(java.lang.String, [B): int
+io.fginc.legio.ServiceMaps.primary(java.lang.String, [B): [B
+io.fginc.legio.ServiceMaps.readData(java.lang.String, [B): [B
+io.fginc.legio.ServiceMaps.set(io.fginc.legio.api.Consistency, java.lang.String, [B, [B, long): void
+io.fginc.legio.ServiceMaps.settleWith(java.lang.String, java.util.Comparator<byte[]>): void
+io.fginc.legio.ServiceMaps.systemMap(java.lang.String): io.fginc.legio.LegioMap<K, V>
+io.fginc.legio.StoredKeys
+io.fginc.legio.TaskActivity
+io.fginc.legio.TaskContext
+io.fginc.legio.TcpLinkStats
+io.fginc.legio.TcpStats
+io.fginc.legio.TlsConfig
+io.fginc.legio.TlsConfig$Builder
+io.fginc.legio.TlsConfig$PeerVerification
+io.fginc.legio.TlsMaterial
+io.fginc.legio.TlsStatus
+io.fginc.legio.Topology
+io.fginc.legio.TypeChecks
+io.fginc.legio.TypeChecks.stored(io.fginc.legio.spi.Serializer, [B, java.lang.Class<V>): V [java.lang.Object]
+io.fginc.legio.TypeChecks.value(V [java.lang.Object], java.lang.Class<V>): V [java.lang.Object]
+io.fginc.legio.api.Administration
+io.fginc.legio.api.Administration$Backup
+io.fginc.legio.api.Administration$IndexType
+io.fginc.legio.api.Administration$Restore
+io.fginc.legio.api.Administration$State
+io.fginc.legio.api.Codec
+io.fginc.legio.api.Compute
+io.fginc.legio.api.Compute$Aggregate
+io.fginc.legio.api.Compute$Answer
+io.fginc.legio.api.Compute$Application
+io.fginc.legio.api.Compute$Cell
+io.fginc.legio.api.Compute$CellType
+io.fginc.legio.api.Compute$Change
+io.fginc.legio.api.Compute$Description
+io.fginc.legio.api.Compute$Descriptions
+io.fginc.legio.api.Compute$Destination
+io.fginc.legio.api.Compute$Job
+io.fginc.legio.api.Compute$JobResult
+io.fginc.legio.api.Compute$Kind
+io.fginc.legio.api.Compute$Mutation
+io.fginc.legio.api.Compute$Processor
+io.fginc.legio.api.Compute$Query
+io.fginc.legio.api.Compute$Receipt
+io.fginc.legio.api.Compute$Row
+io.fginc.legio.api.Compute$Table
+io.fginc.legio.api.Compute$Target
+io.fginc.legio.api.Compute$Task
+io.fginc.legio.api.Consistency
+io.fginc.legio.api.Coordination
+io.fginc.legio.api.Coordination$Lost
+io.fginc.legio.api.Coordination$Update
+io.fginc.legio.api.Legio
+io.fginc.legio.api.Legio.close(): void
+io.fginc.legio.api.Legio.compute(): io.fginc.legio.api.Compute
+io.fginc.legio.api.Legio.map(java.lang.String): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
+io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioMap<K, V>
+io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<K, V>
+io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
+io.fginc.legio.api.Legio.openSession(java.time.Duration): io.fginc.legio.api.Coordination
+io.fginc.legio.api.Legio.replicatedMap(java.lang.String): io.fginc.legio.api.LegioEntries<java.lang.String, java.lang.String>
+io.fginc.legio.api.Legio.replicatedMap(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioEntries<K, V>
+io.fginc.legio.api.Legio.service(java.lang.Class<T>): java.util.Optional<T>
+io.fginc.legio.api.LegioEntries
+io.fginc.legio.api.LegioException
+io.fginc.legio.api.LegioMap
+io.fginc.legio.api.MapPage
+io.fginc.legio.api.Observation
+io.fginc.legio.api.Observation$Catalog
+io.fginc.legio.api.Observation$Columns
+io.fginc.legio.api.Observation$Counters
+io.fginc.legio.api.Observation$Destination
+io.fginc.legio.api.Observation$Health
+io.fginc.legio.api.Observation$Index
+io.fginc.legio.api.Observation$Jvm
+io.fginc.legio.api.Observation$Listing
+io.fginc.legio.api.Observation$Maintenance
+io.fginc.legio.api.Observation$MapHealth
+io.fginc.legio.api.Observation$MapKind
+io.fginc.legio.api.Observation$MapRow
+io.fginc.legio.api.Observation$MemberView
+io.fginc.legio.api.Observation$Persistence
+io.fginc.legio.api.Observation$Plan
+io.fginc.legio.api.Observation$Route
+io.fginc.legio.api.Observation$Snapshot
+io.fginc.legio.api.Observation$Storage
+io.fginc.legio.api.Observation$Target
+io.fginc.legio.api.Services
+io.fginc.legio.api.Services$Counter
+io.fginc.legio.api.Services$Event
+io.fginc.legio.api.Services$Feed
+io.fginc.legio.api.Services$Kind
+io.fginc.legio.api.Services$Queue
+io.fginc.legio.api.Services$StringSet
+io.fginc.legio.api.Services$Topic
+io.fginc.legio.api.Services.admin(): io.fginc.legio.api.Administration
+io.fginc.legio.api.Services.counter(java.lang.String): io.fginc.legio.api.Services$Counter
+io.fginc.legio.api.Services.crdtSet(java.lang.String): io.fginc.legio.api.Services$StringSet
+io.fginc.legio.api.Services.nextId(): java.lang.String
+io.fginc.legio.api.Services.observe(): io.fginc.legio.api.Observation
+io.fginc.legio.api.Services.queue(java.lang.String): io.fginc.legio.api.Services$Queue
+io.fginc.legio.api.Services.queue(java.lang.String, int): io.fginc.legio.api.Services$Queue
+io.fginc.legio.api.Services.topic(java.lang.String, int): io.fginc.legio.api.Services$Topic
+io.fginc.legio.api.Services.waitMillis(java.time.Duration): int
+io.fginc.legio.api.Services.watch(java.lang.String, java.lang.String): io.fginc.legio.api.Services$Feed
+io.fginc.legio.api.TextEntries
+io.fginc.legio.api.UnknownOutcomeException
+io.fginc.legio.api.protocol.MapWire
+io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String): [Ljava.lang.String;
+io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String, java.lang.String): java.lang.String
+io.fginc.legio.api.protocol.MapWire.decode(java.lang.String): java.util.Map<java.lang.String, java.lang.String>
+io.fginc.legio.api.protocol.MapWire.encode(java.util.Map<java.lang.String, java.lang.String>): java.lang.String
+io.fginc.legio.api.protocol.MapWire.keys(java.util.Set<java.lang.String>): java.lang.String
+io.fginc.legio.api.protocol.MapWire.page(io.fginc.legio.api.MapPage<java.util.Map$Entry<java.lang.String, java.lang.String>>): java.lang.String
+io.fginc.legio.api.protocol.MapWire.page(java.lang.String, int): io.fginc.legio.api.MapPage<java.util.Map$Entry<java.lang.String, java.lang.String>>
+io.fginc.legio.api.protocol.ObservationWire
+io.fginc.legio.api.protocol.ObservationWire.backup(java.lang.String): io.fginc.legio.api.Administration$Backup
+io.fginc.legio.api.protocol.ObservationWire.catalog(java.lang.String): io.fginc.legio.api.Observation$Catalog
+io.fginc.legio.api.protocol.ObservationWire.destination(java.lang.String): io.fginc.legio.api.Observation$Destination
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Administration$Backup): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Catalog): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Destination): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Health): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Index): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Jvm): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Listing): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Maintenance): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$MemberView): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Persistence): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Plan): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Route): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Snapshot): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Storage): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.encode(io.fginc.legio.api.Observation$Target): java.lang.String
+io.fginc.legio.api.protocol.ObservationWire.health(java.lang.String): io.fginc.legio.api.Observation$Health
+io.fginc.legio.api.protocol.ObservationWire.index(java.lang.String): io.fginc.legio.api.Observation$Index
+io.fginc.legio.api.protocol.ObservationWire.jvm(java.lang.String): io.fginc.legio.api.Observation$Jvm
+io.fginc.legio.api.protocol.ObservationWire.listing(java.lang.String): io.fginc.legio.api.Observation$Listing
+io.fginc.legio.api.protocol.ObservationWire.maintenance(java.lang.String): io.fginc.legio.api.Observation$Maintenance
+io.fginc.legio.api.protocol.ObservationWire.memberView(java.lang.String): io.fginc.legio.api.Observation$MemberView
+io.fginc.legio.api.protocol.ObservationWire.persistence(java.lang.String): io.fginc.legio.api.Observation$Persistence
+io.fginc.legio.api.protocol.ObservationWire.plan(java.lang.String): io.fginc.legio.api.Observation$Plan
+io.fginc.legio.api.protocol.ObservationWire.route(java.lang.String): io.fginc.legio.api.Observation$Route
+io.fginc.legio.api.protocol.ObservationWire.snapshot(java.lang.String): io.fginc.legio.api.Observation$Snapshot
+io.fginc.legio.api.protocol.ObservationWire.storage(java.lang.String): io.fginc.legio.api.Observation$Storage
+io.fginc.legio.api.protocol.ObservationWire.target(java.lang.String): io.fginc.legio.api.Observation$Target
+io.fginc.legio.api.protocol.ServiceWire
+io.fginc.legio.api.protocol.ServiceWire.event(io.fginc.legio.api.Services$Event): java.lang.String
+io.fginc.legio.api.protocol.ServiceWire.event(java.lang.String): io.fginc.legio.api.Services$Event
+io.fginc.legio.api.protocol.ServiceWire.fields([Ljava.lang.Object;): java.lang.String
+io.fginc.legio.api.protocol.ServiceWire.flag(java.lang.String): boolean
+io.fginc.legio.api.protocol.ServiceWire.parse(java.lang.String): java.util.List<java.lang.String>
+io.fginc.legio.engine.BinaryMaps
+io.fginc.legio.engine.BinaryMaps$Failure
+io.fginc.legio.engine.BinaryMaps$Failure.valueOf(java.lang.String): io.fginc.legio.engine.BinaryMaps$Failure
+io.fginc.legio.engine.BinaryMaps$Failure.values(): [Lio.fginc.legio.engine.BinaryMaps$Failure;
+io.fginc.legio.engine.BinaryMaps.classify(io.fginc.legio.api.LegioException): io.fginc.legio.engine.BinaryMaps$Failure
+io.fginc.legio.engine.BinaryMaps.compareAndSet(io.fginc.legio.api.Consistency, java.lang.String, [B, [B, [B): boolean
+io.fginc.legio.engine.BinaryMaps.delete(io.fginc.legio.api.Consistency, java.lang.String, [B): boolean
+io.fginc.legio.engine.BinaryMaps.entries(java.lang.String): java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>
+io.fginc.legio.engine.BinaryMaps.get(io.fginc.legio.api.Consistency, java.lang.String, [B): [B
+io.fginc.legio.engine.BinaryMaps.namespace(io.fginc.legio.spi.ServiceDirectory$Capability): java.lang.String
+io.fginc.legio.engine.BinaryMaps.set(io.fginc.legio.api.Consistency, java.lang.String, [B, [B): void
+io.fginc.legio.engine.BinaryMaps.size(java.lang.String): long
+io.fginc.legio.engine.Codec
+io.fginc.legio.engine.Codec$Reader
+io.fginc.legio.engine.Codec$Reader.read(java.io.DataInput): T [java.lang.Object]
+io.fginc.legio.engine.Codec$Writer
+io.fginc.legio.engine.Codec$Writer.write(java.io.DataOutput): void
+io.fginc.legio.engine.Codec.decode([B, io.fginc.legio.engine.Codec$Reader<T>): T [java.lang.Object]
+io.fginc.legio.engine.Codec.decodeExact([B, io.fginc.legio.engine.Codec$Reader<T>): T [java.lang.Object]
+io.fginc.legio.engine.Codec.encode(int, io.fginc.legio.engine.Codec$Writer): [B
+io.fginc.legio.engine.Codec.encode(io.fginc.legio.engine.Codec$Writer): [B
+io.fginc.legio.engine.Codec.readLongs(java.io.DataInput): [J
+io.fginc.legio.engine.Codec.readString(java.io.DataInput): java.lang.String
+io.fginc.legio.engine.Codec.writeLongs(java.io.DataOutput, [J): void
+io.fginc.legio.engine.Codec.writeString(java.io.DataOutput, java.lang.String): void
+io.fginc.legio.engine.Compute
+io.fginc.legio.engine.Compute$Context
+io.fginc.legio.engine.Compute$Context.attempt(): long
+io.fginc.legio.engine.Compute$Context.equals(java.lang.Object): boolean
+io.fginc.legio.engine.Compute$Context.hashCode(): int
+io.fginc.legio.engine.Compute$Context.job(): java.lang.String
+io.fginc.legio.engine.Compute$Context.kind(): java.lang.String
+io.fginc.legio.engine.Compute$Context.stage(): int
+io.fginc.legio.engine.Compute$Context.toString(): java.lang.String
+io.fginc.legio.engine.Compute.await(java.util.concurrent.CompletableFuture<T>): T [java.lang.Object]
+io.fginc.legio.engine.Compute.local(java.util.concurrent.Callable<T>): java.util.concurrent.CompletableFuture<T>
+io.fginc.legio.engine.Compute.submit(io.fginc.legio.Member, [B, io.fginc.legio.engine.Compute$Context): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.engine.Consensus
+io.fginc.legio.engine.Consensus$Context
+io.fginc.legio.engine.Consensus$Context.clock(): io.fginc.legio.spi.Clock
+io.fginc.legio.engine.Consensus$Context.count(): int
+io.fginc.legio.engine.Consensus$Context.directory(): java.nio.file.Path
+io.fginc.legio.engine.Consensus$Context.disk(): io.fginc.legio.spi.JournalDisk
+io.fginc.legio.engine.Consensus$Context.equals(java.lang.Object): boolean
+io.fginc.legio.engine.Consensus$Context.hashCode(): int
+io.fginc.legio.engine.Consensus$Context.membership(): io.fginc.legio.engine.Consensus$Membership
+io.fginc.legio.engine.Consensus$Context.network(): io.fginc.legio.engine.Consensus$Network
+io.fginc.legio.engine.Consensus$Context.newId(): java.util.function.Supplier<java.lang.String>
+io.fginc.legio.engine.Consensus$Context.operationTimeout(): java.time.Duration
+io.fginc.legio.engine.Consensus$Context.random(): java.util.random.RandomGenerator
+io.fginc.legio.engine.Consensus$Context.scheduler(): io.fginc.legio.spi.ServiceScheduler
+io.fginc.legio.engine.Consensus$Context.self(): io.fginc.legio.Member
+io.fginc.legio.engine.Consensus$Context.snapshotEntries(): int
+io.fginc.legio.engine.Consensus$Context.toString(): java.lang.String
+io.fginc.legio.engine.Consensus$Context.voters(): java.util.List<java.lang.String>
+io.fginc.legio.engine.Consensus$Membership
+io.fginc.legio.engine.Consensus$Membership.dataMemberCount(): int
+io.fginc.legio.engine.Consensus$Membership.members(): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.engine.Consensus$Membership.participants(): java.util.List<io.fginc.legio.engine.Consensus$Participant>
+io.fginc.legio.engine.Consensus$Membership.publish(java.lang.String, java.lang.String): void
+io.fginc.legio.engine.Consensus$Network
+io.fginc.legio.engine.Consensus$Network.maxItemBytes(): int
+io.fginc.legio.engine.Consensus$Network.register(io.fginc.legio.spi.MessageType<T>): void
+io.fginc.legio.engine.Consensus$Network.register(io.fginc.legio.spi.MessageType<T>, java.util.function.Function<T, io.fginc.legio.spi.Message>): void
+io.fginc.legio.engine.Consensus$Network.request(io.fginc.legio.spi.Address, io.fginc.legio.spi.Message, java.time.Duration): java.util.concurrent.CompletableFuture<io.fginc.legio.spi.Message>
+io.fginc.legio.engine.Consensus$Participant
+io.fginc.legio.engine.Consensus$Participant.alive(): boolean
+io.fginc.legio.engine.Consensus$Participant.equals(java.lang.Object): boolean
+io.fginc.legio.engine.Consensus$Participant.formation(): java.lang.String
+io.fginc.legio.engine.Consensus$Participant.generation(): long
+io.fginc.legio.engine.Consensus$Participant.hashCode(): int
+io.fginc.legio.engine.Consensus$Participant.member(): io.fginc.legio.Member
+io.fginc.legio.engine.Consensus$Participant.storageId(): java.lang.String
+io.fginc.legio.engine.Consensus$Participant.toString(): java.lang.String
+io.fginc.legio.engine.Consensus$Provider
+io.fginc.legio.engine.Consensus$Provider.open(io.fginc.legio.engine.Consensus$Context): io.fginc.legio.engine.Consensus
+io.fginc.legio.engine.Consensus.group(java.lang.String, java.util.function.Supplier<io.fginc.legio.spi.StateMachine>): io.fginc.legio.spi.ConsensusGroup
+io.fginc.legio.engine.Consensus.observations(): java.util.List<io.fginc.legio.CpSnapshot$Group>
+io.fginc.legio.engine.Consensus.registry(java.lang.String): io.fginc.legio.engine.EngineHost$Registry
+io.fginc.legio.engine.Consensus.start(): void
+io.fginc.legio.engine.Consensus.status(): java.util.List<io.fginc.legio.CpGroupInfo>
+io.fginc.legio.engine.Consensus.stop(): void
+io.fginc.legio.engine.EngineHost
+io.fginc.legio.engine.EngineHost$ClusterView
+io.fginc.legio.engine.EngineHost$ClusterView.contains(java.lang.String): boolean
+io.fginc.legio.engine.EngineHost$ClusterView.equals(java.lang.Object): boolean
+io.fginc.legio.engine.EngineHost$ClusterView.hashCode(): int
+io.fginc.legio.engine.EngineHost$ClusterView.maintenance(): java.util.Set<java.lang.String>
+io.fginc.legio.engine.EngineHost$ClusterView.members(): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.engine.EngineHost$ClusterView.toString(): java.lang.String
+io.fginc.legio.engine.EngineHost$ClusterView.workers(): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.engine.EngineHost$Engine
+io.fginc.legio.engine.EngineHost$KeyValue
+io.fginc.legio.engine.EngineHost$KeyValue.equals(java.lang.Object): boolean
+io.fginc.legio.engine.EngineHost$KeyValue.hashCode(): int
+io.fginc.legio.engine.EngineHost$KeyValue.key(): [B
+io.fginc.legio.engine.EngineHost$KeyValue.toString(): java.lang.String
+io.fginc.legio.engine.EngineHost$KeyValue.value(): [B
+io.fginc.legio.engine.EngineHost$LocalPartitions
+io.fginc.legio.engine.EngineHost$LocalPartitions.entries(java.lang.String, int): java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>
+io.fginc.legio.engine.EngineHost$LocalPartitions.scan(java.lang.String, int, java.util.function.Consumer<java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>>): boolean
+io.fginc.legio.engine.EngineHost$LocalPartitions.versions(java.lang.String, int, java.util.function.Consumer<io.fginc.legio.spi.EntryVersion>): boolean
+io.fginc.legio.engine.EngineHost$Maps
+io.fginc.legio.engine.EngineHost$Maps.delete(java.lang.String, [B): void
+io.fginc.legio.engine.EngineHost$Maps.deleteAll(java.lang.String, java.util.List<byte[]>): void
+io.fginc.legio.engine.EngineHost$Maps.entries(java.lang.String): java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>
+io.fginc.legio.engine.EngineHost$Maps.get(java.lang.String, [B): [B
+io.fginc.legio.engine.EngineHost$Maps.keys(java.lang.String): java.util.List<byte[]>
+io.fginc.legio.engine.EngineHost$Maps.localKeys(java.lang.String): java.util.List<byte[]>
+io.fginc.legio.engine.EngineHost$Maps.putIfAbsent(java.lang.String, [B, [B): boolean
+io.fginc.legio.engine.EngineHost$Maps.remove(java.lang.String, [B, [B): boolean
+io.fginc.legio.engine.EngineHost$Maps.replace(java.lang.String, [B, [B, [B): boolean
+io.fginc.legio.engine.EngineHost$Maps.set(java.lang.String, [B, [B, boolean): void
+io.fginc.legio.engine.EngineHost$Membership
+io.fginc.legio.engine.EngineHost$Membership.generation(java.lang.String): long
+io.fginc.legio.engine.EngineHost$Membership.inMaintenance(): boolean
+io.fginc.legio.engine.EngineHost$Membership.joined(): boolean
+io.fginc.legio.engine.EngineHost$Membership.self(): io.fginc.legio.Member
+io.fginc.legio.engine.EngineHost$Membership.supports(java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>): boolean
+io.fginc.legio.engine.EngineHost$Membership.view(): io.fginc.legio.engine.EngineHost$ClusterView
+io.fginc.legio.engine.EngineHost$Membership.workers(java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.engine.EngineHost$PartitionService
+io.fginc.legio.engine.EngineHost$PartitionService.awaitReady(int): void
+io.fginc.legio.engine.EngineHost$PartitionService.isPrimary(int): boolean
+io.fginc.legio.engine.EngineHost$PartitionService.partitionCount(): int
+io.fginc.legio.engine.EngineHost$PartitionService.partitionOf([B): int
+io.fginc.legio.engine.EngineHost$PartitionService.primary(int): io.fginc.legio.Member
+io.fginc.legio.engine.EngineHost$Provider
+io.fginc.legio.engine.EngineHost$Provider.bind(io.fginc.legio.engine.EngineHost, java.util.List<io.fginc.legio.engine.EngineHost$Engine>): io.fginc.legio.engine.EngineHost$Engine
+io.fginc.legio.engine.EngineHost$Provider.memberRestarted(io.fginc.legio.Member): void
+io.fginc.legio.engine.EngineHost$Provider.viewChanged(): void
+io.fginc.legio.engine.EngineHost$Registry
+io.fginc.legio.engine.EngineHost$Registry.compareAndSet(java.lang.String, [B, [B, boolean): boolean
+io.fginc.legio.engine.EngineHost$Registry.keys(boolean): java.util.List<java.lang.String>
+io.fginc.legio.engine.EngineHost$Registry.read(java.lang.String): [B
+io.fginc.legio.engine.EngineHost$Settings
+io.fginc.legio.engine.EngineHost$Settings.callTimeout(): java.time.Duration
+io.fginc.legio.engine.EngineHost$Settings.encrypted(): java.util.function.Predicate<java.lang.String>
+io.fginc.legio.engine.EngineHost$Settings.equals(java.lang.Object): boolean
+io.fginc.legio.engine.EngineHost$Settings.hashCode(): int
+io.fginc.legio.engine.EngineHost$Settings.operationTimeout(): java.time.Duration
+io.fginc.legio.engine.EngineHost$Settings.options(): io.fginc.legio.LegioConfig$Options
+io.fginc.legio.engine.EngineHost$Settings.persistenceGap(): java.util.function.Function<java.lang.String, java.util.Optional<java.lang.String>>
+io.fginc.legio.engine.EngineHost$Settings.probeInterval(): java.time.Duration
+io.fginc.legio.engine.EngineHost$Settings.taskConcurrency(): int
+io.fginc.legio.engine.EngineHost$Settings.toString(): java.lang.String
+io.fginc.legio.engine.EngineHost.clock(): io.fginc.legio.spi.Clock
+io.fginc.legio.engine.EngineHost.config(): io.fginc.legio.engine.EngineHost$Settings
+io.fginc.legio.engine.EngineHost.data(): io.fginc.legio.engine.EngineHost$LocalPartitions
+io.fginc.legio.engine.EngineHost.directory(): io.fginc.legio.spi.ServiceDirectory
+io.fginc.legio.engine.EngineHost.equals(java.lang.Object): boolean
+io.fginc.legio.engine.EngineHost.format(): io.fginc.legio.spi.Serializer
+io.fginc.legio.engine.EngineHost.hashCode(): int
+io.fginc.legio.engine.EngineHost.maps(): io.fginc.legio.engine.EngineHost$Maps
+io.fginc.legio.engine.EngineHost.maxItemBytes(): int
+io.fginc.legio.engine.EngineHost.membership(): io.fginc.legio.engine.EngineHost$Membership
+io.fginc.legio.engine.EngineHost.partitions(): io.fginc.legio.engine.EngineHost$PartitionService
+io.fginc.legio.engine.EngineHost.random(): java.util.function.LongSupplier
+io.fginc.legio.engine.EngineHost.registry(): java.util.Optional<io.fginc.legio.engine.EngineHost$Registry>
+io.fginc.legio.engine.EngineHost.scheduler(): io.fginc.legio.spi.ServiceScheduler
+io.fginc.legio.engine.EngineHost.toString(): java.lang.String
+io.fginc.legio.engine.Fields
+io.fginc.legio.engine.Fields$Reader
+io.fginc.legio.engine.Fields$Reader.read(java.io.DataInput): T [java.lang.Object]
+io.fginc.legio.engine.Fields.appended(java.io.DataInput, io.fginc.legio.engine.Fields$Reader<T>, T [java.lang.Object]): T [java.lang.Object]
+io.fginc.legio.engine.Fields.readBytes(java.io.DataInput): [B
+io.fginc.legio.engine.Fields.readCapabilities(java.io.DataInput): java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>
+io.fginc.legio.engine.Fields.readMember(java.io.DataInput): io.fginc.legio.Member
+io.fginc.legio.engine.Fields.readMembers(java.io.DataInput): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.engine.Fields.readVersioned(java.io.DataInput): io.fginc.legio.spi.Versioned
+io.fginc.legio.engine.Fields.refusal(java.lang.String): java.lang.String
+io.fginc.legio.engine.Fields.writeBytes(java.io.DataOutput, [B): void
+io.fginc.legio.engine.Fields.writeCapabilities(java.io.DataOutput, java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>): void
+io.fginc.legio.engine.Fields.writeMember(java.io.DataOutput, io.fginc.legio.Member): void
+io.fginc.legio.engine.Fields.writeMembers(java.io.DataOutput, java.util.List<io.fginc.legio.Member>): void
+io.fginc.legio.engine.Fields.writeVersioned(java.io.DataOutput, io.fginc.legio.spi.Versioned): void
+io.fginc.legio.engine.MapArchive
+io.fginc.legio.engine.MapArchive$Source
+io.fginc.legio.engine.MapArchive$Source.checkPassive(): java.lang.Runnable
+io.fginc.legio.engine.MapArchive$Source.copy(): java.util.function.IntFunction<java.util.concurrent.CompletableFuture<java.util.List<io.fginc.legio.spi.StoredEntry>>>
+io.fginc.legio.engine.MapArchive$Source.count(): int
+io.fginc.legio.engine.MapArchive$Source.createdAt(): long
+io.fginc.legio.engine.MapArchive$Source.equals(java.lang.Object): boolean
+io.fginc.legio.engine.MapArchive$Source.hashCode(): int
+io.fginc.legio.engine.MapArchive$Source.timeout(): java.time.Duration
+io.fginc.legio.engine.MapArchive$Source.toString(): java.lang.String
+io.fginc.legio.engine.MapArchive$Target
+io.fginc.legio.engine.MapArchive$Target.count(): int
+io.fginc.legio.engine.MapArchive$Target.equals(java.lang.Object): boolean
+io.fginc.legio.engine.MapArchive$Target.hashCode(): int
+io.fginc.legio.engine.MapArchive$Target.merge(): java.util.function.BiFunction<java.lang.Integer, java.util.List<io.fginc.legio.spi.StoredEntry>, java.util.concurrent.CompletableFuture<java.lang.Void>>
+io.fginc.legio.engine.MapArchive$Target.requiresOptIn(): java.util.function.Predicate<java.lang.String>
+io.fginc.legio.engine.MapArchive$Target.timeout(): java.time.Duration
+io.fginc.legio.engine.MapArchive$Target.toString(): java.lang.String
+io.fginc.legio.engine.MapArchive.backup(java.nio.file.Path, io.fginc.legio.engine.MapArchive$Source): io.fginc.legio.BackupInfo
+io.fginc.legio.engine.MapArchive.prepare(java.nio.file.Path): void
+io.fginc.legio.engine.MapArchive.restore(java.nio.file.Path, io.fginc.legio.RestoreMode, io.fginc.legio.engine.MapArchive$Target): io.fginc.legio.BackupInfo
+io.fginc.legio.engine.PeerReplication
+io.fginc.legio.engine.PeerReplication$Channel
+io.fginc.legio.engine.PeerReplication$Channel.confirm(io.fginc.legio.Member, [B): void
+io.fginc.legio.engine.PeerReplication$Channel.inMaintenance(): boolean
+io.fginc.legio.engine.PeerReplication$Channel.maxItemBytes(): int
+io.fginc.legio.engine.PeerReplication$Channel.peers(): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.engine.PeerReplication$Channel.repeat(java.lang.Runnable): void
+io.fginc.legio.engine.PeerReplication$Channel.request(io.fginc.legio.Member, [B): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.engine.PeerReplication$Channel.requireWritable(): void
+io.fginc.legio.engine.PeerReplication$Channel.send(io.fginc.legio.Member, [B): void
+io.fginc.legio.engine.PeerReplication.compare([B): [B
+io.fginc.legio.engine.PeerReplication.confirmCopies(): void
+io.fginc.legio.engine.PeerReplication.leaving(): void
+io.fginc.legio.engine.PeerReplication.receive([B): void
+io.fginc.legio.engine.PeerReplication.stop(): void
+io.fginc.legio.engine.TaskFailure
+io.fginc.legio.engine.TaskFailure.exception(): [B
+io.fginc.legio.internal.crypto.EncryptedMaps
+io.fginc.legio.internal.crypto.MapCipher
+io.fginc.legio.internal.crypto.Protection
+io.fginc.legio.internal.nearcache.NearCachedMaps
+io.fginc.legio.spi.Address
+io.fginc.legio.spi.Address.equals(java.lang.Object): boolean
+io.fginc.legio.spi.Address.hashCode(): int
+io.fginc.legio.spi.Address.host(): java.lang.String
+io.fginc.legio.spi.Address.port(): int
+io.fginc.legio.spi.Address.toString(): java.lang.String
+io.fginc.legio.spi.BlockStore
+io.fginc.legio.spi.BlockStore.blockCount(): long
+io.fginc.legio.spi.BlockStore.checkId(java.lang.String): void
+io.fginc.legio.spi.BlockStore.clear(int): void
+io.fginc.legio.spi.BlockStore.close(): void
+io.fginc.legio.spi.BlockStore.delete(int, java.lang.String): void
+io.fginc.legio.spi.BlockStore.headers(int, java.util.function.BiConsumer<java.lang.String, byte[]>): void
+io.fginc.legio.spi.BlockStore.read(int, java.lang.String): [B
+io.fginc.legio.spi.BlockStore.usedBytes(): long
+io.fginc.legio.spi.BlockStore.write(int, java.lang.String, [B, [B): void
+io.fginc.legio.spi.BoundedInput
+io.fginc.legio.spi.BoundedInput.checked(java.io.DataInput, int, int): int
+io.fginc.legio.spi.BoundedInput.count(java.io.DataInput, int): int
+io.fginc.legio.spi.BoundedInput.remaining(): int
+io.fginc.legio.spi.Clock
+io.fginc.legio.spi.Clock.millis(): long
+io.fginc.legio.spi.Clock.nanos(): long
+io.fginc.legio.spi.ConflictResolver
+io.fginc.legio.spi.ConflictResolver$Version
+io.fginc.legio.spi.ConflictResolver$Version.equals(java.lang.Object): boolean
+io.fginc.legio.spi.ConflictResolver$Version.hashCode(): int
+io.fginc.legio.spi.ConflictResolver$Version.timestamp(): long
+io.fginc.legio.spi.ConflictResolver$Version.toString(): java.lang.String
+io.fginc.legio.spi.ConflictResolver$Version.value(): V [java.lang.Object]
+io.fginc.legio.spi.ConflictResolver$Version.writeMillis(): long
+io.fginc.legio.spi.ConflictResolver$Version.writer(): java.lang.String
+io.fginc.legio.spi.ConflictResolver.highest(java.util.Comparator<? super V>): io.fginc.legio.spi.ConflictResolver<K, V>
+io.fginc.legio.spi.ConflictResolver.isLatestWins(io.fginc.legio.spi.ConflictResolver<?, ?>): boolean
+io.fginc.legio.spi.ConflictResolver.latestWins(): io.fginc.legio.spi.ConflictResolver<K, V>
+io.fginc.legio.spi.ConflictResolver.merging(java.util.function.BinaryOperator<V>): io.fginc.legio.spi.ConflictResolver<K, V>
+io.fginc.legio.spi.ConflictResolver.resolve(K [java.lang.Object], io.fginc.legio.spi.ConflictResolver$Version<V>, io.fginc.legio.spi.ConflictResolver$Version<V>): V [java.lang.Object]
+io.fginc.legio.spi.Connector
+io.fginc.legio.spi.Connector.capability(): io.fginc.legio.spi.ServiceDirectory$Capability
+io.fginc.legio.spi.Connector.service(): io.fginc.legio.spi.ServiceDirectory$Capability
+io.fginc.legio.spi.ConsensusGroup
+io.fginc.legio.spi.ConsensusGroup$Refused
+io.fginc.legio.spi.ConsensusGroup.query([B): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.spi.ConsensusGroup.submit([B): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.spi.ConsensusGroup.watch([B, java.time.Duration): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.spi.CorruptBlockException
+io.fginc.legio.spi.DeploymentTrust
+io.fginc.legio.spi.DeploymentTrust.loaderType(): java.lang.Class<? extends java.lang.ClassLoader>
+io.fginc.legio.spi.Discovery
+io.fginc.legio.spi.Discovery.candidates(): java.util.List<io.fginc.legio.spi.Address>
+io.fginc.legio.spi.Discovery.close(): void
+io.fginc.legio.spi.EntryAccess
+io.fginc.legio.spi.EntryAccess.equals(java.lang.Object): boolean
+io.fginc.legio.spi.EntryAccess.hashCode(): int
+io.fginc.legio.spi.EntryAccess.hits(): long
+io.fginc.legio.spi.EntryAccess.lastAccessMillis(): long
+io.fginc.legio.spi.EntryAccess.toString(): java.lang.String
+io.fginc.legio.spi.EntryCommand
+io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand$Outcome.equals(java.lang.Object): boolean
+io.fginc.legio.spi.EntryCommand$Outcome.flag(): boolean
+io.fginc.legio.spi.EntryCommand$Outcome.hashCode(): int
+io.fginc.legio.spi.EntryCommand$Outcome.read([B, boolean): io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand$Outcome.toString(): java.lang.String
+io.fginc.legio.spi.EntryCommand$Outcome.value(): [B
+io.fginc.legio.spi.EntryCommand$Outcome.written(): [B
+io.fginc.legio.spi.EntryCommand$Provider
+io.fginc.legio.spi.EntryCommand$Provider.read(byte, java.io.DataInput): io.fginc.legio.spi.EntryCommand
+io.fginc.legio.spi.EntryCommand$Provider.service(): io.fginc.legio.spi.ServiceDirectory$Capability
+io.fginc.legio.spi.EntryCommand$Reply
+io.fginc.legio.spi.EntryCommand$Reply.equals(java.lang.Object): boolean
+io.fginc.legio.spi.EntryCommand$Reply.flag(): boolean
+io.fginc.legio.spi.EntryCommand$Reply.hashCode(): int
+io.fginc.legio.spi.EntryCommand$Reply.toString(): java.lang.String
+io.fginc.legio.spi.EntryCommand$Reply.value(): [B
+io.fginc.legio.spi.EntryCommand.apply([B): io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand.code(): byte
+io.fginc.legio.spi.EntryCommand.isRead(): boolean
+io.fginc.legio.spi.EntryCommand.writeArguments(java.io.DataOutput): void
+io.fginc.legio.spi.EntryVersion
+io.fginc.legio.spi.EntryVersion.asRemoved(): io.fginc.legio.spi.Versioned
+io.fginc.legio.spi.EntryVersion.digest(): [B
+io.fginc.legio.spi.EntryVersion.equals(java.lang.Object): boolean
+io.fginc.legio.spi.EntryVersion.expiry(): io.fginc.legio.spi.Expiry
+io.fginc.legio.spi.EntryVersion.hashCode(): int
+io.fginc.legio.spi.EntryVersion.key(): [B
+io.fginc.legio.spi.EntryVersion.length(): int
+io.fginc.legio.spi.EntryVersion.map(): java.lang.String
+io.fginc.legio.spi.EntryVersion.of(io.fginc.legio.spi.StoredEntry): io.fginc.legio.spi.EntryVersion
+io.fginc.legio.spi.EntryVersion.removed(): boolean
+io.fginc.legio.spi.EntryVersion.timestamp(): long
+io.fginc.legio.spi.EntryVersion.toString(): java.lang.String
+io.fginc.legio.spi.EntryVersion.writeMillis(): long
+io.fginc.legio.spi.EntryVersion.writer(): java.lang.String
+io.fginc.legio.spi.EvictionPolicy
+io.fginc.legio.spi.EvictionPolicy.compare(io.fginc.legio.spi.EntryAccess, io.fginc.legio.spi.EntryAccess): int
+io.fginc.legio.spi.Expiry
+io.fginc.legio.spi.Expiry.equals(java.lang.Object): boolean
+io.fginc.legio.spi.Expiry.expired(long, long): boolean
+io.fginc.legio.spi.Expiry.expiresAtMillis(): long
+io.fginc.legio.spi.Expiry.hashCode(): int
+io.fginc.legio.spi.Expiry.maxIdleMillis(): long
+io.fginc.legio.spi.Expiry.none(): boolean
+io.fginc.legio.spi.Expiry.toString(): java.lang.String
+io.fginc.legio.spi.Expiry.ttlExpired(long): boolean
+io.fginc.legio.spi.JournalDisk
+io.fginc.legio.spi.JournalDisk$AppendFile
+io.fginc.legio.spi.JournalDisk$AppendFile.append([Ljava.nio.ByteBuffer;): void
+io.fginc.legio.spi.JournalDisk$AppendFile.close(): void
+io.fginc.legio.spi.JournalDisk$AppendFile.force(): void
+io.fginc.legio.spi.JournalDisk$AppendFile.size(): long
+io.fginc.legio.spi.JournalDisk.append(java.nio.file.Path): io.fginc.legio.spi.JournalDisk$AppendFile
+io.fginc.legio.spi.JournalDisk.create(java.nio.file.Path): io.fginc.legio.spi.JournalDisk$AppendFile
+io.fginc.legio.spi.JournalDisk.createDirectories(java.nio.file.Path): void
+io.fginc.legio.spi.JournalDisk.delete(java.nio.file.Path): void
+io.fginc.legio.spi.JournalDisk.exists(java.nio.file.Path): boolean
+io.fginc.legio.spi.JournalDisk.isDirectory(java.nio.file.Path): boolean
+io.fginc.legio.spi.JournalDisk.move(java.nio.file.Path, java.nio.file.Path): void
+io.fginc.legio.spi.JournalDisk.read(java.nio.file.Path): java.io.InputStream
+io.fginc.legio.spi.JournalDisk.syncDirectory(java.nio.file.Path): void
+io.fginc.legio.spi.KeyHash
+io.fginc.legio.spi.KeyHash.hash([B): int
+io.fginc.legio.spi.KeyHash.hash64([B): long
+io.fginc.legio.spi.KeyHash.random(): io.fginc.legio.spi.KeyHash
+io.fginc.legio.spi.KeyHash.seeded(long, long): io.fginc.legio.spi.KeyHash
+io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider$Builder
+io.fginc.legio.spi.KeyProvider$Builder.build(): io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider$Builder.current(java.lang.String): io.fginc.legio.spi.KeyProvider$Builder
+io.fginc.legio.spi.KeyProvider$Builder.hmacKey([B): io.fginc.legio.spi.KeyProvider$Builder
+io.fginc.legio.spi.KeyProvider$Builder.key(java.lang.String, [B): io.fginc.legio.spi.KeyProvider$Builder
+io.fginc.legio.spi.KeyProvider$Sources
+io.fginc.legio.spi.KeyProvider$Sources.builder(): io.fginc.legio.spi.KeyProvider$Builder
+io.fginc.legio.spi.KeyProvider$Sources.environment(java.util.Map<java.lang.String, java.lang.String>): io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider$Sources.keyStore(java.nio.file.Path, [C, java.lang.String): io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider.builder(): io.fginc.legio.spi.KeyProvider$Builder
+io.fginc.legio.spi.KeyProvider.currentKeyId(): java.lang.String
+io.fginc.legio.spi.KeyProvider.fromEnvironment(): io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider.fromEnvironment(java.util.Map<java.lang.String, java.lang.String>): io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider.fromKeyStore(java.nio.file.Path, [C, java.lang.String): io.fginc.legio.spi.KeyProvider
+io.fginc.legio.spi.KeyProvider.hmacKey(): javax.crypto.SecretKey
+io.fginc.legio.spi.KeyProvider.key(java.lang.String): javax.crypto.SecretKey
+io.fginc.legio.spi.MapJournal
+io.fginc.legio.spi.MapJournal$JournalRefusal
+io.fginc.legio.spi.MapJournal$Recovery
+io.fginc.legio.spi.MapJournal$Recovery.bytes(): long
+io.fginc.legio.spi.MapJournal$Recovery.damaged(): java.util.List<java.lang.Integer>
+io.fginc.legio.spi.MapJournal$Recovery.entries(): long
+io.fginc.legio.spi.MapJournal$Recovery.equals(java.lang.Object): boolean
+io.fginc.legio.spi.MapJournal$Recovery.hashCode(): int
+io.fginc.legio.spi.MapJournal$Recovery.maxTimestamp(): long
+io.fginc.legio.spi.MapJournal$Recovery.partitions(): int
+io.fginc.legio.spi.MapJournal$Recovery.toString(): java.lang.String
+io.fginc.legio.spi.MapJournal$Settings
+io.fginc.legio.spi.MapJournal$Settings.directory(): java.nio.file.Path
+io.fginc.legio.spi.MapJournal$Settings.equals(java.lang.Object): boolean
+io.fginc.legio.spi.MapJournal$Settings.hashCode(): int
+io.fginc.legio.spi.MapJournal$Settings.logBytes(): long
+io.fginc.legio.spi.MapJournal$Settings.sync(): io.fginc.legio.spi.MapJournal$Sync
+io.fginc.legio.spi.MapJournal$Settings.toString(): java.lang.String
+io.fginc.legio.spi.MapJournal$Stats
+io.fginc.legio.spi.MapJournal$Stats.appendedBytes(): long
+io.fginc.legio.spi.MapJournal$Stats.equals(java.lang.Object): boolean
+io.fginc.legio.spi.MapJournal$Stats.hashCode(): int
+io.fginc.legio.spi.MapJournal$Stats.lastSnapshotAt(): long
+io.fginc.legio.spi.MapJournal$Stats.logBytes(): long
+io.fginc.legio.spi.MapJournal$Stats.maxSyncNanos(): long
+io.fginc.legio.spi.MapJournal$Stats.records(): long
+io.fginc.legio.spi.MapJournal$Stats.snapshotBytes(): long
+io.fginc.legio.spi.MapJournal$Stats.snapshots(): long
+io.fginc.legio.spi.MapJournal$Stats.syncNanos(): long
+io.fginc.legio.spi.MapJournal$Stats.syncs(): long
+io.fginc.legio.spi.MapJournal$Stats.toString(): java.lang.String
+io.fginc.legio.spi.MapJournal$Sync
+io.fginc.legio.spi.MapJournal$Sync.valueOf(java.lang.String): io.fginc.legio.spi.MapJournal$Sync
+io.fginc.legio.spi.MapJournal$Sync.values(): [Lio.fginc.legio.spi.MapJournal$Sync;
+io.fginc.legio.spi.MapJournal.close(): void
+io.fginc.legio.spi.MapJournal.directory(): java.nio.file.Path
+io.fginc.legio.spi.MapJournal.discard(): void
+io.fginc.legio.spi.MapJournal.failure(): java.lang.String
+io.fginc.legio.spi.MapJournal.lastAlive(): long
+io.fginc.legio.spi.MapJournal.markAlive(long): void
+io.fginc.legio.spi.MapJournal.readBaseline(): java.util.List<java.lang.String>
+io.fginc.legio.spi.MapJournal.recover(): io.fginc.legio.spi.MapJournal$Recovery
+io.fginc.legio.spi.MapJournal.stats(): io.fginc.legio.spi.MapJournal$Stats
+io.fginc.legio.spi.MapJournal.syncDirty(): boolean
+io.fginc.legio.spi.MapJournal.writeBaseline(java.util.List<java.lang.String>): void
+io.fginc.legio.spi.MapLoader
+io.fginc.legio.spi.MapLoader.load(K [java.lang.Object]): V [java.lang.Object]
+io.fginc.legio.spi.MapLoader.loadAll(java.util.Collection<K>): java.util.Map<K, V>
+io.fginc.legio.spi.MapLoader.loadAllKeys(): java.lang.Iterable<K>
+io.fginc.legio.spi.MapStore
+io.fginc.legio.spi.MapStore.delete(K [java.lang.Object]): void
+io.fginc.legio.spi.MapStore.deleteAll(java.util.Collection<K>): void
+io.fginc.legio.spi.MapStore.store(K [java.lang.Object], V [java.lang.Object]): void
+io.fginc.legio.spi.MapStore.storeAll(java.util.Map<K, V>): void
+io.fginc.legio.spi.MapTracer
+io.fginc.legio.spi.MapTracer$Span
+io.fginc.legio.spi.MapTracer$Span.end(boolean): void
+io.fginc.legio.spi.MapTracer.start(java.lang.String): io.fginc.legio.spi.MapTracer$Span
+io.fginc.legio.spi.MemberService
+io.fginc.legio.spi.MemberService$Request
+io.fginc.legio.spi.MemberService$Request.equals(java.lang.Object): boolean
+io.fginc.legio.spi.MemberService$Request.hashCode(): int
+io.fginc.legio.spi.MemberService$Request.id(): long
+io.fginc.legio.spi.MemberService$Request.operation(): java.lang.String
+io.fginc.legio.spi.MemberService$Request.payload(): [B
+io.fginc.legio.spi.MemberService$Request.timeout(): java.time.Duration
+io.fginc.legio.spi.MemberService$Request.toString(): java.lang.String
+io.fginc.legio.spi.MemberService.busy(): boolean
+io.fginc.legio.spi.MemberService.capability(): io.fginc.legio.spi.ServiceDirectory$Capability
+io.fginc.legio.spi.MemberService.close(): void
+io.fginc.legio.spi.MemberService.handle(io.fginc.legio.spi.MemberService$Request): [B
+io.fginc.legio.spi.MemberService.requires(): java.util.List<io.fginc.legio.spi.ServiceDirectory$Capability>
+io.fginc.legio.spi.MemberService.start(io.fginc.legio.spi.Clock, java.util.concurrent.Executor): void
+io.fginc.legio.spi.Message
+io.fginc.legio.spi.Message.write(java.io.DataOutput): void
+io.fginc.legio.spi.MessageType
+io.fginc.legio.spi.MessageType$Reader
+io.fginc.legio.spi.MessageType$Reader.read(java.io.DataInput): T [java.lang.Object]
+io.fginc.legio.spi.MessageType.equals(java.lang.Object): boolean
+io.fginc.legio.spi.MessageType.hashCode(): int
+io.fginc.legio.spi.MessageType.id(): int
+io.fginc.legio.spi.MessageType.reader(): io.fginc.legio.spi.MessageType$Reader<T>
+io.fginc.legio.spi.MessageType.toString(): java.lang.String
+io.fginc.legio.spi.MessageType.type(): java.lang.Class<T>
+io.fginc.legio.spi.NearCacheProvider
+io.fginc.legio.spi.NearCacheProvider$Cache
+io.fginc.legio.spi.NearCacheProvider$Cache.close(): void
+io.fginc.legio.spi.NearCacheProvider$Cache.read([B, boolean, java.util.function.Supplier<io.fginc.legio.spi.NearCacheProvider$Read>): io.fginc.legio.spi.NearCacheProvider$Read
+io.fginc.legio.spi.NearCacheProvider$Cache.resetAll(): void
+io.fginc.legio.spi.NearCacheProvider$Cache.stats(): io.fginc.legio.spi.NearCacheProvider$Stats
+io.fginc.legio.spi.NearCacheProvider$Cache.writing(io.fginc.legio.spi.NearCacheProvider$Keys): io.fginc.legio.spi.NearCacheProvider$Write
+io.fginc.legio.spi.NearCacheProvider$Cache.writingAll(): io.fginc.legio.spi.NearCacheProvider$Write
+io.fginc.legio.spi.NearCacheProvider$Invalidations
+io.fginc.legio.spi.NearCacheProvider$Invalidations.invalidate([B): void
+io.fginc.legio.spi.NearCacheProvider$Invalidations.reset(int, long): void
+io.fginc.legio.spi.NearCacheProvider$Keys
+io.fginc.legio.spi.NearCacheProvider$Keys.forEach(java.util.function.Consumer<byte[]>): void
+io.fginc.legio.spi.NearCacheProvider$Read
+io.fginc.legio.spi.NearCacheProvider$Read.cacheMillis(): long
+io.fginc.legio.spi.NearCacheProvider$Read.epoch(): long
+io.fginc.legio.spi.NearCacheProvider$Read.equals(java.lang.Object): boolean
+io.fginc.legio.spi.NearCacheProvider$Read.hashCode(): int
+io.fginc.legio.spi.NearCacheProvider$Read.present(): boolean
+io.fginc.legio.spi.NearCacheProvider$Read.toString(): java.lang.String
+io.fginc.legio.spi.NearCacheProvider$Read.value(): [B
+io.fginc.legio.spi.NearCacheProvider$Settings
+io.fginc.legio.spi.NearCacheProvider$Settings.cacheMisses(): boolean
+io.fginc.legio.spi.NearCacheProvider$Settings.equals(java.lang.Object): boolean
+io.fginc.legio.spi.NearCacheProvider$Settings.evictionPolicy(): io.fginc.legio.spi.EvictionPolicy
+io.fginc.legio.spi.NearCacheProvider$Settings.hashCode(): int
+io.fginc.legio.spi.NearCacheProvider$Settings.invalidateOnChange(): boolean
+io.fginc.legio.spi.NearCacheProvider$Settings.maxIdle(): java.time.Duration
+io.fginc.legio.spi.NearCacheProvider$Settings.maxSize(): int
+io.fginc.legio.spi.NearCacheProvider$Settings.timeToLive(): java.time.Duration
+io.fginc.legio.spi.NearCacheProvider$Settings.toString(): java.lang.String
+io.fginc.legio.spi.NearCacheProvider$Source
+io.fginc.legio.spi.NearCacheProvider$Source.partitionOf([B): int
+io.fginc.legio.spi.NearCacheProvider$Source.subscribe(io.fginc.legio.spi.NearCacheProvider$Invalidations): java.lang.AutoCloseable
+io.fginc.legio.spi.NearCacheProvider$Stats
+io.fginc.legio.spi.NearCacheProvider$Stats.bytes(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.entries(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.equals(java.lang.Object): boolean
+io.fginc.legio.spi.NearCacheProvider$Stats.evictions(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.expirations(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.hashCode(): int
+io.fginc.legio.spi.NearCacheProvider$Stats.hits(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.invalidations(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.misses(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.partitionResets(): long
+io.fginc.legio.spi.NearCacheProvider$Stats.toString(): java.lang.String
+io.fginc.legio.spi.NearCacheProvider$Write
+io.fginc.legio.spi.NearCacheProvider$Write.close(): void
+io.fginc.legio.spi.NearCacheProvider.create(java.lang.String, io.fginc.legio.spi.NearCacheProvider$Settings, io.fginc.legio.spi.NearCacheProvider$Source, io.fginc.legio.spi.Clock): io.fginc.legio.spi.NearCacheProvider$Cache
+io.fginc.legio.spi.NearCacheProvider.defaults(): io.fginc.legio.spi.NearCacheProvider$Settings
+io.fginc.legio.spi.NearCacheProvider.load(): io.fginc.legio.spi.NearCacheProvider
+io.fginc.legio.spi.OffHeapStore
+io.fginc.legio.spi.OffHeapStore.close(): void
+io.fginc.legio.spi.OffHeapStore.maxBytes(): long
+io.fginc.legio.spi.OffHeapStore.reservedBytes(): long
+io.fginc.legio.spi.OffHeapStore.usedBytes(): long
+io.fginc.legio.spi.OffHeapStoreProvider
+io.fginc.legio.spi.OffHeapStoreProvider.create(int, long): io.fginc.legio.spi.OffHeapStore
+io.fginc.legio.spi.PartitionStore
+io.fginc.legio.spi.PartitionStore.access(int, java.lang.String, [B): io.fginc.legio.spi.EntryAccess
+io.fginc.legio.spi.PartitionStore.clear(int): void
+io.fginc.legio.spi.PartitionStore.estimatedBytes(int, java.lang.String): long
+io.fginc.legio.spi.PartitionStore.expiringCount(int, java.lang.String): int
+io.fginc.legio.spi.PartitionStore.forEach(int, java.lang.String, java.util.function.Consumer<io.fginc.legio.spi.StoredEntry>): void
+io.fginc.legio.spi.PartitionStore.forEach(int, java.util.function.Consumer<io.fginc.legio.spi.StoredEntry>): void
+io.fginc.legio.spi.PartitionStore.forEachVersion(int, java.lang.String, long, int, java.util.function.Consumer<io.fginc.legio.spi.EntryVersion>): long
+io.fginc.legio.spi.PartitionStore.forEachVersion(int, java.util.function.Consumer<io.fginc.legio.spi.EntryVersion>): void
+io.fginc.legio.spi.PartitionStore.get(int, java.lang.String, [B): io.fginc.legio.spi.Versioned
+io.fginc.legio.spi.PartitionStore.inBatch(int, java.lang.Runnable): void
+io.fginc.legio.spi.PartitionStore.isEmpty(int): boolean
+io.fginc.legio.spi.PartitionStore.liveBytes(int, java.lang.String): long
+io.fginc.legio.spi.PartitionStore.liveCount(int, java.lang.String): int
+io.fginc.legio.spi.PartitionStore.maps(int): java.util.Set<java.lang.String>
+io.fginc.legio.spi.PartitionStore.put(int, java.lang.String, [B, io.fginc.legio.spi.Versioned): void
+io.fginc.legio.spi.PartitionStore.putAfter(int, java.lang.String, [B, io.fginc.legio.spi.Versioned, java.lang.Runnable): void
+io.fginc.legio.spi.PartitionStore.remove(int, java.lang.String, [B): void
+io.fginc.legio.spi.PartitionStore.removeIf(int, java.util.function.Predicate<io.fginc.legio.spi.StoredEntry>): void
+io.fginc.legio.spi.PartitionStore.removeMap(int, java.lang.String): void
+io.fginc.legio.spi.PartitionStore.removedCount(int, java.lang.String): int
+io.fginc.legio.spi.PartitionStore.sample(int, java.lang.String, int, java.util.random.RandomGenerator): java.util.List<io.fginc.legio.spi.StoredEntry>
+io.fginc.legio.spi.PartitionStore.touch(int, java.lang.String, [B, long): void
+io.fginc.legio.spi.PeerDirectoryProvider
+io.fginc.legio.spi.PeerDirectoryProvider$Directory
+io.fginc.legio.spi.PeerDirectoryProvider$Directory.allows(java.lang.String): boolean
+io.fginc.legio.spi.PeerDirectoryProvider$Directory.fingerprint(javax.net.ssl.SSLSocket): java.lang.String
+io.fginc.legio.spi.PeerDirectoryProvider$Directory.monitor(java.lang.Runnable): void
+io.fginc.legio.spi.PeerDirectoryProvider$Profile
+io.fginc.legio.spi.PeerDirectoryProvider$Profile.clusterSecret(): java.lang.String
+io.fginc.legio.spi.PeerDirectoryProvider$Profile.host(): java.lang.String
+io.fginc.legio.spi.PeerDirectoryProvider$Profile.id(): java.lang.String
+io.fginc.legio.spi.PeerDirectoryProvider$Profile.keyStore(): java.nio.file.Path
+io.fginc.legio.spi.PeerDirectoryProvider$Profile.password(): [C
+io.fginc.legio.spi.PeerDirectoryProvider$Profile.trustStore(): java.nio.file.Path
+io.fginc.legio.spi.PeerDirectoryProvider.load(): io.fginc.legio.spi.PeerDirectoryProvider
+io.fginc.legio.spi.PeerDirectoryProvider.managed(java.nio.file.Path): io.fginc.legio.spi.PeerDirectoryProvider$Directory
+io.fginc.legio.spi.PeerDirectoryProvider.open(java.nio.file.Path): io.fginc.legio.spi.PeerDirectoryProvider$Directory
+io.fginc.legio.spi.PeerDirectoryProvider.profile(java.nio.file.Path): io.fginc.legio.spi.PeerDirectoryProvider$Profile
+io.fginc.legio.spi.PemProvider
+io.fginc.legio.spi.PemProvider$Stores
+io.fginc.legio.spi.PemProvider$Stores.equals(java.lang.Object): boolean
+io.fginc.legio.spi.PemProvider$Stores.hashCode(): int
+io.fginc.legio.spi.PemProvider$Stores.keys(): java.security.KeyStore
+io.fginc.legio.spi.PemProvider$Stores.toString(): java.lang.String
+io.fginc.legio.spi.PemProvider$Stores.trusted(): java.security.KeyStore
+io.fginc.legio.spi.PemProvider.decode(java.nio.file.Path, [B, java.nio.file.Path, [B, java.nio.file.Path, [B): io.fginc.legio.spi.PemProvider$Stores
+io.fginc.legio.spi.PemProvider.load(): io.fginc.legio.spi.PemProvider
+io.fginc.legio.spi.PersistenceProvider
+io.fginc.legio.spi.PersistenceProvider$Blocks
+io.fginc.legio.spi.PersistenceProvider$Blocks.directory(): java.nio.file.Path
+io.fginc.legio.spi.PersistenceProvider$Blocks.lastAlive(): long
+io.fginc.legio.spi.PersistenceProvider$Blocks.markAlive(long): void
+io.fginc.legio.spi.PersistenceProvider.load(): io.fginc.legio.spi.PersistenceProvider
+io.fginc.legio.spi.PersistenceProvider.openBlocks(java.nio.file.Path, long, boolean): io.fginc.legio.spi.PersistenceProvider$Blocks
+io.fginc.legio.spi.PersistenceProvider.openJournal(io.fginc.legio.spi.PartitionStore, io.fginc.legio.spi.StorageDisk, io.fginc.legio.spi.MapJournal$Settings, int, java.util.function.Predicate<java.lang.String>, java.util.function.Consumer<java.lang.Runnable>, java.util.function.LongSupplier): io.fginc.legio.spi.MapJournal
+io.fginc.legio.spi.PrivateFiles
+io.fginc.legio.spi.PrivateFiles.createDirectories(java.nio.file.Path): void
+io.fginc.legio.spi.PrivateFiles.createTempDirectory(java.nio.file.Path, java.lang.String): java.nio.file.Path
+io.fginc.legio.spi.PrivateFiles.newOutputStream(java.nio.file.Path): java.io.OutputStream
+io.fginc.legio.spi.PrivateFiles.open(java.nio.file.Path, [Ljava.nio.file.StandardOpenOption;): java.nio.channels.FileChannel
+io.fginc.legio.spi.PrivateFiles.replace(java.nio.file.Path, java.nio.file.Path, [B): void
+io.fginc.legio.spi.PrivateFiles.syncDirectory(java.nio.file.Path): void
+io.fginc.legio.spi.PrivateFiles.write(java.nio.file.Path, [B): void
+io.fginc.legio.spi.QueryStore
+io.fginc.legio.spi.QueryStore$Entry
+io.fginc.legio.spi.QueryStore$Entry.key(): [B
+io.fginc.legio.spi.QueryStore$Entry.value(): [B
+io.fginc.legio.spi.QueryStore$Partitions
+io.fginc.legio.spi.QueryStore$Partitions.count(): int
+io.fginc.legio.spi.QueryStore$Partitions.locked(int, boolean, java.util.function.IntSupplier): int
+io.fginc.legio.spi.QueryStore$Partitions.primary(int): boolean
+io.fginc.legio.spi.QueryStore$Plan
+io.fginc.legio.spi.QueryStore$Plan.candidates(int): java.util.Collection<byte[]>
+io.fginc.legio.spi.QueryStore$Plan.run(java.util.List<? extends io.fginc.legio.spi.QueryStore$Entry>): java.util.List<byte[]>
+io.fginc.legio.spi.QueryStore$Provider
+io.fginc.legio.spi.QueryStore$Provider.open(io.fginc.legio.spi.PartitionStore, int, java.util.function.Function<java.lang.String, java.util.Map<java.lang.String, I>>, io.fginc.legio.spi.Serializer): io.fginc.legio.spi.QueryStore<I>
+io.fginc.legio.spi.QueryStore.change(java.lang.String, java.lang.String, I [java.lang.Object]): void
+io.fginc.legio.spi.QueryStore.definitions(java.lang.String): java.util.Map<java.lang.String, I>
+io.fginc.legio.spi.QueryStore.invalidate(int, java.lang.String): void
+io.fginc.legio.spi.QueryStore.maintain(io.fginc.legio.spi.QueryStore$Partitions): void
+io.fginc.legio.spi.QueryStore.plan(java.lang.String, java.lang.Object): io.fginc.legio.spi.QueryStore$Plan
+io.fginc.legio.spi.QueryStore.prepareWrite(int, java.lang.String, [B, [B): java.lang.Runnable
+io.fginc.legio.spi.RequestHandler
+io.fginc.legio.spi.RequestHandler.handle([B): [B
+io.fginc.legio.spi.Serializer
+io.fginc.legio.spi.Serializer.describe([B): java.lang.String
+io.fginc.legio.spi.Serializer.fromBytes([B): java.lang.Object
+io.fginc.legio.spi.Serializer.toBytes(java.lang.Object): [B
+io.fginc.legio.spi.ServiceDirectory
+io.fginc.legio.spi.ServiceDirectory$Capability
+io.fginc.legio.spi.ServiceDirectory$Capability.controlPrefix(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory$Capability.dataPrefix(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory$Capability.equals(java.lang.Object): boolean
+io.fginc.legio.spi.ServiceDirectory$Capability.hashCode(): int
+io.fginc.legio.spi.ServiceDirectory$Capability.name(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory$Capability.toString(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory$Capability.version(): int
+io.fginc.legio.spi.ServiceDirectory$Refused
+io.fginc.legio.spi.ServiceDirectory$Target
+io.fginc.legio.spi.ServiceDirectory$Target.capability(): io.fginc.legio.spi.ServiceDirectory$Capability
+io.fginc.legio.spi.ServiceDirectory$Target.equals(java.lang.Object): boolean
+io.fginc.legio.spi.ServiceDirectory$Target.generation(): long
+io.fginc.legio.spi.ServiceDirectory$Target.hashCode(): int
+io.fginc.legio.spi.ServiceDirectory$Target.toString(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory$Target.uuid(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory.request(io.fginc.legio.spi.ServiceDirectory$Target, java.lang.String, [B): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.spi.ServiceDirectory.targets(io.fginc.legio.spi.ServiceDirectory$Capability): java.util.List<io.fginc.legio.spi.ServiceDirectory$Target>
+io.fginc.legio.spi.ServiceDirectory.targets(io.fginc.legio.spi.ServiceDirectory$Capability, java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>): java.util.List<io.fginc.legio.spi.ServiceDirectory$Target>
+io.fginc.legio.spi.ServiceScheduler
+io.fginc.legio.spi.ServiceScheduler$Cancellable
+io.fginc.legio.spi.ServiceScheduler$Cancellable.cancel(): void
+io.fginc.legio.spi.ServiceScheduler.await(java.util.concurrent.CompletableFuture<T>): T [java.lang.Object]
+io.fginc.legio.spi.ServiceScheduler.await(java.util.concurrent.CompletableFuture<T>, java.time.Duration): T [java.lang.Object]
+io.fginc.legio.spi.ServiceScheduler.execute(java.lang.String, java.lang.Runnable): void
+io.fginc.legio.spi.ServiceScheduler.executeCompute(java.lang.String, java.lang.Runnable): void
+io.fginc.legio.spi.ServiceScheduler.repeat(java.time.Duration, java.lang.Runnable): io.fginc.legio.spi.ServiceScheduler$Cancellable
+io.fginc.legio.spi.ServiceScheduler.schedule(java.time.Duration, java.lang.Runnable): io.fginc.legio.spi.ServiceScheduler$Cancellable
+io.fginc.legio.spi.ServiceScheduler.sleep(java.time.Duration): void
+io.fginc.legio.spi.StateMachine
+io.fginc.legio.spi.StateMachine.apply(long, long, [B): [B
+io.fginc.legio.spi.StateMachine.captureSnapshot(): java.util.function.Supplier<byte[]>
+io.fginc.legio.spi.StateMachine.check([B): void
+io.fginc.legio.spi.StateMachine.query([B): [B
+io.fginc.legio.spi.StateMachine.restore([B): void
+io.fginc.legio.spi.StateMachine.snapshot(): [B
+io.fginc.legio.spi.StateMachine.watch([B): [B
+io.fginc.legio.spi.StorageDisk
+io.fginc.legio.spi.StorageDisk.deleteTree(java.nio.file.Path): void
+io.fginc.legio.spi.StorageDisk.forceAll(java.util.List<? extends io.fginc.legio.spi.JournalDisk$AppendFile>, java.util.function.BiConsumer<io.fginc.legio.spi.JournalDisk$AppendFile, java.io.IOException>): void
+io.fginc.legio.spi.StorageDisk.list(java.nio.file.Path): java.util.List<java.nio.file.Path>
+io.fginc.legio.spi.StorageDisk.lock(java.nio.file.Path): java.lang.AutoCloseable
+io.fginc.legio.spi.StorageDisk.size(java.nio.file.Path): long
+io.fginc.legio.spi.StoreFullException
+io.fginc.legio.spi.StoredEntry
+io.fginc.legio.spi.StoredEntry.equals(java.lang.Object): boolean
+io.fginc.legio.spi.StoredEntry.hashCode(): int
+io.fginc.legio.spi.StoredEntry.key(): [B
+io.fginc.legio.spi.StoredEntry.map(): java.lang.String
+io.fginc.legio.spi.StoredEntry.toString(): java.lang.String
+io.fginc.legio.spi.StoredEntry.value(): io.fginc.legio.spi.Versioned
+io.fginc.legio.spi.TaskRuntime
+io.fginc.legio.spi.TaskRuntime.execute(java.lang.String, [B): R [java.lang.Object]
+io.fginc.legio.spi.Transport
+io.fginc.legio.spi.Transport.close(): void
+io.fginc.legio.spi.Transport.port(): int
+io.fginc.legio.spi.Transport.request(io.fginc.legio.spi.Address, [B, java.time.Duration): java.util.concurrent.CompletableFuture<byte[]>
+io.fginc.legio.spi.Transport.start(io.fginc.legio.spi.RequestHandler): void
+io.fginc.legio.spi.TransportFactory
+io.fginc.legio.spi.TransportFactory$Settings
+io.fginc.legio.spi.TransportFactory$Settings.autoIncrement(): boolean
+io.fginc.legio.spi.TransportFactory$Settings.bindAddress(): java.lang.String
+io.fginc.legio.spi.TransportFactory$Settings.connectTimeout(): java.time.Duration
+io.fginc.legio.spi.TransportFactory$Settings.equals(java.lang.Object): boolean
+io.fginc.legio.spi.TransportFactory$Settings.hashCode(): int
+io.fginc.legio.spi.TransportFactory$Settings.maxMessageBytes(): int
+io.fginc.legio.spi.TransportFactory$Settings.port(): int
+io.fginc.legio.spi.TransportFactory$Settings.security(): io.fginc.legio.spi.TransportSecurity
+io.fginc.legio.spi.TransportFactory$Settings.toString(): java.lang.String
+io.fginc.legio.spi.TransportFactory$Settings.writeTimeout(): java.time.Duration
+io.fginc.legio.spi.TransportFactory.open(io.fginc.legio.spi.TransportFactory$Settings): io.fginc.legio.spi.Transport
+io.fginc.legio.spi.TransportSecurity
+io.fginc.legio.spi.TransportSecurity.authenticated(): boolean
+io.fginc.legio.spi.TransportSecurity.clusterSecret(): javax.crypto.SecretKey
+io.fginc.legio.spi.TransportSecurity.encrypted(): boolean
+io.fginc.legio.spi.TransportSecurity.equals(java.lang.Object): boolean
+io.fginc.legio.spi.TransportSecurity.hashCode(): int
+io.fginc.legio.spi.TransportSecurity.tls(): javax.net.ssl.SSLContext
+io.fginc.legio.spi.TransportSecurity.toString(): java.lang.String
+io.fginc.legio.spi.TransportSecurity.verifyHostname(): boolean
+io.fginc.legio.spi.TypeSerializer
+io.fginc.legio.spi.TypeSerializer.read(io.fginc.legio.spi.ValueReader): T [java.lang.Object]
+io.fginc.legio.spi.TypeSerializer.type(): java.lang.Class<T>
+io.fginc.legio.spi.TypeSerializer.typeId(): int
+io.fginc.legio.spi.TypeSerializer.write(T [java.lang.Object], io.fginc.legio.spi.ValueWriter): void
+io.fginc.legio.spi.ValueCipherProvider
+io.fginc.legio.spi.ValueCipherProvider$Affinity
+io.fginc.legio.spi.ValueCipherProvider$Affinity.frame(int, [B): [B
+io.fginc.legio.spi.ValueCipherProvider$Affinity.hash([B): java.lang.Integer
+io.fginc.legio.spi.ValueCipherProvider$Binding
+io.fginc.legio.spi.ValueCipherProvider$Binding.open([B): [B
+io.fginc.legio.spi.ValueCipherProvider$Binding.seal([B): [B
+io.fginc.legio.spi.ValueCipherProvider$Binding.storedKey(): [B
+io.fginc.legio.spi.ValueCipherProvider$Change
+io.fginc.legio.spi.ValueCipherProvider$Change.equals(java.lang.Object): boolean
+io.fginc.legio.spi.ValueCipherProvider$Change.hashCode(): int
+io.fginc.legio.spi.ValueCipherProvider$Change.key(): [B
+io.fginc.legio.spi.ValueCipherProvider$Change.newValue(): [B
+io.fginc.legio.spi.ValueCipherProvider$Change.oldValue(): [B
+io.fginc.legio.spi.ValueCipherProvider$Change.toString(): java.lang.String
+io.fginc.legio.spi.ValueCipherProvider$Codec
+io.fginc.legio.spi.ValueCipherProvider$Codec.check(): void
+io.fginc.legio.spi.ValueCipherProvider$Codec.entries(java.lang.String, boolean): io.fginc.legio.spi.ValueCipherProvider$Entries
+io.fginc.legio.spi.ValueCipherProvider$Codec.open(java.lang.String, [B, [B): [B
+io.fginc.legio.spi.ValueCipherProvider$Codec.protectKey(java.lang.String, [B): [B
+io.fginc.legio.spi.ValueCipherProvider$Codec.seal(java.lang.String, [B, [B, boolean): [B
+io.fginc.legio.spi.ValueCipherProvider$Entries
+io.fginc.legio.spi.ValueCipherProvider$Entries.bind([B): io.fginc.legio.spi.ValueCipherProvider$Binding
+io.fginc.legio.spi.ValueCipherProvider$Entries.change([B, [B, [B, boolean): io.fginc.legio.spi.ValueCipherProvider$Change
+io.fginc.legio.spi.ValueCipherProvider$Entries.open([B, [B): java.util.Map$Entry<byte[], byte[]>
+io.fginc.legio.spi.ValueCipherProvider$Entries.protectsKeys(): boolean
+io.fginc.legio.spi.ValueCipherProvider.create(io.fginc.legio.spi.KeyProvider, java.util.function.Consumer<byte[]>, io.fginc.legio.spi.ValueCipherProvider$Affinity): io.fginc.legio.spi.ValueCipherProvider$Codec
+io.fginc.legio.spi.ValueCipherProvider.load(): io.fginc.legio.spi.ValueCipherProvider
+io.fginc.legio.spi.ValueReader
+io.fginc.legio.spi.ValueReader.readBoolean(): boolean
+io.fginc.legio.spi.ValueReader.readBytes(): [B
+io.fginc.legio.spi.ValueReader.readDouble(): double
+io.fginc.legio.spi.ValueReader.readFloat(): float
+io.fginc.legio.spi.ValueReader.readInt(): int
+io.fginc.legio.spi.ValueReader.readLong(): long
+io.fginc.legio.spi.ValueReader.readString(): java.lang.String
+io.fginc.legio.spi.ValueReader.readValue(): java.lang.Object
+io.fginc.legio.spi.ValueReader.readValue(java.lang.Class<T>): T [java.lang.Object]
+io.fginc.legio.spi.ValueRenderer
+io.fginc.legio.spi.ValueRenderer$Group
+io.fginc.legio.spi.ValueRenderer$Group.valueOf(java.lang.String): io.fginc.legio.spi.ValueRenderer$Group
+io.fginc.legio.spi.ValueRenderer$Group.values(): [Lio.fginc.legio.spi.ValueRenderer$Group;
+io.fginc.legio.spi.ValueRenderer$Writer
+io.fginc.legio.spi.ValueRenderer$Writer.begin(io.fginc.legio.spi.ValueRenderer$Group, java.lang.String): void
+io.fginc.legio.spi.ValueRenderer$Writer.component(java.lang.String): void
+io.fginc.legio.spi.ValueRenderer$Writer.custom(java.lang.Object): void
+io.fginc.legio.spi.ValueRenderer$Writer.emptyOptional(): void
+io.fginc.legio.spi.ValueRenderer$Writer.end(io.fginc.legio.spi.ValueRenderer$Group): void
+io.fginc.legio.spi.ValueRenderer$Writer.enumeration(java.lang.String, java.lang.String): void
+io.fginc.legio.spi.ValueRenderer$Writer.javaStream(java.lang.String, int): void
+io.fginc.legio.spi.ValueRenderer$Writer.mapValue(): void
+io.fginc.legio.spi.ValueRenderer$Writer.next(): void
+io.fginc.legio.spi.ValueRenderer$Writer.result(): java.lang.String
+io.fginc.legio.spi.ValueRenderer$Writer.scalar(java.lang.Object): void
+io.fginc.legio.spi.ValueRenderer.display(java.lang.String): java.lang.String
+io.fginc.legio.spi.ValueRenderer.require(): io.fginc.legio.spi.ValueRenderer
+io.fginc.legio.spi.ValueRenderer.writer(): io.fginc.legio.spi.ValueRenderer$Writer
+io.fginc.legio.spi.ValueWriter
+io.fginc.legio.spi.ValueWriter.writeBoolean(boolean): void
+io.fginc.legio.spi.ValueWriter.writeBytes([B): void
+io.fginc.legio.spi.ValueWriter.writeDouble(double): void
+io.fginc.legio.spi.ValueWriter.writeFloat(float): void
+io.fginc.legio.spi.ValueWriter.writeInt(int): void
+io.fginc.legio.spi.ValueWriter.writeLong(long): void
+io.fginc.legio.spi.ValueWriter.writeString(java.lang.String): void
+io.fginc.legio.spi.ValueWriter.writeValue(java.lang.Object): void
+io.fginc.legio.spi.Versioned
+io.fginc.legio.spi.Versioned.asRemoved(): io.fginc.legio.spi.Versioned
+io.fginc.legio.spi.Versioned.equals(java.lang.Object): boolean
+io.fginc.legio.spi.Versioned.expiry(): io.fginc.legio.spi.Expiry
+io.fginc.legio.spi.Versioned.hashCode(): int
+io.fginc.legio.spi.Versioned.removed(): boolean
+io.fginc.legio.spi.Versioned.supersedes(io.fginc.legio.spi.Versioned): boolean
+io.fginc.legio.spi.Versioned.timestamp(): long
+io.fginc.legio.spi.Versioned.toString(): java.lang.String
+io.fginc.legio.spi.Versioned.value(): [B
+io.fginc.legio.spi.Versioned.writeMillis(): long
+io.fginc.legio.spi.Versioned.writer(): java.lang.String

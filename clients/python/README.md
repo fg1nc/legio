@@ -1,0 +1,284 @@
+# Legio Client
+
+Deux clients synchrones pour un serveur Legio accessible en HTTP ou HTTPS.
+Python 3.10 ou plus récent suffit côté client. Aucune dépendance à l’exécution.
+
+- **Nuntius** reprend les opérations du client Java, avec les noms Python en `snake_case`.
+- **Legio** utilise le protocole versionné HTTP v1 pour les maps de chaînes.
+
+## Installation
+
+Dans un environnement virtuel, lancez `python -m pip install ./clients/python` depuis
+la racine du dépôt. Vous pouvez aussi télécharger la wheel d’une release GitHub et l’installer
+avec `python -m pip install chemin/vers/fichier.whl`. Vérifiez la version installée avec `python -m pip show legio-client`.
+
+## Nuntius
+
+Sur un serveur de démonstration et avec le droit `rw=cities`, cet exemple crée une entrée
+si elle est absente, lit sa valeur, puis retire uniquement la clé créée par l’exemple.
+
+```python
+import os
+from uuid import uuid4
+from legio_client import Nuntius
+
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    cities = client.map("cities", consistency="AVAILABLE")
+    key = str(uuid4())
+    if cities.put_if_absent(key, "Paris"):
+        print(cities.get(key))     # Paris
+        print(cities.remove(key))  # Paris
+        print(cities.get(key))     # None
+```
+
+Les méthodes suivent le client Java en `snake_case`. Les services rendent des valeurs Python.
+`client.reports()` regroupe les documents détaillés du serveur. Par exemple,
+`client.reports().info("TEXT")` rend le tableau et `client.reports().info("JSON")` rend la chaîne JSON.
+Pour manipuler les données directement, préférez `client.observe().info()`.
+
+```python
+import os
+from legio_client import Nuntius
+
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    travaux = client.queue("jobs", 32)
+    if travaux.offer("lot 42"):
+        print(travaux.poll(wait_millis=500))
+    print(client.counter("lots").increment_and_get())
+    vue = client.observe().info()
+    print(vue.state, vue.local().uuid)
+    for ligne in client.observe().page("cities", filter="fr", limit=20).rows:
+        print(ligne.key, ligne.value)
+```
+
+| Domaine | Méthodes |
+| --- | --- |
+| Maps | `map`, `replicated_map` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear` |
+| Compteurs et ensembles | `counter(name).add_and_get(delta)`, `crdt_set(name).values()`, `next_id()` |
+| Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
+| Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
+| Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
+| Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
+| Fichiers | `file_trees()`, `files(tree)` avec `list`, `directory`, `stat`, `preview`, `create_directories`, `move`, `delete`, `upload`, `download` |
+| Calcul | `compute`, `open_session` |
+| Fin de session | `close` ou bloc `with` |
+
+Sur la vue de map, `put` et `remove(key)` renvoient la valeur précédente ou `None`.
+Une chaîne vide reste une chaîne vide. Avec `put(key, value, ttl_millis=0)`,
+l’entrée ne périme pas. Omettre ce paramètre applique le réglage de la map.
+Les écritures conditionnelles et la durée de vie (`ttl_millis`) concernent les maps partitionnées.
+Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
+le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
+Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.
+Elle identifie le membre et la génération du processus. Le serveur vérifie les droits.
+
+```python
+with client.topic("actu", 128).subscribe(cursor=-1) as flux:
+    evenement = flux.poll()
+    if evenement is not None:
+        print(evenement.kind, evenement.value, evenement.cursor)
+```
+
+Utilisez ce bloc pendant que le client est ouvert. `watch("cities", "FR")` et `subscribe()`
+retournent un flux à fermer. `poll()` peut renvoyer `None` pendant une période sans message.
+Le curseur d’un topic désigne le prochain message attendu. Le type `LOST` indique une perte.
+Après une coupure, la reprise part de la dernière trame complète. Un refus 401 ou 403 arrête la reprise.
+
+### Maps typées et lots
+
+```python
+import os
+from legio_client import INTEGER, LONG, Nuntius
+
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    stock = client.map("stock", "AVAILABLE", keys=INTEGER, values=LONG)
+    stock.put_all({12: 4, 13: 8})
+    if stock.replace(12, 4, 3):
+        print(stock.get_all([12, 13]))
+    page = stock.page(limit=32)
+    print(page.items)
+    while page.next is not None:
+        page = stock.page(page.next, 32)
+        print(page.items)
+```
+
+Les codecs `TEXT`, `INTEGER`, `LONG` et `UUID_TEXT` ont le même format qu’en Java.
+`Codec(encode, decode)` permet une conversion personnalisée déterministe vers une chaîne.
+Tous les lecteurs et rédacteurs d’une map doivent employer le même format.
+`replace(key, expected, new_value)` et `remove(key, expected)` renvoient un booléen.
+Les lots et pages acceptent au plus 64 entrées. Le serveur limite les requêtes groupées à 4 Mio.
+Chaque écriture est atomique par clé. Un lot peut être appliqué en partie si une erreur survient.
+Pour parcourir les entrées, lisez la première page avec `stock.page(limit=32)`.
+Tant que `page.next` vaut autre chose que `None`, appelez `stock.page(page.next, 32)`
+pour lire la suite. Pour filtrer avec un décalage, utilisez
+`observe().page(nom, filter="fr", offset=0, limit=50)`.
+Cette vue renvoie des descriptions, avec `columns="KEYS"` pour les clés seules et
+`kind="REPLICATED"` pour une réplique. Le total `matched` vaut `None` si le filtrage
+s’arrête avant la fin. Les droits s’appliquent aussi à `observe().maps()`.
+`replicated_map("tarifs", keys=INTEGER, values=LONG)` lit la copie locale du serveur,
+avec propagation asynchrone. Les opérations conditionnelles, les lots et les pages à curseur
+sont réservés aux maps partitionnées. La vue `ReplicatedMap` propose `name`, `get`, `put`,
+`remove`, `contains_key`, `size` et `clear`. Son interface exclut les méthodes de lot et le TTL.
+
+### Calcul distant et coordination
+
+```python
+import os
+from legio_client import Nuntius, Query
+
+with Nuntius(token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    calcul = client.compute()
+    plan = Query("cities", "this = 'Paris'", ["__key"])
+    page = calcul.query(plan)
+    while True:
+        for ligne in page.rows:
+            print(ligne.values[0].value)
+        if page.next is None:
+            break
+        page = calcul.query(plan, cursor=page.next)
+    print(calcul.count("cities", "DISTINCT").count)
+    # Serveur avec trois membres CP ou plus
+    with client.open_session(lease_millis=30_000) as session:
+        print(session.add_and_get("visites", 1))
+```
+
+`compute()` regroupe `applications()`, `undeploy(id)`, `query(plan)`,
+`jobs()`, les opérations par identifiant et les comptages de datasets. Les retours sont
+typés. Le déploiement du JAR reste une opération privilégiée distincte. Les plans et
+leurs limites sont [communs avec Java](../../legio-api/README.md#calcul-et-coordination).
+
+Chaque session possède ses propres verrous et permis. Les durées sont en millisecondes.
+`try_lock` renvoie zéro en cas de délai dépassé. Fournir tout jeton positif à la
+ressource protégée, qui doit rejeter les jetons périmés. Appeler `renew()` avant la fin
+du bail pendant les pauses. Après `SessionLost`, abandonner les jetons et la session.
+
+### Retrouver un calcul après déconnexion
+
+```python
+import os
+from legio_client import Nuntius, Task
+
+jeton = os.environ["LEGIO_HTTP_TOKEN"]
+with Nuntius(os.environ["LEGIO_SERVER"], token=jeton) as client:
+    recu = client.compute().submit_detached(
+        "cloture-42", Task("finance-v1", "finance.Total"),
+        readers=["matin"], controllers=["exploitation"], retention_millis=21_600_000,
+    )
+    print(recu.id, recu.accepted_at, recu.created)
+
+# Dans un autre processus, sur le membre nommé matin
+with Nuntius(os.environ["LEGIO_MORNING_URL"], token=jeton) as client:
+    calcul = client.compute()
+    suivi = calcul.job("cloture-42")
+    if suivi and suivi.state == "SUCCEEDED":
+        resultat = calcul.result(suivi.id)
+        if resultat.output_map:
+            print(resultat.output_map, resultat.entries)
+        else:
+            print(resultat.value)
+```
+
+Les droits désignent des membres du cluster. Si `SubmissionUnknown` est levée,
+répéter exactement la même demande pour retrouver le reçu d’origine.
+Un identifiant déjà pris par une autre définition donne `LegioError` 409.
+Une lecture après expiration donne `LegioError` 410. La conservation par défaut est
+de 24 h à compter du succès. `cancel` conserve l’identifiant. `remove_job` le libère
+et retire également les services ou tâches récurrentes. Voir les
+[garanties et limites communes](../../legio-api/README.md#calcul-détaché).
+
+### Lancer un lot durable
+
+```python
+import os
+from legio_client import DurableRequest, Nuntius
+
+with Nuntius(os.environ["LEGIO_SERVER"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    calcul = client.compute()
+    copie = calcul.freeze_map("positions", "positions/2026-12-24")
+    code = calcul.freeze_code(["calcul.jar", "taux.jar"])
+    demande = DurableRequest(
+        "cloture-42", "exemple.Scenario", 0, 100_000, "resultats-42", code,
+        parameters={"graine": "42"}, sources=[copie.name],
+    )
+    recu = calcul.submit_durable(demande)
+    print(recu.id, recu.accepted_at, recu.created)
+```
+
+La classe de calcul reste en Java. Voir [son écriture et la configuration des
+serveurs](../../legio-batch/README.md#lancer-sans-application-java). Si `SubmissionUnknown` est levée ou
+si tous les serveurs s’arrêtent, renvoyer la même demande.
+
+`durable_progress` dit [ce qui est enregistré et ce qu’un arrêt coûterait](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) :
+
+```python
+    suivi = calcul.durable_progress("cloture-42")
+    print(suivi.saved, suivi.unsaved, suivi.failed, suivi.protection.margin)
+```
+
+## Legio HTTP v1
+
+Sur une map de démonstration `cities`, avec un compte qui possède le droit `rw=cities` :
+
+```python
+import os
+from legio_client import Legio
+
+client = Legio("http://127.0.0.1:8080", token=os.environ["LEGIO_HTTP_TOKEN"])
+client.put("cities", "FR", "Paris")
+print(client.get("cities", "FR"))  # Paris
+print(client.delete("cities", "FR"))  # True
+print(client.get("cities", "FR"))  # None
+```
+
+Utilisez HTTPS hors de la machine locale. Le client vérifie le certificat avec les autorités
+de confiance du système. Pour un serveur local sans authentification, `Legio()` utilise
+`http://127.0.0.1:8080`. La bibliothèque ne lit aucune variable d’environnement elle-même.
+
+### Comportement du protocole v1
+
+- Passez les noms, clés et valeurs directement sous forme de chaînes. Le client encode chaque
+  segment du chemin séparément. La clé `"été + /?"` désigne une seule entrée.
+- `put` crée ou remplace la valeur et renvoie sa valeur précédente ou `None`. Le serveur accepte au plus
+  1 048 576 octets en UTF-8. Une valeur d’un autre type reste intacte et donne HTTP 409.
+- `get` préserve les sauts de ligne et les chaînes vides. Seule une clé absente donne `None`.
+- `remove` renvoie la valeur supprimée ou `None`.
+- `delete` renvoie `True` si la clé a été supprimée, `False` si elle était absente.
+- Ces méthodes acceptent le paramètre facultatif `consistency`, par exemple
+  `client.get("cities", "FR", consistency="QUORUM")`. Les niveaux sont `ONE`, `QUORUM`, `ALL`
+  et `AVAILABLE`. Sans ce paramètre, le serveur applique son réglage par défaut.
+
+## Erreurs
+
+`LegioError.status` contient le statut HTTP et `LegioError.code` le code d’erreur éventuel.
+Le texte de la réponse est accessible dans `LegioError.body`. Un jeton invalide donne 401,
+un droit insuffisant 403. En v1, si le serveur ne confirme pas le niveau demandé, le client lève `LegioError` avec le code `consistency_not_confirmed`, même après un succès HTTP.
+
+Chaque appel ouvre puis ferme sa connexion. Le délai des opérations réseau se règle en secondes
+avec `Legio(timeout=15)` ou `Nuntius(timeout=30)`. Nuntius adapte ce délai pour les transferts,
+les traitements longs, les flux et les files. Les erreurs réseau de Python, dont `TimeoutError`,
+remontent directement hors reprise des flux. Les clients ne suivent aucune redirection
+et ne relancent aucune écriture. Après une coupure, un délai
+dépassé ou une erreur 503, relisez la clé avant de décider de réécrire. La modification peut déjà
+avoir pris effet.
+
+## Bascule entre serveurs
+
+```python
+import os
+from legio_client import Nuntius
+
+with Nuntius(["https://a.example", "https://b.example"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    print(client.map("cities").get("FR"))
+```
+
+Utilisez des origines de confiance d’un même cluster et du même schéma. Avec une liste,
+même à une seule adresse, Nuntius sonde `/health/ready` sans jeton avant chaque nouvel appel.
+Le dernier serveur retenu est prioritaire. Seuls les serveurs prêts annonçant
+`X-Legio-Protocol: nuntius/1` conviennent. Un refus 401 ou 403 arrête la sélection.
+Si tous sont indisponibles ou incompatibles, l’appel lève `ConnectionError`. Le suivant
+retente la sélection. Une URL passée comme chaîne conserve la connexion directe sans sonde.
+
+La bascule précède l’envoi. Une écriture interrompue peut avoir abouti et ne sera pas rejouée
+sur un autre serveur. Les sessions CP et les reconnexions SSE restent sur le serveur initial.
+Ciblez une adresse unique pour les opérations locales et la maintenance d’un nœud précis.

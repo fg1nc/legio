@@ -1,0 +1,310 @@
+package io.fginc.legio.internal.crypto;
+
+import io.fginc.legio.MapStats;
+import io.fginc.legio.Member;
+import io.fginc.legio.NearCacheStats;
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.internal.data.MapOperation;
+import io.fginc.legio.internal.data.Maps;
+import io.fginc.legio.spi.ValueCipherProvider.Binding;
+import io.fginc.legio.spi.ValueCipherProvider.Codec;
+import io.fginc.legio.spi.ValueCipherProvider.Entries;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+
+/**
+ * Client-side encryption of maps: a {@link Maps} that seals values (and protects keys) before they
+ * go to the data layer, and opens what comes back. Maps whose {@link Protection} is
+ * {@link Protection#NONE} pass through untouched.
+ *
+ * <p>Every operation keeps its meaning. Plain writes and reads seal and open around the same
+ * operation. Conditional operations compare <em>plain</em> values, which the members cannot do since
+ * sealed bytes are randomized: {@link MapOperation.ReplaceIf} and {@link MapOperation.RemoveIf}
+ * read the stored value, open it and compare here, then swap or remove on the condition that the
+ * stored bytes are still exactly the ones read (a compare-and-set on the primary). When another
+ * write came in between, they read again. They return {@code false} only after a read that found
+ * the key absent or holding another value, so they are as atomic as their plain versions.
+ *
+ * <p>With {@link Protection#KEYS_AND_VALUES}, the members hold the HMAC of each key: reading the
+ * keys a member holds ({@link #localKeys}) is refused, the plain key being inside the sealed
+ * values. {@link #entries} opens every value and gives the plain keys back.
+ */
+public final class EncryptedMaps implements Maps {
+
+    private final Maps maps;
+    private final Function<String, Optional<Entries>> policy;
+    private final ConcurrentHashMap<String, Optional<Entries>> protections = new ConcurrentHashMap<>();
+
+    /**
+     * @param maps   the data layer
+     * @param policy the protection of a map, by name; asked once per map
+     * @param cipher seals and opens with this JVM's keys
+     */
+    public EncryptedMaps(Maps maps, Function<String, Protection> policy, Codec cipher) {
+        this.maps = Objects.requireNonNull(maps, "maps");
+        Objects.requireNonNull(policy, "policy");
+        Objects.requireNonNull(cipher, "cipher");
+        this.policy = map -> {
+            Protection protection = policy.apply(map);
+            return protection == Protection.NONE
+                    ? Optional.empty()
+                    : Optional.of(cipher.entries(map, protection == Protection.KEYS_AND_VALUES));
+        };
+    }
+
+    private Entries encryption(String map) {
+        return protections.computeIfAbsent(map, policy).orElse(null);
+    }
+
+    @Override
+    public Result invokeConditional(String map, byte[] key, MapOperation operation) {
+        if (encryption(map) != null) {
+            throw new LegioException("Service operations do not support map encryption: " + map);
+        }
+        return maps.invokeConditional(map, key, operation);
+    }
+
+    @Override
+    public Result readPrimary(Consistency level, String map, byte[] key) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return maps.readPrimary(level, map, key);
+        }
+        Binding binding = encryption.bind(key);
+        byte[] stored = binding.storedKey();
+        return opened(binding, maps.readPrimary(level, map, stored));
+    }
+
+    @Override
+    public Result invoke(Consistency level, String map, byte[] key, MapOperation operation) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return maps.invoke(level, map, key, operation);
+        }
+        Binding binding = encryption.bind(key);
+        MapOperation stored;
+        switch (operation) {
+            case MapOperation.Get _, MapOperation.ContainsKey _, MapOperation.Remove _, MapOperation.Delete _ ->
+                stored = operation;
+            case MapOperation.Put put -> stored = new MapOperation.Put(binding.seal(put.value()), put.ttl());
+            case MapOperation.PutIfAbsent put ->
+                stored = new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl());
+            case MapOperation.Set set -> stored = new MapOperation.Set(binding.seal(set.value()), set.ttl());
+            case MapOperation.Replace replace -> stored = new MapOperation.Replace(binding.seal(replace.value()));
+            case MapOperation.ReplaceIf replace -> {
+                return compareAndSet(
+                        level, map, binding, replace.expected(), binding.seal(replace.value()), replace.ttl());
+            }
+            case MapOperation.RemoveIf remove -> {
+                return compareAndSet(level, map, binding, remove.expected(), null, MapOperation.DEFAULT_TTL);
+            }
+            case MapOperation.Process _ -> throw processorsRefused(map);
+            case MapOperation.Extension _ ->
+                throw new LegioException("Service operations do not support map encryption: " + map);
+        }
+        return opened(binding, maps.invoke(level, map, binding.storedKey(), stored));
+    }
+
+    /** Runs on the members only for maps without protection: processors never see sealed values. */
+    @Override
+    public List<KeyResult> invokeAll(Consistency level, String map, List<byte[]> keys, MapOperation operation) {
+        if (encryption(map) != null) {
+            if (operation instanceof MapOperation.Get || operation instanceof MapOperation.Remove) {
+                // sealed per key: one call each
+                List<KeyResult> results = new ArrayList<>(keys.size());
+                for (byte[] key : keys) {
+                    Result r = invoke(level, map, key, operation);
+                    results.add(new KeyResult(key, r.value(), r.flag()));
+                }
+                return results;
+            }
+            throw processorsRefused(map);
+        }
+        return maps.invokeAll(level, map, keys, operation);
+    }
+
+    @Override
+    public List<KeyResult> invokeOnEntries(Consistency level, String map, MapOperation operation) {
+        if (encryption(map) != null) {
+            throw processorsRefused(map);
+        }
+        return maps.invokeOnEntries(level, map, operation);
+    }
+
+    /** Runs on the members only for maps without protection: a query never sees sealed values. */
+    @Override
+    public QueryResult query(String map, byte[] query) {
+        if (encryption(map) != null) {
+            throw new LegioException("Map '" + map + "' is encrypted: a query runs on the members, which only hold"
+                    + " sealed values; not supported. Read the entries here (entrySet) and filter them in this JVM.");
+        }
+        return maps.query(map, query);
+    }
+
+    private static LegioException processorsRefused(String map) {
+        return new LegioException("Map '" + map + "' is encrypted: an entry processor runs on the members, which"
+                + " never hold its key; not supported. Read, change and write the entry in this JVM.");
+    }
+
+    /**
+     * Replaces the value by {@code sealedNext} ({@code null}: removes the key) if its plain value
+     * equals {@code expected}: reads on the primary (never from a near cache), compares here, and
+     * swaps on the exact stored bytes, again until the bytes read are still there or the value differs.
+     */
+    private Result compareAndSet(
+            Consistency level, String map, Binding binding, byte[] expected, byte[] sealedNext, long ttl) {
+        while (true) {
+            Result current = maps.readPrimary(level, map, binding.storedKey());
+            byte[] plain = current.value() == null ? null : binding.open(current.value());
+            if (plain == null || !Arrays.equals(plain, expected)) {
+                return new Result(plain, false);
+            }
+            MapOperation swap = sealedNext == null
+                    ? new MapOperation.RemoveIf(current.value())
+                    : new MapOperation.ReplaceIf(current.value(), sealedNext, ttl);
+            if (maps.invoke(level, map, binding.storedKey(), swap).flag()) {
+                return new Result(null, true);
+            }
+        }
+    }
+
+    @Override
+    public long size(String map) {
+        return maps.size(map);
+    }
+
+    @Override
+    public List<KeyValue> entries(String map) {
+        return opened(map, maps.entries(map));
+    }
+
+    /** The cursor goes through as it is: it names stored keys, protected or not. */
+    @Override
+    public EntryPage page(String map, Cursor from, int limit) {
+        EntryPage page = maps.page(map, from, limit);
+        return new EntryPage(opened(map, page.entries()), page.after(), page.next());
+    }
+
+    /** Sealed here, each value with its key, like a single {@code set}. */
+    @Override
+    public void setAll(Consistency level, String map, List<KeyValue> entries) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            maps.setAll(level, map, entries);
+            return;
+        }
+        List<KeyValue> sealed = new ArrayList<>(entries.size());
+        for (KeyValue kv : entries) {
+            Binding binding = encryption.bind(kv.key());
+            sealed.add(new KeyValue(binding.storedKey(), binding.seal(kv.value())));
+        }
+        maps.setAll(level, map, sealed);
+    }
+
+    private List<KeyValue> opened(String map, List<KeyValue> entries) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return entries;
+        }
+        List<KeyValue> plain = new ArrayList<>(entries.size());
+        for (KeyValue kv : entries) {
+            var entry = encryption.open(kv.key(), kv.value());
+            plain.add(new KeyValue(entry.getKey(), entry.getValue()));
+        }
+        return plain;
+    }
+
+    @Override
+    public void clear(String map) {
+        maps.clear(map);
+    }
+
+    @Override
+    public MapStats localStats(String map) {
+        return maps.localStats(map);
+    }
+
+    @Override
+    public MapStats stats(String map) {
+        return maps.stats(map);
+    }
+
+    /**
+     * Opens the events here, with this JVM's keys: the members send sealed values (and, with
+     * protected keys, the HMAC of each key). With protected keys, the plain key is read from the
+     * sealed value, so the values always travel; they are handed to the sink only when asked for.
+     */
+    @Override
+    public Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return maps.subscribe(map, local, includeValues, sink);
+        }
+        return maps.subscribe(map, local, includeValues || encryption.protectsKeys(), new EventSink() {
+            @Override
+            public void event(Event event) {
+                var change = encryption.change(event.key(), event.oldValue(), event.newValue(), includeValues);
+                sink.event(new Event(event.type(), change.key(), change.oldValue(), change.newValue()));
+            }
+
+            @Override
+            public void lost(int partition, long count) {
+                sink.lost(partition, count);
+            }
+
+            @Override
+            public void reset(int partition, long epoch) {
+                sink.reset(partition, epoch);
+            }
+        });
+    }
+
+    /** The store's keys are already in their stored form (HMAC or serialized key) and its values sealed: nothing to protect. */
+    @Override
+    public long loadAll(String map) {
+        return maps.loadAll(map);
+    }
+
+    @Override
+    public NearCacheStats nearCacheStats(String map) {
+        return maps.nearCacheStats(map);
+    }
+
+    @Override
+    public List<byte[]> localKeys(String map) {
+        Entries encryption = encryption(map);
+        if (encryption != null && encryption.protectsKeys()) {
+            throw new LegioException("Map '" + map + "' encrypts its keys: members hold only their HMAC, so the keys"
+                    + " a member holds cannot be listed there; iterate the map (keySet) instead");
+        }
+        return maps.localKeys(map);
+    }
+
+    /** The partition of the key as stored: its HMAC when the map protects its keys. */
+    @Override
+    public int partitionOf(String map, byte[] key) {
+        Entries encryption = encryption(map);
+        return maps.partitionOf(
+                map, encryption == null ? key : encryption.bind(key).storedKey());
+    }
+
+    @Override
+    public Member primary(int partition) {
+        return maps.primary(partition);
+    }
+
+    @Override
+    public boolean hasQuorum(String map) {
+        return maps.hasQuorum(map);
+    }
+
+    private static Result opened(Binding binding, Result result) {
+        return result.value() == null ? result : new Result(binding.open(result.value()), result.flag());
+    }
+}

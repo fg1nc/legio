@@ -1,0 +1,10 @@
+plugins { id 'java' }
+
+repositories { maven { url = uri('../../../build/staging') } }
+dependencies { implementation "io.fginc.legio:legio-nuntius:${legioVersion}" }
+java { sourceCompatibility = targetCompatibility = JavaVersion.VERSION_21 }
+tasks.register('resolveClient', Sync) {
+    dependsOn classes
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('libs')
+}

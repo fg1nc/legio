@@ -1,0 +1,46 @@
+package io.fginc.legio.api;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+
+/** Validation shared by local and remote text maps. */
+public final class TextEntries {
+    private TextEntries() {}
+
+    public static void batchSize(int count) {
+        if (count < 0 || count > LegioMap.MAX_ENTRIES) throw new IllegalArgumentException("Too many entries");
+    }
+
+    public static void pageSize(int count) {
+        if (count < 1) throw new IllegalArgumentException("Expected a positive limit");
+        batchSize(count);
+    }
+
+    public static String mapName(String name) {
+        if (name.isBlank() || name.startsWith("__legio")) throw new IllegalArgumentException("Invalid map name");
+        return key(name);
+    }
+
+    public static String key(String key) {
+        if (key.isEmpty()
+                || key.equals(".")
+                || key.equals("..")
+                || key.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Invalid map name or key");
+        return value(key);
+    }
+
+    public static String value(String value) {
+        Objects.requireNonNull(value);
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(value))
+            throw new IllegalArgumentException("Invalid Unicode");
+        return value;
+    }
+
+    public static long ttlMillis(Duration ttl) {
+        if (ttl.isNegative()) throw new IllegalArgumentException("Negative TTL");
+        return ttl.isZero() ? 0 : Math.max(1, TimeUnit.MILLISECONDS.convert(ttl));
+    }
+}

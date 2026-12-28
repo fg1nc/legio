@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide de diagnostic · Legio Observatory</title>
+  <link rel="stylesheet" href="/ui/theme.css">
+  <link rel="stylesheet" href="/ui/observatory.css">
+</head>
+<body class="doctor-guide">
+  <article>
+    <h1 id="overview">Comprendre les cinq contrôles</h1>
+    <p>Le rapport de <code>doctor</code> est un instantané. Le choix d’une fiche ne change pas
+      l’observateur. Pour consulter la vue d’un autre serveur, utilisez son adresse HTTP vérifiée
+      avec <code>legio --server URL doctor --json</code>. Utilisez <code>LEGIO_TOKEN_FILE</code>
+      si ce serveur demande un jeton opérateur.</p>
+    <h2 id="incomplete">Collecte incomplète</h2>
+    <p>Conservez les anomalies déjà identifiées. Vérifiez la disponibilité du serveur,
+      la version de son API et les droits opérateur. Attendez la réponse des membres absents
+      puis relancez le diagnostic. Une valeur indisponible ne signifie jamais zéro.</p>
+    <h2 id="network">Réseau · observateur</h2>
+    <p>Consultez Membres, puis Liaisons. Si l’observateur n’est pas prêt, ne voit aucun membre vivant
+      ou voit un suspect, vérifiez l’adresse annoncée, les ports des pairs et les délais de sonde.
+      Un état SWIM n’atteste pas une liaison directe.</p>
+    <h2 id="copies">Copies · cluster</h2>
+    <p>Consultez les partitions, les blocs à risque et les transferts. Comptez les membres de données
+      disponibles. Il en faut au moins un de plus que le nombre de secours demandé.
+      Attendez la fin des migrations et le retour à SAFE avant tout retrait.</p>
+    <h2 id="storage">Stockage · observateur</h2>
+    <p>En cas de reprise en attente ou de partitions perdues, consultez la commande
+      <code>persistence</code> sur le serveur concerné. Inventoriez les membres manquants
+      et leurs volumes avant toute décision. Un membre lite ne porte pas les données des serveurs.</p>
+    <h2 id="memory">Mémoire hors tas · cluster</h2>
+    <p>Une alerte signale au moins un membre à 90 % de sa limite hors tas ou plus.
+      Consultez les valeurs par membre dans <code>info --json</code>. Comparez-les à la capacité
+      de mémoire native disponible sur chaque hôte, indépendamment du tas Java.</p>
+    <h2 id="configuration">Configuration · observateur</h2>
+    <p>Contrôlez les quorums manquants, les déclarations de topologie et la répartition des copies
+      entre domaines de panne. Confirmez les paramètres attendus sur tous les membres.</p>
+  </article>
+</body>
+</html>

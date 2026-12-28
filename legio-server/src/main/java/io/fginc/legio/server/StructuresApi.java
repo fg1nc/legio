@@ -1,0 +1,128 @@
+package io.fginc.legio.server;
+
+import com.sun.net.httpserver.HttpExchange;
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.reports.Json;
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Named structures use the same exact-name grants as maps. Poll consumes an item and requires rw.
+ * A read ({@code GET}) never creates a queue or a topic: an absent one is empty, and its capacity is
+ * fixed by its first write.
+ */
+record StructuresApi(LegioNode node) {
+    static final String PATH = "/structures/";
+    private static final Logger log = LoggerFactory.getLogger(StructuresApi.class);
+
+    void handle(HttpExchange ex) throws IOException {
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        var path = ex.getRequestURI().getRawPath();
+        String method = ex.getRequestMethod();
+        boolean json = "json".equals(Http.queryParameter(ex, "format"));
+        if (path.equals(PATH + "id")) {
+            if (method.equals("GET")) string(ex, node.nextId(), json);
+            else Http.sendError(ex, 405, "Expected GET");
+            return;
+        }
+        String[] parts = path.split("/", -1);
+        if (!path.startsWith(PATH) || parts.length != 5) {
+            Http.sendError(ex, 404, "Unknown structure");
+            return;
+        }
+        try {
+            String name = ClientApi.segment(parts[3]);
+            if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
+                throw new IllegalArgumentException("Invalid name");
+            if (!MapAccess.allow(ex, name, !method.equals("GET"))) return;
+            String operation = method + " " + parts[2] + "/" + parts[4];
+            boolean queue = parts[2].equals("queue");
+            int capacity = number(ex, "capacity", queue ? Integer.MAX_VALUE : 128, 1, Integer.MAX_VALUE);
+            int wait = number(ex, "wait", 0, 0, 300) * 1000;
+            if (Http.queryParameter(ex, "waitMillis") != null) {
+                if (!operation.equals("POST queue/poll") || Http.queryParameter(ex, "wait") != null)
+                    throw new IllegalArgumentException();
+                wait = number(ex, "waitMillis", 0, 0, 300000);
+            }
+            if ((!queue && !parts[2].equals("topic") && Http.queryParameter(ex, "capacity") != null)
+                    || (!operation.equals("POST queue/poll") && Http.queryParameter(ex, "wait") != null))
+                throw new IllegalArgumentException("Unsupported option");
+            String value = null;
+            if (method.equals("POST") && !operation.equals("POST queue/poll")) {
+                byte[] bytes = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
+                if (bytes.length > ClientApi.MAX_BYTES) {
+                    Http.sendError(ex, 413, "Value too large");
+                    return;
+                }
+                value = ClientApi.utf8(bytes);
+            }
+            switch (operation) {
+                case "GET counter/get" -> scalar(ex, node.counter(name).get(), json);
+                case "POST counter/add" -> scalar(ex, node.counter(name).addAndGet(Long.parseLong(value)), json);
+                case "GET set/list" -> {
+                    var values = node.crdtSet(name).values();
+                    send(
+                            ex,
+                            "fields".equals(Http.queryParameter(ex, "format"))
+                                    ? io.fginc.legio.api.protocol.ServiceWire.fields(values.toArray())
+                                    : io.fginc.legio.operations.ServiceLines.set(values, json),
+                            json);
+                }
+                case "POST set/add" -> scalar(ex, node.crdtSet(name).add(value), json);
+                case "POST set/remove" -> scalar(ex, node.crdtSet(name).remove(value), json);
+                case "GET queue/size" -> scalar(ex, node.queue(name, capacity).size(), json);
+                case "GET queue/peek" -> string(ex, node.queue(name, capacity).peek(), json);
+                case "POST queue/poll" ->
+                    string(ex, node.queue(name, capacity).poll(java.time.Duration.ofMillis(wait)), json);
+                case "POST queue/offer" -> scalar(ex, node.queue(name, capacity).offer(value), json);
+                case "POST topic/publish" ->
+                    scalar(ex, node.topic(name, capacity).publish(value), json);
+                default -> Http.sendError(ex, 405, "Unsupported structure operation");
+            }
+        } catch (CharacterCodingException | IllegalArgumentException e) {
+            Http.sendError(ex, 400, e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Http.sendError(ex, 503, "Interrupted");
+        } catch (LegioException e) {
+            Http.sendError(ex, 503, "Unavailable");
+        } catch (ClassCastException e) {
+            Http.sendError(ex, 409, "Expected strings");
+        } catch (RuntimeException e) {
+            log.warn("Structure operation failed", e);
+            Http.sendError(ex, 500, "Structure operation failed");
+        }
+    }
+
+    /**
+     * The parameter within {@code [min, max]}, {@code fallback} when absent.
+     *
+     * @throws IllegalArgumentException when it is not a number or out of range
+     */
+    static int number(HttpExchange ex, String key, int fallback, int min, int max) {
+        String text = Http.queryParameter(ex, key);
+        if (text == null) return fallback;
+        int n = Integer.parseInt(text);
+        if (n < min || n > max) throw new IllegalArgumentException("Invalid " + key);
+        return n;
+    }
+
+    private static void string(HttpExchange ex, String value, boolean json) throws IOException {
+        if (value == null) {
+            ex.sendResponseHeaders(204, -1);
+            ex.close();
+        } else send(ex, json ? Json.quote(value) : value, json);
+    }
+
+    private static void scalar(HttpExchange ex, Object value, boolean json) throws IOException {
+        send(ex, value.toString(), json);
+    }
+
+    private static void send(HttpExchange ex, String value, boolean json) throws IOException {
+        Http.send(ex, 200, value, json ? "application/json" : "text/plain");
+    }
+}

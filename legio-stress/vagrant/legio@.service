@@ -1,0 +1,20 @@
+[Unit]
+Description=Legio server %i of this machine
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/srv/legio
+ConditionPathExists=/etc/legio-stress/cluster.env
+StartLimitIntervalSec=0
+
+[Service]
+ExecStartPre=-/usr/bin/docker rm --force legio-%i
+ExecStart=/usr/local/sbin/legio-node %i
+# Time for a stopping server to hand its partitions over.
+ExecStop=/usr/bin/docker stop --time 120 legio-%i
+TimeoutStopSec=150
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

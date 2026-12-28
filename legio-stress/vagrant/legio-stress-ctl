@@ -1,0 +1,103 @@
+#!/bin/bash
+# Actions of the load bench inside a machine, one word each (run as root by `vagrant ssh -c`).
+set -euo pipefail
+config=/etc/legio-stress
+chain=LEGIO_STRESS
+offset=/run/legio-stress-clock
+filler=/srv/legio/filler
+
+usage() {
+  echo "legio-stress-ctl address | configure FILE | seeds LIST | cut IP | heal | fill | free |" \
+    "clock SECONDS | restart N | stats | logs" >&2
+  exit 64
+}
+
+address() {
+  . $config/machine.env
+  # The private network when the provider has one (VirtualBox, Parallels), else the default route.
+  local found
+  found=$(ip -4 -o addr show | awk -v prefix="$NETWORK." '{split($4, a, "/"); if (index(a[1], prefix) == 1) {print a[1]; exit}}')
+  if [[ -z $found ]]; then
+    found=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  fi
+  [[ -n $found ]] || { echo "No address" >&2; exit 1; }
+  echo "$found"
+}
+
+configure() {
+  local from=$1
+  . "$from"
+  install -d -m 755 $config/secrets
+  # Readable by the user of the server only (uid 1000 in the image).
+  install -o 1000 -g 1000 -m 400 /dev/null $config/secrets/cluster
+  install -o 1000 -g 1000 -m 400 /dev/null $config/secrets/token
+  printf '%s' "$LEGIO_STRESS_SECRET" > $config/secrets/cluster
+  printf '%s' "$LEGIO_STRESS_TOKEN" > $config/secrets/token
+  grep -E '^LEGIO_STRESS_(SERVERS|BACKUPS|SEEDS)=' "$from" > $config/cluster.env
+  rm -f "$from"
+  for ((n = 1; n <= LEGIO_STRESS_SERVERS; n++)); do
+    systemctl enable --quiet "legio@$n"
+    systemctl restart "legio@$n"
+  done
+}
+
+heal() {
+  for hook in INPUT OUTPUT; do
+    while iptables -D $hook -j $chain 2> /dev/null; do :; done
+  done
+  iptables -F $chain 2> /dev/null || true
+  iptables -X $chain 2> /dev/null || true
+}
+
+cut_from() {
+  heal
+  iptables -N $chain
+  iptables -A $chain -s "$1" -j DROP
+  iptables -A $chain -d "$1" -j DROP
+  iptables -I INPUT -j $chain
+  iptables -I OUTPUT -j $chain
+}
+
+time_services() {
+  for unit in systemd-timesyncd chrony ntpsec ntp; do
+    if systemctl cat "$unit" > /dev/null 2>&1; then systemctl "$1" "$unit" || true; fi
+  done
+}
+
+clock() {
+  local before=0 after
+  [[ -f $offset ]] && before=$(cat $offset)
+  after=$((before + $1))
+  # Without this, NTP would put the clock back during the fault.
+  if ((after != 0)); then time_services stop; fi
+  date --set "$1 seconds" > /dev/null
+  if ((after != 0)); then
+    echo "$after" > $offset
+  else
+    rm -f $offset
+    time_services start
+  fi
+}
+
+action=${1:-}
+[[ $EUID == 0 || $action == address ]] || { echo "Run as root" >&2; exit 1; }
+case $action in
+  address) address ;;
+  configure) [[ -f ${2:-} ]] || usage; configure "$2" ;;
+  seeds)
+    [[ ${2:-} =~ ^[0-9.:,]+$ ]] || usage
+    sed -i "s/^LEGIO_STRESS_SEEDS=.*/LEGIO_STRESS_SEEDS=$2/" $config/cluster.env
+    ;;
+  cut) [[ ${2:-} =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || usage; cut_from "$2" ;;
+  heal) heal ;;
+  fill)
+    free=$(df --output=avail --block-size=1 /srv/legio | tail -n 1)
+    if ((free > 0)); then fallocate --length "$free" $filler || dd if=/dev/zero of=$filler bs=1M 2> /dev/null || true; fi
+    ;;
+  free) rm -f $filler ;;
+  clock) [[ ${2:-} =~ ^-?[0-9]+$ ]] || usage; clock "$2" ;;
+  restart) [[ ${2:-} =~ ^[1-8]$ ]] || usage; systemctl restart "legio@$2" ;;
+  stats) docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' ;;
+  logs) journalctl --no-pager --unit 'legio@*' ;;
+  *) usage ;;
+esac

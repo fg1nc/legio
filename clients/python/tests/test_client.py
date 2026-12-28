@@ -1,0 +1,401 @@
+"""Exercise the installed client over a loopback socket without a running cluster."""
+
+import tempfile
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from threading import Thread
+
+from legio_client import (
+    INTEGER,
+    LONG,
+    UUID_TEXT,
+    Codec,
+    DurableRequest,
+    Legio,
+    LegioError,
+    Nuntius,
+    SubmissionUnknown,
+    Task,
+)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def respond(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.server.requests.append((self.command, self.path, self.headers, body))
+        status, content, headers = (
+            self.server.replies.pop(0) if self.server.replies else self.server.reply
+        )
+        self.send_response(status)
+        for key, value in headers.items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(content)
+
+    do_GET = do_PUT = do_POST = do_DELETE = respond
+
+    def log_message(self, *args):
+        pass
+
+
+class ClientTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=cls.server.serve_forever, args=(0.01,), daemon=True)
+        thread.start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(thread.join)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/"
+
+    def setUp(self):
+        self.server.requests = []
+        self.server.replies = []
+        self.server.reply = 500, b"", {}
+        self.client = Legio(self.url, timeout=2)
+
+    def test_unknown_receipt_is_not_an_automatic_resubmission(self):
+        with Nuntius(self.url) as client:
+            task = Task("app", "example.Work")
+            for code in (504, 200):
+                self.server.reply = code, b"+", {}
+                with self.assertRaises(SubmissionUnknown):
+                    client.compute().submit_detached("mine", task)
+            self.assertEqual(2, len(self.server.requests))
+            self.server.reply = 409, b"Conflict", {}
+            with self.assertRaises(LegioError) as conflict:
+                client.compute().submit_detached("mine", task)
+            self.assertEqual(409, conflict.exception.status)
+
+    def test_a_durable_batch_with_a_lost_answer_is_sent_again_unchanged(self):
+        request = DurableRequest(
+            "close", "app.Shock", 0, 9, "results", "a" * 64, {"seed": "42"}, ["positions/v1"]
+        )
+        with Nuntius(self.url) as client:
+            self.server.reply = 504, b"", {}
+            for _ in range(2):
+                with self.assertRaises(SubmissionUnknown):
+                    client.compute().submit_durable(request)
+            self.server.reply = 400, b"Unknown parameter", {}
+            with self.assertRaises(LegioError):
+                client.compute().submit_durable(request)
+            with self.assertRaises(ValueError):
+                client.compute().freeze_code([])
+        first, second, _ = self.server.requests
+        self.assertEqual(first[3], second[3])
+        self.assertIn(b"param.seed=42&source=positions%2Fv1&retain-ms=86400000", first[3])
+
+    def test_put_encodes_segments_and_body_separately(self):
+        self.server.reply = 201, b"", {}
+        client = Legio(self.url, token="demo")
+        client.put("é/a", "%2F+ /?", "\ufeff東京\r\n")
+        method, path, headers, body = self.server.requests[0]
+        self.assertEqual("PUT", method)
+        self.assertEqual("/v1/maps/%C3%A9%2Fa/entries/%252F%2B%20%2F%3F", path)
+        self.assertEqual("Bearer demo", headers["Authorization"])
+        self.assertEqual("text/plain; charset=utf-8", headers["Content-Type"])
+        self.assertEqual("\ufeff東京\r\n".encode(), body)
+
+    def test_get_preserves_text_and_empty_values(self):
+        for value in ("\ufeffParis\n東京\r\n", ""):
+            self.server.reply = 200, value.encode(), {}
+            self.assertEqual(value, self.client.get("cities", "FR"))
+            method, _, headers, _ = self.server.requests[-1]
+            self.assertEqual("GET", method)
+            self.assertNotIn("Authorization", headers)
+            self.assertNotIn("X-Legio-Consistency", headers)
+
+    def test_only_not_found_means_missing(self):
+        self.server.reply = 404, b'{"error":"not_found","extra":1}', {}
+        self.assertIsNone(self.client.get("cities", "FR"))
+        self.assertFalse(self.client.delete("cities", "FR"))
+        with self.assertRaises(LegioError):
+            self.client.put("cities", "FR", "")
+        self.server.reply = 200, b"", {}
+        self.assertTrue(self.client.delete("cities", "FR"))
+        self.assertEqual("DELETE", self.server.requests[-1][0])
+
+    def test_http_errors_are_not_retried_or_redirected(self):
+        for status, body, code in (
+            (302, b"", None),
+            (401, b"Unauthorized", None),
+            (403, b'{"error":"Forbidden"}', "Forbidden"),
+            (404, b'{"error":"unknown_resource"}', "unknown_resource"),
+            (404, b"<html>not found</html>", None),
+            (409, b'{"error":"not_a_string"}', "not_a_string"),
+            (414, b'{"error":"key_too_large"}', "key_too_large"),
+            (503, b'{"error":"unavailable"}', "unavailable"),
+        ):
+            with self.subTest(status=status, body=body):
+                self.server.reply = status, body, {"Location": self.url}
+                before = len(self.server.requests)
+                with self.assertRaises(LegioError) as raised:
+                    self.client.get("cities", "FR")
+                self.assertEqual(status, raised.exception.status)
+                self.assertEqual(code, raised.exception.code)
+                self.assertEqual(before + 1, len(self.server.requests))
+
+    def test_write_failure_is_not_replayed(self):
+        self.server.reply = 503, b'{"error":"unavailable"}', {}
+        with self.assertRaises(LegioError):
+            self.client.put("cities", "FR", "Paris")
+        self.assertEqual(1, len(self.server.requests))
+
+    def test_consistency_must_be_confirmed_even_for_missing_keys(self):
+        header = "X-Legio-Consistency"
+        for level in ("ONE", "QUORUM", "ALL", "AVAILABLE"):
+            self.server.reply = 201, b"", {header: level}
+            self.client.put("cities", "FR", "", consistency=level)
+            self.assertEqual(level, self.server.requests[-1][2][header])
+        for status, body in [(200, b"Paris"), (404, b'{"error":"not_found"}')]:
+            for headers in ({}, {header: "ONE"}):
+                self.server.reply = status, body, headers
+                with self.assertRaises(LegioError) as raised:
+                    self.client.get("cities", "FR", consistency="QUORUM")
+                self.assertEqual("consistency_not_confirmed", raised.exception.code)
+
+    def test_invalid_inputs_are_rejected_locally(self):
+        for url in ("file:///tmp", "http://user:pass@host", "http://host/path", "http://host?q"):
+            with self.assertRaises(ValueError):
+                Legio(url)
+        for key in ("", ".", "..", "a\x00", "\x9f"):
+            with self.assertRaises(ValueError):
+                self.client.get("cities", key)
+        with self.assertRaises(ValueError):
+            Legio(self.url, token="bad\r\ntoken")
+        with self.assertRaises(ValueError):
+            self.client.get("__legio.files", "k")
+        with self.assertRaises(ValueError):
+            self.client.delete("cities", "FR", consistency="any")
+        with self.assertRaises(TypeError):
+            self.client.put("cities", "FR", None)
+        self.assertEqual([], self.server.requests)
+
+    def test_nuntius_handles_only_optional_404s(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            self.server.reply = 404, b'{"error":"not_found"}', {}
+            self.assertIsNone(cities.get("FR"))
+            self.assertIsNone(cities.remove("FR"))
+            with self.assertRaises(LegioError):
+                client.compute().undeploy("app")
+            self.assertEqual([], client.observe().map_names())
+            with self.assertRaises(LegioError):
+                cities.put("FR", "")
+            self.server.reply = 404, b'{"error":"unknown_resource"}', {}
+            with self.assertRaises(LegioError):
+                cities.get("FR")
+            self.server.reply = 200, b"Paris\n\n", {}
+            self.assertEqual("Paris\n\n", cities.put("FR", "", 15))
+            self.assertEqual("15", self.server.requests[-1][2]["X-Legio-Ttl-Millis"])
+            self.assertEqual("Paris\n\n", cities.remove("FR"))
+        with self.assertRaises(RuntimeError):
+            client.reports().info()
+
+    def test_download_preserves_target_on_incomplete_or_unverifiable_response(self):
+        with tempfile.TemporaryDirectory() as folder, Nuntius(self.url) as client:
+            target = Path(folder) / "data.bin"
+            target.write_bytes(b"old")
+            for headers in ({}, {"Content-Length": "10"}):
+                self.server.reply = 200, b"short", headers
+                with self.assertRaises(OSError):
+                    client.files("tree").download("/sample", target)
+                self.assertEqual(b"old", target.read_bytes())
+                self.assertEqual([target], list(Path(folder).iterdir()))
+            self.server.reply = 200, b"\x00\xff", {"Content-Length": "2"}
+            self.assertEqual(2, client.files("tree").download("/sample", target))
+            self.assertEqual(b"\x00\xff", target.read_bytes())
+
+    def test_stream_resumes_only_complete_frames_and_stops_on_revocation(self):
+        headers = {"Content-Type": "text/event-stream; charset=utf-8"}
+        self.server.replies = [
+            (
+                200,
+                b": ready\n\nid: 6\ndata: +Ng.+TUVTU0FHRQ.~.~.+c2l4.+LTE.+MA\n\nid: 7\ndata: partial\n",
+                headers,
+            ),
+            (200, b"id: 7\r\ndata: +Nw.+TUVTU0FHRQ.~.~.+c2VwdApzZXZlbg.+LTE.+MA\r\n\r\n", headers),
+            (403, b"Forbidden", {}),
+        ]
+        self.server.reply = 400, b"", {}
+        messages = []
+        with (
+            Nuntius(self.url) as client,
+            self.assertRaises(LegioError) as raised,
+            client.topic("a+b", 4).subscribe() as feed,
+        ):
+            while True:
+                event = feed.poll()
+                if event:
+                    messages.append(event.value)
+        self.assertEqual(403, raised.exception.status)
+        self.assertEqual(["six", "sept\nseven"], messages)
+        self.assertEqual(
+            [None, "6", "7"], [r[2].get("Last-Event-ID") for r in self.server.requests]
+        )
+
+    def test_stream_does_not_retry_invalid_fields_or_cursors(self):
+        headers = {"Content-Type": "text/event-stream"}
+        self.server.reply = 200, b"id: bad\ndata: event\n\n", headers
+        with Nuntius(self.url) as client:
+            with self.assertRaises(ValueError), client.watch("cities") as feed:
+                feed.poll()
+            self.server.reply = 200, b"id: 3\ndata: message\n\n", headers
+            with self.assertRaises(ValueError), client.watch("cities") as feed:
+                feed.poll()
+        self.assertEqual(2, len(self.server.requests))
+
+    def test_codecs_and_limits_fail_before_io(self):
+        with Nuntius(self.url) as client:
+            ids = client.map("ids", keys=INTEGER, values=LONG)
+            for key in (True, 2**31, -(2**31) - 1):
+                with self.assertRaises(ValueError):
+                    ids.get(key)
+            with self.assertRaises(ValueError):
+                ids.put_all({1: 0, 2: 2**63})
+            with self.assertRaises(ValueError):
+                ids.get_all(range(65))
+            with self.assertRaises(ValueError):
+                ids.remove_all([2, 2])
+            for limit in (0, -1, 65, True):
+                with self.assertRaises(ValueError):
+                    ids.page(None, limit)
+            with self.assertRaises(TypeError):
+                ids.remove(1, None)
+            with self.assertRaises(TypeError):
+                ids.replace(1, 2, None)
+            with self.assertRaises(ValueError):
+                client.map("ids", keys=Codec(lambda k: "x", str)).put_all({1: "", 2: ""})
+            replica = client.replicated_map("copy")
+            for operation in (
+                "get_all",
+                "put_all",
+                "remove_all",
+                "put_if_absent",
+                "replace",
+                "page",
+            ):
+                self.assertFalse(hasattr(replica, operation))
+        self.assertEqual([], self.server.requests)
+
+    def test_builtin_codecs_require_canonical_text(self):
+        from uuid import UUID
+
+        value = UUID("a931c69e-d5de-421f-8fd1-9af47a561f34")
+        self.assertEqual(value, UUID_TEXT.decode(UUID_TEXT.encode(value)))
+        with self.assertRaises(ValueError):
+            UUID_TEXT.decode(str(value).upper())
+        for data in ("-0", "01", "+4", " 12"):
+            with self.assertRaises(ValueError):
+                INTEGER.decode(data)
+
+    def test_batch_checks_reply_and_consistency(self):
+        with Nuntius(self.url) as client:
+            self.server.reply = 200, b"YQ:MQ\n", {}
+            with self.assertRaises(LegioError) as raised:
+                client.map("names", "ALL").get_all(["a"])
+            self.assertEqual("consistency_not_confirmed", raised.exception.code)
+            with self.assertRaises(ValueError):
+                client.map("names").remove_all(["other"])
+            self.server.reply = 200, b"\nYQ:MQ\nYg:Mg\n", {}
+            with self.assertRaises(ValueError):
+                client.map("names").page(None, 1)
+        self.assertEqual(3, len(self.server.requests))
+
+    def test_job_progress_keeps_step_counts_and_due_time_distinct(self):
+        from legio_client.compute import _record
+
+        row = _record("run", None, None, "RUNNING", "node", 3, 1, 2, 12345, None)
+        self.server.reply = 200, _record(row).encode(), {}
+        with Nuntius(self.url) as client:
+            job = client.compute().job("run")
+        self.assertEqual((1, 2, 12345), (job.completed_steps, job.steps, job.due_millis))
+        self.assertIsNone(job.error)
+
+    def test_invalid_map_writes_are_rejected_before_io(self):
+        with Nuntius(self.url) as client:
+            with self.assertRaises(TypeError):
+                client.replicated_map("cities").put("FR", "Paris", 10)
+            for ttl in (-1, 2**63, 1.5, True):
+                with self.assertRaises(ValueError):
+                    client.map("cities").put("FR", "Paris", ttl)
+            with self.assertRaises(TypeError):
+                client.map("cities").replace("FR", None)
+        self.assertEqual([], self.server.requests)
+
+    def test_pool_selects_before_sending_and_pins_the_session(self):
+        from legio_client.compute import _record
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as backup:
+            thread = Thread(target=backup.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            try:
+                backup.requests = []
+                ready = (200, b"READY", {"X-Legio-Protocol": "nuntius/1"})
+                down = (503, b"", {})
+                ok = (200, b"", {})
+                ticket = _record("a4232bd5-bbb8-40b5-a759-848c474c1c23").encode()
+                self.server.replies = [
+                    ready,
+                    (200, ticket, {}),
+                    down,
+                    ok,
+                    ok,
+                    ready,
+                    (200, b"a", {}),
+                ]
+                backup.replies = [ready, (200, b"b", {}), ready, down, down]
+                urls = [self.url, f"http://127.0.0.1:{backup.server_port}"]
+                with Nuntius(urls, token="secret") as client:
+                    cities = client.map("cities")
+                    with client.open_session() as session:
+                        self.assertEqual("b", cities.get("FR"))
+                        session.renew()
+                    with self.assertRaises(LegioError):
+                        cities.put("FR", "Paris")
+                    self.assertEqual("a", cities.get("FR"))
+                self.assertEqual(
+                    [
+                        "/health/ready",
+                        "/portable/cp/open",
+                        "/health/ready",
+                        "/portable/cp/renew",
+                        "/portable/cp/close",
+                        "/health/ready",
+                        "/v1/maps/cities/entries/FR",
+                    ],
+                    [request[1] for request in self.server.requests],
+                )
+                self.assertEqual(
+                    ["GET", "GET", "GET", "PUT", "GET"], [r[0] for r in backup.requests]
+                )
+                for _, path, headers, _ in self.server.requests + backup.requests:
+                    auth = None if path == "/health/ready" else "Bearer secret"
+                    self.assertEqual(auth, headers.get("Authorization"))
+            finally:
+                backup.shutdown()
+                thread.join()
+
+    def test_pool_rejects_bad_origins_and_rechecks_after_failure(self):
+        for urls in ([], [self.url, "https://host"], ["http://u:p@host"], ["http://host/maps"]):
+            with self.assertRaises(ValueError):
+                Nuntius(urls)
+        self.server.replies = [
+            (200, b"", {}),
+            (200, b"", {"X-Legio-Protocol": "nuntius/2"}),
+            (503, b"", {}),
+            (403, b"", {}),
+            (200, b"", {"X-Legio-Protocol": "nuntius/1"}),
+            (201, b"", {}),
+        ]
+        with Nuntius([self.url]) as client:
+            cities = client.map("cities")
+            for message in ("Incompatible", "Incompatible", "No ready"):
+                with self.assertRaisesRegex(ConnectionError, message):
+                    cities.put("FR", "Paris")
+            with self.assertRaises(LegioError):
+                cities.get("FR")
+            self.assertIsNone(cities.put("FR", "Paris"))
+        self.assertEqual(1, sum(r[0] == "PUT" for r in self.server.requests))

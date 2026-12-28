@@ -1,0 +1,218 @@
+package io.fginc.legio.batch;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import io.fginc.legio.ClusterExecutor;
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.Member;
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.TestPorts;
+import io.fginc.legio.compute.protocol.WorkerCapacity;
+import io.fginc.legio.engine.Compute;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.LongStream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(30)
+class AdaptiveRunTest {
+    private static final Member SLOW = new Member("slow", "127.0.0.1", 5001, false);
+    private static final Member FAST = new Member("fast", "127.0.0.1", 5002, false);
+    private static final String CLUSTER = UUID.randomUUID().toString();
+    private static final CountDownLatch OCCUPIED = new CountDownLatch(1);
+    private static final CountDownLatch RELEASE = new CountDownLatch(1);
+    private static LegioNode node;
+
+    @BeforeAll
+    static void start() {
+        node = LegioNode.start(config().build());
+    }
+
+    private static LegioConfig.Builder config() {
+        return LegioConfig.builder()
+                .service(ClusterExecutor.SERVICE)
+                .clusterName(CLUSTER)
+                .taskConcurrency(1)
+                .port(TestPorts.one())
+                .portAutoIncrement(false)
+                .bindAddress("127.0.0.1")
+                .publicAddress("127.0.0.1")
+                .multicast(false)
+                .persistIdentity(false)
+                .banner(false);
+    }
+
+    @AfterAll
+    static void stop() {
+        node.close();
+    }
+
+    @Test
+    void skipsAnOccupiedRemoteWorkerAndReusesItWhenFree() throws Exception {
+        try (var remote = LegioNode.start(
+                config().seeds("127.0.0.1:" + node.localMember().port()).build())) {
+            var directory = node.serviceDirectory();
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (directory.targets(Compute.WORKER).size() < 2
+                    || remote.serviceDirectory().targets(Compute.WORKER).size() < 2) {
+                if (System.nanoTime() > until) fail("workers not advertised");
+                Thread.sleep(20);
+            }
+            var target = directory.targets(Compute.WORKER).stream()
+                    .filter(t -> t.uuid().equals(remote.localMember().uuid()))
+                    .findFirst()
+                    .orElseThrow();
+            var blocker = remote.executor().submitToMember(remote.localMember(), context -> {
+                OCCUPIED.countDown();
+                RELEASE.await();
+                return true;
+            });
+            var credits = new Batch.Credits(2, 1000000, 100000);
+            var results = new ArrayList<Long>();
+            var batch = new Batch<>(0, 64, i -> i);
+            try {
+                assertTrue(OCCUPIED.await(5, TimeUnit.SECONDS));
+                assertFalse(WorkerCapacity.available(directory, target).get(5, TimeUnit.SECONDS));
+                batch.run(node, credits, result -> results.add(result.index()));
+                assertEquals(LongStream.range(0, 64).boxed().toList(), results);
+            } finally {
+                RELEASE.countDown();
+            }
+            assertTrue(blocker.get(5, TimeUnit.SECONDS));
+            while (!WorkerCapacity.available(directory, target).get(5, TimeUnit.SECONDS)) {
+                if (System.nanoTime() > until) fail("no slot after release");
+                Thread.sleep(10);
+            }
+            results.clear();
+            batch.run(node, credits, result -> results.add(result.index()));
+            assertEquals(LongStream.range(0, 64).boxed().toList(), results);
+            assertTrue(node.executor().activity(remote.localMember()).get().stream()
+                    .anyMatch(task -> task.kind().equals("BATCH")));
+        }
+    }
+
+    @Test
+    void retriesWhenNoWorkerInitiallyHasCredit() throws Exception {
+        var local = MemberContext.of(node);
+        var probes = new java.util.concurrent.atomic.AtomicInteger();
+        var run = new AdaptiveRun<Long>(
+                local.engine(Compute.class),
+                local,
+                local.clock()::nanos,
+                List.of(node.localMember()),
+                worker -> CompletableFuture.completedFuture(probes.incrementAndGet() > 1));
+        var results = new ArrayList<Long>();
+        run.run(new Batch<>(0, 1, i -> i), new Batch.Credits(1, 200000, 100000), result -> results.add(result.index()));
+        assertEquals(2, probes.get());
+        assertEquals(List.of(0L), results);
+    }
+
+    @Test
+    void rejectsImpossibleLimits() {
+        assertThrows(IllegalArgumentException.class, () -> new Batch.Credits(0, 100, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Batch.Credits(1, 100, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Batch.Credits(1, 100, 100));
+    }
+
+    @Test
+    void fastMemberCanContinueButBufferedPacketsStillConsumeCredit() throws Exception {
+        var engine = new Script();
+        engine.run(new Batch.Credits(3, 1000000, 100000));
+        assertEquals(List.of(SLOW, FAST, FAST), engine.beforeFirstDelivery);
+        assertEquals(List.of(8, 16), engine.fastSizes.subList(0, 2));
+        assertEquals(List.of(8, 2), engine.slowSizes.subList(0, 2));
+    }
+
+    @Test
+    void byteCreditCanBeTighterThanThePacketCount() throws Exception {
+        var engine = new Script();
+        engine.run(new Batch.Credits(10, 250000, 100000));
+        assertEquals(List.of(SLOW, FAST), engine.beforeFirstDelivery);
+    }
+
+    @Test
+    void saturatedMemberIsSkippedAndCanRejoin() throws Exception {
+        var engine = new Script();
+        engine.skipFirst = true;
+        engine.run(new Batch.Credits(1, 1000000, 100000));
+        assertEquals(List.of(FAST), engine.beforeFirstDelivery);
+        assertFalse(engine.slowSizes.isEmpty());
+    }
+
+    @Test
+    void failedSiblingCancelsTheOutstandingPacket() {
+        var engine = new Script();
+        engine.failFastMember = true;
+        assertThrows(ExecutionException.class, () -> engine.run(new Batch.Credits(2, 1000000, 100000)));
+        assertTrue(engine.first.isCancelled());
+    }
+
+    // Complete every later packet before the first. Advance time only at controlled points.
+    private static final class Script implements Compute {
+        final List<Member> beforeFirstDelivery = new ArrayList<>();
+        final List<Integer> fastSizes = new ArrayList<>();
+        final List<Integer> slowSizes = new ArrayList<>();
+        final CompletableFuture<byte[]> first = new CompletableFuture<>();
+        final List<Long> delivered = new ArrayList<>();
+        byte[] withheld;
+        long now;
+        boolean skipFirst;
+        boolean failFastMember;
+
+        void run(Batch.Credits credits) throws Exception {
+            var local = MemberContext.of(node);
+            var run = new AdaptiveRun<Long>(this, local, () -> now, List.of(SLOW, FAST), member -> {
+                boolean accept = !skipFirst;
+                skipFirst = false;
+                return CompletableFuture.completedFuture(accept);
+            });
+            run.run(new Batch<>(0, 150, i -> i), credits, result -> delivered.add(result.index()));
+            assertEquals(LongStream.range(0, 150).boxed().toList(), delivered);
+        }
+
+        @Override
+        public CompletableFuture<byte[]> submit(Member member, byte[] task, Context context) {
+            if (delivered.isEmpty()) beforeFirstDelivery.add(member);
+            try {
+                var local = MemberContext.of(node);
+                byte[] bytes = ((MemberContext.BinaryTask) local.decodeTask(task)).call(node);
+                int count = ((List<?>) local.serializer().fromBytes(bytes)).size();
+                (member.equals(SLOW) ? slowSizes : fastSizes).add(count);
+                if (member.equals(SLOW) && withheld == null) {
+                    withheld = bytes;
+                    return first;
+                }
+                if (failFastMember) return CompletableFuture.failedFuture(new IllegalStateException("worker stopped"));
+                now += 1000000;
+                return CompletableFuture.completedFuture(bytes);
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        @Override
+        public <R> R await(CompletableFuture<R> future) throws InterruptedException, ExecutionException {
+            if (!future.isDone()) {
+                now = 1000000000;
+                assertTrue(first.complete(withheld));
+                assertTrue(future.isDone());
+            }
+            return future.get();
+        }
+
+        @Override
+        public <R> CompletableFuture<R> local(Callable<R> task) {
+            throw new AssertionError();
+        }
+    }
+}

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "legio-client"
+dynamic = ["version"]
+description = "Python HTTP clients for Legio distributed data and computing (Nuntius and HTTP v1)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Typing :: Typed",
+]
+
+[tool.hatch.version]
+source = "code"
+path = "build_version.py"
+expression = "version()"
+
+[tool.hatch.build.targets.sdist]
+include = ["/build_version.py", "/legio_client/*.py", "/legio_client/py.typed", "/tests/*.py", "/README.md", "/pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["legio_client"]

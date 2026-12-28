@@ -1,0 +1,47 @@
+package io.fginc.legio.collections;
+
+import io.fginc.legio.*;
+import io.fginc.legio.engine.PeerReplication;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+
+/// No periodic work until the first local replicated structure or an incoming change.
+public final class Structures implements MemberStructures {
+    private MemberContext member;
+    private Replicas replicas;
+
+    @Override
+    public PeerReplication bind(MemberContext member, PeerReplication.Channel channel) {
+        this.member = member;
+        replicas = new Replicas(member, channel);
+        return replicas;
+    }
+
+    @Override
+    public <K, V> ReplicatedMap<K, V> replicatedMap(String name) {
+        replicas.activate();
+        return new LocalMap<>(name, replicas, member.serializer());
+    }
+
+    @Override
+    public CrdtCounter counter(String name) {
+        replicas.activate();
+        return new Counter(name, replicas);
+    }
+
+    @Override
+    public <E> Set<E> set(String name) {
+        replicas.activate();
+        return new CrdtSet<>(name, replicas, member.serializer());
+    }
+
+    @Override
+    public <E> BlockingQueue<E> queue(String name, int capacity, Class<E> elementType) {
+        return new LegioQueue<>(member, name, capacity, elementType);
+    }
+
+    @Override
+    public <E> ReliableTopic<E> topic(String name, int capacity) {
+        return new Topic<>(member, name, capacity);
+    }
+}

@@ -1,0 +1,52 @@
+<!--
+  Logs of the demos (selected by -Dlogback.configurationFile=legio-examples-logback.xml, which the
+  build sets for run, the legio-demo script and the tests: legio-server brings its own logback.xml).
+  What a demo shows (logger io.fginc.legio.examples): plain lines on standard output, the level only for a
+  warning or an error. The nodes' logs: standard error, full lines, at the level of the system
+  property legio.examples.logs (default warn; -Plogs=info with Gradle). ANSI colors unless
+  LEGIO_LOG_COLOR=never.
+-->
+<configuration>
+    <variable name="LEGIO_LOG_PATTERN_COLOR"
+              value="%gray(%d{yyyy-MM-dd HH:mm:ss.SSS}) %highlight(%-5level) [%thread] %cyan(%logger) - %msg%n"/>
+    <variable name="LEGIO_LOG_PATTERN_never"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger - %msg%n"/>
+    <variable name="LEGIO_DEMO_PROBLEM_COLOR" value="%highlight(%-5level) %msg%n"/>
+    <variable name="LEGIO_DEMO_PROBLEM_never" value="%-5level %msg%n"/>
+
+    <appender name="LOGS" class="ch.qos.logback.core.ConsoleAppender">
+        <target>System.err</target>
+        <encoder>
+            <pattern>${LEGIO_LOG_PATTERN_${LEGIO_LOG_COLOR:-always}:-${LEGIO_LOG_PATTERN_COLOR}}</pattern>
+        </encoder>
+    </appender>
+
+    <appender name="DEMO" class="ch.qos.logback.core.ConsoleAppender">
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>INFO</level>
+            <onMatch>ACCEPT</onMatch>
+            <onMismatch>DENY</onMismatch>
+        </filter>
+        <encoder>
+            <pattern>%msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <appender name="DEMO_PROBLEMS" class="ch.qos.logback.core.ConsoleAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>WARN</level>
+        </filter>
+        <encoder>
+            <pattern>${LEGIO_DEMO_PROBLEM_${LEGIO_LOG_COLOR:-always}:-${LEGIO_DEMO_PROBLEM_COLOR}}</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="io.fginc.legio.examples" level="INFO" additivity="false">
+        <appender-ref ref="DEMO"/>
+        <appender-ref ref="DEMO_PROBLEMS"/>
+    </logger>
+
+    <root level="${legio.examples.logs:-WARN}">
+        <appender-ref ref="LOGS"/>
+    </root>
+</configuration>

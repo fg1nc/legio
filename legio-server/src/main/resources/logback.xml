@@ -1,0 +1,23 @@
+<!--
+  Logs of legio-server: one line per record on standard error,
+  2026-12-20 19:59:00.123 INFO  [main] io.fginc.legio.server.LegioServer - message
+  ANSI colors unless LEGIO_LOG_COLOR=never (the Docker image sets it). Another configuration:
+  -Dlogback.configurationFile=<file>.
+-->
+<configuration>
+    <variable name="LEGIO_LOG_PATTERN_COLOR"
+              value="%gray(%d{yyyy-MM-dd HH:mm:ss.SSS}) %highlight(%-5level) [%thread] %cyan(%logger) - %msg%n"/>
+    <variable name="LEGIO_LOG_PATTERN_never"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <target>System.err</target>
+        <encoder>
+            <pattern>${LEGIO_LOG_PATTERN_${LEGIO_LOG_COLOR:-always}:-${LEGIO_LOG_PATTERN_COLOR}}</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

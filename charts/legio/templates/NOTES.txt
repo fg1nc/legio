@@ -1,0 +1,57 @@
+Cluster Legio « {{ include "legio.clusterName" . }} » : {{ .Values.replicaCount }} nœud(s), {{ .Values.legio.backupCount }} copie(s) de secours.
+
+Attendre que les pods soient prêts (prêt = membre du cluster) :
+  kubectl -n {{ .Release.Namespace }} rollout status statefulset/{{ include "legio.fullname" . }}
+
+API HTTP, depuis le cluster Kubernetes :
+  {{ if and .Values.security.tls.enabled .Values.security.tls.http }}https{{ else }}http{{ end }}://{{ include "legio.fullname" . }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.port }}
+{{- if eq .Values.service.type "LoadBalancer" }}
+
+Depuis l'extérieur (adresse du LoadBalancer) :
+  kubectl -n {{ .Release.Namespace }} get service {{ include "legio.fullname" . }}
+{{- else if eq .Values.service.type "NodePort" }}
+
+Depuis l'extérieur (port du NodePort) :
+  kubectl -n {{ .Release.Namespace }} get service {{ include "legio.fullname" . }}
+{{- end }}
+
+Depuis votre poste :
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "legio.fullname" . }} 8080:{{ .Values.service.port }}
+{{- if or .Values.security.httpClients.secretName .Values.security.httpToken.secretName }}
+  Hors sondes, envoyez l’en-tête Authorization: Bearer <jeton> avec les droits nécessaires.
+{{- end }}
+{{- if and .Values.security.tls.enabled .Values.security.tls.http }}
+  Utilisez HTTPS avec un nom couvert par le certificat du serveur.
+{{- else }}
+  curl localhost:8080/health/ready
+{{- if not (or .Values.security.httpClients.secretName .Values.security.httpToken.secretName) }}
+  curl localhost:8080/members
+  curl -X PUT --data monde localhost:8080/maps/demo/bonjour
+  curl localhost:8080/maps/demo/bonjour
+{{- end }}
+{{- end }}
+
+Une application qui embarque Legio (membre « lite » de préférence) rejoint ce cluster avec :
+  LEGIO_CLUSTER_NAME={{ include "legio.clusterName" . }}
+  LEGIO_SEEDS={{ include "legio.seed" . }}
+  LEGIO_PUBLIC_ADDRESS=<IP du pod> (downward API status.podIP)
+{{- if .Values.security.tls.enabled }}
+  Le TLS entre nœuds est actif : elle a aussi besoin d'un certificat de l'autorité du cluster (LEGIO_TLS_*).
+
+Renouveler les certificats : mettre à jour le Secret {{ .Values.security.tls.secretName }}{{ if ne (default "pkcs12" .Values.security.tls.format) "pem" }}, avec le même mot de passe{{ end }}.
+Les pods le relisent sans redémarrer. Métriques : legio_tls_certificate_expiry_timestamp_seconds, legio_tls_reload_failing.
+{{- end }}
+{{- with (include "legio.clusterSecretName" .) }}
+  LEGIO_CLUSTER_SECRET=<clé {{ include "legio.clusterSecretKey" $ }} du Secret {{ . }}>
+{{- end }}
+{{- if le (int .Values.replicaCount) (int .Values.legio.backupCount) }}
+
+ATTENTION : replicaCount ({{ .Values.replicaCount }}) <= legio.backupCount ({{ .Values.legio.backupCount }}) :
+certaines copies de secours n'ont pas de nœud où vivre.
+{{- end }}
+{{- if eq (int .Values.legio.backupCount) 0 }}
+
+ATTENTION : legio.backupCount=0 : la perte d'un pod perd ses données.
+{{- end }}
+
+Les données sont en mémoire seulement : si tous les pods s'arrêtent, elles sont perdues.

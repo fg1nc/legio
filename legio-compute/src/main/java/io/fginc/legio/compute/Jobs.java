@@ -1,0 +1,1132 @@
+package io.fginc.legio.compute;
+
+import io.fginc.legio.*;
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.compute.protocol.BatchRange;
+import io.fginc.legio.compute.protocol.DurableJobs.Decision;
+import io.fginc.legio.compute.protocol.DurableJobs.Durable;
+import io.fginc.legio.engine.TaskFailure;
+import io.fginc.legio.operations.DetachedBatches.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
+
+/// Replicated scheduler, majority-side claims and publication of detached results.
+final class Jobs implements ClusterJobs {
+    private record Continuation(byte[] step, byte[] input) implements Mandatum<Object> {
+        public Object call(TaskContext context) throws Exception {
+            Step next = (Step) MemberContext.of(context.legio()).decodeTask(step);
+            Object previous = input == null
+                    ? null
+                    : MemberContext.of(context.legio()).serializer().fromBytes(input);
+            return next.apply(context, previous);
+        }
+    }
+
+    private record Work(byte[] current, List<byte[]> remaining) {
+        Work advance(byte[] value) {
+            var next = new Continuation(remaining.getFirst(), value);
+            return new Work(MemberContext.encodeTask(next), remaining.subList(1, remaining.size()));
+        }
+    }
+
+    private record Controls(long start, long end, String store, String output, long changes, List<String> history) {
+        static Controls of(JobDefinition definition) {
+            Object task = definition.first();
+            if (!definition.next().isEmpty()) task = definition.next().getLast();
+            if (!(task instanceof BatchRange range)) return null;
+            return new Controls(range.start(), range.end(), range.store(), range.output(), 0, List.of());
+        }
+
+        Controls add(String event) {
+            var events = new ArrayList<>(history);
+            if (events.size() == 32) events.removeFirst();
+            events.add(event);
+            return new Controls(start, end, store, output, Math.incrementExact(changes), List.copyOf(events));
+        }
+    }
+
+    /** Who may do what with a detached job. Lists, not sets: every JVM writes the same bytes. */
+    private record Detachment(
+            String submitter,
+            String definition,
+            long accepted,
+            List<String> readers,
+            List<String> controllers,
+            long retentionMillis,
+            long expiresAt,
+            Controls controls) {
+        Detachment published(long now) {
+            return new Detachment(
+                    submitter,
+                    definition,
+                    accepted,
+                    readers,
+                    controllers,
+                    retentionMillis,
+                    now + retentionMillis,
+                    controls);
+        }
+
+        Detachment changed(String event) {
+            return new Detachment(
+                    submitter,
+                    definition,
+                    accepted,
+                    readers,
+                    controllers,
+                    retentionMillis,
+                    expiresAt,
+                    controls.add(event));
+        }
+
+        boolean allows(String member, boolean control) {
+            return submitter.equals(member) || controllers.contains(member) || !control && readers.contains(member);
+        }
+    }
+
+    // One conditional write covers the task, claim and progress. A new generation prevents
+    // a late result from overwriting a different submission reusing the same name. "process" is the
+    // generation of the owner's process: a member restarted with the same uuid no longer runs the claim.
+    private record Entry(
+            String generation,
+            Kind kind,
+            Work task,
+            String cron,
+            Status status,
+            long process,
+            byte[] result,
+            Detachment detachment) {
+        /** Whether the attempt in progress gives the final result of a detached job. */
+        boolean publishes() {
+            return detachment != null && task.remaining().isEmpty();
+        }
+
+        Entry cancel() {
+            return new Entry(
+                    generation,
+                    kind,
+                    null,
+                    null,
+                    new Status(
+                            State.CANCELLED, null, status.attempts(), status.completedSteps(), status.steps(), 0, null),
+                    0,
+                    null,
+                    detachment);
+        }
+
+        Entry claim(String owner, long process) {
+            return new Entry(
+                    generation,
+                    kind,
+                    task,
+                    cron,
+                    new Status(
+                            State.RUNNING,
+                            owner,
+                            status.attempts() + 1,
+                            status.completedSteps(),
+                            status.steps(),
+                            status.dueMillis(),
+                            null),
+                    process,
+                    null,
+                    detachment);
+        }
+
+        /** The entry as this member shows it while {@code suspended} explains why it may not run it, else {@code null}. */
+        Entry suspended(String suspended) {
+            if (suspended == null || detachment == null || status.state().terminal()) return this;
+            var shown = new Status(
+                    State.SUSPENDED,
+                    status.owner(),
+                    status.attempts(),
+                    status.completedSteps(),
+                    status.steps(),
+                    status.dueMillis(),
+                    suspended);
+            return new Entry(generation, kind, task, cron, shown, process, null, detachment);
+        }
+
+        /**
+         * Which of two copies of a detached job to keep after a network cut: positive for this one, zero for
+         * the latest write. A success is never lost, then a cancellation, then the most recent attempt wins.
+         */
+        int compareCopies(Entry other) {
+            if (detachment == null || other.detachment == null) return 0;
+            if (!generation.equals(other.generation)) {
+                return Long.compare(detachment.accepted(), other.detachment.accepted());
+            }
+            if (detachment.controls() != null && other.detachment.controls() != null) {
+                int version = Long.compare(
+                        detachment.controls().changes(),
+                        other.detachment.controls().changes());
+                if (version != 0) return version;
+            }
+            int order = Integer.compare(rank(), other.rank());
+            if (order == 0) order = Long.compare(status.attempts(), other.status.attempts());
+            return order != 0 ? order : Integer.compare(status.completedSteps(), other.status.completedSteps());
+        }
+
+        private int rank() {
+            return switch (status.state()) {
+                case SUCCEEDED, EXPIRED -> 2;
+                case CANCELLED -> 1;
+                default -> 0;
+            };
+        }
+
+        /** Gives the claim up: the same step waits for another attempt. */
+        Entry release(String error) {
+            return new Entry(
+                    generation,
+                    kind,
+                    task,
+                    cron,
+                    new Status(
+                            State.WAITING,
+                            null,
+                            status.attempts(),
+                            status.completedSteps(),
+                            status.steps(),
+                            status.dueMillis(),
+                            error),
+                    0,
+                    null,
+                    detachment);
+        }
+
+        /**
+         * Gives up the claim of a live member that does not work on it: a step runs again, a schedule goes on
+         * with its first tick after {@code now}, since those before may have run.
+         */
+        Entry disown(long now) {
+            if (kind != Kind.CRON) return release(null);
+            long next = new Cron(cron).next(Math.max(now, status.dueMillis()));
+            return new Entry(
+                    generation,
+                    kind,
+                    task,
+                    cron,
+                    new Status(
+                            State.WAITING, null, status.attempts(), 0, status.steps(), next, "Runner lost after claim"),
+                    0,
+                    null,
+                    detachment);
+        }
+
+        // Enforce the deadline on reads as well, even if the primary has not scanned this entry yet.
+        Entry at(long now) {
+            if (detachment == null || status.state() != State.SUCCEEDED || now < detachment.expiresAt()) return this;
+            var expired = new Status(
+                    State.EXPIRED, null, status.attempts(), status.completedSteps(), status.steps(), 0, null);
+            return new Entry(generation, kind, null, null, expired, 0, null, detachment);
+        }
+
+        Entry finish(byte[] value, String error, long now) {
+            if (kind == Kind.JOB) {
+                int completed = status.completedSteps() + (error == null ? 1 : 0);
+                if (error == null && !task.remaining().isEmpty()) {
+                    return new Entry(
+                            generation,
+                            kind,
+                            task.advance(value),
+                            null,
+                            new Status(State.WAITING, null, status.attempts(), completed, status.steps(), 0, null),
+                            0,
+                            null,
+                            detachment);
+                }
+                State state = error == null ? State.SUCCEEDED : State.FAILED;
+                return new Entry(
+                        generation,
+                        kind,
+                        null,
+                        null,
+                        new Status(state, null, status.attempts(), completed, status.steps(), 0, error),
+                        0,
+                        value,
+                        error == null && detachment != null ? detachment.published(now) : detachment);
+            }
+            long next = kind == Kind.CRON ? new Cron(cron).next(status.dueMillis()) : 0;
+            return new Entry(
+                    generation,
+                    kind,
+                    task,
+                    cron,
+                    new Status(State.WAITING, null, status.attempts(), 0, status.steps(), next, error),
+                    0,
+                    null,
+                    detachment);
+        }
+    }
+
+    private static final int MAX_CONFIRMATIONS = 100;
+    private static final String MAP = ClusterExecutor.SERVICE.controlPrefix() + "jobs";
+
+    /**
+     * Work claimed by this member. {@code dropped}: its outcome is not wanted, the claim is to be released as
+     * soon as this member may write it, wherever the registration is then.
+     */
+    private record Run(Entry claim, CompletableFuture<byte[]> future, Runnable interrupt, boolean dropped) {
+        Run(Entry claim, CompletableFuture<byte[]> future, Runnable interrupt) {
+            this(claim, future, interrupt, false);
+        }
+
+        Run drop() {
+            return new Run(claim, future, interrupt, true);
+        }
+    }
+
+    private final LegioNode member;
+    private final MemberContext node;
+    private final ServiceMaps maps;
+    private final ComputeService compute;
+    private final io.fginc.legio.spi.Serializer format = MemberContext.systemFormat();
+    private final LegioMap<String, Entry> queue;
+    private volatile JobResults results = JobResults.INLINE;
+    private final Map<String, Run> active = new ConcurrentHashMap<>();
+    private final AtomicBoolean scanning = new AtomicBoolean();
+    /** How often a submission looks again whether its copies are placed. */
+    private static final Duration COPIES_POLL = Duration.ofMillis(50);
+    /** How often a scan reads every local entry again, parked or not. */
+    private static final Duration REFRESH = Duration.ofSeconds(30);
+    /** Entries the scans read, for tests. */
+    private final AtomicLong entriesRead = new AtomicLong();
+    /**
+     * Local entries the scans need not read again before their deadline or result expiry.
+     * A change to one of them, seen by a local listener, takes it out.
+     */
+    private final Map<String, Long> parked = new HashMap<>();
+    /** Local entries changed since the last scan. */
+    private final Set<String> changed = ConcurrentHashMap.newKeySet();
+    /** When the scan reads every local entry again, whatever it parked. */
+    private long refreshAt;
+    /** How long a claim held by another member goes unchecked: longer than recording it takes. */
+    private static final Duration DOUBT = Duration.ofSeconds(5);
+    /** When to ask the owner of a claim whether it still works on it, by claim. Only the scan uses it. */
+    private final Map<String, Long> doubts = new HashMap<>();
+    /** Claims whose owner, still a member, does not work on them: an old copy came back after a cut. */
+    private final Set<String> orphans = ConcurrentHashMap.newKeySet();
+    /** The claim being recorded by the scan, not yet in {@link #active}. */
+    private volatile String claiming;
+    /** Whether the last scan held detached jobs back on this side of a cut: logs once. */
+    private boolean suspended;
+    /** Whether a detached job could not be written during this scan: the others wait for the next one. */
+    private boolean starved;
+
+    Jobs(LegioNode member, MemberContext node, ComputeService compute) {
+        this.member = member;
+        this.maps = node.maps(ClusterExecutor.SERVICE);
+        this.compute = compute;
+        this.node = node;
+        queue = maps.systemMap(MAP);
+        maps.settleWith(MAP, (a, b) -> ((Entry) format.fromBytes(a)).compareCopies((Entry) format.fromBytes(b)));
+    }
+
+    /** Where this member stores and reads the final results of detached jobs: the same on every member. */
+    void storeResultsWith(JobResults results) {
+        this.results = Objects.requireNonNull(results);
+    }
+
+    @Override
+    public boolean submit(String id, Mandatum<?> task) {
+        return add(id, Kind.JOB, null, task);
+    }
+
+    @Override
+    public boolean submitPlan(String id, Mandatum<?> first, Step... next) {
+        return add(id, Kind.JOB, null, first, next);
+    }
+
+    /** Puts a decision about a durable batch on disk. Other jobs have nothing to keep. */
+    private void record(String id, Entry entry, Decision decision) {
+        var controls = entry.detachment().controls();
+        if (controls == null || controls.store() == null) return;
+        var journal = compute.journal();
+        if (journal == null) {
+            throw new LegioException("Enable the batch service on this member to control durable batch " + id);
+        }
+        journal.record(controls.store(), id, decision);
+    }
+
+    /**
+     * Makes the decision on disk say what the job does. Call it after every change recorded or refused:
+     * another member may have changed the job, or recorded its own decision, meanwhile. A job no longer
+     * there proves nothing, since its copies may be lost: the last decision stays.
+     */
+    private void settle(String id, Entry entry) {
+        var controls = entry.detachment().controls();
+        if (controls == null || controls.store() == null) return;
+        Decision written = null;
+        while (true) {
+            State state = state(id);
+            if (state == null) return;
+            Decision actual = switch (state) {
+                case SUSPENDED -> Decision.PAUSE;
+                case CANCELLED -> Decision.CANCEL;
+                default -> Decision.RUN;
+            };
+            if (actual == written) return;
+            record(id, entry, actual);
+            written = actual;
+        }
+    }
+
+    State state(String id) {
+        Entry entry = current(id);
+        return entry == null ? null : entry.status().state();
+    }
+
+    @Override
+    public JobReceipt submitDetached(String id, JobDefinition definition) {
+        return submit(id, definition, node.self().uuid(), false);
+    }
+
+    JobReceipt submit(String id, JobDefinition definition, String submitter, boolean paused) {
+        if (id.isBlank()) throw new IllegalArgumentException("Empty job name");
+        JobEncoding.Encoded encoded = JobEncoding.encode(definition);
+        if (member.inMaintenance()) throw unavailable(id, "member in maintenance", null);
+        long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
+        awaitMajority(id, deadline);
+        // The members that just joined must count before this one can leave.
+        while (!node.side().settled() && node.clock().nanos() - deadline < 0) {
+            pause(id);
+            awaitMajority(id, deadline);
+        }
+        boolean lite = node.self().lite();
+        if (!lite && node.backupCount() == 0) {
+            throw unavailable(id, "without backups (backupCount 0), a data member cannot leave its job behind", null);
+        }
+        if (!lite && member.members().stream().filter(m -> !m.lite()).count() < 2) {
+            throw unavailable(id, "no other data member to keep it when this one leaves", null);
+        }
+        Consistency level = lite ? Consistency.AVAILABLE : Consistency.QUORUM;
+        long now = node.clock().millis();
+        byte[] key = format.toBytes(id);
+        byte[] entry = format.toBytes(new Entry(
+                node.newId(),
+                Kind.JOB,
+                new Work(encoded.first(), encoded.next()),
+                null,
+                new Status(
+                        paused ? State.SUSPENDED : State.WAITING,
+                        null,
+                        0,
+                        0,
+                        1 + encoded.next().size(),
+                        0,
+                        null),
+                0,
+                null,
+                new Detachment(
+                        submitter,
+                        encoded.digest(),
+                        now,
+                        encoded.readers(),
+                        encoded.controllers(),
+                        definition.resultRetention().toMillis(),
+                        0,
+                        Controls.of(definition))));
+        for (int attempt = 0; attempt < MAX_CONFIRMATIONS; attempt++) {
+            ServiceMaps.Change put = confirmed(id, level, key, null, entry, deadline);
+            if (put.applied()) return new JobReceipt(id, encoded.digest(), Instant.ofEpochMilli(now), true);
+            Detachment known = ((Entry) format.fromBytes(put.previous())).detachment();
+            if (known == null || !known.definition().equals(encoded.digest())) {
+                throw new JobRefusedException(
+                        id, JobRefusedException.Reason.CONFLICT, "this identifier has another definition", null);
+            }
+            // The first request may have ended before enough copies confirmed it: write the entry again.
+            if (confirm(id, level, key, put.previous())) {
+                return new JobReceipt(id, known.definition(), Instant.ofEpochMilli(known.accepted()), false);
+            }
+        }
+        throw new UnknownOutcomeException(
+                "Detached job " + id + " is recorded but changes too often to confirm its copies; send it again", null);
+    }
+
+    /** Refuses a request about a detached job on the side of a cut that may not run it. */
+    private void awaitMajority(String id, long deadline) {
+        while (true) {
+            MemberContext.Side side = node.side();
+            if (side.allowed()) return;
+            if (side.suspended() != null) throw unavailable(id, side.suspended(), null);
+            if (node.clock().nanos() - deadline > 0) throw unavailable(id, "the members are still agreeing", null);
+            pause(id);
+        }
+    }
+
+    private void pause(String id) {
+        try {
+            node.scheduler().sleep(COPIES_POLL);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw unavailable(id, "interrupted while waiting", e);
+        }
+    }
+
+    /** Applies {@code change}, waiting for copies being placed (a member just joined or left) as long as a map would. */
+    private ServiceMaps.Change confirmed(
+            String id, Consistency level, byte[] key, byte[] expected, byte[] update, long deadline) {
+        while (true) {
+            try {
+                return maps.exchange(level, MAP, key, expected, update);
+            } catch (UnknownOutcomeException e) {
+                throw unknown(id, e);
+            } catch (LegioException e) {
+                switch (ServiceMaps.classify(e)) {
+                    case SUPERSEDED, PARTIAL -> throw unknown(id, e);
+                    case REFUSED, OTHER -> throw unavailable(id, e.getMessage(), e);
+                    case RETRYABLE -> {
+                        if (node.clock().nanos() - deadline > 0) throw unavailable(id, e.getMessage(), e);
+                    }
+                }
+            }
+            pause(id);
+        }
+    }
+
+    /**
+     * The copies that must confirm a change to a detached job: two at least when the cluster keeps any backup,
+     * so that a member cut off alone changes nothing before it knows it is.
+     */
+    private Consistency copies() {
+        int copies = node.backupCount() + 1;
+        int members = (int) member.members().stream().filter(m -> !m.lite()).count();
+        return members < Consistency.QUORUM.required(copies) ? Consistency.AVAILABLE : Consistency.QUORUM;
+    }
+
+    /** Whether {@code entry} is still the recorded one, now held by the copies {@code level} asks for. */
+    private boolean confirm(String id, Consistency level, byte[] key, byte[] entry) {
+        try {
+            return maps.exchange(level, MAP, key, entry, entry).applied();
+        } catch (LegioException e) {
+            throw unknown(id, e);
+        }
+    }
+
+    private static JobRefusedException unavailable(String id, String message, Throwable cause) {
+        return new JobRefusedException(id, JobRefusedException.Reason.UNAVAILABLE, message, cause);
+    }
+
+    private static UnknownOutcomeException unknown(String id, LegioException cause) {
+        return new UnknownOutcomeException(
+                "The request about detached job " + id + " may have been recorded; send it again (" + cause.getMessage()
+                        + ")",
+                cause);
+    }
+
+    @Override
+    public boolean cancel(String id) {
+        long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
+        boolean recorded = false;
+        while (true) {
+            Entry entry = current(id);
+            if (entry == null) return false;
+            check(id, entry, true);
+            if (entry.kind() != Kind.JOB) throw new IllegalArgumentException("Not a finite job: " + id);
+            if (entry.status().state().terminal()) {
+                if (recorded) settle(id, entry);
+                return entry.status().state() == State.CANCELLED;
+            }
+            if (entry.detachment() == null) {
+                if (queue.replace(id, entry, entry.cancel())) return true;
+                continue;
+            }
+            awaitMajority(id, deadline);
+            record(id, entry, Decision.CANCEL);
+            recorded = true;
+            if (confirmed(
+                            id,
+                            copies(),
+                            format.toBytes(id),
+                            format.toBytes(entry),
+                            format.toBytes(entry.cancel()),
+                            deadline)
+                    .applied()) {
+                settle(id, entry);
+                return true;
+            }
+        }
+    }
+
+    private boolean allowed(Entry entry, boolean control) {
+        return entry.detachment() == null
+                || entry.detachment().allows(node.self().uuid(), control);
+    }
+
+    private void check(String id, Entry entry, boolean control) {
+        if (!allowed(entry, control)) {
+            throw new SecurityException("Member cannot " + (control ? "control" : "read") + " detached job " + id);
+        }
+    }
+
+    @Override
+    public boolean schedule(String name, String cron, Mandatum<?> task) {
+        return add(name, Kind.CRON, Objects.requireNonNull(cron), task);
+    }
+
+    @Override
+    public boolean service(String name, Mandatum<?> task) {
+        return add(name, Kind.SERVICE, null, task);
+    }
+
+    private boolean add(String id, Kind kind, String cron, Mandatum<?> task, Step... next) {
+        if (member.inMaintenance()) throw new LegioException("Member in maintenance");
+        if (id.isBlank()) throw new IllegalArgumentException("Empty job name");
+        long due = cron == null ? 0 : new Cron(cron).next(node.clock().millis());
+        Entry entry = new Entry(
+                node.newId(),
+                kind,
+                new Work(
+                        MemberContext.encodeTask(Objects.requireNonNull(task)),
+                        List.of(next).stream().map(MemberContext::encodeTask).toList()),
+                cron,
+                new Status(State.WAITING, null, 0, 0, 1 + next.length, due, null),
+                0,
+                null,
+                null);
+        return queue.putIfAbsent(id, entry) == null;
+    }
+
+    private Entry batchEntry(String id, boolean control) {
+        var entry = current(id);
+        if (entry == null) throw new IllegalArgumentException("Unknown job");
+        check(id, entry, control);
+        if (entry.detachment() == null || entry.detachment().controls() == null) {
+            throw new IllegalArgumentException("Expected a detached batch");
+        }
+        return entry;
+    }
+
+    /** The batches kept on disk: {@code id}, or all when null. */
+    List<Durable> durables(String id) {
+        if (id != null) {
+            Entry entry = current(id);
+            return entry == null ? List.of() : durable(id, entry).toList();
+        }
+        return queue.entrySet().stream()
+                .flatMap(e -> durable(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparing(Durable::id))
+                .toList();
+    }
+
+    private Stream<Durable> durable(String id, Entry entry) {
+        var controls = entry.detachment() == null ? null : entry.detachment().controls();
+        if (controls == null || controls.store() == null) return Stream.empty();
+        var status = entry.status();
+        String state = view(entry).state();
+        return Stream.of(new Durable(
+                id, state, status.owner(), controls.start(), controls.end(), controls.store(), controls.output()));
+    }
+
+    BatchView batch(String id) {
+        return view(batchEntry(id, false));
+    }
+
+    private BatchView view(Entry entry) {
+        var controls = entry.detachment().controls();
+        var status = visible(entry).status();
+        boolean paused = entry.status().state() == State.SUSPENDED;
+        String state = paused ? "PAUSED" : status.state().name();
+        String revision = String.join(
+                ":",
+                entry.generation(),
+                Long.toString(controls.changes()),
+                Long.toString(status.attempts()),
+                Integer.toString(status.completedSteps()),
+                state);
+        return new BatchView(state, revision, controls.start(), controls.end(), controls.history());
+    }
+
+    private static void match(BatchView view, String revision) {
+        if (!view.revision().equals(revision)) throw new IllegalStateException("Stale batch revision");
+    }
+
+    List<BatchRow> page(String id, String revision, long index, int limit) {
+        var entry = batchEntry(id, false);
+        var snapshot = view(entry);
+        match(snapshot, revision);
+        if (limit < 1 || limit > 256 || index < snapshot.start() || index > snapshot.end()) {
+            throw new IllegalArgumentException("Invalid batch page");
+        }
+        if (!snapshot.state().equals("SUCCEEDED")) throw new IllegalStateException("Batch not complete");
+        var value = decodeResult(results.read(id, entry.generation(), entry.result()));
+        if (!(value instanceof MapOutput output)) throw new IllegalStateException("Missing batch output");
+        var rows = member.<Long, Object>memberMap(output.name());
+        var page = new ArrayList<BatchRow>();
+        long end = index + Math.min(limit, snapshot.end() - index);
+        for (long i = index; i < end; i++) {
+            if (!(rows.get(i) instanceof IndexedResult item)) throw new IllegalStateException("Missing row");
+            var row = item.asRow();
+            if (row.index() != i) throw new IllegalStateException("Unexpected row");
+            page.add(row);
+        }
+        match(batch(id), revision);
+        return List.copyOf(page);
+    }
+
+    BatchView control(String id, String revision, BatchAction action) {
+        long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
+        awaitMajority(id, deadline);
+        var entry = batchEntry(id, true);
+        match(view(entry), revision);
+        var s = entry.status();
+        if (s.state().terminal()) throw new IllegalStateException("Batch already finished");
+        boolean paused = s.state() == State.SUSPENDED;
+        if (action != BatchAction.CANCEL && paused != (action == BatchAction.RESUME)) {
+            throw new IllegalStateException("Invalid batch transition");
+        }
+        var state = switch (action) {
+            case PAUSE -> State.SUSPENDED;
+            case RESUME -> State.WAITING;
+            case CANCEL -> State.CANCELLED;
+        };
+        var status = new Status(state, null, s.attempts(), s.completedSteps(), s.steps(), 0, null);
+        String event = node.clock().millis() + " " + node.self().uuid() + " " + action;
+        var next = new Entry(
+                entry.generation(),
+                entry.kind(),
+                state == State.CANCELLED ? null : entry.task(),
+                null,
+                status,
+                0,
+                null,
+                entry.detachment().changed(event));
+        if (action != BatchAction.RESUME) {
+            record(id, entry, action == BatchAction.PAUSE ? Decision.PAUSE : Decision.CANCEL);
+        }
+        var change = confirmed(id, copies(), format.toBytes(id), format.toBytes(entry), format.toBytes(next), deadline);
+        settle(id, entry);
+        if (!change.applied()) throw new IllegalStateException("Concurrent batch change");
+        return view(next);
+    }
+
+    @Override
+    public Status status(String id) {
+        Entry entry = current(id);
+        if (entry == null) return null;
+        check(id, entry, false);
+        return visible(entry).status();
+    }
+
+    /** The entry as this member shows it: a result past its retention, a job this side may not run. */
+    private Entry visible(Entry entry) {
+        if (entry.detachment() == null) return entry;
+        return entry.at(node.clock().millis()).suspended(node.side().suspended());
+    }
+
+    /**
+     * Reads a finite job's final result without waiting for completion.
+     *
+     * @param id identifier supplied when submitting the job
+     * @return the decoded result, possibly {@code null}
+     * @throws IllegalArgumentException if the job is unknown or has been removed
+     * @throws IllegalStateException if the job has no terminal state yet
+     * @throws JobResultExpiredException if the detached job succeeded and its result expired
+     * @throws LegioException if the job failed or its output map no longer has the expected size
+     * @throws CancellationException if the job was cancelled
+     * @throws SecurityException if the job is detached and this member may not read it
+     */
+    @Override
+    public Object result(String id) {
+        Entry entry = current(id);
+        if (entry == null) throw new IllegalArgumentException("Unknown job: " + id);
+        check(id, entry, false);
+        return switch (entry.at(node.clock().millis()).status().state()) {
+            case SUCCEEDED -> {
+                if (entry.detachment() != null)
+                    yield decodeResult(results.read(id, entry.generation(), entry.result()));
+                yield entry.result() == null ? null : node.serializer().fromBytes(entry.result());
+            }
+            case EXPIRED -> throw new JobResultExpiredException(id);
+            case CANCELLED -> throw new CancellationException("Job was cancelled: " + id);
+            case FAILED -> throw new LegioException(entry.status().error());
+            default -> {
+                String suspended = visible(entry).status().state() == State.SUSPENDED
+                        ? " (" + node.side().suspended() + ")"
+                        : "";
+                throw new IllegalStateException("Job has not finished: " + id + suspended);
+            }
+        };
+    }
+
+    @Override
+    public boolean remove(String id) {
+        long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
+        while (true) {
+            Entry entry = current(id);
+            if (entry == null) return false;
+            check(id, entry, true);
+            if (entry.detachment() == null) {
+                if (queue.remove(id, entry)) return true;
+                continue;
+            }
+            awaitMajority(id, deadline);
+            record(id, entry, Decision.REMOVE);
+            if (confirmed(id, copies(), format.toBytes(id), format.toBytes(entry), null, deadline)
+                    .applied()) {
+                // Whoever lost against this removal may have recorded its own decision meanwhile.
+                record(id, entry, Decision.REMOVE);
+                return true;
+            }
+        }
+    }
+
+    void start() {
+        if (node.self().lite()) return;
+        compute.answerClaimsWith(this::holds);
+        queue.addLocalEntryListener(event -> changed.add(event.key()), false);
+        node.scheduler().repeat(Duration.ofMillis(200), () -> {
+            node.watchSide();
+            if (member.inMaintenance() && active.isEmpty()) return;
+            if (scanning.compareAndSet(false, true))
+                node.scheduler().execute("jobs", () -> {
+                    try {
+                        scan();
+                    } catch (RuntimeException e) {
+                        log(e);
+                    } finally {
+                        scanning.set(false);
+                    }
+                });
+        });
+    }
+
+    boolean busy() {
+        return active.values().stream()
+                        .anyMatch(r -> !r.dropped() || !r.future().isDone())
+                || scanning.get();
+    }
+
+    private void scan() {
+        if (member.inMaintenance() && active.isEmpty()) return;
+        Set<String> local = queue.localKeySet();
+        MemberContext.Side side = node.side();
+        starved = false;
+        boolean heldBack = false;
+        for (String id : List.copyOf(active.keySet())) {
+            try {
+                Run run = active.get(id);
+                Entry entry = read(id);
+                if (entry == null
+                        || !entry.generation().equals(run.claim().generation())
+                        || !entry.status().equals(run.claim().status())) {
+                    run.interrupt().run();
+                    if (!run.future().isDone()) {
+                        // If a cut ends with this claim recorded again, it is released: its outcome is lost.
+                        if (run.claim().detachment() != null) active.put(id, run.drop());
+                        continue;
+                    }
+                } else if (entry.kind() == Kind.SERVICE && !local.contains(id)) {
+                    run.interrupt().run();
+                    if (!run.future().isDone()) continue;
+                    queue.replace(
+                            id, entry, entry.finish(null, null, node.clock().millis()));
+                } else if (entry.detachment() != null && !side.allowed()) {
+                    // Suspended: the step stops, and runs again on resume.
+                    if (side.suspended() == null) continue; // not known yet
+                    heldBack = true;
+                    active.put(id, run.drop());
+                    run.interrupt().run();
+                    continue;
+                } else if (run.future().isDone()) {
+                    if (!finish(id, run)) continue;
+                } else continue;
+                active.remove(id);
+            } catch (RuntimeException e) {
+                log(e);
+            }
+        }
+        for (Iterator<String> it = changed.iterator(); it.hasNext(); ) {
+            parked.remove(it.next());
+            it.remove();
+        }
+        // A partition that moved away takes its entries' events with it: read them again if it comes back.
+        parked.keySet().retainAll(local);
+        long now = node.clock().millis();
+        if (now >= refreshAt) {
+            // A partition can also go and come back between two scans: once in a while, read everything.
+            parked.clear();
+            refreshAt = now + REFRESH.toMillis();
+        }
+        Set<String> checked = new HashSet<>();
+        for (String id : local) {
+            if (member.inMaintenance()) return;
+            if (active.containsKey(id) || parked.getOrDefault(id, Long.MIN_VALUE) > now) continue;
+            try {
+                heldBack |= place(id, side, checked);
+            } catch (RuntimeException e) {
+                log(e);
+            } finally {
+                claiming = null;
+            }
+        }
+        doubts.keySet().retainAll(checked);
+        orphans.retainAll(checked);
+        if (suspended ? side.allowed() : heldBack) {
+            suspended = heldBack;
+            System.getLogger(ClusterJobs.class.getName())
+                    .log(
+                            heldBack ? System.Logger.Level.WARNING : System.Logger.Level.INFO,
+                            heldBack ? "Detached jobs " + side.suspended() : "Detached jobs resumed");
+        }
+    }
+
+    /** Whether the outcome is recorded, or no longer wanted; else the next scan tries again. */
+    private boolean finish(String id, Run run) {
+        Entry entry = run.claim();
+        if (run.dropped()) return change(id, entry, entry.release(null)) != null;
+        Entry next;
+        try {
+            next = entry.finish(run.future().getNow(null), null, node.clock().millis());
+        } catch (CompletionException e) {
+            // Placement failed before execution, or the step could not go on during the maintenance of its
+            // member. Release the claim for another try.
+            if (!(e.getCause() instanceof TaskFailure) || entry.detachment() != null && member.inMaintenance()) {
+                next = entry.release(e.getMessage());
+            } else {
+                next = entry.finish(
+                        null, e.getCause().getMessage(), node.clock().millis());
+            }
+        }
+        if (entry.detachment() == null) {
+            queue.replace(id, entry, next);
+            return true;
+        }
+        return change(id, entry, next) != null;
+    }
+
+    /** Records the next state of a detached job; {@code null} when it must try again: too few copies, or suspended since. */
+    private Boolean change(String id, Entry entry, Entry next) {
+        if (starved || !node.side().allowed()) return null;
+        try {
+            return maps.exchange(copies(), MAP, format.toBytes(id), format.toBytes(entry), format.toBytes(next))
+                    .applied();
+        } catch (LegioException e) {
+            var reason = ServiceMaps.classify(e);
+            if (reason == ServiceMaps.Failure.OTHER || reason == ServiceMaps.Failure.SUPERSEDED) throw e;
+            starved = true;
+            if (reason == ServiceMaps.Failure.PARTIAL) throw unknown(id, e);
+            return null;
+        }
+    }
+
+    /**
+     * Claims {@code id} if its turn has come; whether the cut keeps this member from running it. Adds to
+     * {@code checked} the claim of another member it looked at.
+     */
+    private boolean place(String id, MemberContext.Side side, Set<String> checked) {
+        Entry entry = read(id);
+        if (entry == null) return false;
+        if (entry.detachment() != null && !entry.status().state().terminal() && !side.allowed())
+            return side.suspended() != null;
+        // A stored suspension is an explicit pause. A partition only changes visible().
+        if (entry.status().state() == State.SUSPENDED) return false;
+        if (entry.task() == null) {
+            // Drop only the payload, never the rights or the identifier. A concurrent removal or
+            // resubmission (new generation) wins over this scan.
+            if (entry.detachment() != null && entry.status().state() == State.SUCCEEDED) {
+                Entry visible = entry.at(node.clock().millis());
+                if (visible == entry) parked.put(id, entry.detachment().expiresAt());
+                else queue.replace(id, entry, visible);
+            } else parked.put(id, Long.MAX_VALUE);
+            return false;
+        }
+        if (entry.status().state() == State.WAITING
+                && entry.status().dueMillis() > node.clock().millis()) {
+            parked.put(id, entry.status().dueMillis());
+            return false;
+        }
+        if (entry.status().dueMillis() > node.clock().millis()) return false;
+        if (entry.status().state() == State.RUNNING) {
+            if (!node.self().uuid().equals(entry.status().owner()) && held(entry)) {
+                verify(id, entry, checked);
+                return false;
+            }
+            // A cron claim consumes its tick. A dead runner may already have produced side effects.
+            if (entry.kind() == Kind.CRON) {
+                queue.replace(
+                        id,
+                        entry,
+                        entry.finish(
+                                null, "Runner lost after claim", node.clock().millis()));
+                return false;
+            }
+        }
+        Entry claim =
+                entry.claim(node.self().uuid(), compute.generation(node.self().uuid()));
+        boolean claimed;
+        claiming = name(claim);
+        try {
+            claimed = entry.detachment() == null
+                    ? queue.replace(id, entry, claim)
+                    : Boolean.TRUE.equals(change(id, entry, claim));
+        } catch (UnknownOutcomeException e) {
+            // Perhaps recorded, without a run behind it: released by the next scan if it is.
+            if (entry.detachment() != null)
+                active.put(id, new Run(claim, CompletableFuture.completedFuture(null), () -> {}, true));
+            throw e;
+        }
+        if (claimed) {
+            var context = new ComputeService.Context(
+                    claim.generation() + "/" + id,
+                    claim.kind().name(),
+                    claim.status().completedSteps(),
+                    claim.status().attempts());
+            if (entry.kind() == Kind.SERVICE) {
+                ComputeService.Service service =
+                        compute.startService(entry.task().current(), context);
+                active.put(id, new Run(claim, service.completion(), service.interrupt()));
+            } else {
+                var task = compute.submit(node.self(), entry.task().current(), context);
+                var outcome = claim.publishes()
+                        ? task.thenApplyAsync(
+                                value -> publish(id, claim, value),
+                                action -> node.scheduler().execute("job-result", action))
+                        : task;
+                active.put(id, new Run(claim, outcome, () -> task.cancel(true)));
+            }
+        }
+        return false;
+    }
+
+    /** Releases the claim of a member that no longer works on it, asking that member from time to time. */
+    private void verify(String id, Entry entry, Set<String> checked) {
+        String claim = name(entry);
+        checked.add(claim);
+        if (orphans.contains(claim)) {
+            if (entry.detachment() == null)
+                queue.replace(id, entry, entry.disown(node.clock().millis()));
+            else if (change(id, entry, entry.release(null)) == null) return;
+            orphans.remove(claim);
+            return;
+        }
+        long now = node.clock().millis();
+        Long due = doubts.putIfAbsent(claim, now + DOUBT.toMillis());
+        if (due == null || now < due) return;
+        doubts.put(claim, now + DOUBT.toMillis());
+        for (Member member : member.members()) {
+            if (member.uuid().equals(entry.status().owner())) {
+                node.scheduler().execute("job-claim", () -> {
+                    if (compute.disowned(member, claim)) orphans.add(claim);
+                });
+            }
+        }
+    }
+
+    /** Whether this member works on {@code claim}, or is recording it or its outcome. */
+    private boolean holds(String claim) {
+        return claim.equals(claiming) || active.values().stream().anyMatch(run -> claim.equals(name(run.claim())));
+    }
+
+    /** Names one attempt at one step of one submission. Two sides of a cut can make the same attempt. */
+    private static String name(Entry claim) {
+        return claim.generation() + "#" + claim.status().attempts() + "@"
+                + claim.status().owner();
+    }
+
+    /** Whether the process that claimed {@code entry} is still a member. */
+    private boolean held(Entry entry) {
+        String owner = entry.status().owner();
+        return member.members().stream().anyMatch(m -> m.uuid().equals(owner))
+                && compute.generation(owner) <= entry.process();
+    }
+
+    private byte[] publish(String id, Entry claim, byte[] value) {
+        try {
+            if (value != null && value.length > JobResults.LIMIT) {
+                throw new LegioException("Detached result exceeds 256 KiB. Return a ClusterJobs.MapOutput instead.");
+            }
+            JobResults store = results;
+            byte[] kept = store.publish(id, claim.generation(), value);
+            byte[] stored = store.read(id, claim.generation(), kept);
+            if (!Arrays.equals(value, stored)) throw new LegioException("Incomplete stored result");
+            decodeResult(stored);
+            return kept;
+        } catch (Exception e) {
+            throw new TaskFailure("Cannot store the result: " + e, null);
+        }
+    }
+
+    private Object decodeResult(byte[] value) {
+        Object result = value == null ? null : node.serializer().fromBytes(value);
+        if (result instanceof MapOutput map && member.memberMap(map.name()).size() != map.entries()) {
+            throw new LegioException(
+                    "Incomplete output map " + map.name() + ", expected " + map.entries() + " entries");
+        }
+        return result;
+    }
+
+    private Entry read(String id) {
+        entriesRead.incrementAndGet();
+        return current(id);
+    }
+
+    /** Do not authorize a read or a cancellation against a cached entry for an older generation. */
+    private Entry current(String id) {
+        byte[] raw = maps.primary(MAP, format.toBytes(Objects.requireNonNull(id)));
+        return raw == null ? null : (Entry) format.fromBytes(raw);
+    }
+
+    /** {@return how many entries the scans read so far} For tests. */
+    long entriesRead() {
+        return entriesRead.get();
+    }
+
+    /** Records a claim of this member on {@code id} without working on it. For tests. */
+    boolean claimIdly(String id) {
+        String self = node.self().uuid();
+        Entry entry = current(id);
+        return queue.replace(id, entry, entry.claim(self, compute.generation(self)));
+    }
+
+    /** The attempt in progress here on {@code id}, as {@code attempt@member}; null when there is none. For tests. */
+    String attemptInProgress(String id) {
+        Run run = active.get(id);
+        if (run == null || run.future().isDone()) return null;
+        return run.claim().status().attempts() + "@" + run.claim().status().owner();
+    }
+
+    /** Stops working on {@code id} without writing anything. For tests. */
+    void forget(String id) {
+        Run run = active.remove(id);
+        if (run != null) run.interrupt().run();
+    }
+
+    private void log(RuntimeException error) {
+        if (node.isRunning())
+            System.getLogger(ClusterJobs.class.getName()).log(System.Logger.Level.WARNING, "Job scan failed", error);
+    }
+
+    @Override
+    public List<Registration> registrations() {
+        return queue.entrySet().stream()
+                .filter(e -> allowed(e.getValue(), false))
+                .map(e -> new Registration(
+                        e.getKey(),
+                        e.getValue().kind(),
+                        e.getValue().cron(),
+                        visible(e.getValue()).status()))
+                .sorted(java.util.Comparator.comparing(Registration::id))
+                .toList();
+    }
+}

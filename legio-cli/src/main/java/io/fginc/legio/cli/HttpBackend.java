@@ -1,0 +1,109 @@
+package io.fginc.legio.cli;
+
+import io.fginc.legio.nuntius.HttpStatusException;
+import io.fginc.legio.nuntius.Nuntius;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
+import java.util.List;
+import java.util.Map;
+
+/** A single connection pool per shell, opened on the first remote command. */
+final class HttpBackend implements LegioClient, AutoCloseable {
+    static URI trusted(Map<String, String> env, String url) {
+        for (String item : env.getOrDefault("LEGIO_MAINTENANCE_SERVERS", "").split(",")) {
+            String trusted = item.strip();
+            if (trusted.isEmpty()) continue;
+            if (!trusted.endsWith("/")) trusted += "/";
+            if (!trusted.equals(url)) continue;
+            URI origin = URI.create(trusted);
+            if (origin.getHost() != null
+                    && origin.getUserInfo() == null
+                    && origin.getQuery() == null
+                    && origin.getFragment() == null
+                    && origin.getRawPath().equals("/")
+                    && ("https".equals(origin.getScheme())
+                            || "http".equals(origin.getScheme())
+                                    && List.of("127.0.0.1", "[::1]", "localhost")
+                                            .contains(origin.getHost()))) return origin;
+        }
+        return null;
+    }
+
+    private final URI server;
+    private final String token;
+    private Nuntius client;
+    private final java.util.Map<String, String> environment;
+
+    HttpBackend(URI server, String token) {
+        this(server, token, java.util.Map.of());
+    }
+
+    HttpBackend(URI server, String token, java.util.Map<String, String> environment) {
+        this.environment = environment;
+        this.server = server;
+        this.token = token;
+    }
+
+    @Override
+    public String logs(LogCommand command) throws IOException, InterruptedException {
+        return command.remote(server, token, environment);
+    }
+
+    // Doctor collects the cluster and local views concurrently, including on a fresh shell.
+    private synchronized Nuntius client() {
+        if (client == null) client = Nuntius.connect(server, token);
+        return client;
+    }
+
+    @Override
+    public io.fginc.legio.api.Legio services() {
+        return client();
+    }
+
+    @Override
+    public io.fginc.legio.operations.OperatorReports reports() {
+        return client().reports();
+    }
+
+    @Override
+    public synchronized void close() {
+        if (client != null) client.close();
+    }
+
+    @Override
+    public Failure describe(IOException error) {
+        if (error instanceof HttpStatusException e) {
+            boolean refused = e.statusCode() == 401 || e.statusCode() == 403;
+            String body = e.body().strip();
+            String hint = e.statusCode() == 401 && token == null ? " (set --token or LEGIO_TOKEN)" : "";
+            return new Failure(
+                    refused ? ExitCode.AUTH : ExitCode.SERVER,
+                    "HTTP " + e.statusCode() + (body.isEmpty() ? "" : ": " + body) + hint);
+        }
+        if (error instanceof java.nio.file.FileSystemException)
+            return new Failure(ExitCode.SERVER, "local file: " + error.getMessage());
+        return new Failure(ExitCode.SERVER, "cannot reach " + server + ": " + reason(error));
+    }
+
+    /**
+     * A short reason. The JDK client wraps the cause, often without a message: a refused connection is a
+     * bare ConnectException, an unknown host a ConnectException around UnresolvedAddressException.
+     */
+    private static String reason(Throwable e) {
+        String message = null;
+        boolean refused = false;
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof HttpTimeoutException) return "timed out";
+            if (t instanceof UnresolvedAddressException || t instanceof UnknownHostException) return "unknown host";
+            if (message == null && t.getMessage() != null && !t.getMessage().isBlank()) message = t.getMessage();
+            refused |= t instanceof ConnectException;
+        }
+        return message != null
+                ? message
+                : refused ? "connection refused" : e.getClass().getSimpleName();
+    }
+}

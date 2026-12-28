@@ -1,0 +1,18 @@
+services:
+  node:
+    build:
+      context: .
+      args:
+        LEGIO_BASE: "${LEGIO_CHAOS_BASE:-legio-server:latest}"
+    cap_add: [NET_ADMIN]
+    environment:
+      LEGIO_CLUSTER_NAME: chaos
+      LEGIO_BACKUP_COUNT: "${LEGIO_CHAOS_BACKUPS:-1}"
+      LEGIO_SEEDS: node
+      LEGIO_MULTICAST: "false"
+      # Drawn by the chaos runner at each run.
+      LEGIO_CLUSTER_SECRET: "${LEGIO_CHAOS_SECRET:?set by the chaos runner}"
+    deploy:
+      replicas: 5
+    ports:
+      - "127.0.0.1::8080"

@@ -1,0 +1,76 @@
+# Machines of the release load bench (legio-stress/README.md): Debian, Docker, and the legio-server
+# image under test, started by systemd. Sized by the environment (`legio-stress plan` writes it).
+# Hyper-V by default on Windows; VAGRANT_DEFAULT_PROVIDER=virtualbox or parallels otherwise.
+
+if Vagrant::Util::Platform.windows?
+  ENV["VAGRANT_DEFAULT_PROVIDER"] ||= "hyperv"
+end
+
+machines = Integer(ENV.fetch("LEGIO_STRESS_VMS", "3"))
+cpus = Integer(ENV.fetch("LEGIO_STRESS_CPUS", "4"))
+memory = Integer(ENV.fetch("LEGIO_STRESS_MEMORY_MB", "6144"))
+servers = Integer(ENV.fetch("LEGIO_STRESS_SERVERS", "4"))
+image = File.expand_path(ENV.fetch("LEGIO_STRESS_IMAGE", "../../legio-server/build/jib-image.tar"), __dir__)
+private_network = ENV.fetch("LEGIO_STRESS_NETWORK", "192.168.56")
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/debian-13"
+  config.vm.box_version = "202510.26.0"
+  config.vm.boot_timeout = 600
+  # No shared folder: on Hyper-V it is SMB, which asks for a Windows password.
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  (1..machines).each do |n|
+    config.vm.define "vm#{n}" do |node|
+      node.vm.hostname = "legio-stress-vm#{n}"
+
+      node.vm.provider "hyperv" do |h, override|
+        # The maintained Debian box that has a Hyper-V version.
+        override.vm.box = "generic/debian12"
+        override.vm.box_version = "4.3.12"
+        # DHCP: Vagrant finds the address of a machine only that way.
+        override.vm.network "public_network", bridge: "Default Switch"
+        h.vmname = "legio-stress-vm#{n}"
+        h.cpus = cpus
+        h.memory = memory
+        h.maxmemory = nil
+        h.linked_clone = true
+        h.enable_checkpoints = false
+        # After a crash of the host, these machines stay off.
+        h.auto_start_action = "Nothing"
+        h.auto_stop_action = "TurnOff"
+        # The clock fault moves the clock of a machine: the host must not put it back.
+        h.vm_integration_services = { time_synchronization: false }
+      end
+
+      node.vm.provider "virtualbox" do |v, override|
+        override.vm.network "private_network", ip: "#{private_network}.#{10 + n}"
+        v.name = "legio-stress-vm#{n}"
+        v.cpus = cpus
+        v.memory = memory
+        v.linked_clone = true
+        v.customize ["setextradata", :id, "VBoxInternal/Devices/VMMDev/0/Config/GetHostTimeDisabled", "1"]
+      end
+
+      node.vm.provider "parallels" do |p, override|
+        override.vm.network "private_network", ip: "#{private_network}.#{10 + n}"
+        p.name = "legio-stress-vm#{n}"
+        p.cpus = cpus
+        p.memory = memory
+        p.linked_clone = true
+        p.customize ["set", :id, "--time-sync", "off"]
+      end
+
+      # Vagrant checks that these files exist on every command, `destroy` included.
+      if File.file?(image)
+        node.vm.provision "file", source: image, destination: "/tmp/legio-stress/image.tar"
+      end
+      %w[legio-node legio-stress-ctl legio@.service].each do |file|
+        node.vm.provision "file", source: File.join(__dir__, file), destination: "/tmp/legio-stress/#{file}"
+      end
+      node.vm.provision "shell", path: File.join(__dir__, "provision.sh"),
+                                 env: { "LEGIO_STRESS_SERVERS" => servers.to_s,
+                                        "LEGIO_STRESS_NETWORK" => private_network }
+    end
+  end
+end

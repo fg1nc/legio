@@ -1,0 +1,472 @@
+# legio-server
+
+Un nœud Legio autonome, pour Docker et Kubernetes : il démarre `LegioNode.start()`, puis sert sur un port
+HTTP une petite API (maps de chaînes, santé, métriques, état du cluster), le protocole client v1 et la
+[console web](../README.md#console-web). Il ne stocke que les données du cluster et n'a pas besoin des
+classes de vos applications.
+
+- **Dépend de** : [`legio-core`](../legio-core/README.md), [`legio-metrics`](../legio-metrics/README.md),
+  [`legio-reports`](../legio-reports/README.md), slf4j (rendu par Logback, `src/main/resources/logback.xml`) et `jdk.httpserver`.
+  Il n'utilise que `io.fginc.legio`, `io.fginc.legio.api` et `io.fginc.legio.spi`, jamais `io.fginc.legio.internal`.
+- **Classe principale** : `io.fginc.legio.server.LegioServer`. Une application embarquée peut aussi
+  appeler `HttpApi.local(legio)` (module `io.fginc.legio.server`, boucle locale, sans authentification) :
+  c'est ce que font les démos.
+
+Les modules courants sont inclus et activés. Voir [ce que contient le serveur](../docs/guides/modules.md#serveur-et-console).
+
+## Lancer
+
+```bash
+./gradlew :legio-server:run                           # un nœud, dans Gradle
+./gradlew :legio-server:installDist
+legio-server/build/install/legio-server/bin/legio-server   # ou `legio-server` après ./gradlew devInstall
+./gradlew :legio-server:jibDockerBuild                # image locale legio-server:<version> et :latest
+export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"
+docker compose -f docker/compose.yaml up -d           # trois nœuds, avec ce secret
+```
+
+L'image tourne en uid/gid 1000, jamais en root : un volume monté doit être inscriptible par cet
+utilisateur (`chown 1000:1000`, ou `fsGroup: 1000` dans Kubernetes). Le fichier compose la lance en
+lecture seule (`/tmp` en `tmpfs`), sans capability, et ne publie l'API que sur la boucle locale de
+la machine (`127.0.0.1`, port choisi par Docker : `docker compose port --index 1 node 8080`).
+
+Les réglages se donnent en options ou en variables, du même nom : `--seeds` ou `LEGIO_SEEDS`.
+`legio-server --help` montre les options courantes, `--help-all` les montre toutes. Avec Docker, ajoutez-les
+après le nom de l'image. Voir [Configuration](../README.md#configuration).
+
+```bash
+legio-server --cluster-name=demo --http-port=8080
+```
+
+Sans Docker, plusieurs nœuds sur une machine se trouvent par multicast ; sans secret de cluster ni
+TLS, ils écoutent sur `127.0.0.1` et restent sur la machine (voir
+[Sécurité](../README.md#sécurité)) ; les ports (5701, 5702…
+pour le cluster, 8080, 8081… pour l'API) se décalent tout seuls. Le démarrage écrit l'URL publiée et
+celle de la console :
+
+```
+Legio server 127.0.0.1:5701 (43afb993) ready, HTTP API on port 8080, published as http://127.0.0.1:8080/
+Web console: http://localhost:8080/
+```
+
+```bash
+curl -X PUT --data monde localhost:8080/maps/demo/bonjour
+curl localhost:8080/maps/demo/bonjour
+```
+
+L'image Jib part de `eclipse-temurin:25-jre`, épinglée par empreinte, expose les ports 5701 et 8080, règle
+`-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError` et met `LEGIO_MULTICAST=false` : donnez-lui
+`LEGIO_SEEDS` (un nom DNS qui désigne tous les nœuds). Sur `SIGTERM`, le serveur tente de transmettre ses
+données avant de quitter, sans garantie de réussite. Pour Kubernetes, utilisez le [chart Helm](../charts/legio/README.md).
+
+Lancé par `./gradlew :legio-server:run` ou par le script de la distribution, le serveur a aussi
+`-XX:+ExitOnOutOfMemoryError` : à court de mémoire, il s'arrête et les autres membres prennent ses
+partitions. Avec `java -cp …` ou depuis un IDE, ajoutez l'option vous-même.
+
+## Maintenance
+
+Pour un arrêt planifié, suivez le [guide de maintenance](../docs/guides/maintenance.md).
+`legio-server --supervise` permet le redémarrage sur demande après évacuation
+et la relance automatique après une sortie inattendue. Le drain reste actif
+après redémarrage jusqu’à la réintégration explicite.
+
+## Routes
+
+| Route | Rôle | Accès |
+|---|---|---|
+| `/health/live`, `/health/ready` | `UP` pour live, `READY` ou 503 (`JOINING` ou `MAINTENANCE`) pour ready | toujours ouvert |
+| [`/cluster/audit`](../docs/guides/audit.md) | GET des 256 dernières demandes de modification du cluster sur ce serveur | jeton opérateur obligatoire |
+| `/cluster/maintenance` | GET pour le suivi, PUT avec `key=uuid@génération` et `value=start`, `resume`, `stop` ou `restart` | [compte local, profil Trusted Nodes administrateur ou jeton opérateur](../docs/guides/maintenance.md) |
+| `/health/safe/<1–300>` | attend jusqu'à ce nombre de secondes que le cluster soit `SAFE` : `SAFE` ou 503 `NOT_SAFE` (avant un arrêt ou un redémarrage) ; une attente de 5 s au plus n'est jamais refusée (sonde readiness), une plus longue est limitée à 2 à la fois par adresse appelante, 429 au-delà | toujours ouvert |
+| `/maps/<map>[/<clé>]` | `GET`, `PUT` (`?ttl=<s>`, corps jusqu'à 1 Mio, 413 au-delà), `DELETE` sur des chaînes ; sans clé, une page d'entrées `clé=valeur` (`?limit=`, 1 000 par défaut, 10 000 au plus ; `?cursor=`), la suivante nommée par l'en-tête `Legio-Next-Cursor`, absent après la dernière. En-tête `X-Legio-Consistency` | droits par map |
+| `/stats/<map>` | statistiques de la map (`?local` : ce nœud seulement) | droits par map |
+| `/v1/maps/<map>/entries/<clé>` | [protocole client v1](../clients/README.md) | droits par map |
+| `GET /api/observatory` | [Mesures locales](../README.md#console-web) de la JVM et p99 des lectures HTTP de maps, si la console est activée | opérateur |
+| `GET /api/observatory/traffic` | [Trafic des maps Java et HTTP](../docs/guides/observatory-http.md) par membre et pour le cluster, sur 30 secondes, si la console est activée | opérateur |
+| `GET /api/observatory/jvm?member=<uuid>&generation=<génération>` | [Ressources de la JVM sélectionnée](../docs/guides/observatory-jvm.md), si la console est activée | opérateur |
+| `GET /api/observatory/cp` | [Vue CP locale](../docs/guides/observatory-cp.md), si la console est activée | opérateur |
+| `POST /api/network?peers=west,east` | [Test direct depuis ce membre](#diagnostic-réseau) | opérateur |
+| `/info` | état du cluster en JSON (`?format=text` : texte) | opérateur |
+| `/members`, `/metrics` | membres ; jauges Prometheus | opérateur |
+| `/cluster/state` | `GET` ou `PUT ?value=ACTIVE\|FROZEN\|PASSIVE` | opérateur ; `PUT` : voir [administration sans jeton](#sans-jeton) |
+| `/cluster/tls` | certificats de **ce** membre, `{"expires":"…","reloads":1,"failures":0,"failure":null}`. `GET` : état. `POST` : relit d'abord les magasins et renouvelle les liaisons ; 409 avec la raison dans `failure` s'ils sont refusés. 404 sans TLS. Voir [Renouveler les certificats](../README.md#renouveler-les-certificats) | opérateur ; `POST` : voir [administration sans jeton](#sans-jeton) |
+| `/`, `/api/files` | console web et son API JSON des fichiers (lecture seule) | opérateur |
+| `/applications` | `GET` : applications déployées en JSON, `{"applications":[{"id":"billing-v2","classes":12,"bytes":48210,"deployedAt":"2026-12-21T10:15:30.123Z"}]}`, triées par identifiant (`?format=text` : tableau `ID CLASSES BYTES DEPLOYED`, vide sans application) | opérateur |
+| `/applications/<id>` | `DELETE` : retire l'application ([`undeploy`](../README.md#code-et-langages)) ; 204, ou 404 si aucune n'a cet identifiant | opérateur ; voir [administration sans jeton](#sans-jeton) |
+| `/api/maps` | API JSON des maps, en lecture seule (un client ne voit que ses maps) | droits par map |
+| `/api/maps?format=names` | `GET` pour la complétion de [`legio`](../legio-cli/README.md). Un nom par ligne en UTF-8, sans les maps système ni les noms contenant des caractères de contrôle | droits par map |
+| `/api/maps?details=stats` | `GET` donne les maps utilisateur et leurs statistiques en JSON ou avec `&format=text` | lecture par nom |
+| `/api/maps/<map>` | `GET` donne les statistiques complètes en JSON | lecture |
+| `/map-ops/<map>/keys`, `…/list` | `GET` donne une page de clés ou d'entrées | lecture |
+| `/map-ops/<map>/size`, `…/contains/<clé>` | `GET` renvoie un entier ou un booléen | lecture |
+| `/map-ops/<map>/putIfAbsent/<clé>`, `…/replace/<clé>` | `PUT` avec la valeur en corps renvoie `true` si la condition est satisfaite, sinon `false` | écriture |
+| `/map-ops/<map>/clear` | `DELETE` vide la map | opérateur |
+| `/replicated/<map>/entries/<clé>` | `GET`, `PUT`, `DELETE` sur la copie locale répliquée, avec propagation asynchrone | lecture ou écriture par nom |
+| `/replicated/<map>/…` | mêmes routes `keys`, `list`, `size`, `contains/<clé>`, `clear` que sous `/map-ops` | mêmes droits |
+
+Sur `/maps`, `/v1/maps`, `/map-ops` et `/replicated`, le serveur compte les octets UTF-8 de la
+clé **après** décodage du chemin. Ainsi `%C3%A9` représente deux octets. La limite inclusive
+`LEGIO_HTTP_MAX_KEY_BYTES` (`--http-max-key-bytes`, entier positif) vaut 389 120 par défaut.
+Une clé plus longue donne HTTP 414 avec `{"error":"key_too_large"}` avant tout accès à l’entrée.
+La limite du corps reste indépendante (HTTP 413). Cette option ne modifie ni les clés Java
+ni leur répartition entre les membres. Les clés des paramètres de requête restent hors de ce réglage.
+
+Le JDK 25 limite séparément la ligne de requête et les en-têtes dans leur ensemble à 380 Kio par
+défaut. L’URL encodée, le nom de map et les en-têtes consomment ce budget. Une requête trop
+longue peut donc être interrompue avant d’atteindre Legio. Si vous avez augmenté cette limite
+et utilisez des clés de plus de 380 Kio, ajustez aussi `LEGIO_HTTP_MAX_KEY_BYTES`.
+
+Ces routes manipulent des chaînes. Une valeur Java d’un autre type, ou d’une classe que le
+serveur ne connaît pas, donne HTTP 409 sur `GET`, `PUT` et `DELETE` des entrées `/v1/maps/<map>/entries/<clé>` et `/maps/<map>/<clé>`,
+`PUT /map-ops/<map>/replace/<clé>` et `PUT`, `DELETE /replicated/<map>/entries/<clé>` ; la valeur
+reste intacte, même en cas d’écriture concurrente ([écritures vérifiées](../README.md#écritures-vérifiées-par-type)).
+`putIfAbsent` ne modifie jamais une valeur présente et renvoie `false`, quel que soit son type.
+`DELETE /map-ops/<map>/clear` vide la map quels que soient les types.
+Une clé réécrite plus de 100 fois par d’autres pendant la vérification donne 503 sans rien écrire.
+Le remplacement d’une valeur existante avec `?ttl=` requiert un primaire à jour.
+Pendant une mise à jour progressive, un ancien primaire refuse cette opération (HTTP 503).
+
+Encodez séparément le nom et la clé en UTF-8 dans l'URL. Sous `/map-ops` et `/replicated`,
+les corps de `PUT` acceptent du texte UTF-8 jusqu'à 1 Mio. Les droits portent sur le même nom
+pour les deux types de map. L'en-tête `X-Legio-Consistency` vaut pour les opérations à clé unique
+des maps partitionnées. Les nouvelles routes refusent les noms réservés à Legio.
+
+Exemple de page, `GET /map-ops/cities/keys?q=fr&offset=0&limit=10` renvoie
+`{"matched":1,"offset":0,"limit":10,"keys":["FR"]}`. Pour `list`, le tableau `entries` contient
+des objets `key` et `value`. Le serveur filtre par sous-chaîne sans distinction de casse, trie puis
+applique la pagination en mémoire (50 par défaut, au plus 500). Ajoutez `&format=text` pour le texte.
+
+Les noms proposés viennent du même relevé que `/api/maps`. Une map vide sans trace de suppression
+n'y figure pas. Si un membre ne répond pas, la liste peut être partielle.
+
+Dès que `LEGIO_HTTP_TOKEN` ou `LEGIO_HTTP_CLIENTS` est défini, chaque requête hors `/health` exige
+`Authorization: Bearer <jeton>` ; chaque jeton compte au moins 16 caractères, sinon le serveur
+refuse de démarrer. Une variable de jeton (ou sa forme `_FILE`) définie mais vide arrête aussi le
+serveur : un Secret pas encore rempli ne laisse jamais l'API ouverte. Une réponse 500 ne donne jamais le message de l'exception : le journal du
+serveur le donne.
+
+### Sans jeton
+
+Sans `LEGIO_HTTP_TOKEN` ni `LEGIO_HTTP_CLIENTS`, l'API n'a pas de contrôle d'accès : réservez ce
+mode à un poste de développement ou à un réseau de confiance. Trois protections restent, car le
+navigateur de quiconque atteint le serveur pourrait sinon servir de relais à un autre site :
+
+- `Host` doit nommer ce serveur : une adresse IP, `localhost`, l'hôte de son URL publiée
+  (`LEGIO_HTTP_ADVERTISE`) ou de son membre, ou un nom de `LEGIO_HTTP_ALLOWED_HOSTS` (liste séparée
+  par des virgules, `*` pour tous). Sinon 403 : une page ne peut pas faire pointer son propre nom
+  vers le serveur pour le lire (DNS rebinding).
+- Une requête qui peut écrire (tout sauf `GET`, `HEAD`, `OPTIONS`) et porte un en-tête `Origin` doit
+  venir de la même origine que `Host`, ou d'un hôte de `LEGIO_HTTP_ALLOWED_HOSTS`. Sinon 403 : un
+  formulaire d'un autre site n'écrit rien. Les outils (`curl`, CLI, clients) n'envoient pas
+  d'`Origin`.
+- Les écritures d'administration (`PUT /cluster/state`, `PUT /cluster/attribute`, `POST /cluster/tls`,
+  `POST /cluster/persistence/…`, `DELETE /applications/<id>`) ne répondent qu'à la boucle locale ;
+  d'une autre machine, 403. Une requête relayée par un proxy inverse (en-tête `Forwarded`,
+  `X-Forwarded-For` ou `X-Real-IP`) n'est pas locale : 403 aussi. Un relais sans en-tête
+  (`kubectl port-forward`, tunnel SSH) ne se distingue pas d'un appel local : quiconque peut
+  l'utiliser administre un serveur sans jeton. `/compute/` (déployer ou lancer du code) exige toujours le jeton
+  opérateur.
+
+Les lectures d'une file ou d'un topic (`GET`) ne créent rien : une structure absente est vide, et
+sa capacité est fixée par sa première écriture.
+
+## Calcul et coordination portables
+
+Les [opérations HTTP](../clients/openapi.yaml) de `/portable/compute/` et `/portable/cp/`
+acceptent des POST au format `fields` de 4 Mio maximum. Les plans de calcul désignent des
+opérations prédéfinies ou une classe déjà déployée. Le dépôt d’un JAR de confiance reste
+une opération d’administration séparée.
+
+| Accès | Opérations |
+| --- | --- |
+| Lecture de la map | `query` |
+| Écriture de la map | `execute-on-key`, `execute-on-keys` |
+| Droit `batch-read` ou `batch-control` sur le lot, ou jeton opérateur | `batch`, `batch-page` |
+| Droit `batch-control` sur le lot, ou jeton opérateur | `batch-control` |
+| Opérateur ou serveur sans authentification | Description, inventaires, états, aperçus et comptages |
+| Administration | `undeploy`, accessible aussi en boucle locale directe sans authentification configurée |
+| Jeton opérateur obligatoire | Modifications globales, exécution de tâches, lecture de leur résultat, démarrage et annulation de traitements, sessions CP |
+
+Le serveur conserve au plus 256 sessions HTTP CP. Chaque requête après `open` doit revenir au
+même serveur avec `X-Legio-Session`. Protéger cet en-tête comme le jeton opérateur et exclure
+les deux des journaux du proxy. Un bail expiré, une session fermée ou un serveur redémarré
+renvoie HTTP 410. Voir [les règles de coordination](../legio-api/README.md#sessions-cp).
+
+## Structures distribuées
+
+Les règles `read=nom` et `rw=nom` portent sur le nom exact de la structure. Ce nom donne
+les mêmes droits pour une map, une file, un compteur, un ensemble et un topic. Choisissez des
+noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, les requêtes
+`POST` exigent `rw`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
+
+| Méthode et route | Résultat |
+|---|---|
+| `GET /structures/counter/<nom>/get`, `POST /structures/counter/<nom>/add` | Compteur local, après ajout du nombre signé fourni en corps pour `add` |
+| `GET /structures/set/<nom>/list` | Éléments triés |
+| `POST /structures/set/<nom>/add`, `…/remove` | Booléen indiquant si l'élément en corps a modifié l'ensemble |
+| `POST /structures/queue/<nom>/offer` | Booléen indiquant si le texte en corps a été ajouté |
+| `GET /structures/queue/<nom>/size`, `…/peek` | Taille ou premier élément sans retrait |
+| `POST /structures/queue/<nom>/poll?wait=5` | Retrait du premier élément, avec attente optionnelle en secondes de 0 à 300 ou `waitMillis` de 0 à 300000 |
+| `POST /structures/topic/<nom>/publish` | Numéro de séquence du message en corps |
+| `GET /structures/id` | Nouvel identifiant du membre |
+
+Encodez le nom comme segment UTF-8. Les valeurs sont du texte UTF-8 limité à 1 Mio par requête.
+Les réponses texte se terminent par un saut de ligne sauf pour une chaîne vide. Avec `format=json`,
+la réponse est un scalaire JSON ou un tableau pour l'ensemble. Sur file vide, `peek` et `poll` donnent
+HTTP 204, même avec `format=json`. Une valeur vide donne HTTP 200.
+Si la tête de file contient un objet Java autre qu’une chaîne, `peek` et `poll` répondent HTTP 409.
+L’élément reste en tête et doit être consommé avec un type compatible.
+
+Pour les files et les topics, le paramètre `capacity` fixe la capacité au premier accès.
+Valeurs par défaut respectives de 2147483647 et 128. Répétez la même valeur à chaque appel.
+Une autre valeur donne HTTP 400. La [console](../legio-cli/README.md#structures-distribuées)
+utilise ces routes en mode ponctuel et dans le shell.
+
+## Événements en direct
+
+Chaque requête exige le droit de lecture sur le nom exact quand les jetons sont configurés.
+Les noms et clés sont encodés en UTF-8 dans l’URL. Les deux routes renvoient un flux
+`text/event-stream` avec une ligne `data:` par événement, en JSON par défaut ou avec
+`?format=text` pour le texte. Désactivez la mise en tampon du proxy.
+
+| Route GET | Effet |
+|---|---|
+| `/events/maps/<nom>?key=<clé>` | Écoute les modifications futures. Sans `key`, écoute toutes les clés. |
+| `/events/topics/<nom>?capacity=128` | Lit les messages retenus, puis les suivants. La capacité se fixe au premier accès. |
+
+```bash
+curl -N -H "Authorization: Bearer $LEGIO_TOKEN" "$LEGIO_SERVER/events/maps/cities?key=FR"
+curl -N -H "Authorization: Bearer $LEGIO_TOKEN" -H "Last-Event-ID: 42" "$LEGIO_SERVER/events/topics/actu"
+```
+
+Le serveur envoie un commentaire initial puis un commentaire toutes les deux secondes environ
+en l’absence de données. À la reconnexion, renvoyez dans `Last-Event-ID` le dernier `id` reçu
+dans une trame complète. Pour un topic, il désigne la prochaine séquence à lire. Si le tampon
+ne la contient plus, le flux indique la perte et reprend au plus ancien message disponible.
+Un flux de topic relit le primaire aussitôt après un message, puis de moins en moins souvent en
+l'absence de messages, jusqu'à une lecture toutes les deux secondes : un message arrive alors avec
+deux secondes de retard au plus. Une identité (ou, sans jeton, une adresse) garde au plus 8 flux
+ouverts à la fois, et le serveur au plus la moitié de `LEGIO_HTTP_MAX_CONNECTIONS` ; au-delà, 429.
+Pour une map, l’identifiant 0 permet de signaler une reconnexion. La nouvelle écoute commence
+alors par `EventsLost` avec un nombre inconnu. Une file locale de 256 lignes protège l’écouteur
+des lecteurs lents. Son débordement et les pertes signalées par le primaire sont aussi indiqués.
+
+Exemple de perte sur un topic, `{"type":"EventsLost","partition":-1,"count":3}`.
+Le nombre ou la partition valent -1 quand ils sont inconnus. Le filtre sur la clé ne permet pas
+de déterminer si les événements perdus par une partition concernaient cette clé.
+
+## Configuration
+
+Toutes les variables `LEGIO_*` du cœur s'appliquent ([tableau](../README.md#configuration)). Celles
+du serveur :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `LEGIO_HTTP_PORT` | 8080, ou le suivant libre (100 essais) | Défini, ce port exactement ou le serveur s'arrête |
+| `LEGIO_UI` | `true` | `false` désactive `/`, `/ui/` et `/api/observatory` (404). Les autres API restent disponibles |
+| `LEGIO_UI_THEME` | `neutre` | Couleurs, polices et icône de la console web. Un nom inconnu arrête le serveur |
+| `LEGIO_JMX` | `false` | `true` : enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste dans tous les cas |
+| `LEGIO_<NOM>_FILE` | aucun | Lit `LEGIO_<NOM>` dans ce fichier, sans son dernier saut de ligne : un secret monté en fichier (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) reste hors de l'environnement du processus ; définir les deux formes arrête le serveur |
+| `LEGIO_HTTP_ADVERTISE` | adresse annoncée et port lié | URL (ou `hôte[:port]`) de la console publiée aux autres membres, derrière un proxy ou un NAT |
+| `LEGIO_HTTP_TLS` | `true` si `LEGIO_TLS_KEYSTORE` ou `LEGIO_TLS_CERTIFICATE` est défini | API en HTTPS (TLS 1.3) |
+| `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | certificat du nœud, mot de passe vide | Certificat présenté aux clients de l'API, [relu sans redémarrage](../README.md#renouveler-les-certificats) |
+| `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | certificat du nœud | Le même en deux fichiers PEM (certificat et sa chaîne, clé non chiffrée), à la place du magasin |
+| `LEGIO_HTTP_TOKEN` | aucun | Jeton opérateur, accès complet ; 16 caractères au moins, comme chaque jeton de `LEGIO_HTTP_CLIENTS` |
+| `LEGIO_HTTP_CLIENTS` | aucun | Un client par ligne : `nom:jeton:read=map,rw=autre` (aucun joker) |
+| `LEGIO_BATCH_OBJECTS` | `durable-objects` | Préfixe des maps qui gardent les JAR et les copies des [lots durables](../legio-batch/README.md#lancer-sans-application-java). Les rendre persistantes avec `LEGIO_PERSISTENT_MAPS`. Même valeur sur tous les serveurs |
+| `LEGIO_EXTENSIONS` | aucune | [Extensions](#extensions) à démarrer, par leur nom, séparées par des virgules. Un JAR installé mais non nommé reste inactif |
+| `LEGIO_HTTP_ALLOWED_HOSTS` | aucun | Sans jeton : noms d'hôte acceptés en plus des adresses IP, de `localhost` et des noms du serveur ; `*` pour tous ([sans jeton](#sans-jeton)) |
+| `LEGIO_HTTP_MAX_CONNECTIONS` | 512 | Connexions ouvertes acceptées par l'API ; au-delà, une nouvelle connexion est fermée aussitôt |
+| `LEGIO_HTTP_MAX_KEY_BYTES` | 389 120 | `legio-server` accepte au plus ce nombre d’octets UTF-8 par clé de map dans le chemin après décodage. Au-delà, HTTP 414 |
+| `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | Secondes pour recevoir une requête, en-têtes et corps : au-delà, la connexion est fermée. Un téléversement doit tenir dans ce délai. La réponse n'est pas limitée (flux d'événements) |
+| `LEGIO_LOG_LEVEL` | `INFO` | Niveau initial du serveur. `--log-level` est prioritaire. |
+| `LEGIO_LOG_COLOR` | couleurs (`never` dans l'image Docker) | `never` : logs sans code ANSI sur la sortie d'erreur |
+| `LEGIO_LOG_BUFFER` | 5 242 880 | Octets de logs récents conservés en mémoire, dont 20 % pour WARN et ERROR. `0` désactive le tampon. |
+| `LEGIO_LOG_DIR` | aucun | Répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs. |
+| `LEGIO_LOG_FILE_BYTES` | 104 857 600 | Budget total en octets, minimum 100 000. Indépendant du tampon mémoire. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | aucune | Destination des logs par OTLP, avec le module [`legio-otlp`](../legio-otlp/README.md) (inclus dans l’image Docker) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | aucune | Destination des métriques par OTLP, avec le même module ([guide](../docs/guides/metriques-grafana.md)) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | aucune | Destination des traces par OTLP, avec le même module ([guide](../docs/guides/traces-grafana.md)) |
+
+`LEGIO_CP_VOTERS`, une variable du cœur, active en plus sur le serveur la
+[reprise des lots par un autre membre](../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur).
+
+Une configuration invalide (HTTPS sans magasin de clés, client mal écrit, port pris) s'écrit dans le
+log et arrête le processus avec le code 1. Détails de la sécurité : [Sécurité](../README.md#sécurité).
+
+### Extensions
+
+Une extension ajoute au serveur une connexion (annuaire, badge…), une destination pour l’audit d’administration
+ou un service de membre, sans recompiler Legio.
+
+**Installer.** Copiez ses JAR dans le dossier `drivers`, à côté de `lib`, ou montez-les dans `/app/drivers` avec
+Docker. Nommez-la ensuite dans `LEGIO_EXTENSIONS`. Une extension s’exécute dans le processus du serveur, avec tous ses
+droits : n’installez que du code de confiance.
+
+**Connexion.** Les jetons du serveur sont toujours vérifiés en premier. Une extension qui connecte des utilisateurs
+rend l’authentification obligatoire, même sans jeton configuré. Chaque droit est refusé par défaut. Dans l’audit, le
+nom d’un utilisateur est précédé de celui de l’extension, par exemple `ldap:alice`.
+
+**Panne.** Une extension absente, incompatible ou en erreur au démarrage est écartée et le log en donne la raison.
+Le membre démarre quand même, avec ses données et ses calculs. L’API refuse alors tout appelant sans jeton du
+serveur : gardez `LEGIO_HTTP_TOKEN` comme accès de secours. Seule une liste `LEGIO_EXTENSIONS` mal écrite arrête le serveur.
+
+| Situation | Membre | API |
+|---|---|---|
+| Extension installée, non nommée | Démarre | Inchangée |
+| Extension nommée, démarrée | Démarre | Jetons du serveur, puis connexion de l’extension |
+| Extension nommée, écartée | Démarre | Jetons du serveur seulement. Sans jeton : 401, sauf `/health` |
+| Erreur pendant une connexion ou un contrôle de droit | Continue | Refus de cette demande |
+| Erreur pendant l’écriture de l’audit | Continue | Inchangée, erreur dans le log. L’audit du serveur garde la ligne |
+
+**Écrire la vôtre.** Implémentez `ServerExtension` et son `Provider` (paquet `io.fginc.legio.server.spi`), puis déclarez le
+fournisseur dans `META-INF/services`.
+[`BadgeExtension`](../legio-examples/src/main/java/io/fginc/legio/examples/security/BadgeExtension.java) est un exemple
+complet à recopier, essayé par la démo `server-extension`. Vos tests étendent `ServerExtensionContract`, publié avec
+les fixtures de test de ce module :
+
+```kotlin
+dependencies {
+    compileOnly("io.fginc.legio:legio-server:$legioVersion")
+    testImplementation(testFixtures("io.fginc.legio:legio-server:$legioVersion"))
+}
+```
+
+`ServerExtension.CONTRACT` donne la version des contrats. Un serveur écarte une extension compilée pour une autre
+version. Une extension ne peut pas encore ajouter de route HTTP, ni connecter un utilisateur par cookie.
+
+### Historique local des logs
+
+Avec `LEGIO_LOG_DIR`, chaque fichier garde une génération précédente (`.1`) de même capacité.
+Les deux générations de `legio-errors.log` se partagent 80 % du budget pour les WARN, ERROR et
+les INFO de démarrage, d’arrêt et de changement des membres. Les 20 % de `legio-recent.log`
+reçoivent tous les niveaux émis, alertes comprises. Les rotations sont indépendantes.
+Lors d’une réduction du budget, déplacer au préalable les fichiers trop grands pour la nouvelle
+limite, sinon le démarrage échoue. Réserver l’accès au compte du serveur. Le masquage de motifs
+courants (jetons, mots de passe, identifiants dans une URL) ne garantit pas l’absence de secrets.
+
+Les WARN identiques successifs sont résumés à la lecture du tampon, au changement de WARN,
+au premier événement après dix minutes ou à l’arrêt. Cette réduction concerne le tampon et les fichiers.
+L’écriture asynchrone peut perdre des lignes si la file de 512 événements est pleine ou en cas
+d’erreur disque. L’en-tête `X-Legio-Log-File-Drops` indique le nombre de rejets et d’erreurs
+depuis le démarrage. La [console](../legio-console/README.md) peut lire les alertes conservées
+après redémarrage. Un membre arrêté reste inaccessible.
+
+
+## Voir aussi
+
+[README racine](../README.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) (console web, clients HTTP v1) ·
+démos de [`legio-examples`](../legio-examples/README.md) : `web-console`, `client-rights`, `client-v1`,
+`nuntius`. Client Java sans dépendance : [`legio-nuntius`](../legio-nuntius/README.md).
+
+## Requêtes et index
+
+`GET /map-ops/{map}/query?where=cost%3E5&aggregate=sum%3Acost&group=town.id`
+accepte aussi `select=__key,cost` à la place de l’agrégat. Sans agrégat, la réponse est une page :
+1 000 lignes par défaut (`?limit=`, 10 000 au plus) et 16 millions de caractères au plus, triées
+dans la page ; l'en-tête `Legio-Next-Cursor` nomme la suivante (`?cursor=`), absent après la
+dernière. Le serveur ne garde qu'une page d'entrées à la fois : une requête sur une map plus grande
+que sa mémoire ne le fait plus tomber. Le filtre s'applique alors entrée par entrée, sans index.
+La CLI et la console suivent les pages et affichent tout. Les conditions suivent la
+[syntaxe de la console](../legio-cli/README.md#requêtes-et-index).
+`GET /map-ops/{map}/indexes` liste les index. Ces deux lectures exigent le droit de lecture de la map.
+Sur cette dernière route, `PUT ?path=cost&type=sorted` et `DELETE ?path=cost` sont réservés à l’opérateur.
+JSON par défaut, `format=text` pour le texte. Les index à chaud sont volatils.
+
+## Arborescences et transferts
+
+Les fichiers sont des ressources globales protégées par le jeton opérateur, comme `/api/files`.
+`GET /file-ops/trees` liste les arbres. Sous `/file-ops/`, utiliser `GET ls|directory|cat|stat`,
+`POST mkdir|mv`, `DELETE rm` ou `PUT upload` avec les paramètres `tree`, `path` et, pour `mv`,
+`target`. Les lectures de métadonnées utilisent [le format structuré](../clients/openapi.yaml) et les clients assurent le rendu. Le corps du PUT est le flux brut, la réponse
+indique le nombre d’octets. La lecture binaire utilise `GET /api/files/{tree}/download?path=...`.
+L’en-tête `Content-Length` annonce la taille de la version ouverte, y compris pour un fichier vide.
+Si la lecture d’un bloc échoue en cours de transfert, la connexion est interrompue. Vérifier la
+taille reçue avant de publier le fichier, même avec une réponse HTTP 200.
+
+## Diagnostic réseau
+
+L’onglet [**Membres → Liaisons**](../README.md#console-web) des deux consoles lance
+`POST /api/network?peers=west,east` à la demande. Donnez de un à huit identifiants complets
+distincts de membres distants `ALIVE` ou `SUSPECT` dans la vue locale. Le serveur vérifie toute
+la liste avant l’envoi et utilise les adresses de ces membres. Une liste invalide donne HTTP 400.
+Une seule série de tests est admise à la fois par console (HTTP 429 si elle est occupée).
+
+Chaque cible reçoit un seul ping Legio, avec le délai `LEGIO_PROBE_TIMEOUT_MS`, sans relais
+ni nouvelle tentative. La réponse JSON indique le membre source (`localMember`, `generation`),
+le début du test en UTC (`started`) et un tableau `peers`. Chaque élément contient `uuid`,
+`generation` et `status` (`REACHABLE`, `TIMEOUT`, `MEMBER_CHANGED`, `NO_ACK` ou `FAILED`).
+Pour `REACHABLE`, `elapsedMicros` mesure la durée depuis l’appel local jusqu’à l’acquittement
+de cette cible, en microsecondes. Le diagnostic ne modifie ni l’état SWIM ni les données.
+
+L’onglet [**Membres → Flux**](../docs/guides/observatory-flux.md) utilise les routes
+opérateur `GET /api/observatory/link` et `POST /api/observatory/key` lorsque l’interface
+web est activée. Le corps du POST contient trois lignes UTF-8 séparées par LF, sans LF final,
+par exemple `string\norders\nA-42`. Limite de 4 096 octets, sans paramètre d’URL.
+La réponse contient `partition`, `replicas` (primaire en premier) et `samples` (compteurs
+des membres qui ont répondu). Chaque route accepte quatre requêtes par seconde et par
+service, puis renvoie HTTP 429. Le serveur ne renvoie ni la clé ni la valeur.
+
+## Administration du cluster
+
+Routes globales opérateur sous `/cluster/`. `GET members|partitions|migrations|quorum|metrics`
+répond en JSON ou en texte avec `?format=text`. `GET attribute?key=zone` et
+`PUT attribute?key=zone&value=ouest` ciblent le nœud contacté. Les valeurs sont publiques.
+`GET state` et `PUT state?value=ACTIVE` conservent le texte par défaut et acceptent
+`format=json`. La réponse indique l’état local, la propagation est asynchrone.
+
+## Jobs et applications
+
+Sous `/compute/`, les routes globales `GET jobs|cron|services` et `GET status?id=...` renvoient les
+inscriptions et leur état. Les POST exigent un opérateur authentifié. `deploy?id=...` reçoit un JAR
+de confiance, limité à 4 096 entrées et 16 Mio décompressés. Les classes s’exécutent dans le processus
+des membres. `submit|schedule|service` prennent `id`, `app`, `class` et, pour `schedule`, `cron` en UTC.
+`task` prend `app`, `class`, `target=all|member|key` et selon la cible `member` (UUID) ou `map` et `key`.
+`cancel?id=...` retire le job. JSON par défaut ou `format=text`. La liste et le retrait des applications
+utilisent les routes existantes sous `/applications`.
+
+## État, sauvegarde et restauration
+
+`GET /cluster/persistence`, `POST /cluster/persistence/backup?name=nightly` et
+`POST /cluster/persistence/restore?name=nightly` acceptent aussi `format=text`.
+Le JSON reste la réponse HTTP par défaut. Le répertoire est celui du serveur contacté.
+La CLI choisit le texte sans `--json`. Les autorisations opérateur restent nécessaires.
+
+## Jobs Dataset et suivi des étapes
+
+[Suivre les lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) avec `GET /api/observatory/batches`, et
+[suivre les tâches distribuées et leurs ressources](../docs/guides/historique-calculs.md#suivre-les-tâches-et-mesurer-leurs-ressources) avec `GET /api/observatory/compute` lorsque l’interface web est activée.
+
+[Retrouver un calcul et lire un résultat publié](../docs/guides/historique-calculs.md) depuis Observatory ou avec `GET /api/datasets/result?id=…`.
+
+`POST /api/datasets/run?map=cities&action=count` ou `action=distinct` attend le résultat
+et renvoie les champs `id` et `count`. `GET /api/datasets/jobs` accepte un filtre facultatif
+`id` et renvoie la progression par étape. Pour une seule réponse de job, l’en-tête
+`X-Legio-Job-State` permet au client de terminer le suivi. Les deux routes utilisent
+les droits opérateur et acceptent `format=text`. JSON par défaut.
+
+## Niveaux de log temporaires
+
+Dans la console, avec le jeton opérateur (`LEGIO_TOKEN_FILE`) :
+
+```text
+log
+log debug partition --for 10m
+log debug stream --member 442f0720
+log reset
+```
+
+Le niveau (`trace`, `debug`, `info`, `warn`, `error` ou `off`) concerne un domaine
+(`cluster`, `partition`, `stream`, `dataset`, `network`, `map`, `compute`, `raft`).
+Chaque serveur revient à sa configuration initiale après 10 minutes par défaut
+(de `1s` à `24h`, même après fermeture de la console), à la réinitialisation ou au redémarrage.
+Un nouveau réglage du même domaine remplace la durée en cours.
+
+Sans préfixe unique de membre, la commande vise tous les membres visibles.
+La console interroge directement chaque API HTTP. Pour les autres serveurs,
+déclarer dans `LEGIO_MAINTENANCE_SERVERS` les URL annoncées autorisées, séparées
+par des virgules (HTTPS ou HTTP en boucle locale). Chaque ligne indique le membre
+et sa génération, puis les niveaux et durées restantes, ou la cause de l’échec :
+`unsupported` (sans API), `untrusted` (adresse non autorisée), `unavailable`
+(sans réponse) ou le statut HTTP. Vérifier les lignes avant de renouveler une demande.
+Les changements figurent dans `/cluster/audit` sur chaque serveur sollicité.

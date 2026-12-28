@@ -1,0 +1,260 @@
+package io.fginc.legio.server;
+
+import com.sun.net.httpserver.Authenticator;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpsExchange;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.server.spi.Access;
+import io.fginc.legio.server.spi.AdminAction;
+import io.fginc.legio.server.spi.AuditSink;
+import io.fginc.legio.server.spi.ServerExtension;
+import io.fginc.legio.server.spi.ServerExtension.Provider;
+import io.fginc.legio.server.spi.SignIn;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The extensions that {@code LEGIO_EXTENSIONS} names, in that order. One that fails is closed and
+ * forgotten, the others and the member go on, and {@link #protect} keeps the HTTP API closed to callers
+ * without a token.
+ */
+final class Extensions implements AutoCloseable {
+    static final String VARIABLE = "LEGIO_EXTENSIONS";
+
+    private static final Logger log = LoggerFactory.getLogger(Extensions.class);
+
+    private final Map<String, ServerExtension> running = new LinkedHashMap<>();
+    private final Map<String, List<Capability>> services = new LinkedHashMap<>();
+    private final Map<String, SignIn> signIns = new LinkedHashMap<>();
+    private final Map<String, AuditSink> audits = new LinkedHashMap<>();
+    private boolean incomplete;
+
+    private Extensions() {}
+
+    /** Without the variable, no provider is even looked for. */
+    static Extensions start(Map<String, String> env) {
+        return start(
+                env,
+                () -> ServiceLoader.load(Provider.class).stream()
+                        .map(p -> (Supplier<Provider>) p)
+                        .iterator());
+    }
+
+    /** @throws IllegalArgumentException when the variable is malformed, unlike an extension that fails */
+    static Extensions start(Map<String, String> env, Iterable<Supplier<Provider>> installed) {
+        var extensions = new Extensions();
+        List<String> names = names(env.get(VARIABLE));
+        if (names.isEmpty()) return extensions;
+        Map<String, List<Provider>> found = find(installed);
+        for (String name : names) {
+            List<Provider> matches = found.getOrDefault(name, List.of());
+            if (matches.size() != 1) {
+                extensions.failed(name, matches.isEmpty() ? "not installed" : "installed more than once", null);
+                continue;
+            }
+            try {
+                Provider provider = matches.getFirst();
+                int contract = provider.contract();
+                if (contract != ServerExtension.CONTRACT) {
+                    extensions.failed(
+                            name,
+                            "made for the contracts " + contract + ", this server offers " + ServerExtension.CONTRACT,
+                            null);
+                    continue;
+                }
+                ServerExtension extension = Objects.requireNonNull(provider.start(env), "no extension");
+                extensions.running.put(name, extension);
+                extensions.services.put(name, List.copyOf(extension.services()));
+            } catch (RuntimeException | LinkageError e) {
+                extensions.failed(name, "cannot start", e);
+            }
+        }
+        return extensions;
+    }
+
+    private static List<String> names(String setting) {
+        if (setting == null || setting.isBlank()) return List.of();
+        List<String> names =
+                Arrays.stream(setting.split(",", -1)).map(String::strip).toList();
+        for (String name : names) {
+            // "trusted" already prefixes the administrators that a managed member recognizes.
+            if (!name.matches(Provider.NAME) || name.equals("trusted")) {
+                throw new IllegalArgumentException(VARIABLE + ": invalid extension name '" + name + "'");
+            }
+        }
+        if (new HashSet<>(names).size() != names.size()) {
+            throw new IllegalArgumentException(VARIABLE + ": the same extension is named twice");
+        }
+        return names;
+    }
+
+    /** A jar that cannot be read hides no other one, as far as the service loader can go on. */
+    private static Map<String, List<Provider>> find(Iterable<Supplier<Provider>> installed) {
+        Map<String, List<Provider>> found = new LinkedHashMap<>();
+        try {
+            Iterator<Supplier<Provider>> providers = installed.iterator();
+            while (providers.hasNext()) {
+                var next = providers.next();
+                try {
+                    Provider provider = next.get();
+                    found.computeIfAbsent(provider.name(), ignored -> new ArrayList<>())
+                            .add(provider);
+                } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
+                    log.error("An installed extension cannot be read", e);
+                }
+            }
+        } catch (ServiceConfigurationError | LinkageError e) {
+            log.error("The installed extensions cannot all be listed", e);
+        }
+        return found;
+    }
+
+    /** The member services to enable. */
+    List<Capability> services() {
+        return services.values().stream().flatMap(List::stream).toList();
+    }
+
+    /** The member did not start with these services: gives up the extensions that brought them. */
+    void withoutServices(Throwable reason) {
+        for (String name : List.copyOf(services.keySet())) {
+            if (!services.get(name).isEmpty()) failed(name, "the member cannot start with its services", reason);
+        }
+    }
+
+    void joined(LegioNode node) {
+        for (var entry : List.copyOf(running.entrySet())) {
+            String name = entry.getKey();
+            ServerExtension extension = entry.getValue();
+            try {
+                extension.joined(node);
+                Optional<SignIn> signIn = extension.signIn();
+                Optional<AuditSink> audit = extension.audit();
+                signIn.ifPresent(s -> signIns.put(name, s));
+                audit.ifPresent(a -> audits.put(name, a));
+                log.info(
+                        "Extension {} started{}{}",
+                        name,
+                        signIn.isPresent() ? ", signs callers in" : "",
+                        audit.isPresent() ? ", audits" : "");
+            } catch (RuntimeException | LinkageError e) {
+                failed(name, "cannot start", e);
+            }
+        }
+    }
+
+    /** The server's own protection, completed by the extensions. Its tokens always come first. */
+    HttpSecurity protect(HttpSecurity own) {
+        Authenticator authenticator = own.authenticator();
+        if (incomplete || !signIns.isEmpty()) authenticator = new Entrance(own.authenticator(), ordered(signIns));
+        if (incomplete && own.authenticator() == null) {
+            log.error("HTTP API closed to callers without a token: fix {}, or set LEGIO_HTTP_TOKEN", VARIABLE);
+        }
+        Map<String, AuditSink> sinks = ordered(audits);
+        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), action -> record(sinks, action));
+    }
+
+    private static <T> Map<String, T> ordered(Map<String, T> map) {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(map));
+    }
+
+    private static void record(Map<String, AuditSink> sinks, AdminAction action) {
+        sinks.forEach((name, sink) -> {
+            try {
+                sink.record(action);
+            } catch (RuntimeException | LinkageError e) {
+                log.error("Extension {} did not record {} by {}", name, action.action(), action.actor(), e);
+            }
+        });
+    }
+
+    private void failed(String name, String reason, Throwable cause) {
+        incomplete = true;
+        services.remove(name);
+        ServerExtension extension = running.remove(name);
+        log.error("Extension {} left out: {}", name, reason, cause);
+        if (extension != null) close(name, extension);
+    }
+
+    @Override
+    public void close() {
+        running.forEach(Extensions::close);
+        running.clear();
+    }
+
+    private static void close(String name, ServerExtension extension) {
+        try {
+            extension.close();
+        } catch (RuntimeException | LinkageError e) {
+            log.warn("Extension {} did not close", name, e);
+        }
+    }
+
+    /** The server's tokens, then each sign-in. Without any of them, refuses everyone. */
+    private static final class Entrance extends Authenticator {
+        private final Authenticator tokens;
+        private final Map<String, SignIn> signIns;
+
+        Entrance(Authenticator tokens, Map<String, SignIn> signIns) {
+            this.tokens = tokens;
+            this.signIns = signIns;
+        }
+
+        @Override
+        public Result authenticate(HttpExchange exchange) {
+            if (tokens != null && tokens.authenticate(exchange) instanceof Success known) return known;
+            var request = new ExchangeRequest(exchange);
+            for (var entry : signIns.entrySet()) {
+                try {
+                    Optional<Access> access = entry.getValue().signIn(request);
+                    if (access.isPresent()) {
+                        var identity = MapAccess.of(entry.getKey(), access.get());
+                        exchange.getResponseHeaders().remove("WWW-Authenticate");
+                        return new Success(identity);
+                    }
+                } catch (RuntimeException | LinkageError e) {
+                    // The exception may quote the credential.
+                    log.warn(
+                            "Sign-in of extension {} failed: {}",
+                            entry.getKey(),
+                            e.getClass().getName());
+                }
+            }
+            exchange.getResponseHeaders().set("WWW-Authenticate", BearerTokenAuthenticator.CHALLENGE);
+            return new Failure(401);
+        }
+    }
+
+    private record ExchangeRequest(HttpExchange exchange) implements SignIn.Request {
+        @Override
+        public Optional<String> header(String name) {
+            if (name.equalsIgnoreCase("Cookie")) return Optional.empty();
+            List<String> values = exchange.getRequestHeaders().get(name);
+            return values == null || values.size() != 1 ? Optional.empty() : Optional.of(values.getFirst());
+        }
+
+        @Override
+        public InetAddress source() {
+            return exchange.getRemoteAddress().getAddress();
+        }
+
+        @Override
+        public boolean secure() {
+            return exchange instanceof HttpsExchange;
+        }
+    }
+}

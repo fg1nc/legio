@@ -1,0 +1,53 @@
+# legio-collections
+
+Pour utiliser les collections distribuées, ajoutez ce module à **tous les membres**
+d’un cluster neuf, y compris les membres légers. Utilisez la même version que
+le cœur. Le serveur et la console l’incluent. Le membre découvre les fournisseurs
+sur le classpath ou le chemin des modules Java, sans option de démarrage.
+
+```kotlin
+dependencies {
+    implementation("io.fginc.legio:legio:$legioVersion")
+    runtimeOnly("io.fginc.legio:legio-collections:$legioVersion")
+}
+```
+
+```java
+try (var node = LegioNode.start()) {
+    var queue = node.<String>memberQueue("travail", 32);
+    if (queue.offer("commande-1")) {
+        System.out.println(queue.poll());
+    }
+}
+```
+
+La console appelle `CollectionCounts.from(info)` sur la vue du cluster pour compter les files et
+topics qui ont déjà reçu une écriture. Les curseurs ne comptent pas comme des
+topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
+`implementation` et importez `io.fginc.legio.collections.api.CollectionCounts`.
+
+## Choisir une structure
+
+| Accès sur le membre | Garantie et limite |
+|---|---|
+| `memberReplicatedMap` | Lecture locale. Les écritures concurrentes convergent selon leur date puis l’identité du processus. |
+| `counter` | Somme des contributions signées par processus. Deux membres peuvent lire des valeurs différentes avant synchronisation. |
+| `memberSet` | Un retrait ne supprime que les ajouts déjà observés. Un ajout concurrent survit. |
+| `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
+| `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. |
+
+Une petite map à copie locale, un compteur ou un ensemble lance les échanges
+périodiques à la première utilisation ou à la réception de changements.
+Une coupure peut retarder la convergence. Une modification peut disparaître
+si son auteur tombe avant de la transmettre.
+
+Les files et les topics utilisent les sauvegardes des partitions. Le client
+transmet uniquement l’opération et les éléments concernés. Le primaire
+réplique encore la valeur complète vers ses sauvegardes à chaque modification.
+Choisissez la même capacité sur tous les membres. En maintenance, les nouvelles
+écritures applicatives sont refusées. Le mode passif bloque toutes les écritures.
+
+Les [simulations](../legio-core/src/test/java/io/fginc/legio/sim/CollectionsSimulationTest.java)
+vérifient la perte d’une réponse après retrait et mesurent le trafic entre un
+membre léger et les primaires. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
+couvrent pertes de messages, coupures et redémarrages.

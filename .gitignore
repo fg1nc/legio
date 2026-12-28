@@ -1,0 +1,19 @@
+.gradle/
+build/
+.idea/
+*.iml
+out/
+.DS_Store
+legio-console.log
+.vagrant/
+
+# Local Python tooling and JVM diagnostics
+.venv/
+__pycache__/
+*.pyc
+*.hprof
+hs_err_pid*.log
+
+# SQL Studio, built with npm
+node_modules/
+/public-docs/

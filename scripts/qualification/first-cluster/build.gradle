@@ -1,0 +1,113 @@
+// Independent consumer. io.fginc.legio can only resolve from this run's Maven repository.
+plugins { id 'java' }
+sourceSets {
+    worker
+    filesPeer
+    sqlPeer
+    planner
+}
+def remote = project.hasProperty('remote')
+def mixed = remote || project.hasProperty('mixed')
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = file("${runDir}/repository").toURI() } }
+        filter { includeGroup('io.fginc.legio') }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    implementation "io.fginc.legio:legio:${legioVersion}"
+    workerImplementation "io.fginc.legio:legio-dataset:${legioVersion}"
+    workerImplementation "io.fginc.legio:legio-files:${legioVersion}"
+    workerImplementation "io.fginc.legio:legio-sql:${legioVersion}"
+    plannerImplementation "io.fginc.legio:legio-dataset-client:${legioVersion}"
+    plannerImplementation "io.fginc.legio:legio-sql:${legioVersion}"
+    plannerImplementation "io.fginc.legio:legio-files:${legioVersion}"
+    filesPeerImplementation "io.fginc.legio:legio-dataset:${legioVersion}"
+    filesPeerImplementation "io.fginc.legio:legio-files:${legioVersion}"
+    sqlPeerImplementation "io.fginc.legio:legio-dataset:${legioVersion}"
+    sqlPeerImplementation "io.fginc.legio:legio-sql:${legioVersion}"
+}
+
+def artifacts = { config ->
+    def coordinates = config.incoming.artifacts.artifacts.collect {
+        def id = it.id.componentIdentifier
+        "${id.group}:${id.module}:${id.version}".toString()
+    }.sort()
+    file("${runDir}/${config.name}.txt").text = coordinates.join('\n') + '\n'
+    logger.lifecycle("${config.name}: " + coordinates.findAll { it.startsWith('io.fginc.legio:') })
+    coordinates
+}
+
+// Reject bundled engines, domain facades and portable operation contracts on storage members.
+def engine = ~/^io\.fginc\.legio\.((internal\.)?(compute|coordination|cp|dataset|files|operations|persistence|query|raft|sql|stream)|crypto|nearcache)\./
+
+tasks.register('qualify', Exec) {
+    workingDir runDir
+    timeout = Duration.ofMinutes(4)
+    environment.remove('CLASSPATH')
+    doFirst {
+        def storage = configurations.runtimeClasspath
+        def core = ['legio', 'legio-api']
+        def coordinate = { "io.fginc.legio:${it}:${legioVersion}".toString() }
+        assert artifacts(storage) == core.collect(coordinate).sort()
+        storage.files.each { jar ->
+            new java.util.jar.JarFile(jar).withCloseable { contents ->
+                def bundled = contents.entries().find {
+                    it.name.endsWith('.class') && engine.matcher(it.name.replace('/', '.')).find()
+                }
+                if (bundled) throw new GradleException("${jar.name} bundles ${bundled.name}")
+            }
+        }
+
+        def engines = core + ['legio-raft', 'legio-query', 'legio-compute', 'legio-dataset', 'legio-files', 'legio-sql', 'legio-dataset-parquet']
+        def worker = artifacts(configurations.workerRuntimeClasspath)
+        assert worker.containsAll(engines.collect(coordinate))
+        assert !worker.any { it.startsWith('io.fginc.legio:legio-stream:') }
+        commandLine new File(System.getProperty('java.home'), 'bin/java'),
+                '-Xlog:class+load=info:file=B.classes.log::filecount=0', '--module-path', storage.asPath,
+                '--add-modules', 'io.fginc.legio', file('Storage.java'), projectDir, configurations.workerRuntimeClasspath.asPath
+        if (mixed) {
+            def d = artifacts(configurations.filesPeerRuntimeClasspath)
+            def e = artifacts(configurations.sqlPeerRuntimeClasspath)
+            assert d.contains(coordinate('legio-files')) && !d.contains(coordinate('legio-dataset-parquet'))
+            assert !d.contains(coordinate('legio-sql')) && !e.contains(coordinate('legio-files'))
+            assert e.contains(coordinate('legio-sql')) && e.contains(coordinate('legio-dataset-parquet'))
+            args configurations.filesPeerRuntimeClasspath.asPath, configurations.sqlPeerRuntimeClasspath.asPath
+        }
+        if (remote) {
+            def planner = artifacts(configurations.plannerRuntimeClasspath)
+            assert planner.containsAll((core + ['legio-dataset-client','legio-sql','legio-dataset-parquet','legio-files']).collect(coordinate))
+            assert planner.intersect(['legio-dataset','legio-stream','legio-compute','legio-coordination','legio-raft','legio-cp'].collect(coordinate)).empty
+            args configurations.plannerRuntimeClasspath.asPath
+        }
+    }
+    doLast {
+        def members = mixed ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C']
+        if (remote) members.add('F')
+        members.each { id ->
+            def loaded = file("${runDir}/${id}.classes.log").readLines().findResults { line ->
+                def match = line =~ /\] (io\.fginc\.legio\.\S+) source:/
+                match.find() ? match.group(1) : null
+            }
+            if (!loaded.contains('io.fginc.legio.LegioNode')) throw new GradleException("Missing class trace for ${id}")
+            def engines = loaded.findAll { engine.matcher(it).find() }
+            def forbidden = id in ['A', 'B'] ? engines : engines.findAll {
+                it =~ /^io\.fginc\.legio\.(internal\.)?stream\./ ||
+                        (id == 'D' && it =~ /^io\.fginc\.legio\.(dataset\.parquet|sql)\./) ||
+                        (id == 'E' && it.startsWith('io.fginc.legio.files.'))
+            }
+            if (forbidden) throw new GradleException("${id} loaded ${forbidden.take(5)}")
+            if (id == 'C') {
+                ['sql.LegioSql', 'dataset.parquet.ParquetSource', 'dataset.DatasetProvider',
+                 'compute.', 'query.', 'files.'].each { expected ->
+                    if (!engines.any { it.startsWith("io.fginc.legio.${expected}") }) {
+                        throw new GradleException("C did not load io.fginc.legio.${expected}")
+                    }
+                }
+            }
+            logger.lifecycle("${id}: checked ${loaded.size()} Legio classes, ${engines.size()} engine classes")
+        }
+    }
+}

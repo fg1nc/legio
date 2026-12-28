@@ -1,0 +1,353 @@
+name: Release
+# Every job runs on a fresh GitHub-hosted machine, never on the persistent runners of the everyday CI.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      recovery_run:
+        description: 'Publish an existing failed Release push from main. Enter its numeric run ID only for recovery.'
+        required: false
+        type: string
+      native_revision:
+        description: 'Optional full commit SHA for a CLI-only rebuild. Never publishes.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version || steps.recover.outputs.version }}
+      revision: ${{ steps.version.outputs.revision || steps.recover.outputs.revision }}
+      tag: ${{ steps.version.outputs.tag || steps.recover.outputs.tag }}
+      verified_run: ${{ steps.recover.outputs.verified_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.recovery_run && github.sha || inputs.native_revision || github.sha }}
+      - id: recover
+        if: inputs.recovery_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RUN: ${{ inputs.recovery_run }}
+          NATIVE_REVISION: ${{ inputs.native_revision }}
+        run: |
+          [[ -z "$NATIVE_REVISION" ]] || { echo "Recovery and native_revision are mutually exclusive." >&2; exit 1; }
+          python3 -B scripts/release/release_guard.py
+      - id: version
+        if: inputs.recovery_run == ''
+        env:
+          REQUESTED: ${{ inputs.native_revision }}
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          if [[ -n "$REQUESTED" ]]; then
+            [[ "$REQUESTED" =~ ^[0-9a-f]{40}$ && "$revision" == "$REQUESTED" ]] || exit 1
+          else
+            [[ "$revision" == "$GITHUB_SHA" ]] || exit 1
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+            version=${GITHUB_REF_NAME#v}
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            version=$(sed -n 's/^version=//p' gradle.properties)
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]] || exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    if: inputs.native_revision == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.revision }}
+          fetch-depth: 0
+      - name: Check main qualification for the tagged sources
+        id: qualification
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release/qualified_main.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Verify release artifacts
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          QUALIFIED_RUN: ${{ steps.qualification.outputs.run || needs.prepare.outputs.verified_run }}
+        run: |
+          task=build
+          if [[ -n "$QUALIFIED_RUN" ]]; then task=assemble; fi
+          ./gradlew --no-daemon -Pversion="$VERSION" "$task" publishAllPublicationsToStagingRepository :legio-server:jibBuildTar
+      - run: |
+          helm lint charts/legio
+          helm package charts/legio --version "${{ needs.prepare.outputs.version }}" --app-version "${{ needs.prepare.outputs.version }}" --destination build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: helm
+          path: build/legio-*.tgz
+          if-no-files-found: error
+
+      # Recovery of an older tag can predate the Python client.
+      - uses: ./.github/actions/python-client
+        if: hashFiles('clients/python/pyproject.toml') != ''
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+
+  # Only an administrator tagging a commit of main can authorize a publication, and only once the
+  # repository is public: Maven Central never removes a version.
+  publish:
+    needs: [prepare, verify, native, packages]
+    if: needs.prepare.outputs.tag != '' && !github.event.repository.private && github.repository == 'fg1nc/legio'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-legio-${{ needs.prepare.outputs.tag }}
+      cancel-in-progress: false
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # The recovery guard belongs to main. Build the image and Maven artifacts
+      # from the original, immutable tag commit only after authorization.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release authorization
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$repo/collaborators/$GITHUB_ACTOR/permission" -q .permission)" == admin ]] || exit 1
+          # main may have advanced while the build was running.
+          [[ "$(gh api "$repo/compare/$REVISION...main" -q .merge_base_commit.sha)" == "$REVISION" ]] || exit 1
+          [[ "$(gh api "$repo/commits/refs/tags/$TAG" -q .sha)" == "$REVISION" ]] || exit 1
+          package="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/legio-server"
+          # The first release creates the package.
+          if ! gh api --paginate "$package/versions?per_page=100" --jq '.[].metadata.container.tags[]' > existing-tags 2> error; then
+            grep -q 'HTTP 404' error || { cat error >&2; exit 1; }
+          fi
+          if grep -Fxq "${TAG#v}" existing-tags; then
+            echo "Image already published. Check the existing release before retrying." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.recovery_run != ''
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Waits on Central for a maintainer to publish it. Before the image: a refused file stops the release here.
+      - name: Sign the Maven modules and send them to Maven Central
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+          MAVEN_SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          : "${MAVEN_SIGNING_KEY:?Missing signing key}" "${MAVEN_CENTRAL_USERNAME:?Missing Central token}"
+          ./gradlew --no-daemon --no-build-cache -Pversion="$VERSION" publishAllPublicationsToStagingRepository
+          python3 -B scripts/release/central.py "$VERSION"
+      # Built from the sources alone: no build cache read or written.
+      - id: image
+        env:
+          REVISION: ${{ needs.prepare.outputs.revision }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$REVISION" ]] || exit 1
+          # Jib reads GITHUB_SHA for the OCI revision label.
+          GITHUB_SHA="$REVISION" ./gradlew --no-daemon --no-build-cache -Djib.serialize=true -Pversion="$VERSION" -PgithubRelease=true :legio-server:jib
+          digest=$(cat legio-server/build/jib-image.digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          image="ghcr.io/fg1nc/legio-server:$VERSION"
+          docker buildx imagetools inspect "$image@$digest" --raw > manifest.json
+          jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]' manifest.json
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # The `legio` command as a native executable per platform, built by GraalVM
+  # (native-image builds for the machine it runs on).
+  # Kept as workflow artifacts on every run; attached to the GitHub release of the tag by `github-release`.
+  native:
+    needs: prepare
+    name: native (${{ matrix.os }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, os: macos, arch: arm64, ext: '' }
+          - { runner: ubuntu-24.04, os: linux, arch: x64, ext: '' }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64, ext: '' }
+          - { runner: windows-2025, os: windows, arch: x64, ext: .exe }
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.revision }}
+      # Sets JAVA_HOME and GRAALVM_HOME (and, on Windows, the MSVC tools native-image needs).
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          java-version: '25'
+          distribution: graalvm-community
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: ./gradlew -Pversion="${{ needs.prepare.outputs.version }}" :legio-cli:nativeCompile
+        if: matrix.os != 'linux' || matrix.arch != 'x64'
+        shell: bash
+      # In Ubuntu 22.04: the executable needs the glibc it was linked with, or a newer one.
+      # Under the user of the runner, so that no file is left to root.
+      - name: Build the Linux x64 executable in a container
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker build -t legio-native-build - <<'DOCKERFILE'
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev zlib1g-dev && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          mkdir -p "$HOME/.gradle"
+          docker run --rm --init --user "$(id -u):$(id -g)" \
+            -v /etc/passwd:/etc/passwd:ro -v "$HOME/.gradle:$HOME/.gradle" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$JAVA_HOME:$JAVA_HOME:ro" -w "$GITHUB_WORKSPACE" \
+            -e JAVA_HOME -e GRAALVM_HOME="$JAVA_HOME" -e GRADLE_OPTS -e GRADLE_USER_HOME="$HOME/.gradle" \
+            legio-native-build ./gradlew -Pversion="$VERSION" :legio-cli:nativeCompile
+      - name: Name and check the executable
+        shell: bash
+        run: |
+          name="legio-${{ needs.prepare.outputs.version }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}"
+          mkdir dist
+          cp "legio-cli/build/native/nativeCompile/legio${{ matrix.ext }}" "dist/$name"
+          actual=$("dist/$name" --version)
+          echo "$actual"
+          first=${actual%%$'\n'*}
+          [[ "${first%$'\r'}" == "legio ${{ needs.prepare.outputs.version }}" ]] || exit 1
+          grep -q 'runtime  native' <<< "$actual"
+          grep -q 'built    20' <<< "$actual"
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  # legio-server and legio-console with their own Java, checked on each platform.
+  packages:
+    needs: prepare
+    if: inputs.native_revision == ''
+    uses: ./.github/workflows/packages.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      revision: ${{ needs.prepare.outputs.revision }}
+
+  github-release:
+    needs: [prepare, verify, native, packages, publish]
+    if: needs.prepare.outputs.tag != '' && !github.event.repository.private && github.repository == 'fg1nc/legio'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: hashFiles('clients/python/pyproject.toml') != ''
+        with:
+          name: python-client
+          path: dist
+      # Package the chart directly from the tagged revision.
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - run: |
+          helm lint charts/legio
+          helm package charts/legio --version "$VERSION" --app-version "$VERSION" --destination dist
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+      - name: Publish the four CLIs, the packages, chart and checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" -q .sha)" == "$REVISION" ]] || exit 1
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          awk -v v="## $VERSION" '$0 == v {f = 1; next} /^## / {f = 0} f' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
+          fi
+          echo >> notes.md
+          echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio-server:$VERSION@$DIGEST" >> notes.md
+          python_files=()
+          if [[ -f clients/python/pyproject.toml ]]; then
+            python_files=("legio_client-$VERSION-py3-none-any.whl" "legio_client-$VERSION.tar.gz")
+          fi
+          (
+            cd dist
+            files=("legio-$VERSION.tgz" "${python_files[@]}")
+            for platform in linux-x64 linux-arm64 macos-arm64 windows-x64.exe; do
+              files+=("legio-$VERSION-$platform")
+            done
+            for program in legio-server legio-console; do
+              for platform in linux-x64.tar.gz linux-arm64.tar.gz macos-arm64.tar.gz windows-x64.zip; do
+                files+=("$program-$VERSION-$platform")
+              done
+            done
+            for file in "${files[@]}"; do test -s "$file"; done
+            sha256sum "${files[@]}" > SHA256SUMS
+          )
+          gh release create "$TAG" --verify-tag --title "Legio $VERSION" --notes-file notes.md \
+            "dist/legio-$VERSION.tgz" "dist/legio-$VERSION-"{linux-x64,linux-arm64,macos-arm64,windows-x64.exe} \
+            "dist/legio-"{server,console}"-$VERSION-"{linux-x64.tar.gz,linux-arm64.tar.gz,macos-arm64.tar.gz,windows-x64.zip} \
+            "${python_files[@]/#/dist/}" dist/SHA256SUMS

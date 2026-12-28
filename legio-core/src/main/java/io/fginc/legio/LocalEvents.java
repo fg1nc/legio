@@ -1,0 +1,162 @@
+package io.fginc.legio;
+
+import io.fginc.legio.api.Services.Event;
+import io.fginc.legio.api.Services.Kind;
+import java.util.ArrayDeque;
+import java.util.Queue;
+
+/** Local source used by the member, CLI and HTTP event stream. */
+public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
+    @Override
+    Event poll() throws InterruptedException;
+
+    static MapWatch watch(LegioMap<String, String> map, String key, boolean reconnect) {
+        if (key != null) io.fginc.legio.api.TextEntries.key(key);
+        return new MapWatch(map, key, reconnect);
+    }
+
+    /** First pause of a topic stream with nothing new; doubled after each empty read, up to {@link #IDLE_MAX_MS}. */
+    long IDLE_MIN_MS = 100;
+
+    /** Longest pause of an idle topic stream: the delay before a new message shows. */
+    long IDLE_MAX_MS = 2_000;
+
+    /**
+     * Start at the oldest retained message (-1), or resume at the next expected sequence. The topic's
+     * primary is read again at once after a message, then less and less often while nothing comes, up
+     * to every {@value #IDLE_MAX_MS} ms: an idle stream costs the cluster a read every two seconds.
+     */
+    static LocalEvents subscribe(ReliableTopic<String> topic, long next) {
+        return subscribe(topic, next, Thread::sleep);
+    }
+
+    /** How a topic stream waits between two reads: {@link Thread#sleep} outside tests. */
+    @FunctionalInterface
+    interface Pause {
+        void sleep(long millis) throws InterruptedException;
+    }
+
+    static LocalEvents subscribe(ReliableTopic<String> topic, long next, Pause pause) {
+        if (next < -1) throw new IllegalArgumentException("Invalid cursor");
+        return new LocalEvents() {
+            private volatile boolean closed;
+
+            public void close() {
+                closed = true;
+            }
+
+            private final Queue<Event> pending = new ArrayDeque<>();
+            private long cursor = next;
+            private long idle = IDLE_MIN_MS;
+
+            @Override
+            public Event poll() throws InterruptedException {
+                if (closed) throw new IllegalStateException("Feed closed");
+                if (Thread.interrupted()) throw new InterruptedException();
+                if (!pending.isEmpty()) return pending.remove();
+                var batch = topic.read(Math.max(0, cursor), 32);
+                if (cursor > batch.next()) {
+                    // The topic has restarted at a lower sequence.
+                    cursor = batch.oldest();
+                    return Event.lost(cursor, -1, -1);
+                }
+                long first = batch.first();
+                if (cursor >= 0 && first > cursor) {
+                    pending.add(Event.lost(first, -1, first - cursor));
+                }
+                cursor = first;
+                for (Object value : batch.messages()) {
+                    if (!(value instanceof String message)) {
+                        pending.add(Event.lost(++cursor, -1, 1));
+                        continue;
+                    }
+                    pending.add(new Event(++cursor, Kind.MESSAGE, null, null, message, -1, 0));
+                }
+                if (pending.isEmpty()) {
+                    pause.sleep(idle);
+                    idle = Math.min(IDLE_MAX_MS, idle * 2);
+                } else {
+                    idle = IDLE_MIN_MS;
+                }
+                return pending.poll();
+            }
+        };
+    }
+
+    /** Never block the listener thread on the terminal or a slow HTTP connection. */
+    final class MapWatch implements LocalEvents, EntryListener<String, String> {
+        private final Queue<Event> lines = new ArrayDeque<>();
+        private long dropped;
+        private final String key;
+        private boolean closed;
+        private final ListenerRegistration registration;
+
+        private MapWatch(LegioMap<String, String> map, String key, boolean reconnect) {
+            this.key = key;
+
+            if (reconnect) lines.add(Event.lost(0, -1, -1));
+            registration = map.addEntryListener(this, true);
+        }
+
+        @Override
+        public void onEvent(EntryEvent<String, String> event) {
+            if (key != null && !key.equals(event.key())) return;
+            EntryEvent<?, ?> raw = event;
+            if (!(raw.key() instanceof String) || !printable(raw.oldValue()) || !printable(raw.newValue())) {
+                enqueue(Event.lost(0, -1, 1), true);
+                return;
+            }
+            enqueue(
+                    new Event(
+                            0,
+                            Kind.valueOf(event.type().name()),
+                            event.key(),
+                            event.oldValue(),
+                            event.newValue(),
+                            -1,
+                            0),
+                    false);
+        }
+
+        private static boolean printable(Object value) {
+            return value == null || value instanceof String;
+        }
+
+        @Override
+        public void onLost(EventsLost loss) {
+            enqueue(Event.lost(0, loss.partition(), loss.count()), true);
+        }
+
+        // Drain older entries before the gap marker. Never deliver stale changes after it.
+        private synchronized void enqueue(Event line, boolean gap) {
+            if (lines.size() == 256 || dropped != 0) {
+                dropped = gap || dropped < 0 ? -1 : dropped + 1;
+                return;
+            }
+            lines.add(line);
+            notifyAll();
+        }
+
+        @Override
+        public synchronized Event poll() throws InterruptedException {
+            if (!closed && lines.isEmpty() && dropped == 0) wait(1000);
+            if (closed) throw new IllegalStateException("Feed closed");
+            if (Thread.interrupted()) throw new InterruptedException();
+            if (!lines.isEmpty()) return lines.remove();
+            if (dropped == 0) return null;
+            long count = dropped;
+            dropped = 0;
+            return Event.lost(0, -1, count);
+        }
+
+        @Override
+        public void close() {
+            synchronized (this) {
+                if (closed) return;
+                closed = true;
+                notifyAll();
+            }
+            registration.close();
+        }
+    }
+}

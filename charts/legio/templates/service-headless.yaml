@@ -1,0 +1,19 @@
+# Discovery: resolves to the IP of every pod, ready or not, so that joining pods find each
+# other (LEGIO_SEEDS). Also gives each pod a stable DNS name <pod>.<this service>. Only the
+# cluster port: the HTTP API goes through the client Service, to ready pods only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "legio.headlessName" . }}
+  labels:
+    {{- include "legio.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "legio.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: cluster
+      port: {{ .Values.legio.clusterPort }}
+      targetPort: cluster
+      protocol: TCP

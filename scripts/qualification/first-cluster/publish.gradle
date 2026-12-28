@@ -1,0 +1,28 @@
+// Publish only this checkout's artifacts to a new repository for each run.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    def output = root.file('build/qualification')
+    output.mkdirs()
+    def run = java.nio.file.Files.createTempDirectory(output.toPath(), 'first-cluster-').toFile()
+    def publications = ['api', 'operations-api', 'core', 'raft', 'query', 'compute', 'coordination', 'dataset-client', 'dataset', 'dataset-files',
+                        'dataset-jdbc', 'dataset-parquet', 'sql', 'files'].collect { suffix ->
+        def producer = root.project(":legio-${suffix}")
+        producer.publishing.repositories.maven {
+            name = 'firstCluster'
+            url = new File(run, 'repository').toURI()
+        }
+        producer.tasks.named('publishLegioPublicationToFirstClusterRepository')
+    }
+    root.tasks.register('firstCluster', Exec) {
+        dependsOn publications
+        workingDir root.file('scripts/qualification/first-cluster')
+        environment.remove('GRADLE_RO_DEP_CACHE')
+        commandLine new File(gradle.gradleHomeDir, 'bin/gradle'), '--no-daemon', '--no-build-cache',
+                '--max-workers=3', '--console=plain', '--project-cache-dir', new File(run, 'project'),
+                '--gradle-user-home', new File(run, 'cache'), "-PrunDir=${run}",
+                "-PlegioVersion=${root.version}", 'qualify'
+        if (root.hasProperty('mixed')) args '-Pmixed'
+        if (root.hasProperty('remote')) args '-Premote'
+        doFirst { logger.lifecycle("First cluster: ${run}") }
+    }
+}

@@ -1,0 +1,96 @@
+# Non-default values exercised by test.sh: every optional branch of the templates.
+replicaCount: 5
+fullnameOverride: grid
+image:
+  repository: registry.example.com/legio-server
+  tag: "1.2.3"
+  pullPolicy: Always
+imagePullSecrets:
+  - name: registry
+legio:
+  clusterName: prod
+  backupCount: 2
+  partitionCount: 1021
+  clusterPort: 6701
+  httpPort: 9080
+  banner: false
+  httpAdvertise: "https://legio.example.com/$(LEGIO_POD_NAME)/"
+clusterDomain: k8s.example
+jvm:
+  dnsCacheTtlSeconds: 2
+  extraOptions: "-Xss512k"
+extraEnv:
+  - name: LEGIO_EXTRA
+    value: "yes"
+resources:
+  requests:
+    cpu: "1"
+    memory: 4Gi
+  limits:
+    memory: 4Gi
+service:
+  type: LoadBalancer
+  port: 80
+  annotations:
+    example.com/lb: internal
+terminationGracePeriodSeconds: 300
+minReadySeconds: 30
+readinessGates:
+  - conditionType: legio.io/partitions-safe
+podDisruptionBudget:
+  maxUnavailable: 2
+podAntiAffinity: hard
+podAntiAffinityTopologyKey: topology.kubernetes.io/zone
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+nodeSelector:
+  pool: memory
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: legio
+    effect: NoSchedule
+priorityClassName: high
+podAnnotations:
+  prometheus.io/scrape: "false"
+podLabels:
+  team: data
+files:
+  store: disk
+  dir: /data/legio-blocks
+  maxBytes: 90g
+  persistence:
+    size: 100Gi
+    storageClassName: ssd
+    accessModes:
+      - ReadWriteOncePod
+    annotations:
+      example.com/backup: "false"
+persistence:
+  maps:
+    - orders
+    - session-*
+  sync: always
+  mountPath: /data/legio-maps
+  size: 20Gi
+  storageClassName: nvme
+serviceAccount:
+  name: legio
+security:
+  tls:
+    enabled: true
+    secretName: legio-tls
+  httpToken:
+    secretName: legio-api
+networkPolicy:
+  enabled: true
+  clusterFrom:
+    - namespaceSelector:
+        matchLabels:
+          team: billing
+  httpFrom:
+    - podSelector:
+        matchLabels:
+          role: client

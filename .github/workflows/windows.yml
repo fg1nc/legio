@@ -1,0 +1,80 @@
+name: Windows qualification
+on:
+  workflow_call: # by nightly.yml
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Exercise Windows sockets, storage, paths and line endings
+        timeout-minutes: 12
+        env:
+          LEGIO_TEST_TCP_SOAK: 'true'
+        shell: pwsh
+        run: >-
+          .\gradlew.bat --no-daemon --no-build-cache --max-workers=2 --continue
+          :legio-core:test
+          --tests io.fginc.legio.internal.net.TcpTransportTest
+          --tests io.fginc.legio.internal.net.FrameWriterTest
+          --tests io.fginc.legio.internal.store.PrivateStorageTest
+          --tests io.fginc.legio.internal.node.NodeIdentityTest
+          --tests io.fginc.legio.internal.dataset.SortedShuffleStoreTest
+          --tests io.fginc.legio.ShuffleReadMemoryTest
+          :legio-core:simTest --tests io.fginc.legio.sim.SimDiskTest
+          :legio-console:test
+          --tests io.fginc.legio.console.CapturedTest
+          --tests io.fginc.legio.console.PersistenceCommandsTest
+      - name: Report test results and check TCP duration
+        if: always() && !cancelled()
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem 'legio-*/build/test-results/*/TEST-*.xml'
+          $tests = @(foreach ($file in $files) {
+            ([xml](Get-Content -Raw -LiteralPath $file.FullName)).testsuite.testcase
+          })
+          $skipped = @($tests | Where-Object { $_.SelectSingleNode('skipped') })
+          $failed = @($tests | Where-Object { $_.SelectSingleNode('failure|error') })
+          $tcp = @($tests | Where-Object { $_.name -eq 'largeConcurrentTrafficInBothDirectionsNeverStalls()' })
+          $jdk = (java --version)[0]
+          @(
+            "### $([Environment]::OSVersion.VersionString) $env:RUNNER_ARCH · $jdk"
+            "Commit $env:GITHUB_SHA"
+            ""
+            "- Bidirectional TCP: $($tcp.time) seconds"
+            "- Tests: $($tests.Count) total, $($failed.Count) failed, $($skipped.Count) skipped"
+            foreach ($case in $skipped) {
+              "  - Skipped: $($case.classname).$($case.name)"
+            }
+            ""
+            "The POSIX permission checks require a file system with POSIX attributes."
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          $expected = @(
+            'newStorageIsPrivateAndExistingParentsKeepTheirPermissions(Path)',
+            'theIdentityDirectoryAndFilesAreReadableByTheNodeUserOnly()',
+            'spilledPassesAndOutputsAreReadableByTheNodeUserOnly()'
+          )
+          if ($skipped | Where-Object { $_.name -notin $expected }) {
+            throw 'Unexpected skipped tests. See the job summary.'
+          }
+          if ($tcp.Count -ne 1 -or [double]$tcp[0].time -lt 70) {
+            throw 'The bidirectional TCP test did not run for at least 70 seconds.'
+          }

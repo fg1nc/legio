@@ -1,0 +1,51 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Collect actual Maven artifacts, including transitives. A platform/BOM without a jar
+// does not run. Resolve strictly in each project so a failure aborts the inventory.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    def reports = root.subprojects.collect { module ->
+        module.tasks.register("osvClasspath") {
+            def report = module.layout.buildDirectory.file("osv/classpaths.tsv")
+            outputs.file(report)
+            outputs.upToDateWhen { false }
+            doLast {
+                def names = module.sourceSets.collect { it.runtimeClasspathConfigurationName }
+                // The JCache TCK additionally unpacks a separate tests classifier.
+                if (module.name == "legio-jcache") names.add("tckSuite")
+                report.get().asFile.withWriter("UTF-8") { out ->
+                    names.each { name ->
+                        def config = module.configurations.getByName(name)
+                        def external = config.incoming.artifactView {
+                            componentFilter { it instanceof ModuleComponentIdentifier }
+                        }
+                        external.artifacts.artifacts.each { artifact ->
+                            def id = artifact.id.componentIdentifier
+                            out.write("${id.group}:${id.module}:${id.version}\t${module.name}:${name}\n")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    root.tasks.register("osvInventory") {
+        inputs.files(reports)
+        doLast {
+            def uses = new TreeMap<String, Set<String>>()
+            inputs.files.each { report ->
+                report.eachLine("UTF-8") { line ->
+                    def (gav, scope) = line.split("\t")
+                    uses.computeIfAbsent(gav) { new TreeSet<>() }.add(scope)
+                }
+            }
+            if (uses.isEmpty()) throw new GradleException("Empty Maven inventory")
+            // Scanner input only. Never write into the modules' own dependency locks.
+            def lock = root.layout.buildDirectory.file("osv/gradle.lockfile").get().asFile
+            lock.parentFile.mkdirs()
+            lock.withWriter("UTF-8") { out ->
+                uses.each { gav, scopes -> out.write("${gav}=${scopes.join(',')}\n") }
+            }
+            logger.lifecycle("${uses.size()} Maven coordinates in ${lock}")
+        }
+    }
+}

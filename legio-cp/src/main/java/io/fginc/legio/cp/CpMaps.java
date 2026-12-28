@@ -1,0 +1,256 @@
+package io.fginc.legio.cp;
+
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.cp.CpMapProtocol.In;
+import io.fginc.legio.cp.CpMapProtocol.Out;
+import io.fginc.legio.spi.ConsensusGroup;
+import io.fginc.legio.spi.ServiceScheduler;
+import io.fginc.legio.spi.StateMachine;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+
+/**
+ * The client side of the CP maps on one member: reads through {@link ConsensusGroup#query} and writes
+ * through {@link ConsensusGroup#submit} of the group {@value #GROUP}, in the bytes of {@link
+ * CpMapProtocol}. Every map of the cluster lives in that one group, so a transaction may span maps.
+ *
+ * <p>Every write is a transaction with an id drawn here. When its submit fails (no leader answered
+ * in time) it is submitted again with the same id, marked as sent again, up to {@value
+ * #SUBMIT_ATTEMPTS} times: the state machine applies it once and answers each submit the same way.
+ * When every submit fails, or the state machine no longer knows whether the first one applied (its
+ * answers are bounded), the outcome is unknown and the call throws a {@link LegioException} saying
+ * so.
+ *
+ * <p>Reads are repeated the same way when they get no answer. Calls block the calling thread through
+ * the node's {@link ServiceScheduler}.
+ */
+public final class CpMaps {
+
+    /** The Raft group of every CP map. */
+    public static final String GROUP = "legio.cp.maps";
+
+    /** How many times a write is submitted, with the same id, before its outcome is unknown. */
+    static final int SUBMIT_ATTEMPTS = 3;
+
+    /** A key of a map, by its bytes. */
+    public record Key(String map, byte[] key) {
+        public Key {
+            Objects.requireNonNull(map, "map");
+            Objects.requireNonNull(key, "key");
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Key k && map.equals(k.map) && Arrays.equals(key, k.key);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * map.hashCode() + Arrays.hashCode(key);
+        }
+
+        @Override
+        public String toString() {
+            return map + "/" + Arrays.toString(key);
+        }
+    }
+
+    /** A key's value ({@code null} when absent) and version (0 when absent). */
+    public record Versioned(byte[] value, long version) {}
+
+    /** A write: {@code value} null removes the key. */
+    public record Write(Key key, byte[] value) {}
+
+    /** What a transaction did: {@code previous} holds, when asked for, the values its writes replaced. */
+    public record Outcome(boolean committed, List<byte[]> previous) {}
+
+    private final ConsensusGroup group;
+    private final ServiceScheduler scheduler;
+    private final Duration timeout;
+    private final Supplier<String> ids;
+
+    /**
+     * @param timeout the operation timeout: a call waits for a future at most twice as long, since
+     *                the group already fails it after one
+     * @param ids     unique transaction ids, such as random UUIDs
+     */
+    public CpMaps(ConsensusGroup group, ServiceScheduler scheduler, Duration timeout, Supplier<String> ids) {
+        this.group = group;
+        this.scheduler = scheduler;
+        this.timeout = timeout;
+        this.ids = ids;
+    }
+
+    /** A fresh state machine of the group, for {@link io.fginc.legio.MemberConsensus}. */
+    public static StateMachine stateMachine() {
+        return new CpMapStateMachine();
+    }
+
+    /** A new unique id, also a source of randomness for the callers' backoff. */
+    public String newId() {
+        return ids.get();
+    }
+
+    public ServiceScheduler scheduler() {
+        return scheduler;
+    }
+
+    /** The values and versions of {@code keys}, read together, linearizably. */
+    public List<Versioned> read(List<Key> keys) {
+        Out out = new Out().writeByte(CpMapProtocol.READ).writeInt(keys.size());
+        for (Key k : keys) {
+            out.writeString(k.map()).writeBytes(k.key());
+        }
+        In in = new In(query(out, "read"));
+        int count = in.readCount();
+        List<Versioned> values = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            values.add(new Versioned(in.readBytes(), in.readLong()));
+        }
+        return values;
+    }
+
+    /** Whether every key still has the version given, linearizably and without a log entry. */
+    public boolean unchanged(Map<Key, Long> versions) {
+        Out out = new Out().writeByte(CpMapProtocol.VALIDATE);
+        writeVersions(out, versions);
+        return new In(query(out, "validation")).readBoolean();
+    }
+
+    /** The number of keys of {@code map}. */
+    public int size(String map) {
+        Out out = new Out().writeByte(CpMapProtocol.SIZE).writeString(map);
+        return new In(query(out, "size")).readInt();
+    }
+
+    /** The keys of {@code map}, in the order of their bytes. */
+    public List<byte[]> keys(String map) {
+        Out out = new Out().writeByte(CpMapProtocol.KEYS).writeString(map);
+        In in = new In(query(out, "key listing"));
+        int count = in.readCount();
+        List<byte[]> keys = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            keys.add(in.readBytes());
+        }
+        return keys;
+    }
+
+    /**
+     * Applies {@code writes} atomically if every key of {@code reads} still has its version and
+     * every key of {@code expected} still has its value (null: absent).
+     *
+     * @param previous whether the outcome lists the values the writes replaced, in their order
+     * @throws LegioException when no submit got an answer: the transaction may or may not be applied
+     */
+    public Outcome commit(Map<Key, Long> reads, Map<Key, byte[]> expected, List<Write> writes, boolean previous) {
+        String id = ids.get();
+        byte[] first = transaction(id, false, reads, expected, writes, previous);
+        byte[] again = null;
+        LegioException last = null;
+        for (int attempt = 0; attempt < SUBMIT_ATTEMPTS; attempt++) {
+            byte[] answer;
+            try {
+                if (attempt > 0 && again == null) {
+                    again = transaction(id, true, reads, expected, writes, previous);
+                }
+                answer = await(group.submit(attempt == 0 ? first : again), "transaction");
+            } catch (LegioException e) {
+                if (e instanceof ConsensusGroup.Refused) throw e;
+                last = e;
+                continue;
+            }
+            In in = new In(answer);
+            byte status = in.readByte();
+            if (status == CpMapProtocol.UNKNOWN) {
+                throw new LegioException(
+                        "The answer to a CP map write was lost and the group no longer knows whether it applied:"
+                                + " it may or may not be applied; read the keys before trying again",
+                        last);
+            }
+            if (status != CpMapProtocol.COMMITTED) {
+                return new Outcome(false, List.of());
+            }
+            List<byte[]> replaced = new ArrayList<>();
+            if (previous) {
+                int count = in.readInt();
+                for (int i = 0; i < count; i++) {
+                    replaced.add(in.readBytes());
+                }
+            }
+            return new Outcome(true, replaced);
+        }
+        throw new LegioException(
+                "No answer to a CP map write after " + SUBMIT_ATTEMPTS
+                        + " submits: it may or may not be applied; read the keys before trying again",
+                last);
+    }
+
+    /** The bytes of a transaction; {@code resent} for the attempts after the first. */
+    public static byte[] transaction(
+            String id,
+            boolean resent,
+            Map<Key, Long> reads,
+            Map<Key, byte[]> expected,
+            List<Write> writes,
+            boolean previous) {
+        Out out = new Out().writeByte(CpMapProtocol.TRANSACTION).writeString(id).writeBoolean(resent);
+        writeVersions(out, reads);
+        out.writeInt(expected.size());
+        for (Map.Entry<Key, byte[]> e : expected.entrySet()) {
+            out.writeString(e.getKey().map()).writeBytes(e.getKey().key()).writeBytes(e.getValue());
+        }
+        out.writeInt(writes.size());
+        for (Write w : writes) {
+            out.writeString(w.key().map()).writeBytes(w.key().key()).writeBytes(w.value());
+        }
+        out.writeBoolean(previous);
+        return out.toByteArray();
+    }
+
+    private static void writeVersions(Out out, Map<Key, Long> versions) {
+        out.writeInt(versions.size());
+        for (Map.Entry<Key, Long> e : versions.entrySet()) {
+            out.writeString(e.getKey().map()).writeBytes(e.getKey().key()).writeLong(e.getValue());
+        }
+    }
+
+    /** Runs a query, again when it gets no answer (reads are safe to repeat), up to {@value #SUBMIT_ATTEMPTS} times. */
+    private byte[] query(Out query, String what) {
+        byte[] bytes = query.toByteArray();
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return await(group.query(bytes), what);
+            } catch (LegioException e) {
+                if (attempt == SUBMIT_ATTEMPTS || e instanceof ConsensusGroup.Refused) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private byte[] await(CompletableFuture<byte[]> future, String what) {
+        try {
+            return scheduler.await(future, timeout.multipliedBy(2));
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof LegioException refusal && cause instanceof ConsensusGroup.Refused) throw refusal;
+            if (cause instanceof LegioException) {
+                throw new LegioException("CP map " + what + " failed: " + cause.getMessage(), cause);
+            }
+            throw new LegioException("CP map " + what + " failed: " + cause, cause);
+        } catch (TimeoutException e) {
+            throw new LegioException("CP map " + what + " got no answer within " + timeout.multipliedBy(2), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new LegioException("Interrupted during a CP map " + what, e);
+        }
+    }
+}

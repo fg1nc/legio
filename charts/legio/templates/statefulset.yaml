@@ -1,0 +1,398 @@
+{{- include "legio.validate" . }}
+{{- $tls := .Values.security.tls }}
+{{- $https := and $tls.enabled $tls.http }}
+{{- $files := .Values.files }}
+{{- $disk := eq $files.store "disk" }}
+{{- $persistence := .Values.persistence }}
+{{- $offHeap := .Values.offHeap }}
+{{- $persistent := gt (len $persistence.maps) 0 }}
+{{- $clusterSecret := include "legio.clusterSecretName" . }}
+{{- $pem := eq (default "pkcs12" $tls.format) "pem" }}
+{{- $tlsPassword := and $tls.enabled (not $pem) $tls.passwordKey }}
+{{- $secretFiles := or $clusterSecret $tlsPassword .Values.security.httpClients.secretName .Values.security.httpToken.secretName }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "legio.fullname" . }}
+  labels:
+    {{- include "legio.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  serviceName: {{ include "legio.headlessName" . }}
+  # Every pod starts at once: they find each other through the headless Service and form
+  # one cluster, no need to wait for pod-0.
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  minReadySeconds: {{ .Values.minReadySeconds }}
+  selector:
+    matchLabels:
+      {{- include "legio.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "legio.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.serviceAccount.name }}
+      serviceAccountName: {{ . }}
+      {{- end }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountToken }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      # On SIGTERM the node hands its partitions over before exiting.
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.readinessGates }}
+      readinessGates:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (include "legio.affinity" . | trim) }}
+      affinity:
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- range .Values.topologySpreadConstraints }}
+        {{- $constraint := deepCopy . }}
+        {{- if not (hasKey $constraint "labelSelector") }}
+        {{- $_ := set $constraint "labelSelector" (dict "matchLabels" (include "legio.selectorLabels" $ | fromYaml)) }}
+        {{- end }}
+        - {{ toYaml $constraint | nindent 10 | trim }}
+        {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: legio
+          image: {{ include "legio.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: cluster
+              containerPort: {{ .Values.legio.clusterPort }}
+              protocol: TCP
+            - name: http
+              containerPort: {{ .Values.legio.httpPort }}
+              protocol: TCP
+          env:
+            - name: LEGIO_CLUSTER_NAME
+              value: {{ include "legio.clusterName" . | quote }}
+            - name: LEGIO_SEEDS
+              value: {{ include "legio.seed" . | quote }}
+            - name: LEGIO_MULTICAST
+              value: "false"
+            - name: LEGIO_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- if and $tls.enabled (eq $tls.peerVerification "hostname") }}
+            # Hostname verification: each pod is announced by the DNS name its certificate holds.
+            - name: LEGIO_PUBLIC_ADDRESS
+              value: {{ printf "$(LEGIO_POD_NAME).%s.%s.svc.%s" (include "legio.headlessName" .) .Release.Namespace .Values.clusterDomain | quote }}
+            {{- else }}
+            - name: LEGIO_PUBLIC_ADDRESS
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            {{- end }}
+            - name: LEGIO_NODE_ID
+              value: "$(LEGIO_POD_NAME)"
+            - name: LEGIO_PORT
+              value: {{ .Values.legio.clusterPort | quote }}
+            - name: LEGIO_HTTP_PORT
+              value: {{ .Values.legio.httpPort | quote }}
+            - name: LEGIO_HTTP_ADVERTISE
+              value: {{ include "legio.httpAdvertise" . | quote }}
+            # Without an HTTP token, the host names a request may address besides the pod's own.
+            - name: LEGIO_HTTP_ALLOWED_HOSTS
+              value: {{ include "legio.httpAllowedHosts" . | quote }}
+            - name: LEGIO_BACKUP_COUNT
+              value: {{ .Values.legio.backupCount | quote }}
+            - name: LEGIO_PARTITION_COUNT
+              value: {{ .Values.legio.partitionCount | quote }}
+            - name: LEGIO_JMX
+              value: {{ .Values.legio.jmx | quote }}
+            - name: LEGIO_BANNER
+              value: {{ .Values.legio.banner | quote }}
+            {{- if .Values.topology.enabled }}
+            # Copies of a partition on distinct nodes and zones.
+            - name: LEGIO_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            {{- if .Values.topology.zone }}
+            - name: LEGIO_ZONE
+              value: {{ .Values.topology.zone | quote }}
+            {{- else if .Values.topology.zoneLabel }}
+            - name: LEGIO_ZONE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['topology.kubernetes.io/zone']
+            {{- end }}
+            {{- end }}
+            {{- if and $tls.enabled $pem }}
+            - name: LEGIO_TLS_CERTIFICATE
+              value: {{ printf "/etc/legio/tls/%s" $tls.certificateKey | quote }}
+            - name: LEGIO_TLS_PRIVATE_KEY
+              value: {{ printf "/etc/legio/tls/%s" $tls.privateKeyKey | quote }}
+            - name: LEGIO_TLS_CA
+              value: {{ printf "/etc/legio/tls/%s" $tls.caKey | quote }}
+            {{- else if $tls.enabled }}
+            - name: LEGIO_TLS_KEYSTORE
+              value: {{ printf "/etc/legio/tls/%s" $tls.keyStoreKey | quote }}
+            {{- if $tls.trustStoreKey }}
+            - name: LEGIO_TLS_TRUSTSTORE
+              value: {{ printf "/etc/legio/tls/%s" $tls.trustStoreKey | quote }}
+            {{- end }}
+            {{- if $tls.passwordKey }}
+            - name: LEGIO_TLS_KEYSTORE_PASSWORD_FILE
+              value: /etc/legio/secrets/tls-password
+            - name: LEGIO_TLS_TRUSTSTORE_PASSWORD_FILE
+              value: /etc/legio/secrets/tls-password
+            {{- end }}
+            {{- end }}
+            {{- if $tls.enabled }}
+            - name: LEGIO_TLS_PEER_VERIFICATION
+              value: {{ $tls.peerVerification | quote }}
+            - name: LEGIO_HTTP_TLS
+              value: {{ $tls.http | quote }}
+            {{- end }}
+            {{- if .Values.security.insecure }}
+            - name: LEGIO_INSECURE
+              value: "true"
+            {{- end }}
+            # Secrets are files of /etc/legio/secrets, never environment variables (LEGIO_*_FILE).
+            {{- if $clusterSecret }}
+            - name: LEGIO_CLUSTER_SECRET_FILE
+              value: /etc/legio/secrets/cluster-secret
+            {{- end }}
+            {{- if .Values.security.httpClients.secretName }}
+            - name: LEGIO_HTTP_CLIENTS_FILE
+              value: /etc/legio/secrets/http-clients
+            {{- end }}
+            {{- if .Values.security.httpToken.secretName }}
+            - name: LEGIO_HTTP_TOKEN_FILE
+              value: /etc/legio/secrets/http-token
+            {{- end }}
+            {{- if $disk }}
+            # The pod name is the node id: its blocks must outlive the pod, on its own claim.
+            - name: LEGIO_FILES_STORE
+              value: "disk"
+            - name: LEGIO_FILES_DIR
+              value: {{ $files.dir | quote }}
+            {{- end }}
+            {{- with $files.maxBytes }}
+            - name: LEGIO_FILES_MAX_BYTES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $files.minCopies }}
+            - name: LEGIO_FILES_MIN_COPIES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $persistent }}
+            # Journals of the persistent maps, on the pod's own claim, under its stable name.
+            - name: LEGIO_PERSISTENT_MAPS
+              value: {{ join "," $persistence.maps | quote }}
+            - name: LEGIO_PERSISTENCE_DIR
+              value: {{ printf "%s/maps" $persistence.mountPath | quote }}
+            - name: LEGIO_PERSISTENCE_SYNC
+              value: {{ $persistence.sync | quote }}
+            - name: LEGIO_PERSISTENCE_RECOVERY_TIMEOUT_MS
+              value: {{ mul (int $persistence.recoveryTimeoutSeconds) 1000 | quote }}
+            - name: LEGIO_BACKUP_DIR
+              value: {{ printf "%s/backups" $persistence.mountPath | quote }}
+            {{- end }}
+            {{- if $offHeap.maps }}
+            # Maps in native memory, outside the heap: count it in resources.limits.memory.
+            - name: LEGIO_OFFHEAP_MAPS
+              value: {{ join "," $offHeap.maps | quote }}
+            {{- end }}
+            {{- with $offHeap.maxBytes }}
+            - name: LEGIO_OFFHEAP_MAX_BYTES
+              value: {{ . | quote }}
+            {{- end }}
+            - name: JAVA_TOOL_OPTIONS
+              value: {{ printf "-Dsun.net.inetaddr.ttl=%d -Dsun.net.inetaddr.negative.ttl=%d %s" (int .Values.jvm.dnsCacheTtlSeconds) (int .Values.jvm.dnsCacheTtlSeconds) .Values.jvm.extraOptions | trim | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+              {{- if $https }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+              {{- if $https }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+          lifecycle:
+            preStop:
+              httpGet:
+                path: /health/safe/{{ .Values.preStopTimeoutSeconds }}
+                port: http
+                {{- if $https }}
+                scheme: HTTPS
+                {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health/safe/1
+              port: http
+              {{- if $https }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $disk }}
+            - name: blocks
+              mountPath: {{ $files.dir }}
+            {{- end }}
+            {{- if $persistent }}
+            - name: maps
+              mountPath: {{ $persistence.mountPath }}
+            {{- end }}
+            {{- if $tls.enabled }}
+            - name: tls
+              mountPath: /etc/legio/tls
+              readOnly: true
+            {{- end }}
+            {{- if $secretFiles }}
+            - name: secrets
+              mountPath: /etc/legio/secrets
+              readOnly: true
+            {{- end }}
+      volumes:
+        # The JVM's only writable directory (hsperfdata, temporary files).
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}
+        {{- if $tls.enabled }}
+        # The node certificate, its key and the cluster CA: PKCS12 stores or PEM files.
+        - name: tls
+          secret:
+            secretName: {{ $tls.secretName }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if $secretFiles }}
+        # The secrets the node reads, one file each, readable by its group only (fsGroup).
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- if $clusterSecret }}
+              - secret:
+                  name: {{ $clusterSecret }}
+                  items:
+                    - key: {{ include "legio.clusterSecretKey" . }}
+                      path: cluster-secret
+              {{- end }}
+              {{- if $tlsPassword }}
+              - secret:
+                  name: {{ $tls.secretName }}
+                  items:
+                    - key: {{ $tls.passwordKey }}
+                      path: tls-password
+              {{- end }}
+              {{- with .Values.security.httpClients }}
+              {{- if .secretName }}
+              - secret:
+                  name: {{ .secretName | quote }}
+                  items:
+                    - key: {{ .key | quote }}
+                      path: http-clients
+              {{- end }}
+              {{- end }}
+              {{- with .Values.security.httpToken }}
+              {{- if .secretName }}
+              - secret:
+                  name: {{ .secretName }}
+                  items:
+                    - key: {{ .key }}
+                      path: http-token
+              {{- end }}
+              {{- end }}
+        {{- end }}
+  {{- if or $disk $persistent }}
+  # One claim per pod (blocks-<pod>, maps-<pod>), bound to it across restarts and rescheduling.
+  volumeClaimTemplates:
+  {{- end }}
+  {{- if $disk }}
+    - metadata:
+        name: blocks
+        labels:
+          {{- include "legio.selectorLabels" . | nindent 10 }}
+        {{- with $files.persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml $files.persistence.accessModes | nindent 10 }}
+        {{- with $files.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $files.persistence.size }}
+  {{- end }}
+  {{- if $persistent }}
+    - metadata:
+        name: maps
+        labels:
+          {{- include "legio.selectorLabels" . | nindent 10 }}
+        {{- with $persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml $persistence.accessModes | nindent 10 }}
+        {{- with $persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $persistence.size }}
+  {{- end }}

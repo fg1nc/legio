@@ -1,0 +1,28 @@
+name: Modularity review
+on:
+  merge_group:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: modularity-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: modularity-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Compare the proposed merge to its first parent, including deleted files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python3 -B scripts/ci/modularity_review.py --base HEAD^1 --event "$GITHUB_EVENT_PATH"
+        env:
+          GH_TOKEN: ${{ github.event_name == 'merge_group' && github.token || '' }}

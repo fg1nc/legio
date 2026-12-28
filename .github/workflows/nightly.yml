@@ -1,0 +1,274 @@
+name: Nightly
+run-name: ${{ inputs.mode == 'night' && 'Night (100)' || inputs.mode == 'full' && 'Full (2000)' || 'Simulations' }} of ${{ github.ref_name }}
+# Everything too long for the day. A machine of ours starts it every evening with mode=night: GitHub
+# delivers its own schedules hours late, in the middle of the working day (README, « Contribuer »).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'simulations: random seeds on this branch. night: 100 seeds only. full: 2000 seeds and qualification checks'
+        type: choice
+        options: [simulations, night, full]
+        default: simulations
+      seeds:
+        description: 'With simulations: how many random seeds'
+        type: number
+        default: 5
+
+# One night at a time. Simulations on demand stand alone.
+concurrency:
+  group: nightly-${{ inputs.mode != 'simulations' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# scripts/release/qualified_main.py reads the names of the jobs `full build` and `simulation (…)`
+# and of their Gradle steps: a tag placed on the sources of a green night skips its own tests.
+jobs:
+  # The simulations of any branch on demand: N seeds drawn at random on every run, so that each run
+  # tries new ones. The first seed is in the log and the job summary.
+  simulations:
+    if: inputs.mode == 'simulations'
+    runs-on: ubuntu-24.04
+    # Allow larger campaigns on demand.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Run simulations
+        id: sim
+        timeout-minutes: 285
+        shell: bash
+        env:
+          SEEDS: ${{ inputs.seeds }}
+        run: |
+          set -o pipefail
+          [[ "$SEEDS" =~ ^[0-9]+$ ]] || { echo "seeds: a whole number, not '$SEEDS'"; exit 1; }
+          first=$(( ((RANDOM << 30) | (RANDOM << 15) | RANDOM) + 1000000 ))
+          printf 'first=%s\ncount=%s\n' "$first" "$SEEDS" > status.env
+          {
+            echo "### Simulations: seeds $first to $((first + SEEDS - 1))"
+            echo
+            echo "A failure names its seed and the command that replays it alone, on any branch:"
+            echo
+            echo '```'
+            echo "./gradlew :legio-core:simTest --tests '<test>' -Dlegio.sim.seed=<seed>"
+            echo "./gradlew simTest -Dlegio.sim.firstSeed=$first -Dlegio.sim.seeds=$SEEDS   # the whole range"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          ./gradlew simTest "-Dlegio.sim.firstSeed=$first" "-Dlegio.sim.seeds=$SEEDS" --console=plain 2>&1 | tee simulation.log
+      - name: Record the outcome
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.sim.outcome }}
+        run: |
+          finished=false
+          if grep -qE '^BUILD (SUCCESSFUL|FAILED)' simulation.log 2>/dev/null; then finished=true; fi
+          printf 'outcome=%s\ngradle_finished=%s\n' "$OUTCOME" "$finished" >> status.env
+          cat status.env
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: simulations
+          path: |
+            status.env
+            simulation.log
+            */build/reports/tests/simTest/
+            */build/test-results/simTest/
+
+  # Every test but the simulations, which the shards below run.
+  build:
+    name: full build
+    if: inputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      # Keep the step name in sync with scripts/release/qualified_main.py.
+      - name: Run ./gradlew build -x simTest
+        run: ./gradlew build -x simTest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: tests
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+
+  recovery:
+    if: inputs.mode == 'full'
+    uses: ./.github/workflows/recovery.yml
+
+  windows:
+    if: inputs.mode == 'full'
+    uses: ./.github/workflows/windows.yml
+
+  packages:
+    if: inputs.mode == 'full'
+    uses: ./.github/workflows/packages.yml
+
+  stress-docker:
+    if: inputs.mode == 'full'
+    uses: ./.github/workflows/stress-docker.yml
+
+  # One date for every shard: a night that starts before midnight ends on the next day.
+  night:
+    if: inputs.mode == 'night' || inputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      date: ${{ steps.calendar.outputs.date }}
+      parts: ${{ steps.calendar.outputs.parts }}
+      count: ${{ steps.calendar.outputs.count }}
+    steps:
+      - id: calendar
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          {
+            echo "date=$(TZ=Europe/Paris date +%Y%m%d)"
+            case "$MODE" in
+              night) echo 'parts=[1]'; echo 'count=50' ;;
+              full) echo 'parts=[1,2,3,4,5,6,7,8]'; echo 'count=125' ;;
+              *) exit 1 ;;
+            esac
+          } >> "$GITHUB_OUTPUT"
+
+  simulation:
+    name: simulation (${{ matrix.series }}-${{ matrix.part }})
+    needs: night
+    runs-on: ubuntu-24.04
+    strategy:
+      # Fail the run on a failed shard, but collect results from every other shard.
+      fail-fast: false
+      # 250 seeds exceeded the step limit on some runners. Keep the same
+      # parallelism and allow 15 minutes after the step to collect diagnostics.
+      max-parallel: 4
+      matrix:
+        series: [fixed, new]
+        part: ${{ fromJSON(needs.night.outputs.parts) }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Run simulations
+        id: sim
+        timeout-minutes: 285
+        shell: bash
+        env:
+          SERIES: ${{ matrix.series }}
+          PART: ${{ matrix.part }}
+          count: ${{ needs.night.outputs.count }}
+          DATE: ${{ needs.night.outputs.date }}
+        run: |
+          set -o pipefail
+          first=$(( (PART - 1) * count + 1 ))
+          if [[ "$SERIES" == new ]]; then first=$(( DATE * 1000 + first )); fi
+          printf 'first=%s\ncount=%s\n' "$first" "$count" > status.env
+          {
+            echo "### Simulations ($SERIES-$PART): seeds $first to $((first + count - 1))"
+            echo
+            echo "A failure names its seed; replay it with:"
+            echo
+            echo '```'
+            echo "./gradlew :legio-core:simTest --tests '<test>' -Dlegio.sim.seed=<seed>"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          ./gradlew simTest --rerun --continue "-Dlegio.sim.seeds=$count" "-Dlegio.sim.firstSeed=$first" --console=plain 2>&1 | tee simulation.log
+      # For the issues of the `report` job: how the step ended, and whether Gradle reached its end
+      # (a step stopped by its time limit leaves no BUILD line).
+      - name: Record the outcome
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.sim.outcome }}
+        run: |
+          finished=false
+          if grep -qE '^BUILD (SUCCESSFUL|FAILED)' simulation.log 2>/dev/null; then finished=true; fi
+          printf 'outcome=%s\ngradle_finished=%s\n' "$OUTCOME" "$finished" >> status.env
+          cat status.env
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: simulation-${{ matrix.series }}-${{ matrix.part }}
+          path: |
+            status.env
+            simulation.log
+            */build/reports/tests/simTest/
+            */build/test-results/simTest/
+
+  # A series that fails opens an issue per failed test (or comments on the open one), read from the
+  # XML results; a series cancelled or stopped by its time limit opens one "série interrompue" issue.
+  report:
+    needs: [night, simulation]
+    if: always() && github.ref == 'refs/heads/main' && needs.night.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: simulation-*
+          path: results
+      - name: Open or update the issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_DATE: ${{ needs.night.outputs.date }}
+          PARTS: ${{ join(fromJSON(needs.night.outputs.parts), ' ') }}
+        run: |
+          args=()
+          read -ra parts <<< "$PARTS"
+          for series in fixed new; do
+            for part in "${parts[@]}"; do
+              shard="$series-$part"
+              args+=(--series "$shard=results/simulation-$shard")
+            done
+          done
+          python3 scripts/ci/simulation_issues.py "${args[@]}"
+
+  # The simulations have their own issues above. One issue for the rest of the night, commented on
+  # while it stays open.
+  report-checks:
+    needs: [build, recovery, windows, packages, stress-docker]
+    if: >-
+      always() && inputs.mode == 'full' && github.ref == 'refs/heads/main' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: python3 -B scripts/ci/night_issue.py

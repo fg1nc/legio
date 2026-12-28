@@ -1,0 +1,107 @@
+package io.fginc.legio;
+
+import io.fginc.legio.api.MapPage;
+import io.fginc.legio.api.TextEntries;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/** Both embedded applications and HTTP requests use the same checked operations. */
+record TextMap(LegioMap<String, String> entries) implements io.fginc.legio.api.LegioMap<String, String> {
+    @Override
+    public String name() {
+        return entries.name();
+    }
+
+    @Override
+    public String get(String key) {
+        return entries.getChecked(TextEntries.key(key), String.class);
+    }
+
+    @Override
+    public boolean containsKey(String key) {
+        return entries.containsKey(TextEntries.key(key));
+    }
+
+    @Override
+    public String put(String key, String value) {
+        return entries.putChecked(TextEntries.key(key), TextEntries.value(value), String.class);
+    }
+
+    @Override
+    public String put(String key, String value, Duration ttl) {
+        return entries.putChecked(TextEntries.key(key), TextEntries.value(value), String.class, ttl);
+    }
+
+    @Override
+    public String remove(String key) {
+        return entries.removeChecked(TextEntries.key(key), String.class);
+    }
+
+    public int size() {
+        return entries.size();
+    }
+
+    public void clear() {
+        entries.clear();
+    }
+
+    public boolean putIfAbsent(String key, String value) {
+        return entries.putIfAbsent(TextEntries.key(key), TextEntries.value(value)) == null;
+    }
+
+    public boolean replace(String key, String value) {
+        return entries.replaceChecked(TextEntries.key(key), TextEntries.value(value), String.class) != null;
+    }
+
+    public boolean replace(String key, String expected, String value) {
+        return entries.replace(TextEntries.key(key), TextEntries.value(expected), TextEntries.value(value));
+    }
+
+    public boolean remove(String key, String expected) {
+        return entries.remove(TextEntries.key(key), TextEntries.value(expected));
+    }
+
+    private static void validate(Set<String> keys) {
+        TextEntries.batchSize(keys.size());
+        keys.forEach(TextEntries::key);
+    }
+
+    public Map<String, String> getAll(Set<String> keys) {
+        validate(keys);
+        var found = entries.getAll(keys);
+        found.values().forEach(String.class::cast);
+        return found;
+    }
+
+    // Native putAll and removeAll overwrite arbitrary member values. Keep the primary's
+    // checked compare-and-swap for every mutation, after validating the whole input.
+    public void putAll(Map<String, String> values) {
+        TextEntries.batchSize(values.size());
+        var batch = new LinkedHashMap<>(values);
+        validate(batch.keySet());
+        batch.values().forEach(TextEntries::value);
+        batch.forEach(this::put);
+    }
+
+    public Map<String, String> removeAll(Set<String> keys) {
+        validate(keys);
+        var removed = new LinkedHashMap<String, String>();
+        for (String key : keys) {
+            String previous = remove(key);
+            if (previous != null) removed.put(key, previous);
+        }
+        return removed;
+    }
+
+    public MapPage<Map.Entry<String, String>> page(String cursor, int limit) {
+        TextEntries.pageSize(limit);
+        var page = entries.page(cursor, limit);
+        return new MapPage<>(
+                page.items().stream()
+                        .map(e -> Map.entry(String.class.cast(e.getKey()), String.class.cast(e.getValue())))
+                        .toList(),
+                page.next());
+    }
+}

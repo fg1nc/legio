@@ -1,0 +1,250 @@
+# Nuntius · Client HTTP Java 21
+
+Une application distante utilise une seule dépendance directe. Gradle et Maven récupèrent
+[`legio-api`](../legio-api/README.md) et [`legio-operations-api`](../legio-operations-api/README.md) avec le client. Le reste vient du JDK, dont `java.net.http`.
+Le client ne lance aucun membre, ne découvre aucun pair et n’ouvre aucun port d’écoute.
+
+```kotlin
+dependencies { implementation("io.fginc.legio:legio-nuntius:$legioVersion") }
+```
+
+Utilisez la même version pour le serveur et le client. Avec une application modulaire,
+déclarez `requires io.fginc.legio.nuntius;`. Le module expose les contrats `io.fginc.legio.api` et `io.fginc.legio.operations` transitivement.
+
+```java
+import io.fginc.legio.api.Legio;
+import io.fginc.legio.nuntius.Nuntius;
+import java.net.URI;
+import java.time.Duration;
+
+class Exemple {
+    public static void main(String[] args) {
+        URI uri = URI.create("http://127.0.0.1:8080");
+        try (Legio client = Nuntius.connect(uri, System.getenv("LEGIO_HTTP_TOKEN"))) {
+            var villes = client.map("cities");
+            String ancienne = villes.put("FR", "Paris", Duration.ofMinutes(5));
+            System.out.println(villes.get("FR"));
+            System.out.println(villes.remove("FR"));
+        }
+    }
+}
+```
+
+Sur une map texte, `put` et `remove(clé)` renvoient la valeur précédente exacte, ou `null` si la clé était absente.
+`Duration.ZERO` désactive l’expiration. Omettre la durée applique celle de la map.
+La chaîne vide est une valeur. Une entrée d’un autre type provoque une `ClassCastException`
+et reste intacte. Utilisez HTTPS hors de la boucle locale.
+
+En cas d’erreur HTTP sur une opération de map, `LegioException` conserve
+`HttpStatusException` comme cause. Son `statusCode()` distingue notamment les statuts 401 et 403.
+Une réponse perdue après envoi d’une écriture peut provoquer `UnknownOutcomeException`.
+Relisez la clé avant toute nouvelle tentative. Fermer le client libère ses ressources.
+
+Les [maps typées](../legio-api/README.md#maps-typées) utilisent les mêmes codecs
+que le membre. Pour un seuil explicite, passez une constante de
+`io.fginc.legio.api.Consistency` à `map`. Ces méthodes de map signalent les erreurs
+réseau via `LegioException`. Les documents détaillés du serveur sont accessibles par `Nuntius.reports()`.
+Le [client Python](../clients/python/README.md) et les [exemples HTTP](../clients/README.md)
+utilisent le même protocole.
+
+| Méthode | Route du serveur | Remarques |
+|---|---|---|
+| `observe().mapNames()` | `GET /api/maps?format=names` | noms lisibles parmi les maps connues du cluster, hors maps système et noms contenant des caractères de contrôle. Liste vide sur un serveur sans ce format |
+| `map(nom).put(clé, valeur)` | `PUT /v1/maps/<map>/entries/<clé>` | 201 à la création, 200 avec la valeur précédente au remplacement |
+| `map(nom).get(clé)` | `GET /v1/maps/<map>/entries/<clé>` | `null` pour une entrée absente |
+| `map(nom).remove(clé)` | `DELETE /v1/maps/<map>/entries/<clé>` | valeur supprimée ou `null` |
+| `observe().maps()`, `observe().stats(nom)` | `GET /api/maps?details=stats&format=fields`, `/map-ops/<map>/stats?format=fields` | catalogue filtré par droits et statistiques typées |
+| `map(nom, niveau)` | `/v1/maps` et `/map-ops` | vue avec niveau `null` (défaut), `ONE`, `QUORUM`, `ALL` ou `AVAILABLE` pour les opérations sur clé et les lots |
+| `replicatedMap(nom)` | `/replicated` | vue locale sur le serveur interrogé |
+| `observe().clusterInfo()` | `GET /cluster/observe/cluster` | état typé du cluster |
+| `admin().deploy(id, jar)` | `POST /compute/deploy?format=fields&id=…` | opérateur authentifié, renvoie `false` si déjà déployé |
+
+## Maps, administration et rapports
+
+Les méthodes `map` et `replicatedMap` renvoient les interfaces de `legio-api`,
+`LegioMap` et `LegioEntries`. Utilisez ces types ou `var` pour vos déclarations.
+Les vues partitionnées et répliquées offrent `containsKey`, `size` et `clear` (opérateur).
+Les vues partitionnées proposent aussi `putIfAbsent`, `replace` et `page(curseur, limite)`.
+Pour la pagination filtrée avec décalage, voir [l’inspection des maps](../legio-api/README.md#inspection-des-maps).
+
+Utilisez `observe().info()` pour lire l’état du membre et `observe().persistence()` pour
+suivre la reprise. Pour créer une sauvegarde avec un nom horodaté, appelez
+`admin().backupMaps(null)`. La restauration avec `admin().restoreMaps(nom)` exige par
+défaut des maps persistantes. Pour changer l’état du cluster ou un attribut, utilisez
+`admin().setClusterState(...)` ou `admin().setAttribute(...)`.
+
+Pour afficher un rapport complet, gardez une référence de type `Nuntius` et importez
+`io.fginc.legio.operations.OperatorReports.Format`. Appelez `reports().info(Format.JSON)` pour le JSON
+ou `reports().info(Format.TEXT)` pour le texte. Les autres rapports sont `cluster`,
+`attribute`, `persistence`, `maintenance`, `datasets` et `outcome`.
+`reports().datasets(id, Format.TEXT)` fournit `body()` et `running()` dans une seule réponse.
+
+## Calcul distant et sessions CP
+
+Utilisez [les plans et exemples de Legio](../legio-api/README.md#calcul-et-coordination)
+avec `client.compute()` et `client.openSession(Duration.ofSeconds(30))`. Conservez
+la même adresse pendant une session CP. Si le serveur redémarre ou que le bail expire,
+`Coordination.Lost` indique qu’il faut abandonner les jetons de verrouillage.
+La fermeture du client ferme aussi ses sessions.
+
+Pour interroger une map, utilisez `compute().query(plan, curseur, limite)`.
+Pour compter ses entrées ou ses valeurs distinctes, appelez `compute().count(nom, action)`
+avec `Compute.Action.COUNT` ou `Compute.Action.DISTINCT`.
+Listez les applications avec `compute().applications()` et retirez une application
+avec `compute().undeploy(id)`. Le déploiement d’un JAR passe par `admin().deploy(id, jar)`.
+
+Pour [soumettre un calcul détaché](../legio-api/README.md#calcul-détaché), conserver
+l’identifiant avant l’appel à `compute().submitDetached(...)`. Une interruption
+peut survenir après la prise en charge. La reprise utilise le même identifiant.
+`compute().result(id)` renvoie un `JobResult` avec `value()` ou une
+référence de map. Un résultat expiré lève `HttpStatusException` avec le statut 410.
+`cancel` conserve l’identifiant. `removeJob` le libère.
+
+Pour un [lot durable](../legio-batch/README.md#lancer-sans-application-java), `DurableSubmissions.on(client)`
+propose `freezeCode(jars)`, `freezeMap(map, nom)` et `submitDurable(demande)`. Après une
+`UnknownOutcomeException`, renvoyez la même demande.
+
+## Téléchargement de fichiers
+
+`files(arbre).download(chemin, destination)` écrit d’abord dans un fichier temporaire du même dossier
+(`.legio-*.part`). Une fois reçue la taille annoncée par `Content-Length`, il remplace la destination
+d’un seul déplacement atomique, ou par un simple remplacement si le système de fichiers ne le
+permet pas. Une coupure lève une `IOException`, laisse la destination intacte et supprime le
+temporaire. L’appelant n’a rien à renommer.
+
+Sans `Content-Length`, le client refuse le téléchargement avant d’écrire, car il ne
+pourrait pas détecter une troncature. Vérifiez que le serveur envoie cet en-tête et
+que les éventuels proxys le transmettent.
+
+## Structures distribuées
+
+Les services de [Legio](../legio-api/README.md#services) rendent directement des valeurs Java.
+Les méthodes de service susceptibles de contacter le serveur déclarent `IOException`
+(dont `HttpStatusException`) et `InterruptedException`. Utilisez le même numéro de version des deux côtés.
+
+```java
+static void traiter(Legio client) throws Exception {
+    var travaux = client.queue("jobs", 32);
+    if (travaux.offer("lot 42")) {
+        String prochain = travaux.poll(Duration.ofSeconds(5));
+        if (prochain != null) System.out.println(prochain);
+    }
+    System.out.println(client.counter("lots").incrementAndGet());
+}
+```
+
+Une file vide donne `null` après le délai demandé. Une chaîne vide reste une valeur.
+Le délai maximal est de cinq minutes. En cas d’interruption après l’envoi, le serveur
+peut déjà avoir retiré un élément. Évitez les relances automatiques des écritures.
+
+## Événements en direct
+
+```java
+static long lire(Legio client, long curseur) throws Exception {
+    try (var flux = client.topic("actu", 128).subscribe(curseur)) {
+        while (true) {
+            var evenement = flux.poll();
+            if (evenement == null) continue;
+            if (evenement.kind() == io.fginc.legio.api.Services.Kind.LOST) {
+                System.err.println("Perte de messages, resynchronisation nécessaire");
+            } else {
+                System.out.println(evenement.value());
+            }
+            return evenement.cursor();
+        }
+    }
+}
+```
+
+Commencez à `-1` pour lire le plus ancien message disponible. Le curseur retourné indique
+le prochain message attendu. Un événement `LOST` indique une lacune, de taille inconnue
+si `count()` vaut `-1`. Une map s’écoute avec `client.watch("cities", "FR")`.
+Une clé `null` suit toute la map. Après une première connexion, une coupure réseau, dix secondes
+sans ligne ou une réponse 5xx lors de la reprise déclenchent une nouvelle tentative avec un délai
+croissant de 250 ms à 5 s. Un refus 401 ou 403 interrompt la lecture. Le client reprend à la
+dernière trame complète. Voir [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
+
+## Configuration
+
+Passez l’URL du serveur et le jeton à `Nuntius.connect(uri, token)`.
+
+## Voir aussi
+
+[README racine](../README.md#code-et-langages) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Clients HTTP v1) ·
+démos de [`legio-examples`](../legio-examples/README.md) : `nuntius` (ce client), `client-v1` (le protocole v1) ·
+la commande [`legio`](../legio-cli/README.md), bâtie sur ce client.
+
+## Bascule entre serveurs
+
+Passez une liste d’origines de confiance du **même cluster**, toutes en HTTPS
+(HTTP sur la boucle locale). L’appartenance au cluster relève de la configuration.
+
+```java
+var serveurs = java.util.List.of(URI.create("https://a.example"), URI.create("https://b.example"));
+try (Legio client = Nuntius.connect(serveurs, System.getenv("LEGIO_HTTP_TOKEN"))) {
+    System.out.println(client.map("cities").get("FR"));
+}
+```
+
+Avec une liste, même d’une seule adresse, chaque nouvel appel commence par un aller-retour
+anonyme sur `GET /health/ready` (délai de deux secondes par candidat). Le client essaie d’abord
+le dernier serveur retenu, puis les autres dans l’ordre circulaire, une fois chacun. Il exige
+un statut 200 et l’en-tête `X-Legio-Protocol: nuntius/1`. Une réponse 401 ou 403 interrompt
+la sélection. Si aucun serveur ne convient, une `LegioException` précède tout envoi métier.
+L’appel suivant réévalue la disponibilité. La forme directe `connect(URI, token)` reste sans sonde.
+
+Une panne après la sonde peut laisser le résultat d’une écriture inconnu. Nuntius ne renvoie
+jamais cette opération au secours. Une session CP et un abonnement SSE restent sur leur serveur
+d’origine, y compris à la reconnexion du flux. Pour une opération visant un nœud précis
+(maintenance, état local, parcours local), utilisez la forme directe ou une liste à une adresse.
+
+## Injection dans une application Java 21
+
+Choisissez une dépendance pour votre application. Ces modules utilisent la version de Legio
+et fournissent un singleton accessible sous les types `io.fginc.legio.api.Legio` et
+`io.fginc.legio.nuntius.Nuntius`. Le conteneur ferme le client à l’arrêt. Le code métier peut donc
+recevoir `Legio` par constructeur et conserver les mêmes appels qu’avec un membre embarqué.
+
+| Application | Dépendance Gradle Kotlin | Exemple d’injection |
+| --- | --- | --- |
+| Spring Boot 4 | `implementation("io.fginc.legio:legio-nuntius-spring-boot-starter:$legioVersion")` | `@org.springframework.stereotype.Service` |
+| Quarkus 4 avec ArC | `implementation("io.fginc.legio:legio-nuntius-quarkus:$legioVersion")` | `@jakarta.inject.Singleton` |
+
+Dans `application.properties`, indiquez une ou plusieurs origines du même cluster.
+Définissez `LEGIO_CLIENT_TOKEN` dans le gestionnaire de secrets de l’application si
+le serveur exige un jeton. Cette variable correspond à la propriété `legio.client.token`.
+
+```properties
+legio.client.servers=https://a.example,https://b.example
+```
+
+Exemple pour Spring Boot. Avec Quarkus, remplacez `@Service` et son import
+par `@jakarta.inject.Singleton`.
+
+```java
+import io.fginc.legio.api.Legio;
+import org.springframework.stereotype.Service;
+
+@Service
+public class Capitales {
+    private final Legio legio;
+
+    public Capitales(Legio legio) {
+        this.legio = legio;
+    }
+
+    public String lire(String pays) {
+        return legio.map("cities").get(pays);
+    }
+}
+```
+
+- **Spring Boot** active la configuration quand `legio.client.servers`
+  est renseigné et laisse la priorité à un bean `Legio` fourni par l’application.
+- **Quarkus** découvre le producteur CDI dans le JAR. Les serveurs sont requis à la
+  première injection. Le producteur de réserve laisse la priorité au bean de l’application.
+- Les deux intégrations utilisent la [bascule entre serveurs](#bascule-entre-serveurs).
+  Les appels HTTP sont synchrones. Exécutez-les sur un thread autorisant les opérations bloquantes.
+- Pour démarrer un membre Spring Boot sous Java 25 avec le cache Spring, choisissez le
+  [starter embarqué](../legio-spring-boot-starter/README.md). Ajouter les deux starters
+  démarrerait aussi un membre avec la configuration par défaut.

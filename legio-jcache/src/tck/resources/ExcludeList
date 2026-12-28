@@ -1,0 +1,4 @@
+# Tests of the JSR-107 TCK left out, one per line: class#method.
+
+# Fails on purpose: the TCK checks with it that this list is read.
+org.jsr107.tck.CachingTest#dummyTest

@@ -1,0 +1,46 @@
+name: Package the Python client
+description: Build and verify the Python distributions for this Legio revision with JDK 25.
+inputs:
+  version:
+    description: Expected Legio version for a release build
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    # setup-python has no Python for the Debian runners; uv uses theirs or downloads one.
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - name: Build the wheel from the source distribution
+      shell: bash
+      env:
+        LEGIO_BUILD_VERSION: ${{ inputs.version }}
+      run: |
+        uv build --python 3.13 --out-dir "$PWD/build/python-dist" clients/python
+        uvx --python 3.13 twine check --strict build/python-dist/*.whl build/python-dist/*.tar.gz
+    - name: Verify the installed version and both filenames against Legio
+      shell: bash
+      env:
+        EXPECTED: ${{ inputs.version }}
+      run: |
+        version=${EXPECTED:-$(sed -n 's/^version=//p' gradle.properties)}
+        version=${version/-SNAPSHOT/.dev0}
+        test -s "build/python-dist/legio_client-$version.tar.gz"
+        uv venv --python 3.13 build/python-client
+        py=build/python-client/bin/python
+        uv pip install --python "$py" --no-index "build/python-dist/legio_client-$version-py3-none-any.whl"
+        installed=$("$py" -I -c 'from importlib.metadata import version; print(version("legio-client"))')
+        test "$installed" = "$version"
+        "$py" -I -m unittest discover -s clients/python/tests -v
+    - name: Compare the installed client with Java Nuntius
+      shell: bash
+      env:
+        EXPECTED: ${{ inputs.version }}
+      run: |
+        ./gradlew ${EXPECTED:+"-Pversion=$EXPECTED"} :legio-nuntius:classes :legio-server:installDist
+        build/python-client/bin/python -I clients/parity/check.py
+        build/python-client/bin/python -I clients/parity/server.py -v
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: python-client
+        path: build/python-dist/
+        if-no-files-found: error

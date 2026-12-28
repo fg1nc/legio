@@ -1,0 +1,344 @@
+package io.fginc.legio.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.server.spi.Access;
+import io.fginc.legio.server.spi.AdminAction;
+import io.fginc.legio.server.spi.AuditSink;
+import io.fginc.legio.server.spi.ServerExtension;
+import io.fginc.legio.server.spi.SignIn;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/** Who enters, and with which rights, when extensions work, fail or are missing. */
+@Timeout(60)
+class ExtensionsTest {
+    private static final String TOKEN = "test-operator-credential";
+    private static final String READER = "test-reader-credential";
+    private static LegioNode legio;
+    private static HttpClient http;
+
+    @BeforeAll
+    static void start() {
+        legio = LegioNode.start(LegioConfig.builder()
+                .clusterName("extensions-" + java.util.UUID.randomUUID())
+                .multicast(false)
+                .persistIdentity(false)
+                .bindAddress("127.0.0.1")
+                .publicAddress("127.0.0.1")
+                .banner(false)
+                .build());
+        legio.<String, String>map("prices").put("bread", "2");
+        legio.<String, String>map("orders").put("1", "bread");
+        http = HttpClient.newHttpClient();
+    }
+
+    @AfterAll
+    static void stop() {
+        http.close();
+        legio.shutdown();
+    }
+
+    /** An extension made of its parts. */
+    private static class Sample implements ServerExtension.Provider, ServerExtension {
+        private final String name;
+        int contract = CONTRACT;
+        SignIn signIn;
+        AuditSink audit;
+        RuntimeException onStart;
+        Error onJoined;
+        int closed;
+
+        Sample(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public int contract() {
+            return contract;
+        }
+
+        @Override
+        public ServerExtension start(Map<String, String> environment) {
+            if (onStart != null) throw onStart;
+            return this;
+        }
+
+        @Override
+        public void joined(LegioNode node) {
+            if (onJoined != null) throw onJoined;
+        }
+
+        @Override
+        public Optional<SignIn> signIn() {
+            return Optional.ofNullable(signIn);
+        }
+
+        @Override
+        public Optional<AuditSink> audit() {
+            return Optional.ofNullable(audit);
+        }
+
+        @Override
+        public void close() {
+            closed++;
+        }
+    }
+
+    private static Sample signsIn(String name, String credential, Access access) {
+        var sample = new Sample(name);
+        sample.signIn = request ->
+                request.header("Authorization").filter(credential::equals).map(c -> access);
+        return sample;
+    }
+
+    private static Access named(String name) {
+        return () -> name;
+    }
+
+    private static Access reader(String name) {
+        return new Access() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public boolean map(String map, boolean write) {
+                return !write;
+            }
+        };
+    }
+
+    private static Access administrator(String name) {
+        return new Access() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public boolean operator() {
+                return true;
+            }
+        };
+    }
+
+    private static Extensions extensions(String names, Sample... installed) {
+        List<Supplier<ServerExtension.Provider>> found = new ArrayList<>();
+        for (Sample sample : installed) found.add(() -> sample);
+        var extensions = Extensions.start(Map.of("LEGIO_EXTENSIONS", names), found);
+        extensions.joined(legio);
+        return extensions;
+    }
+
+    private interface Check {
+        void with(HttpApi api) throws Exception;
+    }
+
+    private static void serve(Extensions extensions, Map<String, String> tokens, Check check) throws Exception {
+        try (extensions;
+                var api = HttpApi.start(
+                        legio, 0, false, false, extensions.protect(HttpSecurity.fromEnvironment(tokens)), null)) {
+            check.with(api);
+        }
+    }
+
+    private static HttpResponse<String> send(HttpApi api, String method, String path, String... headers)
+            throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + api.port() + path))
+                .method(method, HttpRequest.BodyPublishers.noBody());
+        if (headers.length > 0) request.headers(headers);
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static int status(HttpApi api, String method, String path, String... headers) throws Exception {
+        return send(api, method, path, headers).statusCode();
+    }
+
+    @Test
+    void anInstalledExtensionThatIsNotNamedChangesNothing() throws Exception {
+        var open = HttpSecurity.fromEnvironment(Map.of());
+        var none = Extensions.start(Map.of(), () -> {
+            throw new AssertionError("no provider is looked for");
+        });
+        assertNull(none.protect(open).authenticator());
+        var tokens = HttpSecurity.fromEnvironment(Map.of("LEGIO_HTTP_TOKEN", TOKEN));
+        assertEquals(tokens.authenticator(), none.protect(tokens).authenticator());
+    }
+
+    @Test
+    void aSignedInCallerHasOnlyTheRightsOfItsAccess() throws Exception {
+        serve(extensions("ldap", signsIn("ldap", "Person alice", reader("alice"))), Map.of(), api -> {
+            String[] alice = {"Authorization", "Person alice"};
+            assertEquals(200, status(api, "GET", "/maps/prices/bread", alice));
+            assertEquals(403, status(api, "PUT", "/maps/prices/bread", alice));
+            assertEquals(403, status(api, "GET", "/members", alice));
+            assertEquals(403, status(api, "PUT", "/cluster/state?value=ACTIVE", alice));
+            assertEquals(403, status(api, "GET", "/maps/__legio.x/key", alice), "Legio's own maps");
+            var refused = send(api, "GET", "/maps/prices/bread", "Authorization", "Person bob");
+            assertEquals(401, refused.statusCode());
+            assertTrue(refused.headers().firstValue("WWW-Authenticate").isPresent());
+            assertEquals(401, status(api, "GET", "/maps/prices/bread"));
+            assertEquals(200, status(api, "GET", "/health/live"));
+        });
+    }
+
+    @Test
+    void everyRightIsRefusedByDefault() throws Exception {
+        serve(extensions("ldap", signsIn("ldap", "Person bob", named("bob"))), Map.of(), api -> {
+            assertEquals(403, status(api, "GET", "/maps/prices/bread", "Authorization", "Person bob"));
+            assertEquals(403, status(api, "GET", "/members", "Authorization", "Person bob"));
+        });
+    }
+
+    @Test
+    void theTokensOfTheServerStillWorkWhenASignInFails() throws Exception {
+        var broken = new Sample("ldap");
+        broken.signIn = request -> {
+            throw new IllegalStateException("directory unreachable");
+        };
+        var tokens = Map.of("LEGIO_HTTP_TOKEN", TOKEN, "LEGIO_HTTP_CLIENTS", "desk:" + READER + ":read=prices");
+        serve(extensions("ldap", broken), tokens, api -> {
+            assertEquals(200, status(api, "GET", "/members", "Authorization", "Bearer " + TOKEN));
+            assertEquals(200, status(api, "GET", "/maps/prices/bread", "Authorization", "Bearer " + READER));
+            assertEquals(403, status(api, "GET", "/maps/orders/1", "Authorization", "Bearer " + READER));
+            assertEquals(401, status(api, "GET", "/members", "Authorization", "Person alice"));
+        });
+    }
+
+    @Test
+    void theNextExtensionAnswersWhenTheFirstDoesNotKnowTheCaller() throws Exception {
+        var both = extensions(
+                "ldap, badges",
+                signsIn("badges", "Badge 7", administrator("7")),
+                signsIn("ldap", "Person alice", reader("alice")));
+        serve(both, Map.of(), api -> {
+            var welcome = send(api, "GET", "/members", "Authorization", "Badge 7");
+            assertEquals(200, welcome.statusCode());
+            assertTrue(welcome.headers().firstValue("WWW-Authenticate").isEmpty());
+            assertEquals(200, status(api, "GET", "/maps/prices/bread", "Authorization", "Person alice"));
+        });
+    }
+
+    @Test
+    void aCookieAuthenticatesNobodyBecauseAnotherSiteCanSendIt() throws Exception {
+        var cookies = new Sample("cookies");
+        cookies.signIn = request -> request.header("cookie").map(c -> administrator("anyone"));
+        serve(
+                extensions("cookies", cookies),
+                Map.of(),
+                api -> assertEquals(401, status(api, "GET", "/members", "Cookie", "session=1")));
+    }
+
+    @Test
+    void anUnusableNameOrAnExceptionInTheRightsRefuses() throws Exception {
+        var throwing = new Access() {
+            @Override
+            public String name() {
+                return "eve";
+            }
+
+            @Override
+            public boolean map(String map, boolean write) {
+                throw new IllegalStateException("rights unavailable");
+            }
+        };
+        var both = extensions(
+                "names,rights",
+                signsIn("names", "Person x", administrator("two\nlines")),
+                signsIn("rights", "Person eve", throwing));
+        serve(both, Map.of(), api -> {
+            assertEquals(401, status(api, "GET", "/members", "Authorization", "Person x"));
+            assertEquals(403, status(api, "GET", "/maps/prices/bread", "Authorization", "Person eve"));
+        });
+    }
+
+    @Test
+    void theAuditNamesTheExtensionAndAFailingSinkStopsNothing() throws Exception {
+        List<AdminAction> seen = new CopyOnWriteArrayList<>();
+        var broken = new Sample("broken");
+        broken.audit = action -> {
+            throw new IllegalStateException("disk full");
+        };
+        var ldap = signsIn("ldap", "Person operator", administrator("operator"));
+        ldap.audit = seen::add;
+        serve(extensions("broken,ldap", broken, ldap), Map.of(), api -> {
+            assertEquals(200, status(api, "PUT", "/cluster/state?value=ACTIVE", "Authorization", "Person operator"));
+            // The audit follows the answer: without this wait, the next request can be recorded first.
+            for (int i = 0; i < 500 && seen.isEmpty(); i++) Thread.sleep(10);
+            assertEquals(401, status(api, "PUT", "/cluster/state?value=PASSIVE"));
+            for (int i = 0; i < 500 && seen.size() < 2; i++) Thread.sleep(10);
+            assertEquals(
+                    List.of("ldap:operator state.active accepted 200", "unauthenticated state.passive refused 401"),
+                    seen.stream()
+                            .map(a -> a.actor() + " " + a.action() + " " + a.result() + " " + a.status())
+                            .toList());
+            assertEquals(legio.localMember().uuid(), seen.getFirst().member());
+            assertEquals("127.0.0.1", seen.getFirst().source());
+        });
+    }
+
+    @Test
+    void anExtensionLeftOutClosesTheApiToCallersWithoutAToken() throws Exception {
+        var old = new Sample("ldap");
+        old.contract = ServerExtension.CONTRACT + 1;
+        var refusing = new Sample("ldap");
+        refusing.onStart = new IllegalArgumentException("LDAP_URL is missing");
+        var failing = new Sample("ldap");
+        failing.onJoined = new NoSuchMethodError("moved");
+        Sample[][] cases = {{}, {old}, {refusing}, {failing}, {new Sample("ldap"), new Sample("ldap")}};
+        for (Sample[] installed : cases) {
+            serve(extensions("ldap", installed), Map.of(), api -> {
+                assertEquals(401, status(api, "GET", "/maps/prices/bread"));
+                assertEquals(200, status(api, "GET", "/health/ready"));
+            });
+            serve(
+                    extensions("ldap", installed),
+                    Map.of("LEGIO_HTTP_TOKEN", TOKEN),
+                    api -> assertEquals(200, status(api, "GET", "/members", "Authorization", "Bearer " + TOKEN)));
+        }
+        assertEquals(2, failing.closed, "closed once each time it failed");
+        assertEquals("2", legio.<String, String>map("prices").get("bread"));
+    }
+
+    @Test
+    void theOthersStillStartWhenOneIsLeftOut() throws Exception {
+        var good = signsIn("ldap", "Person alice", reader("alice"));
+        serve(
+                extensions("missing,ldap", good),
+                Map.of(),
+                api -> assertEquals(200, status(api, "GET", "/maps/prices/bread", "Authorization", "Person alice")));
+        assertEquals(1, good.closed);
+    }
+
+    @Test
+    void aMalformedListIsAMistakeInTheSettings() {
+        for (String names : List.of("LDAP", "ldap,", "a b", "ldap,ldap", "trusted", "ldap:1")) {
+            var refused = assertThrows(IllegalArgumentException.class, () -> extensions(names));
+            assertTrue(refused.getMessage().startsWith("LEGIO_EXTENSIONS"), refused.getMessage());
+        }
+    }
+}

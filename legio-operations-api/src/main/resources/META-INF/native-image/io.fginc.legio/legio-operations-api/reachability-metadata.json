@@ -1,0 +1,5 @@
+{
+  "resources": [
+    { "glob": "io/fginc/legio/operations/build.properties" }
+  ]
+}

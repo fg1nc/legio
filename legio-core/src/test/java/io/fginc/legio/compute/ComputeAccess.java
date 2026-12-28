@@ -1,0 +1,39 @@
+package io.fginc.legio.compute;
+
+import io.fginc.legio.*;
+import java.util.Set;
+
+/// White-box probes for the member tests. Never packaged with the engine.
+public final class ComputeAccess {
+    private ComputeAccess() {}
+
+    public interface Results extends JobResults {}
+
+    public static void storeResultsWith(ClusterJobs jobs, Results store) {
+        ((Jobs) jobs).storeResultsWith(store);
+    }
+
+    public static long entriesRead(ClusterJobs jobs) {
+        return ((Jobs) jobs).entriesRead();
+    }
+
+    public static String digest(JobDefinition definition) {
+        return JobEncoding.encode(definition).digest();
+    }
+
+    public static Set<String> openLoaders(Applications apps) {
+        return ((Deployments) apps).openLoaders();
+    }
+
+    public static boolean claimIdly(ClusterJobs jobs, String id) {
+        return ((Jobs) jobs).claimIdly(id);
+    }
+
+    public static String attemptInProgress(ClusterJobs jobs, String id) {
+        return ((Jobs) jobs).attemptInProgress(id);
+    }
+
+    public static void forget(ClusterJobs jobs, String id) {
+        ((Jobs) jobs).forget(id);
+    }
+}

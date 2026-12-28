@@ -1,0 +1,313 @@
+# Values of the legio chart. Every value is checked against values.schema.json.
+
+# Number of legio-server pods (data members). Keep it above backupCount, otherwise some
+# copies have no node to live on.
+replicaCount: 3
+
+image:
+  # Image built by `./gradlew :legio-server:jibDockerBuild` (or jib to a registry).
+  repository: legio-server
+  # Defaults to the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+legio:
+  # Only nodes with the same name form a cluster. Defaults to the release name, so two
+  # releases in the same namespace never merge.
+  clusterName: ""
+  # Extra copies of each entry (LEGIO_BACKUP_COUNT). With 1, losing one pod loses no data.
+  backupCount: 1
+  # LEGIO_PARTITION_COUNT. Must be the same on every node: never change it on a running cluster.
+  partitionCount: 271
+  # Cluster protocol port (LEGIO_PORT) and HTTP API port (LEGIO_HTTP_PORT).
+  clusterPort: 5701
+  httpPort: 8080
+  # ASCII banner in the logs at start (LEGIO_BANNER).
+  banner: true
+  # Register the node's local MXBean (LEGIO_JMX). Does not open a remote JMX port; /metrics stays.
+  jmx: false
+  # Base URL of each pod's HTTP API and web console, published to the other members so that each
+  # console links to the others' (LEGIO_HTTP_ADVERTISE). A URL (https://legio.example.com/$(LEGIO_POD_NAME)/)
+  # or host[:port]; $(LEGIO_POD_NAME) is replaced by the pod name. Empty: the pod's stable DNS name,
+  # <pod>.<release>-legio-headless.<namespace>.svc.<clusterDomain>:<httpPort>, reachable inside
+  # the Kubernetes cluster only. The scheme follows security.tls.http.
+  httpAdvertise: ""
+  # Without an HTTP token (security.httpToken / httpClients), the API serves only requests whose
+  # Host is an IP address, localhost, the pod's names or the client Service's names, so that a web
+  # page cannot reach it by re-pointing its own name (DNS rebinding). Add here the names of an
+  # ingress or a proxy that forwards to it without rewriting Host (LEGIO_HTTP_ALLOWED_HOSTS).
+  httpAllowedHosts: []
+
+# Node and API security. Each part reads a Secret mounted read-only as files under
+# /etc/legio/secrets (LEGIO_*_FILE), never as environment variables. By default the chart draws a
+# cluster secret once (security.clusterSecret.generate); TLS and HTTP tokens need your Secrets.
+# Pods refuse to start without a cluster secret or TLS, unless security.insecure is true.
+security:
+  # LEGIO_INSECURE: let the nodes run without cluster secret nor TLS. Any host that reaches the
+  # cluster port can then join and run code on the nodes. Only on a network where every host is trusted.
+  insecure: false
+  # Mutual TLS 1.3 between the nodes (LEGIO_TLS_*). The Secret holds either PEM files (format: pem), as
+  # cert-manager writes them, or PKCS12 stores, made by hand for example:
+  #   kubectl create secret generic legio-tls --from-file=keystore.p12 --from-file=truststore.p12 \
+  #     --from-literal=password=...
+  tls:
+    enabled: false
+    secretName: ""
+    # pkcs12: keyStoreKey, trustStoreKey and passwordKey below are used.
+    # pem: certificateKey, privateKeyKey and caKey are; the private key must not be encrypted.
+    format: pkcs12
+    certificateKey: tls.crt
+    privateKeyKey: tls.key
+    # The authorities that sign the nodes' certificates. An ACME issuer does not write this key.
+    caKey: ca.crt
+    keyStoreKey: keystore.p12
+    # Empty: the key store is the trust store too (it must then hold the CA certificate).
+    trustStoreKey: truststore.p12
+    # Key of the stores' password in the same Secret; empty: no password.
+    passwordKey: password
+    # ca: any certificate signed by the cluster CA (use a CA dedicated to this cluster).
+    # hostname: the certificate must also name the pod; the chart then announces each pod by
+    # its DNS name <pod>.<headless service>.<namespace>.svc.<clusterDomain> instead of its IP,
+    # so certificates need that name, e.g. a wildcard *.<headless service>.<namespace>.svc.<clusterDomain>.
+    peerVerification: ca
+    # Serve the HTTP API over HTTPS with the same certificate (LEGIO_HTTP_TLS); the probes follow.
+    http: true
+  # A secret every node must hold to join (LEGIO_CLUSTER_SECRET), at least 16 characters:
+  #   kubectl create secret generic legio-cluster --from-literal=secret=$(openssl rand -base64 32)
+  # Without TLS it authenticates the nodes but encrypts nothing. Without secretName, and with
+  # generate (default), the chart creates the Secret <release>-legio-cluster-secret with 48 random
+  # characters, kept across upgrades and by helm uninstall; an application joining the cluster
+  # reads it from there.
+  clusterSecret:
+    secretName: ""
+    key: secret
+    generate: true
+  # Per-client bearer tokens and map permissions (LEGIO_HTTP_CLIENTS), one client per line.
+  # Use an existing Secret. Do not put credentials in the values or on the command line.
+  httpClients:
+    secretName: ""
+    key: clients
+  # Optional operator bearer token with full access (LEGIO_HTTP_TOKEN).
+  httpToken:
+    secretName: ""
+    key: token
+  # HTTP tokens need HTTPS (tls.enabled and tls.http), or the chart refuses them: set this to true
+  # only when TLS ends before the pods (an ingress, a service mesh).
+  allowTokensOverPlainHttp: false
+
+# DNS domain of the Kubernetes cluster, used to build the seed name
+# <release>-legio-headless.<namespace>.svc.<clusterDomain>.
+clusterDomain: cluster.local
+
+jvm:
+  # Seconds the JVM keeps a DNS answer (positive and negative). The seed is the headless
+  # Service name: a short TTL lets a node see pods that appeared after its first lookup.
+  dnsCacheTtlSeconds: 5
+  # Extra JVM options, passed through JAVA_TOOL_OPTIONS. The image already sets
+  # -XX:MaxRAMPercentage=70 (heap = 70 % of the memory limit) and -XX:+ExitOnOutOfMemoryError;
+  # a flag given here does not override those two.
+  extraOptions: ""
+
+# Where each pod runs, so that the copies of a partition go to distinct Kubernetes nodes, then
+# distinct zones (LEGIO_HOST, LEGIO_ZONE). Placement uses it only once every pod declares it.
+topology:
+  # Declare the pod's node (spec.nodeName, downward API) as its host, and its zone below.
+  enabled: true
+  # Zone of every pod of this release, e.g. one release per zone. Empty: from the pod's
+  # topology.kubernetes.io/zone label when zoneLabel is true.
+  zone: ""
+  # Read the zone from the pod label topology.kubernetes.io/zone (downward API, no RBAC needed).
+  # Kubernetes copies the node's zone label onto the pod only with the PodTopologyLabelsAdmission
+  # feature (1.33+); without it the label is absent, the zone stays undeclared and copies still
+  # go to distinct nodes. Set `zone` instead, or LEGIO_ZONE in extraEnv.
+  zoneLabel: true
+
+# Where each pod keeps the 4 MiB blocks of legio.files(...) trees.
+files:
+  # memory (default): in the Java heap, counted in resources.limits.memory; a restarted pod gets
+  # its blocks back from the other copies. disk: in files under `dir`, on a PersistentVolumeClaim
+  # per pod (volumeClaimTemplate "blocks"): a restarted pod keeps its name (LEGIO_NODE_ID) and
+  # finds its blocks again instead of copying them over the network. LEGIO_FILES_STORE.
+  store: memory
+  # Mount point of the volume and directory of the blocks (LEGIO_FILES_DIR), absolute.
+  dir: /var/lib/legio/blocks
+  # Bytes of blocks a pod may hold (LEGIO_FILES_MAX_BYTES): 123, or with a k, m, g or t suffix
+  # (powers of 1024), e.g. 90g; a string (--set-string for a bare number). Applies to both
+  # stores; with disk keep it below persistence.size. Empty: half the heap in
+  # memory, no limit on disk (a full volume makes writes fail).
+  maxBytes: ""
+  # Copies of a file written before its upload is confirmed (LEGIO_FILES_MIN_COPIES): a string, at
+  # most the backup count + 1. Empty: every copy the pods present allow.
+  minCopies: ""
+  # Used only with store=disk. The claims outlive the release (helm uninstall keeps them): delete
+  # them by hand (kubectl delete pvc -l app.kubernetes.io/instance=<release>) to free the disks.
+  # Kubernetes refuses to change a StatefulSet's volumeClaimTemplates: changing store, size or
+  # storageClassName on an installed release needs the steps of the chart README.
+  persistence:
+    size: 10Gi
+    # Empty: the cluster's default StorageClass.
+    storageClassName: ""
+    accessModes:
+      - ReadWriteOnce
+    annotations: {}
+
+# Maps kept on disk by every pod, so that they survive a restart of the whole cluster, with
+# backups taken and restored by name (see the README, "Maps persistantes"). Each pod journals
+# its copies on a PersistentVolumeClaim of its own (volumeClaimTemplate "maps"), found again
+# after a restart thanks to its stable name (LEGIO_NODE_ID). After a full stop, each pod waits
+# for the others before serving the persistent maps: the pods start in parallel.
+persistence:
+  # Names, or prefix* patterns, of the persistent maps (LEGIO_PERSISTENT_MAPS). Empty: none,
+  # no claim, the settings below are unused.
+  maps: []
+  # When a write is on the disk (LEGIO_PERSISTENCE_SYNC): always (fsync before each
+  # acknowledgement), interval (every 100 ms, default) or none (left to the kernel).
+  sync: interval
+  # How long a restarting pod waits for the pods it ran with before serving without them
+  # (LEGIO_PERSISTENCE_RECOVERY_TIMEOUT_MS, in seconds here).
+  recoveryTimeoutSeconds: 300
+  # Mount point of the claim, absolute: journals in <mountPath>/maps (LEGIO_PERSISTENCE_DIR),
+  # backups in <mountPath>/backups (LEGIO_BACKUP_DIR). A backup lands on the pod that took it:
+  # copy it out (kubectl cp) to keep it beyond that pod's claim.
+  mountPath: /var/lib/legio/persistent
+  # The claims outlive the release (helm uninstall keeps them). Kubernetes refuses to change
+  # a StatefulSet's volumeClaimTemplates: see the chart README before changing these on an
+  # installed release.
+  size: 10Gi
+  # Empty: the cluster's default StorageClass.
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  annotations: {}
+
+# Maps kept outside the Java heap, in native memory (legio-offheap, in the image): the garbage
+# collector never sees their entries. That memory is NOT part of the heap, which the image sizes
+# at 70 % of resources.limits.memory: it must fit in the remaining 30 %, with threads and buffers.
+# Set maxBytes to about a fifth of the memory limit at most (limit 8Gi: 1600m), or the kernel
+# kills the pod (OOMKilled) when the maps grow.
+offHeap:
+  # Names, or prefix* patterns, of the off-heap maps (LEGIO_OFFHEAP_MAPS). Empty: none.
+  maps: []
+  # Native bytes of those maps per pod, primary and backup copies (LEGIO_OFFHEAP_MAX_BYTES):
+  # 123, or with a k, m, g or t suffix (powers of 1024), e.g. 2g; a string. Beyond, a map with a
+  # maxSize evicts and the others refuse the write. Empty: no limit, the pod's memory limit is
+  # then the only bound.
+  maxBytes: ""
+
+# Extra environment variables of the legio container, as Kubernetes EnvVar objects.
+# Example: [{name: LEGIO_BANNER, value: "false"}]
+extraEnv: []
+
+# Memory holds the data: request = limit avoids eviction under node pressure, and the heap
+# follows the limit (70 %).
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    memory: 1Gi
+
+# Client Service: the HTTP API (/maps, /members, /health), only on ready pods.
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  # NodePort and LoadBalancer publish the API outside the cluster: the chart refuses them without
+  # an HTTP token (security.httpToken or security.httpClients) unless this is true.
+  allowUnauthenticated: false
+
+# A NetworkPolicy (needs a network plugin that enforces it): the cluster port only from this
+# release's pods and clusterFrom, the HTTP port from httpFrom (everyone when empty). Members that
+# embed Legio (lite members) must be listed in clusterFrom.
+networkPolicy:
+  enabled: false
+  # NetworkPolicyPeer objects, e.g. [{podSelector: {matchLabels: {app: billing}}}]
+  clusterFrom: []
+  httpFrom: []
+
+# Seconds Kubernetes waits after SIGTERM before killing the pod. On SIGTERM the node hands
+# its partitions over to the others; raise this with the amount of data per node.
+terminationGracePeriodSeconds: 60
+# Leave time for the SIGTERM hand-off after this bounded wait.
+preStopTimeoutSeconds: 30
+
+# Seconds a new pod stays ready before the rolling update moves to the next one.
+minReadySeconds: 10
+
+# Extra readiness gates (conditions an external controller sets on the pod), e.g. to hold a
+# rolling update until every partition has its copies.
+readinessGates: []
+
+probes:
+  # Lets a slow JVM start without being killed: up to failureThreshold x periodSeconds.
+  startup:
+    periodSeconds: 2
+    failureThreshold: 60
+    timeoutSeconds: 2
+  liveness:
+    periodSeconds: 10
+    failureThreshold: 3
+    timeoutSeconds: 2
+  readiness:
+    periodSeconds: 2
+    failureThreshold: 3
+    timeoutSeconds: 2
+
+podDisruptionBudget:
+  enabled: true
+  # Pods a voluntary disruption (node drain) may take at once. Keep it <= backupCount.
+  maxUnavailable: 1
+
+# Spreads the pods over the nodes: soft (preferred), hard (required: needs as many nodes
+# as replicas) or none. Ignored when `affinity` is set.
+podAntiAffinity: soft
+podAntiAffinityTopologyKey: kubernetes.io/hostname
+
+# Full affinity object; replaces the podAntiAffinity preset above.
+affinity: {}
+
+# Topology spread constraints, e.g. across zones. A constraint without labelSelector gets
+# the chart's pod selector.
+topologySpreadConstraints: []
+#  - maxSkew: 1
+#    topologyKey: topology.kubernetes.io/zone
+#    whenUnsatisfiable: ScheduleAnyway
+
+nodeSelector: {}
+tolerations: []
+priorityClassName: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# The image runs as root unless told otherwise: run it as uid 1000 (the image user database
+# does not need an entry for it).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+# Read-only root file system: the JVM only writes to /tmp, an emptyDir.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# Size limit of the /tmp emptyDir.
+tmpSizeLimit: 64Mi
+
+# legio-server never calls the Kubernetes API.
+serviceAccount:
+  # Name of an existing ServiceAccount; empty means the namespace default.
+  name: ""
+  automountToken: false

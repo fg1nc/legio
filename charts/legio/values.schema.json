@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Values of the legio chart",
+  "type": "object",
+  "required": ["replicaCount", "image", "legio", "clusterDomain", "service", "terminationGracePeriodSeconds", "podDisruptionBudget", "podAntiAffinity"],
+  "definitions": {
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "periodSeconds": {"type": "integer", "minimum": 1},
+        "failureThreshold": {"type": "integer", "minimum": 1},
+        "timeoutSeconds": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "properties": {
+    "replicaCount": {"type": "integer", "minimum": 1, "description": "Number of legio-server pods (data members)"},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string", "description": "Defaults to the chart appVersion"},
+        "pullPolicy": {"type": "string", "enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array", "items": {"type": "object", "required": ["name"]}},
+    "nameOverride": {"type": "string"},
+    "fullnameOverride": {"type": "string"},
+    "legio": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clusterName": {"type": "string", "description": "LEGIO_CLUSTER_NAME, defaults to the release name"},
+        "backupCount": {"type": "integer", "minimum": 0, "description": "LEGIO_BACKUP_COUNT"},
+        "partitionCount": {"type": "integer", "minimum": 1, "description": "LEGIO_PARTITION_COUNT, identical on every node"},
+        "clusterPort": {"$ref": "#/definitions/port"},
+        "httpPort": {"$ref": "#/definitions/port"},
+        "jmx": {"type": "boolean"},
+        "banner": {"type": "boolean"},
+        "httpAdvertise": {"type": "string", "description": "LEGIO_HTTP_ADVERTISE: URL or host[:port] of each pod's console; $(LEGIO_POD_NAME) is the pod name"},
+        "httpAllowedHosts": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "LEGIO_HTTP_ALLOWED_HOSTS besides the client Service's names: host names of an ingress or a proxy, when no HTTP token is set"}
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "insecure": {"type": "boolean", "description": "LEGIO_INSECURE: run without cluster secret nor TLS; any host reaching the cluster port can run code"},
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "secretName": {"type": "string"},
+            "format": {"type": "string", "enum": ["pkcs12", "pem"]},
+            "certificateKey": {"type": "string", "minLength": 1},
+            "privateKeyKey": {"type": "string", "minLength": 1},
+            "caKey": {"type": "string", "minLength": 1},
+            "keyStoreKey": {"type": "string", "minLength": 1},
+            "trustStoreKey": {"type": "string"},
+            "passwordKey": {"type": "string"},
+            "peerVerification": {"type": "string", "enum": ["ca", "hostname"]},
+            "http": {"type": "boolean"}
+          }
+        },
+        "clusterSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"secretName": {"type": "string"}, "key": {"type": "string", "minLength": 1}, "generate": {"type": "boolean"}}
+        },
+        "allowTokensOverPlainHttp": {"type": "boolean"},
+        "httpClients": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["secretName", "key"],
+          "properties": {"secretName": {"type": "string"}, "key": {"type": "string", "minLength": 1}}
+        },
+        "httpToken": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"secretName": {"type": "string"}, "key": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "topology": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "zone": {"type": "string", "maxLength": 253, "pattern": "^([^\\s].*[^\\s]|[^\\s])?$"},
+        "zoneLabel": {"type": "boolean"}
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "store": {"type": "string", "enum": ["memory", "disk"], "description": "LEGIO_FILES_STORE"},
+        "dir": {"type": "string", "pattern": "^/[^/]+(/[^/]+)*$", "not": {"pattern": "^/tmp(/|$)"}, "description": "LEGIO_FILES_DIR and mount point of the volume"},
+        "maxBytes": {"type": "string", "pattern": "^([1-9][0-9]*[kmgtKMGT]?)?$", "description": "LEGIO_FILES_MAX_BYTES, empty for no limit"},
+        "minCopies": {"type": "string", "pattern": "^([1-9][0-9]*)?$", "description": "LEGIO_FILES_MIN_COPIES, empty for every possible copy"},
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|Pi|K|M|G|T|P)?$"},
+            "storageClassName": {"type": "string"},
+            "accessModes": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany"]}},
+            "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "offHeap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maps": {"type": "array", "items": {"type": "string", "pattern": "^[^,\\s]+$"}, "description": "LEGIO_OFFHEAP_MAPS: names or prefix* patterns; empty for none"},
+        "maxBytes": {"type": "string", "pattern": "^([1-9][0-9]*[kmgtKMGT]?)?$", "description": "LEGIO_OFFHEAP_MAX_BYTES, empty for no limit"}
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maps": {"type": "array", "items": {"type": "string", "pattern": "^[^,\\s]+$"}, "description": "LEGIO_PERSISTENT_MAPS: names or prefix* patterns; empty for none"},
+        "sync": {"type": "string", "enum": ["always", "interval", "none"], "description": "LEGIO_PERSISTENCE_SYNC"},
+        "recoveryTimeoutSeconds": {"type": "integer", "minimum": 0, "description": "LEGIO_PERSISTENCE_RECOVERY_TIMEOUT_MS, in seconds"},
+        "mountPath": {"type": "string", "pattern": "^/[^/]+(/[^/]+)*$", "not": {"pattern": "^/tmp(/|$)"}, "description": "mount point of the claim: journals in maps/, backups in backups/"},
+        "size": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|Pi|K|M|G|T|P)?$"},
+        "storageClassName": {"type": "string"},
+        "accessModes": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany"]}},
+        "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "clusterDomain": {"type": "string", "minLength": 1},
+    "jvm": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dnsCacheTtlSeconds": {"type": "integer", "minimum": 0},
+        "extraOptions": {"type": "string"}
+      }
+    },
+    "extraEnv": {
+      "type": "array",
+      "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1}}}
+    },
+    "resources": {"type": "object"},
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+        "port": {"$ref": "#/definitions/port"},
+        "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "allowUnauthenticated": {"type": "boolean"}
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "clusterFrom": {"type": "array", "items": {"type": "object"}},
+        "httpFrom": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "preStopTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 300},
+    "terminationGracePeriodSeconds": {"type": "integer", "minimum": 10, "description": "Time for the partition hand-off on SIGTERM"},
+    "minReadySeconds": {"type": "integer", "minimum": 0},
+    "readinessGates": {"type": "array", "items": {"type": "object", "required": ["conditionType"]}},
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "startup": {"$ref": "#/definitions/probe"},
+        "liveness": {"$ref": "#/definitions/probe"},
+        "readiness": {"$ref": "#/definitions/probe"}
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "maxUnavailable": {"type": "integer", "minimum": 1, "description": "At most legio.backupCount"}
+      }
+    },
+    "podAntiAffinity": {"type": "string", "enum": ["soft", "hard", "none"]},
+    "podAntiAffinityTopologyKey": {"type": "string", "minLength": 1},
+    "affinity": {"type": "object"},
+    "topologySpreadConstraints": {
+      "type": "array",
+      "items": {"type": "object", "required": ["maxSkew", "topologyKey", "whenUnsatisfiable"]}
+    },
+    "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+    "tolerations": {"type": "array", "items": {"type": "object"}},
+    "priorityClassName": {"type": "string"},
+    "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+    "podLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+    "podSecurityContext": {"type": "object"},
+    "securityContext": {"type": "object"},
+    "tmpSizeLimit": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi|K|M|G)?$"},
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "automountToken": {"type": "boolean"}
+      }
+    }
+  }
+}

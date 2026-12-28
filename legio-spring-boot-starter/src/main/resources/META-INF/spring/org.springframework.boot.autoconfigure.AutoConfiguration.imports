@@ -1,0 +1,2 @@
+io.fginc.legio.spring.boot.LegioAutoConfiguration
+io.fginc.legio.spring.boot.cache.LegioCacheAutoConfiguration

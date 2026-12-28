@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="legio-token" content="{{token}}">
+  <title>Legio Observatory · console</title>
+  <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/theme.css">
+  <link rel="stylesheet" href="/ui/app.css">
+  <link rel="stylesheet" href="/ui/console.css">
+  <link rel="stylesheet" href="/ui/icons.css">
+  <link rel="stylesheet" href="/ui/observatory.css">
+</head>
+<body class="shell">
+  <header class="rail">
+    <a class="wordmark" href="#cluster">
+      <img src="/ui/favicon.svg" alt="" width="26" height="26">
+      <span><strong>Legio</strong><span id="cluster-name">…</span></span>
+    </a>
+    <nav id="tabs" aria-label="Navigation principale">
+      <a href="#cluster"><i class="oi oi-home" aria-hidden="true"></i>Accueil</a>
+      <a href="#members"><i class="oi oi-server" aria-hidden="true"></i>Membres</a>
+      <a href="#partitions"><i class="oi oi-stack" aria-hidden="true"></i>Partitions</a>
+      <a href="#maps"><i class="oi oi-database" aria-hidden="true"></i>Données</a>
+      <a href="#datasets"><i class="oi oi-cpu" aria-hidden="true"></i>Calculs</a>
+      <a href="#events"><i class="oi oi-history" aria-hidden="true"></i>Journal</a>
+    </nav>
+    <div class="tools">
+      <button id="find" type="button" aria-label="Rechercher">
+        <i class="oi oi-search" aria-hidden="true"></i><span>Rechercher</span><kbd>⌘ K</kbd>
+      </button>
+      <button id="alerts" type="button" disabled></button>
+      <button id="terminal-toggle" type="button" title="Terminal" aria-label="Terminal" aria-pressed="false" aria-controls="terminal">
+        <i class="oi oi-terminal-2" aria-hidden="true"></i></button>
+      <button id="theme" type="button" aria-label="Changer de thème"></button>
+      <span id="release"></span>
+    </div>
+    <div class="session">
+      <span id="live" class="live"><span id="live-label">Connexion…</span></span>
+      <button id="quit" type="button" title="Le nœud quitte le cluster et la console s’arrête">Quitter</button>
+    </div>
+  </header>
+  <div class="column">
+    <div id="body"><main id="view"></main></div>
+    <section id="terminal" aria-label="Terminal" hidden></section>
+  </div>
+  <dialog id="finder" aria-label="Recherche rapide">
+    <input autofocus type="search" aria-label="Rechercher" placeholder="Page, membre, map ou partition…">
+    <div id="matches"></div>
+  </dialog>
+  <script src="/ui/map-explorer.js"></script>
+  <script src="/ui/common.js"></script>
+  <script src="/ui/compute-monitor.js"></script>
+  <script src="/ui/durable-batches.js"></script>
+  <script src="/ui/network.js"></script>
+  <script src="/ui/flow.js"></script>
+  <script src="/ui/cp.js"></script>
+  <script src="/ui/event-log.js"></script>
+  <script src="/ui/observatory.js"></script>
+  <script src="/ui/rolling.js"></script>
+  <script src="/ui/console.js"></script>
+</body>
+</html>

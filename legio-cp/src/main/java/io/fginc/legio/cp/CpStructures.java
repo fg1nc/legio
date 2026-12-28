@@ -1,0 +1,834 @@
+package io.fginc.legio.cp;
+
+import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
+import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
+import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
+import static io.fginc.legio.cp.CpStructuresProtocol.LOCK;
+import static io.fginc.legio.cp.CpStructuresProtocol.LONG_ADD;
+import static io.fginc.legio.cp.CpStructuresProtocol.LONG_CAS;
+import static io.fginc.legio.cp.CpStructuresProtocol.LONG_SET;
+import static io.fginc.legio.cp.CpStructuresProtocol.OK;
+import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INIT;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
+import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
+import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
+import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
+import static io.fginc.legio.cp.CpStructuresProtocol.sessionCommand;
+
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.cp.CpStructuresProtocol.In;
+import io.fginc.legio.cp.CpStructuresProtocol.Out;
+import io.fginc.legio.spi.Clock;
+import io.fginc.legio.spi.ConsensusGroup;
+import io.fginc.legio.spi.ServiceScheduler;
+import io.fginc.legio.spi.StateMachine;
+import java.time.Duration;
+import java.util.TreeSet;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+/**
+ * The client side of the CP structures on one member: its CP session, the retries of its commands,
+ * and the waits of locks and semaphores. One instance per member, over the group {@link #GROUP}.
+ *
+ * <p><b>Session.</b> Opened on the first command, kept alive by a heartbeat every third of the TTL
+ * while the member holds a lock or permits or used the structures within the last TTL, and closed
+ * when it has been idle for a TTL with nothing held (the next command opens a new one). If the
+ * member cannot reach a majority for a TTL, the group expires the session and frees what it held:
+ * the next unlock or release here fails, and the fencing token of the next owner is higher.
+ *
+ * <p><b>Retries.</b> A command whose submit fails is submitted again with the same session and
+ * sequence until the operation timeout, so the group applies it once. A command refused because the
+ * session expired was not applied in that attempt: a lock or an acquire starts again in a new
+ * session (what an earlier attempt took was freed with the session); a counter change or an init
+ * starts again only if no earlier attempt may have applied, and fails otherwise rather than count
+ * twice; an unlock or a release fails, since what it would release is already free.
+ *
+ * <p><b>Waits.</b> A lock or permits that are not free put the command in the queue of the lock
+ * or the semaphore, in the group: one command in the log, whatever the wait. Whatever frees them
+ * grants them to the first in the queue. Meanwhile the member watches its queued command on the
+ * leader ({@link ConsensusGroup#watch}, no log entry), which answers as soon as the grant is applied;
+ * the waiting thread blocks on a future. A timed wait that ends first gives its place up with a
+ * {@code CANCEL}. A lock taken with no wait ({@code tryLock}) never queues.
+ *
+ * <p><b>Grants nobody uses.</b> A lock or acquire whose caller is gone (its operation timed out
+ * while the command may have applied, or its thread was interrupted) is given up by a {@code
+ * CANCEL} of its sequence, sent again until the group answers or the session ends: the group
+ * undoes the grant if there was one, or refuses the command if it arrives later. The member counts
+ * what it holds when the grant arrives, before the caller wakes, and stops counting it only when
+ * it is released or cancelled, so it never closes as idle a session that still holds something.
+ */
+public final class CpStructures {
+
+    /** Name of the Raft group of sessions, locks, semaphores and atomic longs. */
+    public static final String GROUP = "cp-structures";
+
+    /** The fencing token of an acquisition that failed: real tokens are log indexes, from 1. */
+    public static final long NO_FENCE = 0;
+
+    private static final System.Logger LOG = System.getLogger(CpStructures.class.getName());
+    private static final Duration RETRY_DELAY = Duration.ofMillis(50);
+    private static final Duration CLOSE_WAIT = Duration.ofSeconds(2);
+
+    private final ConsensusGroup group;
+    private final ServiceScheduler scheduler;
+    private final Clock clock;
+    private final long ttlMillis;
+    private final Duration operationTimeout;
+    private final Duration maxWatch;
+    private final LongSupplier secrets;
+
+    // Guarded by this.
+    // A portable lease must fail closed instead of silently adopting a new owner after a partition.
+    private boolean failOnLoss;
+
+    public synchronized void failOnSessionLoss() {
+        failOnLoss = true;
+    }
+
+    public synchronized boolean isClosed() {
+        return closed;
+    }
+
+    private long session;
+    private long secret;
+    private CompletableFuture<Session> opening;
+    private long nextSequence = 1;
+    private final TreeSet<Long> outstanding = new TreeSet<>();
+    /** Lock holds and permits granted in the current session and not given back or cancelled. */
+    private long held;
+
+    private long lastUse;
+    private ServiceScheduler.Cancellable heartbeat;
+    private boolean closed;
+
+    /**
+     * @param group            the group made with {@link #stateMachine()}, usually {@link #GROUP}
+     * @param sessionTtl       how long the session of this member outlives its last command
+     * @param operationTimeout how long a command is retried before it fails
+     * @param secrets          random numbers that other members cannot guess, one per session
+     */
+    public CpStructures(
+            ConsensusGroup group,
+            ServiceScheduler scheduler,
+            Clock clock,
+            Duration sessionTtl,
+            Duration operationTimeout,
+            LongSupplier secrets) {
+        this.group = group;
+        this.secrets = secrets;
+        this.scheduler = scheduler;
+        this.clock = clock;
+        this.ttlMillis = Math.max(1, sessionTtl.toMillis());
+        this.operationTimeout = operationTimeout;
+        this.maxWatch = Duration.ofMillis(Math.max(1, operationTimeout.toMillis() / 2));
+    }
+
+    /** A fresh state machine of the group {@link #GROUP}; every member registers it at start. */
+    public static StateMachine stateMachine() {
+        return new CpStructuresStateMachine();
+    }
+
+    // --- locks ---
+
+    /**
+     * Takes the lock {@code name} for {@code thread} of this member, waiting until {@code timeout}
+     * ({@code null}: no limit).
+     *
+     * @return the fencing token, or {@link #NO_FENCE} when the lock stayed taken until the timeout
+     */
+    public long lock(String name, long thread, Duration timeout) {
+        long deadline = waitDeadline(timeout);
+        boolean queue = deadline > clock.millis();
+        byte[] answer =
+                await(wait(LOCK, out -> out.writeString(name).writeLong(thread).writeBoolean(queue), 1, deadline));
+        if (answer[0] != OK) {
+            return NO_FENCE;
+        }
+        return payloadLong(answer);
+    }
+
+    /**
+     * Releases one hold of the lock {@code name} by {@code thread} of this member.
+     *
+     * @throws IllegalMonitorStateException when this thread does not hold it, for instance because
+     *     the session of this member expired and the lock was freed
+     */
+    public void unlock(String name, long thread) {
+        byte[] answer =
+                await(call(UNLOCK, out -> out.writeString(name).writeLong(thread), 0, Renew.NEVER, opDeadline()));
+        if (answer[0] == OK) {
+            changeHeld(-1);
+            return;
+        }
+        throw new IllegalMonitorStateException("The lock " + name + " is not held by this thread"
+                + (answer[0] == EXPIRED ? ": the CP session of this member expired, which released it" : ""));
+    }
+
+    /** Whether some owner holds the lock {@code name} (linearizable read). */
+    public boolean isLocked(String name) {
+        return new In(skipStatus(
+                        await(query(new Out(QUERY_LOCK).writeString(name).toBytes()))))
+                .readBoolean();
+    }
+
+    // --- semaphores ---
+
+    /** Sets the permits of semaphore {@code name} if it has none yet; whether it did. */
+    public boolean initSemaphore(String name, int permits) {
+        byte[] answer = await(call(
+                SEMAPHORE_INIT, out -> out.writeString(name).writeInt(permits), 0, Renew.IF_NOT_APPLIED, opDeadline()));
+        return new In(skipStatus(answer)).readBoolean();
+    }
+
+    /**
+     * Takes {@code permits} of semaphore {@code name} for this member, waiting until {@code timeout}
+     * ({@code null}: no limit); whether it took them.
+     */
+    public boolean acquire(String name, int permits, Duration timeout) {
+        long deadline = waitDeadline(timeout);
+        boolean queue = deadline > clock.millis();
+        byte[] answer = await(wait(
+                SEMAPHORE_ACQUIRE,
+                out -> out.writeString(name).writeInt(permits).writeBoolean(queue),
+                permits,
+                deadline));
+        return answer[0] == OK;
+    }
+
+    /**
+     * Gives back {@code permits} of semaphore {@code name} taken by this member.
+     *
+     * @throws IllegalStateException when this member holds fewer, for instance because its session
+     *     expired and its permits went back to the semaphore
+     */
+    public void release(String name, int permits) {
+        byte[] answer = await(
+                call(SEMAPHORE_RELEASE, out -> out.writeString(name).writeInt(permits), 0, Renew.NEVER, opDeadline()));
+        if (answer[0] == OK) {
+            changeHeld(-permits);
+            return;
+        }
+        throw new IllegalStateException("This member holds fewer than " + permits + " permits of " + name
+                + (answer[0] == EXPIRED ? ": its CP session expired, which gave them back" : ""));
+    }
+
+    /** Permits of semaphore {@code name} free now (linearizable read). */
+    public int availablePermits(String name) {
+        return new In(skipStatus(
+                        await(query(new Out(QUERY_SEMAPHORE).writeString(name).toBytes()))))
+                .readInt();
+    }
+
+    // --- atomic longs ---
+
+    /** The value of atomic long {@code name}, 0 until set (linearizable read). */
+    public long get(String name) {
+        return payloadLong(await(query(new Out(QUERY_LONG).writeString(name).toBytes())));
+    }
+
+    /** Sets atomic long {@code name}. */
+    public void set(String name, long value) {
+        await(call(LONG_SET, out -> out.writeString(name).writeLong(value), 0, Renew.IF_NOT_APPLIED, opDeadline()));
+    }
+
+    /** Adds {@code delta} to atomic long {@code name}; the new value. */
+    public long addAndGet(String name, long delta) {
+        return payloadLong(await(
+                call(LONG_ADD, out -> out.writeString(name).writeLong(delta), 0, Renew.IF_NOT_APPLIED, opDeadline())));
+    }
+
+    /** Sets atomic long {@code name} to {@code update} if it is {@code expected}; whether it did. */
+    public boolean compareAndSet(String name, long expected, long update) {
+        byte[] answer = await(call(
+                LONG_CAS,
+                out -> out.writeString(name).writeLong(expected).writeLong(update),
+                0,
+                Renew.IF_NOT_APPLIED,
+                opDeadline()));
+        return new In(skipStatus(answer)).readBoolean();
+    }
+
+    // --- lifecycle ---
+
+    /**
+     * Closes the session of this member, which frees its locks and permits now; waits up to two
+     * seconds for the group, after which the session expires by itself. Idempotent.
+     */
+    public void close() {
+        long id;
+        long key;
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            id = session;
+            key = secret;
+            session = 0;
+            if (heartbeat != null) {
+                heartbeat.cancel();
+            }
+        }
+        if (id == 0) {
+            return;
+        }
+        CompletableFuture<byte[]> sent;
+        try {
+            sent = group.submit(
+                    new Out(CLOSE_SESSION).writeLong(id).writeLong(key).toBytes());
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "CP session not closed");
+            return;
+        }
+        try {
+            scheduler.await(sent, CLOSE_WAIT);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | java.util.concurrent.TimeoutException e) {
+            LOG.log(System.Logger.Level.DEBUG, "CP session {0} not closed, it expires after its TTL", id);
+        }
+    }
+
+    // --- commands ---
+
+    /** What a command does when the group answers that the session it was sent in expired. */
+    private enum Renew {
+        /**
+         * Starts again in a new session: whatever it took in the old one was freed with it (a lock,
+         * permits).
+         */
+        ALWAYS,
+        /**
+         * Starts again in a new session only if it was not applied in the old one: when an attempt
+         * failed before, the expired session may have applied it and forgotten the answer, and
+         * applying it again could count it twice, so the command fails instead.
+         */
+        IF_NOT_APPLIED,
+        /** Answers {@code EXPIRED}: what it would release is already free (unlock, release). */
+        NEVER
+    }
+
+    /** The session a command went in: its id and its secret. */
+    private record Session(long id, long secret) {}
+
+    /**
+     * Submits a command of the session, again on failure until {@code deadline}. On a session that
+     * expired, does as {@code renew} says. A command that takes a lock or permits counts {@code
+     * grants} as held when the group grants it; if the outcome stays unknown (no answer before the
+     * deadline), the command is cancelled.
+     */
+    private CompletableFuture<byte[]> call(byte type, Consumer<Out> fields, int grants, Renew renew, long deadline) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        attempt(type, fields, grants, renew, deadline, result, null);
+        return result;
+    }
+
+    /** What a command that waits in a queue of the group does next: sequence and session it waits in. */
+    private interface Queued {
+        void waiting(Session open, long sequence);
+    }
+
+    /**
+     * One attempt of a command; completes {@code result} with its answer, except a {@code QUEUED}
+     * answer, given to {@code onQueued} with the command's sequence still outstanding. A grant that
+     * {@code result} can no longer take (its caller is gone) is cancelled.
+     */
+    private void attempt(
+            byte type,
+            Consumer<Out> fields,
+            int grants,
+            Renew renew,
+            long deadline,
+            CompletableFuture<byte[]> result,
+            Queued onQueued) {
+        session(deadline).whenComplete((open, failure) -> {
+            if (failure != null) {
+                result.completeExceptionally(unwrap(failure));
+                return;
+            }
+            long sequence;
+            long floor;
+            synchronized (this) {
+                sequence = nextSequence++;
+                outstanding.add(sequence);
+                floor = outstanding.first();
+                lastUse = clock.millis();
+            }
+            Out out = sessionCommand(type, open.id(), open.secret(), sequence, floor);
+            fields.accept(out);
+            AtomicBoolean uncertain = new AtomicBoolean();
+            submit(out.toBytes(), deadline, uncertain).whenComplete((answer, error) -> {
+                boolean granted = error == null && grants > 0 && answer[0] == OK;
+                boolean queued = error == null && answer[0] == QUEUED && onQueued != null;
+                synchronized (this) {
+                    if ((error == null && !queued) || grants == 0) {
+                        outstanding.remove(sequence);
+                    }
+                    if (granted && session == open.id()) {
+                        held += grants;
+                        lastUse = clock.millis();
+                    }
+                }
+                if (error != null) {
+                    if (grants > 0) {
+                        // it may have been granted: give it up, the sequence stays outstanding meanwhile
+                        cancel(open, sequence, type, fields, grants, false);
+                    }
+                    result.completeExceptionally(error);
+                } else if (answer[0] == EXPIRED) {
+                    lost(open.id());
+                    if (renew == Renew.NEVER) {
+                        result.complete(answer);
+                    } else if (renew == Renew.IF_NOT_APPLIED && uncertain.get()) {
+                        result.completeExceptionally(new LegioException("The CP session of this member expired while"
+                                + " the command was retried: it may have been applied"));
+                    } else if (clock.millis() < deadline) {
+                        attempt(type, fields, grants, renew, deadline, result, onQueued);
+                    } else {
+                        result.completeExceptionally(
+                                new LegioException("The CP session of this member expired before the command applied"));
+                    }
+                } else if (answer[0] == CpStructuresProtocol.STALE) {
+                    result.completeExceptionally(new LegioException("CP command refused as already given up"));
+                } else if (queued) {
+                    onQueued.waiting(open, sequence);
+                } else if (!result.complete(answer) && granted) {
+                    // the caller stopped waiting (interrupted) before the grant arrived
+                    cancel(open, sequence, type, fields, grants, true);
+                }
+            });
+        });
+    }
+
+    /**
+     * Gives up command {@code target} of session {@code open}, sent again until the group answers or
+     * the session ends; keeps {@code target} outstanding until then, so that the group keeps its
+     * answer. {@code counted}: whether {@code grants} were counted as held.
+     */
+    private void cancel(Session open, long target, byte type, Consumer<Out> fields, int grants, boolean counted) {
+        long sequence;
+        long floor;
+        synchronized (this) {
+            if (session != open.id() || closed) {
+                outstanding.remove(target);
+                return;
+            }
+            outstanding.add(target);
+            sequence = nextSequence++;
+            outstanding.add(sequence);
+            floor = outstanding.first();
+        }
+        Out out = sessionCommand(CANCEL, open.id(), open.secret(), sequence, floor)
+                .writeLong(target)
+                .writeByte(type);
+        fields.accept(out);
+        submit(out.toBytes(), opDeadline(), new AtomicBoolean()).whenComplete((answer, error) -> {
+            synchronized (this) {
+                outstanding.remove(sequence);
+                if (error == null) {
+                    outstanding.remove(target);
+                }
+                if (error == null
+                        && answer[0] == OK
+                        && counted
+                        && session == open.id()
+                        && new In(skipStatus(answer)).readBoolean()) {
+                    held = Math.max(0, held - grants);
+                }
+            }
+            if (error != null) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "CP cancel not applied yet, sent again: {0}",
+                        error.getClass().getSimpleName());
+                scheduler.schedule(heartbeatPeriod(), () -> cancel(open, target, type, fields, grants, counted));
+            } else if (answer[0] == EXPIRED) {
+                lost(open.id());
+            }
+        });
+    }
+
+    /**
+     * Takes a lock or permits, waiting in the group's queue until {@code waitDeadline}; completes
+     * with the grant, or {@code WAIT} once the deadline passed.
+     */
+    private CompletableFuture<byte[]> wait(byte type, Consumer<Out> fields, int grants, long waitDeadline) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        enqueue(type, fields, grants, waitDeadline, result);
+        return result;
+    }
+
+    private void enqueue(
+            byte type, Consumer<Out> fields, int grants, long waitDeadline, CompletableFuture<byte[]> result) {
+        attempt(type, fields, grants, Renew.ALWAYS, opDeadline(), result, (open, sequence) -> {
+            Waiting waiting = new Waiting(type, fields, grants, waitDeadline, result, open, sequence);
+            // a caller that stops waiting (interrupted) gives its place up at once
+            result.whenComplete((answer, failure) -> waiting.giveUp());
+            waiting.watch(clock.millis());
+        });
+    }
+
+    /**
+     * A command queued in the group as {@code sequence} of session {@code open}: watched on the
+     * leader until it is granted, its session ends or its caller stops waiting. Exactly one of
+     * the grant and the giving up settles it.
+     */
+    private final class Waiting {
+        final byte type;
+        final Consumer<Out> fields;
+        final int grants;
+        final long waitDeadline;
+        final CompletableFuture<byte[]> result;
+        final Session open;
+        final long sequence;
+        final AtomicBoolean settled = new AtomicBoolean();
+
+        Waiting(
+                byte type,
+                Consumer<Out> fields,
+                int grants,
+                long waitDeadline,
+                CompletableFuture<byte[]> result,
+                Session open,
+                long sequence) {
+            this.type = type;
+            this.fields = fields;
+            this.grants = grants;
+            this.waitDeadline = waitDeadline;
+            this.result = result;
+            this.open = open;
+            this.sequence = sequence;
+        }
+
+        /** Gives the place up, or the grant if it came meanwhile: the cancel undoes either. */
+        boolean giveUp() {
+            if (!settled.compareAndSet(false, true)) {
+                return false;
+            }
+            cancel(open, sequence, type, fields, grants, false);
+            return true;
+        }
+
+        /** Asks the leader once more; {@code since}: when the watches started failing, or now. */
+        void watch(long since) {
+            if (settled.get()) {
+                return;
+            }
+            long now = clock.millis();
+            long left = waitDeadline - now;
+            if (left <= 0) {
+                if (giveUp()) {
+                    result.complete(CpStructuresProtocol.status(WAIT));
+                }
+                return;
+            }
+            Duration wait = left < maxWatch.toMillis() ? Duration.ofMillis(left) : maxWatch;
+            byte[] query = new Out(WATCH_GRANT)
+                    .writeLong(open.id())
+                    .writeLong(sequence)
+                    .toBytes();
+            CompletableFuture<byte[]> sent;
+            try {
+                sent = group.watch(query, wait);
+            } catch (RuntimeException e) {
+                sent = CompletableFuture.failedFuture(e);
+            }
+            sent.whenComplete((answer, failure) -> {
+                if (failure != null) {
+                    failed(since, unwrap(failure));
+                } else if (answer.length == 0) {
+                    watch(clock.millis());
+                } else {
+                    answered(answer);
+                }
+            });
+        }
+
+        private void failed(long since, Throwable cause) {
+            if (clock.millis() - since < operationTimeout.toMillis() && cause instanceof LegioException) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "CP watch failed, asked again: {0}",
+                        cause.getClass().getSimpleName());
+                scheduler.schedule(RETRY_DELAY, () -> watch(since));
+            } else if (giveUp()) {
+                result.completeExceptionally(
+                        cause instanceof LegioException ? cause : new LegioException("CP operation failed", cause));
+            }
+        }
+
+        private void answered(byte[] answer) {
+            if (answer[0] == OK) {
+                if (!settled.compareAndSet(false, true)) {
+                    return; // given up meanwhile: the cancel undoes the grant
+                }
+                synchronized (CpStructures.this) {
+                    outstanding.remove(sequence);
+                    if (session == open.id()) {
+                        held += grants;
+                        lastUse = clock.millis();
+                    }
+                }
+                if (!result.complete(answer)) {
+                    cancel(open, sequence, type, fields, grants, true);
+                }
+                return;
+            }
+            if (!settled.compareAndSet(false, true)) {
+                return;
+            }
+            synchronized (CpStructures.this) {
+                outstanding.remove(sequence);
+            }
+            if (answer[0] == EXPIRED) {
+                // the place went with the session: queue again in a new one
+                lost(open.id());
+                enqueue(type, fields, grants, waitDeadline, result);
+            } else {
+                result.completeExceptionally(new LegioException("CP command refused as already given up"));
+            }
+        }
+    }
+
+    /** The session of this member, opened if there is none. */
+    private CompletableFuture<Session> session(long deadline) {
+        CompletableFuture<Session> open;
+        synchronized (this) {
+            if (closed) {
+                return CompletableFuture.failedFuture(
+                        new LegioException("The CP structures of this member are closed"));
+            }
+            if (session != 0) {
+                return CompletableFuture.completedFuture(new Session(session, secret));
+            }
+            if (opening != null) {
+                return opening;
+            }
+            open = new CompletableFuture<>();
+            opening = open;
+        }
+        long key = secrets.getAsLong();
+        byte[] command = new Out(OPEN_SESSION)
+                .writeLong(ttlMillis)
+                .writeLong(saturatedAdd(ttlMillis, 2 * operationTimeout.toMillis()))
+                .writeLong(key)
+                .toBytes();
+        submit(command, deadline, new AtomicBoolean()).whenComplete((answer, failure) -> {
+            long id = failure == null ? payloadLong(answer) : 0;
+            synchronized (this) {
+                opening = null;
+                if (id != 0 && !closed) {
+                    session = id;
+                    secret = key;
+                    held = 0;
+                    lastUse = clock.millis();
+                    if (heartbeat == null) {
+                        heartbeat = scheduler.repeat(heartbeatPeriod(), this::heartbeat);
+                    }
+                }
+            }
+            if (failure != null) {
+                open.completeExceptionally(failure);
+            } else {
+                open.complete(new Session(id, key));
+            }
+        });
+        return open;
+    }
+
+    private Duration heartbeatPeriod() {
+        return Duration.ofMillis(Math.max(1, ttlMillis / 3));
+    }
+
+    /** Renews the session, or closes it when idle with nothing held. */
+    private void heartbeat() {
+        long id;
+        long key;
+        boolean idle;
+        synchronized (this) {
+            id = session;
+            key = secret;
+            if (id == 0 || closed) {
+                return;
+            }
+            idle = held == 0 && outstanding.isEmpty() && clock.millis() - lastUse > ttlMillis;
+            if (idle) {
+                session = 0;
+            }
+        }
+        if (idle) {
+            submitQuietly(new Out(CLOSE_SESSION).writeLong(id).writeLong(key).toBytes());
+            return;
+        }
+        CompletableFuture<byte[]> sent;
+        try {
+            sent = group.submit(new Out(HEARTBEAT).writeLong(id).writeLong(key).toBytes());
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "CP session heartbeat not sent");
+            return;
+        }
+        sent.whenComplete((answer, failure) -> {
+            if (failure == null && answer[0] == EXPIRED) {
+                lost(id);
+            } else if (failure != null) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "CP session heartbeat failed: {0}",
+                        failure.getClass().getSimpleName());
+            }
+        });
+    }
+
+    /** The group says session {@code id} is over: what it held is free. */
+    private void lost(long id) {
+        boolean wasHolding;
+        synchronized (this) {
+            if (session != id) {
+                return;
+            }
+            session = 0;
+            if (failOnLoss) {
+                closed = true;
+                if (heartbeat != null) heartbeat.cancel();
+            }
+            wasHolding = held > 0;
+            held = 0;
+        }
+        if (wasHolding) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "The CP session {0} of this member expired: its locks and permits were released",
+                    id);
+        }
+    }
+
+    private synchronized void changeHeld(long delta) {
+        held = Math.max(0, held + delta);
+        lastUse = clock.millis();
+    }
+
+    private void submitQuietly(byte[] command) {
+        try {
+            group.submit(command).whenComplete((answer, failure) -> {
+                if (failure != null) {
+                    LOG.log(
+                            System.Logger.Level.DEBUG,
+                            "CP command not applied: {0}",
+                            failure.getClass().getSimpleName());
+                }
+            });
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "CP command not sent");
+        }
+    }
+
+    /** Submits {@code command}; sets {@code uncertain} when an attempt failed, so may have applied. */
+    private CompletableFuture<byte[]> submit(byte[] command, long deadline, AtomicBoolean uncertain) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        retry(true, command, deadline, result, uncertain);
+        return result;
+    }
+
+    private CompletableFuture<byte[]> query(byte[] query) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        retry(false, query, opDeadline(), result, new AtomicBoolean());
+        return result;
+    }
+
+    /** Submits or queries again on failure, the same bytes, until {@code deadline}. */
+    private void retry(
+            boolean submit, byte[] bytes, long deadline, CompletableFuture<byte[]> result, AtomicBoolean uncertain) {
+        CompletableFuture<byte[]> sent;
+        try {
+            sent = submit ? group.submit(bytes) : group.query(bytes);
+        } catch (RuntimeException e) {
+            sent = CompletableFuture.failedFuture(e);
+        }
+        sent.whenComplete((answer, failure) -> {
+            if (failure == null) {
+                result.complete(answer);
+                return;
+            }
+            Throwable cause = unwrap(failure);
+            if (cause instanceof ConsensusGroup.Refused) {
+                result.completeExceptionally(cause); // refused or failed the same way on every copy: no attempt again
+                return;
+            }
+            uncertain.set(true);
+            if (cause instanceof LegioException && clock.millis() + RETRY_DELAY.toMillis() < deadline) {
+                scheduler.schedule(RETRY_DELAY, () -> retry(submit, bytes, deadline, result, uncertain));
+            } else {
+                result.completeExceptionally(
+                        cause instanceof LegioException ? cause : new LegioException("CP operation failed", cause));
+            }
+        });
+    }
+
+    private long opDeadline() {
+        return saturatedAdd(clock.millis(), operationTimeout.toMillis());
+    }
+
+    private long waitDeadline(Duration timeout) {
+        return timeout == null ? Long.MAX_VALUE : saturatedAdd(clock.millis(), Math.max(0, timeout.toMillis()));
+    }
+
+    private static long saturatedAdd(long a, long b) {
+        long sum = a + b;
+        return ((a ^ sum) & (b ^ sum)) < 0 ? Long.MAX_VALUE : sum;
+    }
+
+    /** Blocks through the scheduler; a failure is thrown as it is, or as a {@link LegioException}. */
+    private <T> T await(CompletableFuture<T> future) {
+        try {
+            T value = scheduler.await(future);
+            if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
+            return value;
+        } catch (InterruptedException e) {
+            future.completeExceptionally(new CancellationException("interrupted"));
+            Thread.currentThread().interrupt();
+            throw new LegioException("Interrupted while waiting for the CP subsystem", e);
+        } catch (ExecutionException e) {
+            if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
+            Throwable cause = e.getCause();
+            if (cause instanceof LegioException legio) {
+                throw new LegioException(legio.getMessage(), legio);
+            }
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new LegioException("CP operation failed", cause);
+        }
+    }
+
+    private static Throwable unwrap(Throwable failure) {
+        Throwable cause = failure;
+        while ((cause instanceof CompletionException || cause instanceof ExecutionException)
+                && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    private static byte[] skipStatus(byte[] answer) {
+        byte[] payload = new byte[answer.length - 1];
+        System.arraycopy(answer, 1, payload, 0, payload.length);
+        return payload;
+    }
+
+    private static long payloadLong(byte[] answer) {
+        return new In(skipStatus(answer)).readLong();
+    }
+}

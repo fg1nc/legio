@@ -1,0 +1,55 @@
+# legio-cp
+
+Ce module fournit les sessions de coordination, les verrous à jeton, les sémaphores,
+les compteurs atomiques et les maps CP avec transactions sur plusieurs clés.
+Le serveur et la console l’incluent. Pour un membre embarqué, ajoutez-le à
+l’exécution avec la même version que le cœur. Il apporte
+[`legio-raft`](../legio-raft/README.md) à l’exécution.
+
+```kotlin
+dependencies {
+    implementation("io.fginc.legio:legio:$legioVersion")
+    runtimeOnly("io.fginc.legio:legio-cp:$legioVersion")
+}
+```
+
+## Première utilisation
+
+1. Installez le module sur tous les votants et sur chaque membre qui appelle les
+   structures, y compris les membres légers. Avec le remplacement automatique,
+   chaque membre de données peut devenir votant.
+2. Choisissez la même configuration sur chaque membre. Pour commencer, fixez
+   `cpMemberCount(3)` et démarrez ensemble trois membres de données connectés.
+   Pour une liste fixe, consultez [la configuration des votants](../legio-coordination/README.md#configurer-les-votants).
+3. Attendez la formation des groupes. Un appel comme
+   `node.cp().atomicLong("commandes").incrementAndGet()` requiert une majorité.
+   Les [exemples du mode CP](../README.md#mode-cp-raft) détaillent le renouvellement
+   des sessions, les jetons et les transactions.
+
+`node.cp().enabled()` indique si Raft est configuré. Le suivi des groupes et la
+réplication du registre interne `legio.engines` avec votants fixes sont disponibles
+avec `legio-raft` seul en complément du cœur. En l’absence du fournisseur, un appel à une structure utilisateur
+signale le module manquant. Les sessions restent fermées jusqu’au premier usage.
+
+## Groupes et reprise
+
+Le fournisseur `MemberConsensus` enregistre `cp-structures` et `legio.cp.maps`
+avant l’entrée dans le cluster. `legio-raft` assure les élections, la réplication,
+le journal et les instantanés. Les machines à états du module interprètent les
+commandes et les réponses. Les requêtes d’observation ne créent aucune session.
+
+Le registre des moteurs garde sa propre machine à états, distincte des maps CP.
+Son format change avec cette extraction. Démarrez un cluster neuf avec des
+répertoires de données vierges. La reprise d’un registre de la version précédente
+et les clusters à versions mixtes ne sont pas pris en charge.
+
+## Vérification
+
+```sh
+./gradlew :legio-cp:check :legio-core:test --tests '*Cp*Test' --tests '*EngineRegistryTest'
+./gradlew :legio-core:simTest --tests '*SimulatedCp*' --tests '*SimulatedDatasetRecoveryTest' --tests '*SimulatedStreamExactlyOnceTest'
+./gradlew :legio-core:moduleSmoke :legio-dataset:moduleSmoke :legio-server:providerSmoke
+```
+
+Le scénario Dataset utilise des votants dont le module path contient seulement
+`io.fginc.legio`, `io.fginc.legio.api` et `io.fginc.legio.raft`. Ils répliquent le registre sans charger `legio-cp`.

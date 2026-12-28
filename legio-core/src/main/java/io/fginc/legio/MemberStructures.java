@@ -1,0 +1,20 @@
+package io.fginc.legio;
+
+import io.fginc.legio.engine.PeerReplication;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+
+/// Per-member provider of optional distributed structures. Binding must not start any timers.
+public interface MemberStructures {
+    PeerReplication bind(MemberContext member, PeerReplication.Channel channel);
+
+    <K, V> ReplicatedMap<K, V> replicatedMap(String name);
+
+    CrdtCounter counter(String name);
+
+    <E> Set<E> set(String name);
+
+    <E> BlockingQueue<E> queue(String name, int capacity, Class<E> elementType);
+
+    <E> ReliableTopic<E> topic(String name, int capacity);
+}

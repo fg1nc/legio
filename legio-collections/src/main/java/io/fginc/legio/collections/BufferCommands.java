@@ -1,0 +1,181 @@
+package io.fginc.legio.collections;
+
+import io.fginc.legio.engine.Fields;
+import io.fginc.legio.spi.BoundedInput;
+import io.fginc.legio.spi.EntryCommand;
+import io.fginc.legio.spi.EntryCommand.Outcome;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class BufferCommands implements EntryCommand.Provider {
+    public static final String QUEUES = "queues";
+    public static final String TOPICS = "topics";
+    public static final Capability SERVICE = new Capability("collections", 1);
+
+    @Override
+    public Capability service() {
+        return SERVICE;
+    }
+
+    @Override
+    public EntryCommand read(byte code, DataInput in) throws IOException {
+        return switch (code) {
+            case BufferRead.CODE -> new BufferRead(in.readInt(), in.readLong(), in.readInt());
+            case BufferAppend.CODE -> BufferAppend.readArguments(in);
+            case BufferPoll.CODE -> new BufferPoll(in.readInt(), in.readLong());
+            default -> throw new IOException("Unknown buffer operation " + code);
+        };
+    }
+
+    /** The capacity stored, as answered when it differs from the caller's: flag false. */
+    private static Outcome otherCapacity(BufferEntry entry) {
+        return Outcome.read(
+                ByteBuffer.allocate(Integer.BYTES).putInt(entry.capacity()).array(), false);
+    }
+
+    /**
+     * Reads a queue or topic ({@link BufferEntry}) on its primary: only the elements from sequence
+     * {@code from} on, at most {@code max}, travel back, not the whole entry. Value = the
+     * {@link BufferEntry.Slice}, flag = true; when the entry was made with another capacity, flag =
+     * false and value = that capacity (4 bytes). An absent entry reads as empty.
+     */
+    record BufferRead(int capacity, long from, int max) implements EntryCommand {
+        static final byte CODE = 14;
+
+        @Override
+        public Outcome apply(byte[] value) {
+            if (value == null) {
+                return Outcome.read(BufferEntry.empty(capacity).slice(from, max).encode(), true);
+            }
+            BufferEntry.Slice slice = BufferEntry.slice(value, capacity, from, max);
+            return slice == null ? otherCapacity(BufferEntry.decode(value)) : Outcome.read(slice.encode(), true);
+        }
+
+        @Override
+        public boolean isRead() {
+            return true;
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeInt(capacity);
+            out.writeLong(from);
+            out.writeInt(max);
+        }
+    }
+
+    /**
+     * Appends {@code payloads} to a queue or topic ({@link BufferEntry}) on its primary, in order,
+     * creating the entry when absent: only the new elements travel to the primary. When full, a
+     * topic ({@code overwrite}) drops its oldest elements, a queue stops appending. Value = the
+     * {@link BufferEntry.Appended}, flag = true; when the entry was made with another capacity, flag
+     * = false and value = that capacity (4 bytes), and nothing is written.
+     */
+    record BufferAppend(int capacity, boolean overwrite, List<byte[]> payloads) implements EntryCommand {
+        static final byte CODE = 15;
+
+        public BufferAppend {
+            payloads = List.copyOf(payloads);
+        }
+
+        @Override
+        public Outcome apply(byte[] value) {
+            BufferEntry entry = value == null ? BufferEntry.empty(capacity) : BufferEntry.decode(value);
+            if (entry.capacity() != capacity) {
+                return otherCapacity(entry);
+            }
+            long first = -1;
+            int count = 0;
+            for (byte[] payload : payloads) {
+                long sequence = entry.append(payload, overwrite);
+                if (sequence < 0) {
+                    break;
+                }
+                if (count++ == 0) {
+                    first = sequence;
+                }
+            }
+            byte[] answer = new BufferEntry.Appended(first, count).encode();
+            if (count == 0 && value != null) {
+                return Outcome.read(answer, true);
+            }
+            return new Outcome(entry.encode(), answer, true);
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeInt(capacity);
+            out.writeBoolean(overwrite);
+            out.writeInt(payloads.size());
+            for (byte[] payload : payloads) {
+                Fields.writeBytes(out, payload);
+            }
+        }
+
+        static BufferAppend readArguments(DataInput in) throws IOException {
+            int capacity = in.readInt();
+            boolean overwrite = in.readBoolean();
+            int n = BoundedInput.count(in, Integer.BYTES);
+            List<byte[]> payloads = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                payloads.add(Fields.readBytes(in));
+            }
+            return new BufferAppend(capacity, overwrite, payloads);
+        }
+    }
+
+    /**
+     * Takes the head of a queue ({@link BufferEntry}) on its primary: only that element travels
+     * back, and the caller sends nothing but this operation. The entry is cut from its stored
+     * bytes, without decoding the other elements. With {@code expected} not -1, takes the head only
+     * if its sequence is that one: a caller that checked the head it read. Value = the payload
+     * taken, or {@code null} when empty, flag = true; when the head is not {@code expected}, flag =
+     * false and value = {@code null}; when the entry was made with another capacity, flag = false
+     * and value = that capacity (4 bytes). Only a taken head is written.
+     */
+    record BufferPoll(int capacity, long expected) implements EntryCommand {
+        static final byte CODE = 16;
+
+        @Override
+        public Outcome apply(byte[] value) {
+            if (value == null) {
+                return Outcome.read(null, true);
+            }
+            if (BufferEntry.capacity(value) != capacity) {
+                return otherCapacity(BufferEntry.decode(value));
+            }
+            BufferEntry.Polled polled = BufferEntry.pollHead(value);
+            if (polled == null) {
+                return Outcome.read(null, expected == -1);
+            }
+            if (expected != -1 && polled.sequence() != expected) {
+                return Outcome.read(null, false);
+            }
+            return new Outcome(polled.rest(), polled.payload(), true);
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeInt(capacity);
+            out.writeLong(expected);
+        }
+    }
+}

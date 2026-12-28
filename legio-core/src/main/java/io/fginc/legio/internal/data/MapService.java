@@ -1,0 +1,2724 @@
+package io.fginc.legio.internal.data;
+
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.MapConfig;
+import io.fginc.legio.MapStats;
+import io.fginc.legio.MapStoreConfig;
+import io.fginc.legio.Member;
+import io.fginc.legio.MemberInfo;
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.internal.cluster.Membership;
+import io.fginc.legio.internal.data.DataMessages.Backup;
+import io.fginc.legio.internal.data.DataMessages.BackupAck;
+import io.fginc.legio.internal.data.DataMessages.BatchRequest;
+import io.fginc.legio.internal.data.DataMessages.BatchResponse;
+import io.fginc.legio.internal.data.DataMessages.CompareMaps;
+import io.fginc.legio.internal.data.DataMessages.ConsistentRequest;
+import io.fginc.legio.internal.data.DataMessages.Copy;
+import io.fginc.legio.internal.data.DataMessages.Discard;
+import io.fginc.legio.internal.data.DataMessages.Dropped;
+import io.fginc.legio.internal.data.DataMessages.KeyOutcome;
+import io.fginc.legio.internal.data.DataMessages.MapComparison;
+import io.fginc.legio.internal.data.DataMessages.MapRequest;
+import io.fginc.legio.internal.data.DataMessages.MapResponse;
+import io.fginc.legio.internal.data.DataMessages.PageRequest;
+import io.fginc.legio.internal.data.DataMessages.PageResponse;
+import io.fginc.legio.internal.data.DataMessages.PageStart;
+import io.fginc.legio.internal.data.DataMessages.PartitionPage;
+import io.fginc.legio.internal.data.DataMessages.Probe;
+import io.fginc.legio.internal.data.DataMessages.Refused;
+import io.fginc.legio.internal.data.DataMessages.Scan;
+import io.fginc.legio.internal.data.DataMessages.ScanResult;
+import io.fginc.legio.internal.data.DataMessages.Slice;
+import io.fginc.legio.internal.data.DataMessages.StatsRequest;
+import io.fginc.legio.internal.data.DataMessages.StatsResult;
+import io.fginc.legio.internal.data.DataMessages.Superseded;
+import io.fginc.legio.internal.data.DataMessages.Unavailable;
+import io.fginc.legio.internal.data.DataMessages.WriteReceipt;
+import io.fginc.legio.internal.data.DataMessages.Writer;
+import io.fginc.legio.internal.data.MapOperation.Outcome;
+import io.fginc.legio.internal.data.MapOperation.Stamp;
+import io.fginc.legio.internal.data.Replication.Observed;
+import io.fginc.legio.internal.data.WriteReceipts.Applied;
+import io.fginc.legio.internal.data.WriteReceipts.Attempt;
+import io.fginc.legio.internal.data.WriteReceipts.Lookup;
+import io.fginc.legio.internal.net.Ack;
+import io.fginc.legio.internal.net.Failure;
+import io.fginc.legio.internal.net.MessageTooLarge;
+import io.fginc.legio.internal.net.Messenger;
+import io.fginc.legio.internal.net.Undelivered;
+import io.fginc.legio.internal.partition.Conflicts;
+import io.fginc.legio.internal.partition.EventMark;
+import io.fginc.legio.internal.partition.Handover;
+import io.fginc.legio.internal.partition.PartitionService;
+import io.fginc.legio.internal.partition.PartitionService.BackupVerdict;
+import io.fginc.legio.internal.partition.PartitionTable;
+import io.fginc.legio.internal.partition.Restart;
+import io.fginc.legio.internal.time.HybridClock;
+import io.fginc.legio.internal.time.Scheduler;
+import io.fginc.legio.spi.Clock;
+import io.fginc.legio.spi.EntryAccess;
+import io.fginc.legio.spi.EntryVersion;
+import io.fginc.legio.spi.Expiry;
+import io.fginc.legio.spi.MapTracer;
+import io.fginc.legio.spi.Message;
+import io.fginc.legio.spi.PartitionStore;
+import io.fginc.legio.spi.QueryStore;
+import io.fginc.legio.spi.StoreFullException;
+import io.fginc.legio.spi.StoredEntry;
+import io.fginc.legio.spi.Versioned;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.PriorityQueue;
+import java.util.SplittableRandom;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
+
+/**
+ * Runs map operations: routes each one to its key's primary, executes it under the partition lock,
+ * and coordinates backup acknowledgements for the requested level.
+ *
+ * <p>A member that receives an operation for a partition it does not own answers "not primary" and
+ * the caller retries with its refreshed view, until {@code operationTimeout}. A retried write may
+ * apply twice if the first attempt's answer was lost.
+ *
+ * <p>A lite member is never primary: it always routes. Scans only ask data members. With no data
+ * member in the cluster, operations fail with {@link #NO_DATA_MEMBER} once {@code operationTimeout}
+ * is reached.
+ *
+ * <p><b>Expiry.</b> An entry's {@link Expiry} is fixed by the primary when it writes the entry and
+ * replicated with it. An expired entry is invisible at once: the primary hands operations the
+ * removal marker of its version, turns it into that marker and tells the backups ({@link Discard}).
+ * {@link #expire()} purges the rest in the background. Every copy purges entries whose time to live
+ * ran out by itself; max idle is judged by the primary only, from the reads it served and, after it
+ * took a partition over, from that moment (it does not know the reads its predecessor served).
+ *
+ * <p><b>Eviction.</b> A write that leaves a map over its per-partition share of
+ * {@link MapConfig#maxSize()} evicts entries sampled at random, ranked by the map's
+ * {@link io.fginc.legio.spi.EvictionPolicy}; the backups forget them too. An evicted key leaves no
+ * removal marker: a stale copy of it (from a network split) may come back.
+ */
+public final class MapService implements Maps, LocalPartitions {
+
+    private static final System.Logger LOG = System.getLogger(MapService.class.getName());
+
+    /** Message of the {@link LegioException} thrown when the cluster has only lite members. */
+    public static final String NO_DATA_MEMBER = "No data member in the cluster: start a node with liteMember=false";
+
+    /** Why a set sent again after a lost answer ends with an unknown outcome. */
+    static final String UNKNOWN_WRITE =
+            "the primary no longer knows whether the attempt whose answer was lost applied: read the key again";
+
+    private final LegioConfig config;
+    private final boolean boundedMaps;
+    /** How long a write without consistency level waits for its backups: half the caller's call timeout. */
+    private final Duration backupPatience;
+
+    private final Clock clock;
+    private final KeyMeter keyMeter;
+
+    /** The native memory of the off-heap maps now. */
+    private final Supplier<MemberInfo.OffHeap> offHeap;
+
+    private final ToIntFunction<String> minimumCopies;
+    /** When the last of the warnings about refused backup copies was logged; written by any handler thread, a lost update only logs twice. */
+    private volatile long lastBackupRefusalLog = Long.MIN_VALUE / 2;
+
+    private final HybridClock hybridClock;
+    private final Scheduler scheduler;
+    private final Membership membership;
+    private final PartitionService partitions;
+    private final PartitionStore store;
+    /** The same store, seen for its indexes: attributes of a written value are read before the lock. */
+    private final QueryStore<?> indexes;
+
+    private final Messenger messenger;
+    private final Replication replication;
+    private final MapEvents events;
+    private final MapQueries queries;
+    private final Quorums quorums;
+    private final Ownership[] ownership;
+    private final ConcurrentHashMap<String, MapConfig> settings = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, MapCounters> counters = new ConcurrentHashMap<>();
+    private volatile OwnedCount ownedCount = new OwnedCount(null, 0);
+    /** Where {@link #expire()} goes on: partition, map and store cursor; only the timer thread uses it. */
+    private int expiryPartition;
+
+    private String expiryMap;
+    private long expiryCursor;
+
+    private volatile boolean running = true;
+    /** Turns entry processors into code; installed by the API before the node starts. */
+    private volatile Processors processors;
+    /** Calls the external stores of the maps; installed by the API before the node starts. */
+    private volatile Stores stores;
+
+    private final WriteBehind writeBehind;
+    private final ConflictResolution conflicts;
+
+    /** Entries looked at to pick one to evict. */
+    static final int EVICTION_SAMPLE = 15;
+
+    /** Entries a write evicts from its partition while the off-heap memory is near its limit. */
+    private static final int MEMORY_EVICTIONS = 2;
+
+    /** Least time between two warnings about backup copies this member's full store refused. */
+    private static final long BACKUP_REFUSAL_LOG_INTERVAL_MILLIS = 60_000;
+
+    /** Entries {@link #expire()} examines per run. */
+    static final int EXPIRY_BUDGET = 10_000;
+
+    /** Entries {@link #expire()} examines per hold of a partition lock. */
+    static final int EXPIRY_CHUNK = 1_000;
+
+    /** What this member knows of one partition's ownership; guarded by the partition lock. */
+    private static final class Ownership {
+        /** The table {@link #primary} was read from. */
+        PartitionTable table;
+
+        boolean primary;
+        /** When this member last became primary ({@link Clock#millis()}). */
+        long primarySince;
+        /** Evaluated key operations, read and incremented under this partition's lock. */
+        long operations;
+        /** Picks the entries sampled for eviction. */
+        final SplittableRandom random = new SplittableRandom();
+        /** Entries dropped without a trace (evicted, purged, cleared): a load made before is stale. */
+        long removals;
+
+        /** The writes without a level this copy knows were applied. */
+        final WriteReceipts receipts;
+
+        Ownership(long receiptRetentionMillis) {
+            receipts = new WriteReceipts(receiptRetentionMillis);
+        }
+    }
+
+    /** Caller holds the partition lock. */
+    long operations(int partition) {
+        return ownership[partition].operations;
+    }
+
+    /** Number of partitions this member is primary for, in {@code table}. */
+    private record OwnedCount(PartitionTable table, int count) {}
+
+    /**
+     * @param clock       physical time: operation deadlines, tombstone ages
+     * @param hybridClock dates the writes
+     * @param scheduler   serves the waits: retries, backups, scans
+     * @param events      gives out and delivers the events of the writes
+     */
+    public MapService(
+            LegioConfig config,
+            Clock clock,
+            HybridClock hybridClock,
+            Scheduler scheduler,
+            Membership membership,
+            PartitionService partitions,
+            PartitionStore store,
+            Messenger messenger,
+            MapEvents events,
+            Supplier<MemberInfo.OffHeap> offHeap,
+            ToIntFunction<String> minimumCopies) {
+        this.config = config;
+        this.boundedMaps = config.maps().values().stream().anyMatch(map -> map.maxSize() > 0);
+        this.backupPatience = config.callTimeout().dividedBy(2);
+        this.offHeap = offHeap;
+        this.minimumCopies = minimumCopies;
+        this.clock = clock;
+        this.keyMeter = new KeyMeter(clock);
+        this.hybridClock = hybridClock;
+        this.scheduler = scheduler;
+        this.membership = membership;
+        this.partitions = partitions;
+        this.store = store;
+        this.indexes = store instanceof QueryStore<?> indexed ? indexed : null;
+        this.messenger = messenger;
+        this.events = events;
+        this.replication = new Replication(partitions, store, messenger, scheduler);
+        this.quorums = new Quorums(config, membership, this::settings);
+        this.writeBehind = new WriteBehind(
+                partitions,
+                store,
+                replication,
+                hybridClock,
+                clock,
+                scheduler,
+                messenger,
+                () -> membership.self().uuid(),
+                this::settings,
+                this::storeOf,
+                map -> quorums.refusal(map, false) != null,
+                config.operationTimeout());
+        this.conflicts = new ConflictResolution(
+                config,
+                this::settings,
+                writeBehind,
+                clock,
+                hybridClock,
+                () -> membership.self().uuid());
+        this.queries = new MapQueries(config, clock, scheduler, membership, partitions, indexes, messenger, this);
+        this.ownership = new Ownership[config.partitionCount()];
+        // Past this, no caller sends an attempt again: it gave up.
+        long retention = config.operationTimeout()
+                .multipliedBy(2)
+                .plus(config.callTimeout())
+                .toMillis();
+        long started = hybridClock.now();
+        for (int i = 0; i < ownership.length; i++) {
+            ownership[i] = new Ownership(retention);
+            // Copies kept on disk across a restart: the writes applied before it are not recorded.
+            if (!store.isEmpty(i)) ownership[i].receipts.knownSince(started);
+        }
+    }
+
+    public void registerHandlers() {
+        messenger.register(MapResponse.TYPE);
+        messenger.register(BackupAck.TYPE);
+        messenger.register(ScanResult.TYPE);
+        messenger.register(PageResponse.TYPE);
+        messenger.register(StatsResult.TYPE);
+        messenger.register(MapComparison.TYPE);
+        messenger.register(CompareMaps.TYPE, this::localComparison);
+        messenger.register(BatchResponse.TYPE);
+        messenger.register(
+                MapRequest.TYPE,
+                r -> toCaller(
+                        r,
+                        serve(
+                                null,
+                                r.sentAt(),
+                                Attempt.of(r.writer(), r.sentAt(), r.resentSince()),
+                                r.map(),
+                                r.key(),
+                                r.operation())));
+        messenger.register(BatchRequest.TYPE, this::handleBatch);
+        messenger.register(DataMessages.Requeue.TYPE, writeBehind::handleRequeue);
+        messenger.register(
+                ConsistentRequest.TYPE,
+                r -> toCaller(
+                        r.request(),
+                        serve(
+                                r.level(),
+                                r.issuedAt(),
+                                null,
+                                r.request().map(),
+                                r.request().key(),
+                                r.request().operation())));
+        messenger.register(Unavailable.TYPE);
+        messenger.register(Refused.TYPE);
+        messenger.register(Superseded.TYPE);
+        messenger.register(Copy.TYPE);
+        messenger.register(Probe.TYPE, replication::probe);
+        messenger.register(Backup.TYPE, this::handleBackup);
+        messenger.register(Discard.TYPE, this::handleDiscard);
+        messenger.register(Scan.TYPE, this::handleScan);
+        messenger.register(PageRequest.TYPE, this::handlePage);
+        messenger.register(StatsRequest.TYPE, r -> new StatsResult(localStats(r.map())));
+        queries.registerHandlers();
+    }
+
+    /** The split-brain protection of the maps, as this member sees it. */
+    public Quorums quorums() {
+        return quorums;
+    }
+
+    @Override
+    public boolean hasQuorum(String map) {
+        return quorums.present(map);
+    }
+
+    /** Operations called after this fail fast. */
+    public void stop() {
+        running = false;
+        queries.stop();
+        events.stop();
+    }
+
+    /** Installs the runtime of entry processors; set once, before the node starts. */
+    public void runProcessorsWith(Processors runtime) {
+        if (this.processors != null) {
+            throw new IllegalStateException("The entry processor runtime is already set");
+        }
+        this.processors = runtime;
+    }
+
+    /** Installs the runtime of the maps' conflict resolvers; set once, before the node starts. */
+    public void runResolversWith(Resolvers runtime) {
+        conflicts.runWith(runtime);
+    }
+
+    /** Gives the reserved map {@code map} its own rule to settle copies; the same on every member, before the node starts. */
+    public void settleWith(String map, Precedence rule) {
+        conflicts.settleWith(map, rule);
+    }
+
+    /** How the maps with a {@link io.fginc.legio.spi.ConflictResolver} settle two copies of an entry. */
+    public Conflicts conflicts() {
+        return conflicts;
+    }
+
+    /** Installs the runtime of the maps' external stores; set once, before the node starts. */
+    public void runStoresWith(Stores runtime) {
+        if (this.stores != null) {
+            throw new IllegalStateException("The map store runtime is already set");
+        }
+        this.stores = runtime;
+    }
+
+    /** The external store of {@code map}, {@code null} when it has none here. */
+    private Store storeOf(String map) {
+        Stores runtime = stores;
+        return runtime == null || settings(map).store() == null ? null : runtime.of(map);
+    }
+
+    /** Whether a map of the configuration queues its writes for a store: the periodic flush is needed. */
+    public boolean writesBehind() {
+        return config.maps().values().stream()
+                .anyMatch(c -> c.store() != null && c.store().writeBehind());
+    }
+
+    /**
+     * The copy of a partition this member serves changed outside its own writes (entries merged
+     * from another copy): what depends on its content is read again. Caller holds the lock.
+     */
+    public void rewritten(int partition) {
+        writeBehind.rewritten(partition);
+    }
+
+    /**
+     * Passes with each copy of a partition the writes it records ({@link WriteReceipts}), so that
+     * the member that serves it next answers an attempt sent again as its predecessor would; and
+     * tells this service of each {@linkplain #rewritten rewritten} partition.
+     */
+    public Handover handover() {
+        return new Handover() {
+            @Override
+            public List<Handover.Payload> export(int partition) {
+                return partitions.withLock(
+                        partition, () -> List.of(new Handover.Payload(ownership[partition].receipts.export(), true)));
+            }
+
+            @Override
+            public AfterMerge adopt(int partition, List<byte[]> items) {
+                return complete -> {
+                    long now = clock.millis();
+                    WriteReceipts receipts = ownership[partition].receipts;
+                    for (byte[] item : items) {
+                        try {
+                            receipts.adopt(item, now, complete);
+                        } catch (IOException e) {
+                            // The copy matters more than its receipts: keep it, and trust no absence before now.
+                            receipts.knownSince(hybridClock.now());
+                            LOG.log(
+                                    System.Logger.Level.WARNING,
+                                    "Unreadable write receipts with a copy of partition " + partition
+                                            + ": attempts sent again that began before are reported unknown ("
+                                            + e.getMessage() + ")");
+                        }
+                    }
+                };
+            }
+
+            @Override
+            public void rewritten(int partition) {
+                MapService.this.rewritten(partition);
+            }
+        };
+    }
+
+    /** Stores the write-behind writes that are due; meant to run every {@link #WRITE_BEHIND_TICK}. */
+    public void flushWriteBehind() {
+        if (running) writeBehind.flush(false);
+    }
+
+    /** Stores every queued write-behind write of the partitions this member serves, once: before a graceful leave. */
+    public void flushAllWriteBehind() {
+        writeBehind.flush(true);
+    }
+
+    /** How often {@link #flushWriteBehind} should run. */
+    public static final Duration WRITE_BEHIND_TICK = WriteBehind.TICK;
+
+    @Override
+    public long loadAll(String map) {
+        requireClientWrite(map);
+        Store external = storeOf(map);
+        if (external == null) {
+            throw new LegioException("Map '" + map + "' has no MapLoader on this member");
+        }
+        List<byte[]> keys;
+        try {
+            keys = external.loadAllKeys();
+        } catch (Exception | LinkageError e) {
+            throw new LegioException("MapLoader of " + map + " could not list its keys: " + e, e);
+        }
+        // a read loads every missing key on its primary, in batches; the map's entries stay as they are
+        for (int from = 0; from < keys.size(); from += LOAD_ALL_CHUNK) {
+            invokeAll(
+                    null,
+                    map,
+                    keys.subList(from, Math.min(keys.size(), from + LOAD_ALL_CHUNK)),
+                    new MapOperation.ContainsKey());
+        }
+        return keys.size();
+    }
+
+    /** Keys {@link #loadAll} sends at a time. */
+    static final int LOAD_ALL_CHUNK = 10_000;
+
+    // --- caller side --------------------------------------------------------------------------
+
+    @Override
+    public Result invoke(Consistency level, String map, byte[] key, MapOperation operation) {
+        return invoke(level, map, key, operation, true);
+    }
+
+    @Override
+    public Result invokeConditional(String map, byte[] key, MapOperation operation) {
+        return invoke(null, map, key, operation, false);
+    }
+
+    /** Allow only control records needed to complete jobs that were already running. */
+    private void requireClientWrite(String map) {
+        if (membership.inMaintenance()
+                && !map.startsWith(io.fginc.legio.spi.ServiceDirectory.Capability.CONTROL_PREFIX))
+            throw new LegioException("Member in maintenance");
+        requireWritable();
+    }
+
+    private void requireWritable() {
+        if (membership.clusterState() == io.fginc.legio.ClusterState.PASSIVE) throw new Maps.ReadOnlyException();
+    }
+
+    private Result invoke(Consistency level, String map, byte[] key, MapOperation operation, boolean retryOnFailure) {
+        if (!operation.isRead()) requireClientWrite(map);
+        MapTracer tracer = config.mapTracer();
+        if (tracer == null) return route(level, map, key, operation, retryOnFailure);
+        MapTracer.Span span;
+        try {
+            span = tracer.start(operation.label());
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "Cannot start map trace");
+            return route(level, map, key, operation, retryOnFailure);
+        }
+        boolean success = false;
+        try {
+            Result result = route(level, map, key, operation, retryOnFailure);
+            success = true;
+            return result;
+        } finally {
+            try {
+                span.end(success);
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.DEBUG, "Cannot finish map trace");
+            }
+        }
+    }
+
+    /** This member and its process, as the writer of the writes it sends without a level. */
+    private Writer writer() {
+        String self = membership.self().uuid();
+        return new Writer(self, membership.generation(self));
+    }
+
+    private Result route(Consistency level, String map, byte[] key, MapOperation operation, boolean retryOnFailure) {
+        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        // With a level, keep the original issue time across redirects. A TCP request can arrive long
+        // after its caller timed out and successfully submitted a newer value to another primary.
+        // Without one, each attempt carries its own date and, sent again after a lost answer, the date
+        // of that lost attempt, which names the write on every copy of the partition.
+        long issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
+        long resentSince = Long.MAX_VALUE;
+        Writer writer = null;
+        int partition = partitions.partitionOf(key);
+        Exception lastError = null;
+        while (true) {
+            if (!running) {
+                if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", lastError);
+                throw new LegioException("Legio node is stopped");
+            }
+            quorums.check(map, operation.isRead());
+            Member primary = membership.joined() ? partitions.table().primary(partition) : null;
+            if (primary != null) {
+                long sentAt = level == null && !operation.isRead() ? hybridClock.now() : issuedAt;
+                // Only an answer from another member can be lost: a local attempt records nothing,
+                // unless it sends again a remote one.
+                if (writer == null && level == null && operation instanceof MapOperation.Set && !isSelf(primary)) {
+                    writer = writer();
+                }
+                try {
+                    Maps.NotEnoughCopiesException missing = null;
+                    Message answer = isSelf(primary)
+                            ? serve(
+                                    level,
+                                    sentAt,
+                                    resentSince == Long.MAX_VALUE ? null : Attempt.of(writer, sentAt, resentSince),
+                                    map,
+                                    key,
+                                    operation)
+                            : messenger.call(
+                                    primary.address(),
+                                    level == null
+                                            ? new MapRequest(map, key, operation, true, sentAt, resentSince, writer)
+                                            : new ConsistentRequest(
+                                                    level, issuedAt, new MapRequest(map, key, operation)));
+                    if (answer instanceof Superseded) {
+                        if (level == null && operation instanceof MapOperation.Set) {
+                            throw new UnknownOutcomeException(map, "Set", new IOException(UNKNOWN_WRITE));
+                        }
+                        throw new Maps.SupersededException(map);
+                    }
+                    if (answer instanceof Refused refused && refused.reason().equals(Maps.ReadOnlyException.REASON))
+                        throw new Maps.ReadOnlyException();
+                    if (answer instanceof Refused refused)
+                        throw new LegioException((operation.isRead() ? "Read of " : "Write to ") + map + " refused: "
+                                + refused.reason());
+                    if (answer instanceof Unavailable unavailable)
+                        missing = new Maps.NotEnoughCopiesException(level, partition, unavailable);
+                    if (missing != null) {
+                        // A member may be dying: once it is gone, the copies that remain are enough.
+                        boolean again = level == Consistency.AVAILABLE
+                                && !missing.refused()
+                                && (!missing.applied() || operation instanceof MapOperation.Set);
+                        if (!again || clock.nanos() > deadline) throw missing;
+                        issuedAt = hybridClock.now(); // a new try, answered: nothing of the last one is on its way
+                        sleep(50);
+                        continue;
+                    }
+                    MapResponse response = (MapResponse) answer;
+                    if (response.primary()) {
+                        return new Result(response.value(), response.flag(), response.epoch(), response.cacheMillis());
+                    }
+                } catch (MessageTooLarge e) {
+                    // never sent, and sending it again fails the same way
+                    throw new LegioException(
+                            (operation.isRead() ? "Read of " : "Write to ") + map + " refused: " + e.getMessage(), e);
+                } catch (Undelivered e) {
+                    lastError = e; // the primary never ran it: sending it again cannot apply it twice
+                } catch (IOException e) {
+                    if (!retryOnFailure || !operation.repeatable() || (level != null && !operation.isRead())) {
+                        throw new UnknownOutcomeException(map, operation.label(), e);
+                    }
+                    lastError = e;
+                    if (resentSince == Long.MAX_VALUE) resentSince = sentAt; // the lost attempt names the write
+                }
+            }
+            if (clock.nanos() > deadline) {
+                if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", lastError);
+                if (membership.joined() && membership.view().dataMembers().isEmpty()) {
+                    throw new LegioException(NO_DATA_MEMBER);
+                }
+                if (config.persistent(map) && restarting()) {
+                    throw new LegioException("The persistent map " + map + " waits for the members of the cluster"
+                            + " to come back after its restart (persistenceRecoveryTimeout "
+                            + config.persistenceRecoveryTimeout() + ")");
+                }
+                throw new LegioException(
+                        "No owner of partition " + partition + " answered within " + config.operationTimeout(),
+                        lastError);
+            }
+            sleep(50);
+        }
+    }
+
+    @Override
+    public Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink) {
+        return events.subscribe(map, local, includeValues, sink);
+    }
+
+    @Override
+    public List<KeyResult> invokeAll(Consistency level, String map, List<byte[]> keys, MapOperation operation) {
+        Map<Integer, Map<ByteBuffer, byte[]>> byPartition = new HashMap<>();
+        for (byte[] key : keys) {
+            byPartition
+                    .computeIfAbsent(partitions.partitionOf(key), p -> new LinkedHashMap<>())
+                    .putIfAbsent(ByteBuffer.wrap(key), key);
+        }
+        List<Slice> slices = new ArrayList<>(byPartition.size());
+        byPartition.forEach((p, k) -> slices.add(new Slice(p, List.copyOf(k.values()), false)));
+        return batch(level, map, operation, slices);
+    }
+
+    @Override
+    public List<KeyResult> invokeOnEntries(Consistency level, String map, MapOperation operation) {
+        List<Slice> slices = new ArrayList<>(partitions.partitionCount());
+        for (int p = 0; p < partitions.partitionCount(); p++) {
+            slices.add(new Slice(p, null, true));
+        }
+        return batch(level, map, operation, slices);
+    }
+
+    /**
+     * Sends each slice to its partition's primary, grouped by member, at most {@link
+     * Messenger#PIECE_BYTES} of keys per request ({@link #firstPiece}), and sends what comes back
+     * to retry (partitions that moved, the rest of a long batch, members that could not be reached)
+     * to the primaries of the moment, until every slice ran; gives up after {@code operationTimeout}
+     * without progress. A member that received its slices and did not answer may have run them: they
+     * are sent again only for an {@linkplain MapOperation#idempotent idempotent} operation without a
+     * level, else the outcome is unknown.
+     */
+    private List<KeyResult> batch(Consistency level, String map, MapOperation operation, List<Slice> slices) {
+        if (!operation.isRead()) requireClientWrite(map);
+        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        boolean datedSet = level == null && operation instanceof MapOperation.Set;
+        long issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
+        List<KeyResult> results = new ArrayList<>();
+        // Each request carries one retry date. Keep the keys of an unanswered request together
+        // across redirects, separate from the rest of the batch that has not run yet.
+        record Pending(long resentSince, List<Slice> slices) {}
+        var queue = new ArrayDeque<Pending>();
+        if (!slices.isEmpty()) queue.add(new Pending(Long.MAX_VALUE, slices));
+        Writer writer = datedSet ? writer() : null;
+        Throwable lastError = null;
+        while (!queue.isEmpty()) {
+            Pending group = queue.removeFirst();
+            long resentSince = group.resentSince();
+            int before = results.size();
+            if (!running) {
+                if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "batch Set", lastError);
+                throw new LegioException("Legio node is stopped");
+            }
+            quorums.check(map, operation.isRead());
+            Map<Member, List<Slice>> byPrimary = new LinkedHashMap<>();
+            List<Slice> pending = new ArrayList<>();
+            PartitionTable table = membership.joined() ? partitions.table() : null;
+            for (Slice slice : group.slices()) {
+                Member primary = table == null ? null : table.primary(slice.partition());
+                if (primary == null) {
+                    pending.add(slice);
+                } else {
+                    byPrimary.computeIfAbsent(primary, m -> new ArrayList<>()).add(slice);
+                }
+            }
+            long sentAt = datedSet ? hybridClock.now() : issuedAt;
+            Map<Member, CompletableFuture<Message>> calls = new LinkedHashMap<>();
+            Map<Member, List<Slice>> local = new LinkedHashMap<>();
+            byPrimary.replaceAll((member, all) -> firstPiece(all, pending));
+            byPrimary.forEach((member, part) -> {
+                if (isSelf(member)) {
+                    local.put(member, part);
+                } else {
+                    calls.put(
+                            member,
+                            messenger.request(
+                                    member.address(),
+                                    new BatchRequest(level, sentAt, resentSince, map, operation, part, writer)));
+                }
+            });
+            List<BatchResponse> answers = new ArrayList<>();
+            // A local request cannot lose its answer: it records nothing, unless it sends again a remote one.
+            Writer localWriter = resentSince == Long.MAX_VALUE ? null : writer;
+            local.forEach((member, part) -> answers.add(
+                    handleBatch(new BatchRequest(level, sentAt, resentSince, map, operation, part, localWriter))));
+            for (Map.Entry<Member, CompletableFuture<Message>> call : calls.entrySet()) {
+                try {
+                    Message answer = messenger.await(call.getKey().address(), call.getValue());
+                    if (answer instanceof BatchResponse response) {
+                        answers.add(response);
+                        continue;
+                    }
+                    lastError = new IOException(call.getKey() + " could not run the batch: " + answer);
+                } catch (IOException e) {
+                    if (Thread.currentThread().isInterrupted()) throw new LegioException("Interrupted", e);
+                    lastError = e;
+                }
+                boolean neverRan = lastError instanceof Undelivered;
+                if (!neverRan && !operation.isRead() && (level != null || !operation.idempotent())) {
+                    throw new UnknownOutcomeException(map, "batch " + operation.label(), lastError);
+                }
+                List<Slice> sent = byPrimary.get(call.getKey());
+                if (datedSet && !neverRan && resentSince == Long.MAX_VALUE) {
+                    queue.addLast(new Pending(sentAt, sent)); // the lost attempt names these keys
+                } else {
+                    pending.addAll(sent);
+                }
+            }
+            for (BatchResponse answer : answers) {
+                for (KeyOutcome o : answer.outcomes()) {
+                    switch (o.status()) {
+                        case TRUE, FALSE ->
+                            results.add(new KeyResult(o.key(), o.value(), o.status() == KeyOutcome.Status.TRUE));
+                        case UNAVAILABLE -> {
+                            if (o.value() != null) { // refused: the reason comes in the value
+                                throw new LegioException(map + " refused a key of the batch: "
+                                        + new String(o.value(), StandardCharsets.UTF_8));
+                            }
+                            throw new LegioException(level + " requires "
+                                    + level.required(config.backupCount() + 1) + " copies of a partition of " + map
+                                    + "; operation may have been partially applied");
+                        }
+                        case SUPERSEDED -> {
+                            if (!datedSet) {
+                                throw new LegioException("A newer version superseded this write to " + map);
+                            }
+                            throw new UnknownOutcomeException(map, "batch Set", new IOException(UNKNOWN_WRITE));
+                        }
+                    }
+                }
+                pending.addAll(answer.retry());
+            }
+            if (!pending.isEmpty()) queue.addLast(new Pending(resentSince, pending));
+            if (queue.isEmpty()) {
+                break;
+            }
+            if (results.size() > before) {
+                // a long batch answered in parts: go on at once, with a full delay for the rest
+                deadline = clock.nanos() + config.operationTimeout().toNanos();
+                continue;
+            }
+            if (clock.nanos() > deadline) {
+                if (queue.stream().anyMatch(g -> g.resentSince() != Long.MAX_VALUE)) {
+                    throw new UnknownOutcomeException(map, "batch Set", lastError);
+                }
+                if (membership.joined() && membership.view().dataMembers().isEmpty()) {
+                    throw new LegioException(NO_DATA_MEMBER);
+                }
+                if (config.persistent(map) && restarting()) {
+                    throw new LegioException("The persistent map " + map + " waits for the members of the cluster"
+                            + " to come back after its restart (persistenceRecoveryTimeout "
+                            + config.persistenceRecoveryTimeout() + ")");
+                }
+                throw new LegioException(
+                        queue.stream().mapToInt(g -> g.slices().size()).sum()
+                                + " slices of " + map + " found no primary within "
+                                + config.operationTimeout(),
+                        lastError);
+            }
+            sleep(50);
+        }
+        return results;
+    }
+
+    /**
+     * The first slices of {@code slices} whose keys (and values, for a {@code putAll}) hold {@link
+     * Messenger#PIECE_BYTES}, at least one
+     * key, so that a batch request stays small; the rest, a slice cut if need be, goes to {@code
+     * rest}, for the next round.
+     */
+    static List<Slice> firstPiece(List<Slice> slices, List<Slice> rest) {
+        List<Slice> piece = new ArrayList<>();
+        long bytes = 0;
+        for (int s = 0; s < slices.size(); s++) {
+            Slice slice = slices.get(s);
+            List<byte[]> keys = slice.keys();
+            if (keys == null) { // every key of the partition, named by the primary
+                piece.add(slice);
+                continue;
+            }
+            List<byte[]> values = slice.values();
+            int taken = 0;
+            while (taken < keys.size()) {
+                long size = keys.get(taken).length
+                        + Integer.BYTES
+                        + (values == null ? 0 : values.get(taken).length + Integer.BYTES);
+                if (bytes > 0 && bytes + size > Messenger.PIECE_BYTES) break;
+                bytes += size;
+                taken++;
+            }
+            if (taken == keys.size()) {
+                piece.add(slice);
+                continue;
+            }
+            if (taken > 0) {
+                piece.add(slice.head(taken));
+            }
+            rest.add(slice.from(taken));
+            rest.addAll(slices.subList(s + 1, slices.size()));
+            break;
+        }
+        return piece;
+    }
+
+    /** Installs the class-filtered query codec; set once, before the node starts. */
+    public void installQueryCodec(QueryCodec codec) {
+        queries.install(codec);
+    }
+
+    @Override
+    public QueryResult query(String map, byte[] query) {
+        return queries.query(map, query);
+    }
+
+    /** Builds and drops the indexes of the partitions as their primary moves; meant to run every second. */
+    public void maintainIndexes() {
+        queries.maintain();
+    }
+
+    /**
+     * The live, unexpired entries of {@code map} in a partition this member serves, read under the
+     * partition lock: those whose key {@code candidates} gives, or all when it is {@code null} or
+     * gives {@code null}. {@code null} when this member does not serve the partition. Reading
+     * changes no statistics and no idle time.
+     */
+    List<KeyValue> readPrimary(String map, int partition, Supplier<java.util.Collection<byte[]>> candidates) {
+        return partitions.withLock(partition, () -> {
+            if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) {
+                return null;
+            }
+            long now = clock.millis();
+            primarySince(partition, now);
+            java.util.Collection<byte[]> keys = candidates == null ? null : candidates.get();
+            List<KeyValue> entries = new ArrayList<>();
+            if (keys == null) {
+                store.forEach(partition, map, e -> {
+                    if (!e.value().removed() && !isExpired(partition, map, e.key(), e.value(), now)) {
+                        entries.add(new KeyValue(e.key(), e.value().value()));
+                    }
+                });
+            } else {
+                for (byte[] key : keys) {
+                    Versioned v = store.get(partition, map, key);
+                    if (v != null && !v.removed() && !isExpired(partition, map, key, v, now)) {
+                        entries.add(new KeyValue(key, v.value()));
+                    }
+                }
+            }
+            return entries;
+        });
+    }
+
+    @Override
+    public long size(String map) {
+        return scanAll(Scan.Kind.SIZE, map).stream()
+                .mapToLong(ScanResult::count)
+                .sum();
+    }
+
+    @Override
+    public MapStats stats(String map) {
+        return askAll(new StatsRequest(map), () -> new StatsResult(localStats(map)), StatsResult.class, () -> {})
+                .stream()
+                .map(StatsResult::stats)
+                .reduce(MapStats.EMPTY, MapStats::plus);
+    }
+
+    private MapComparison localComparison(CompareMaps query) {
+        return new MapComparison(query.names().stream().map(this::localStats).toList());
+    }
+
+    /** One round, without retry. Never present incomplete counters as cluster totals. */
+    public List<MapStats> compare(List<String> names) {
+        var view = membership.view();
+        var query = new CompareMaps(names);
+        var totals = new ArrayList<>(java.util.Collections.nCopies(names.size(), MapStats.EMPTY));
+        try {
+            for (var peer : askOnce(query, () -> localComparison(query), MapComparison.class)) {
+                if (peer.rows().size() != names.size()) return List.of();
+                for (int i = 0; i < totals.size(); i++)
+                    totals.set(i, totals.get(i).plus(peer.rows().get(i)));
+            }
+        } catch (LegioException unavailable) {
+            return List.of();
+        }
+        return view.equals(membership.view()) ? totals : List.of();
+    }
+
+    @Override
+    public MapStats localStats(String map) {
+        PartitionTable table = partitions.table();
+        String self = membership.self().uuid();
+        long[] sums = new long[4];
+        String queue = WriteBehind.queueOf(map);
+        for (int p = 0; p < partitions.partitionCount(); p++) {
+            int partition = p;
+            boolean primary = isSelf(table.primary(p));
+            boolean backup = !primary && table.isReplica(p, self);
+            partitions.withLock(p, () -> {
+                int live = store.liveCount(partition, map);
+                sums[primary ? 0 : 1] += primary || backup ? live : 0;
+                sums[2] += store.estimatedBytes(partition, map);
+                if (primary) sums[3] += store.liveCount(partition, queue);
+            });
+        }
+        MapCounters c = counters.get(map);
+        if (c == null) c = new MapCounters();
+        return new MapStats(
+                sums[0],
+                sums[1],
+                sums[2],
+                c.hits.sum(),
+                c.misses.sum(),
+                c.puts.sum(),
+                c.removals.sum(),
+                c.expirations.sum(),
+                c.evictions.sum(),
+                c.processed.sum(),
+                c.events.sum(),
+                events.listeners(map),
+                sums[3]);
+    }
+
+    @Override
+    public List<KeyValue> entries(String map) {
+        return queries.entries(map);
+    }
+
+    /** Most entries in one page. */
+    static final int MAX_PAGE = 10_000;
+
+    /** Key and value bytes after which a member stops filling its answer to a page (at least one entry). */
+    static final int MAX_PAGE_BYTES = 4 << 20;
+
+    /** The order of pages within a partition. */
+    private static final Comparator<byte[]> KEY_ORDER = Arrays::compareUnsigned;
+
+    /**
+     * Reads partition windows in turn until the page is full. The first window is the partition of
+     * {@code from}; the next ones are sized from the entries per partition seen so far, so that the
+     * members read about {@code limit} entries in all rather than {@code limit} each.
+     */
+    @Override
+    public EntryPage page(String map, Cursor from, int limit) {
+        Objects.requireNonNull(from, "from");
+        if (limit < 1) throw new IllegalArgumentException("limit < 1: " + limit);
+        int count = partitions.partitionCount();
+        if (from.partition() >= count) {
+            throw new IllegalArgumentException("No partition " + from.partition() + " in a map of " + count);
+        }
+        int wanted = Math.min(limit, MAX_PAGE);
+        List<KeyValue> entries = new ArrayList<>();
+        List<Cursor> after = new ArrayList<>();
+        Cursor at = from;
+        int window = firstWindow(map, wanted, count);
+        long read = 0;
+        int covered = 0;
+        while (true) {
+            int end = Math.min(count, at.partition() + window);
+            EntryPage part = readWindow(map, at, wanted - entries.size(), end);
+            entries.addAll(part.entries());
+            after.addAll(part.after());
+            Cursor next = part.next();
+            if (next == null || entries.size() >= wanted || next.after() != null || next.partition() < end) {
+                return new EntryPage(entries, after, next);
+            }
+            // the window was read whole and the page has room: size the next one from what was seen
+            read += part.entries().size();
+            covered += end - at.partition();
+            window = read == 0
+                    ? Math.min(count, window * 4)
+                    : (int) Math.min(count, (wanted - entries.size()) * (long) covered * 5 / (4 * read) + 1);
+            at = next;
+        }
+    }
+
+    /**
+     * Partitions the first window of a page spans: enough for {@code wanted} entries at the density
+     * of the map in the copies this member holds (a quarter more), one when it holds none.
+     */
+    private int firstWindow(String map, int wanted, int count) {
+        PartitionTable table = partitions.table();
+        String self = membership.self().uuid();
+        long live = 0;
+        int held = 0;
+        for (int p = 0; p < count; p++) {
+            if (table.isReplica(p, self)) {
+                int partition = p;
+                held++;
+                live += partitions.withLock(p, () -> store.liveCount(partition, map));
+            }
+        }
+        return live == 0 ? 1 : (int) Math.min(count, wanted * (long) held * 5 / (4 * live) + 1);
+    }
+
+    /** One bounded page from a single partition, never spilling into its neighbour. */
+    public EntryPage partitionPage(String map, Cursor from) {
+        return readWindow(map, from, Math.min(256, MAX_PAGE), from.partition() + 1);
+    }
+
+    /**
+     * Asks the primaries of the partitions from {@code from} up to {@code end} (excluded), each for
+     * at most {@code limit} entries, and keeps the leading partitions they answered, in order; a
+     * partition whose primary moved or did not answer is asked again of the primary of the moment.
+     * Reads are repeatable: nothing here can apply twice. Gives up after {@code operationTimeout}
+     * when the first partition cannot be read.
+     */
+    private EntryPage readWindow(String map, Cursor from, int limit, int end) {
+        int count = partitions.partitionCount();
+        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        Throwable lastError = null;
+        while (true) {
+            if (!running) throw new LegioException("Legio node is stopped");
+            awaitJoined(deadline);
+            quorums.check(map, true);
+            Map<Member, List<PageStart>> byPrimary = new LinkedHashMap<>();
+            PartitionTable table = partitions.table();
+            for (int p = from.partition(); p < end; p++) {
+                Member primary = table.primary(p);
+                if (primary == null) break; // the page ends before: nothing after it is read
+                byPrimary
+                        .computeIfAbsent(primary, m -> new ArrayList<>())
+                        .add(new PageStart(p, p == from.partition() ? from.after() : null));
+            }
+            Map<Member, CompletableFuture<Message>> calls = new LinkedHashMap<>();
+            Map<Integer, PartitionPage> read = new HashMap<>();
+            byPrimary.forEach((member, starts) -> {
+                if (!isSelf(member)) {
+                    calls.put(member, messenger.request(member.address(), new PageRequest(map, limit, starts)));
+                }
+            });
+            byPrimary.forEach((member, starts) -> {
+                if (isSelf(member)) {
+                    handlePage(new PageRequest(map, limit, starts))
+                            .partitions()
+                            .forEach(pp -> read.put(pp.partition(), pp));
+                }
+            });
+            for (Map.Entry<Member, CompletableFuture<Message>> call : calls.entrySet()) {
+                try {
+                    if (scheduler.await(call.getValue()) instanceof PageResponse response) {
+                        response.partitions().forEach(pp -> read.put(pp.partition(), pp));
+                    }
+                } catch (ExecutionException e) {
+                    lastError = e.getCause(); // a read: its partitions are simply asked again
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new LegioException("Interrupted", e);
+                }
+            }
+            EntryPage page = assemble(from, limit, end, count, read);
+            if (page != null) return page;
+            if (clock.nanos() > deadline) {
+                throw new LegioException(
+                        "No primary of partition " + from.partition() + " of " + map + " answered within "
+                                + config.operationTimeout(),
+                        lastError);
+            }
+            sleep(50);
+        }
+    }
+
+    /**
+     * The page made of the partitions read from {@code from} up to {@code end}, in order, up to the
+     * first one not read or read in part; {@code null} when nothing could be read, not even the
+     * first partition.
+     */
+    private static EntryPage assemble(Cursor from, int limit, int end, int count, Map<Integer, PartitionPage> read) {
+        List<KeyValue> entries = new ArrayList<>();
+        List<Cursor> after = new ArrayList<>();
+        for (int p = from.partition(); p < end; p++) {
+            byte[] start = p == from.partition() ? from.after() : null;
+            PartitionPage part = read.get(p);
+            if (part == null || !part.served()) {
+                return p == from.partition() ? null : new EntryPage(entries, after, new Cursor(p, start));
+            }
+            int room = limit - entries.size();
+            int taken = Math.min(room, part.keys().size());
+            for (int i = 0; i < taken; i++) {
+                entries.add(new KeyValue(part.keys().get(i), part.values().get(i)));
+                after.add(new Cursor(p, part.keys().get(i)));
+            }
+            if (taken < part.keys().size() || !part.complete()) {
+                byte[] last = taken == 0 ? start : part.keys().get(taken - 1);
+                return new EntryPage(entries, after, new Cursor(p, last));
+            }
+            if (entries.size() == limit) {
+                return new EntryPage(entries, after, p + 1 < count ? new Cursor(p + 1, null) : null);
+            }
+        }
+        return new EntryPage(entries, after, end < count ? new Cursor(end, null) : null);
+    }
+
+    /**
+     * Reads the next live entries of the partitions this member serves among the request's, in its
+     * order, until it holds {@code limit} entries or {@link #MAX_PAGE_BYTES}. Each partition is read
+     * under its lock, without copying the entries it does not send. A partition that lacks keys of
+     * the map is not served: its page waits, as a read of these keys does.
+     */
+    private PageResponse handlePage(PageRequest request) {
+        List<PartitionPage> pages = new ArrayList<>();
+        if (quorums.refusal(request.map(), true) != null) {
+            return new PageResponse(pages); // nothing read: the caller asks again
+        }
+        String map = request.map();
+        int limit = Math.max(1, Math.min(request.limit(), MAX_PAGE));
+        int[] room = {limit};
+        long[] bytes = {MAX_PAGE_BYTES};
+        long now = clock.millis();
+        for (PageStart start : request.starts()) {
+            int p = start.partition();
+            if (p < 0 || p >= partitions.partitionCount()) continue;
+            if (!membership.joined() || !partitions.isPrimary(p)) {
+                pages.add(new PartitionPage(p, false, false, List.of(), List.of()));
+                continue;
+            }
+            partitions.awaitReady(p);
+            PartitionPage page = partitions.withLock(p, () -> {
+                if (!partitions.serves(p, map) || partitions.lacks(p, map)) {
+                    return new PartitionPage(p, false, false, List.of(), List.of());
+                }
+                primarySince(p, now);
+                // the room smallest keys after the start: a heap whose head is the largest kept
+                PriorityQueue<StoredEntry> kept =
+                        new PriorityQueue<>(Comparator.comparing(StoredEntry::key, KEY_ORDER.reversed()));
+                int[] after = {0};
+                store.forEach(p, map, e -> {
+                    if (e.value().removed()
+                            || (start.after() != null && KEY_ORDER.compare(e.key(), start.after()) <= 0)
+                            || isExpired(p, map, e.key(), e.value(), now)) {
+                        return;
+                    }
+                    after[0]++;
+                    kept.add(e);
+                    if (kept.size() > room[0]) kept.poll();
+                });
+                List<StoredEntry> sorted = new ArrayList<>(kept);
+                sorted.sort(Comparator.comparing(StoredEntry::key, KEY_ORDER));
+                List<byte[]> keys = new ArrayList<>(sorted.size());
+                List<byte[]> values = new ArrayList<>(sorted.size());
+                for (StoredEntry e : sorted) {
+                    long size = (long) e.key().length + e.value().value().length;
+                    if (!keys.isEmpty() && size > bytes[0]) break;
+                    keys.add(e.key());
+                    values.add(e.value().value());
+                    bytes[0] -= size;
+                }
+                return new PartitionPage(p, true, keys.size() == after[0], keys, values);
+            });
+            pages.add(page);
+            if (page.served()) {
+                room[0] -= page.keys().size();
+                if (room[0] <= 0 || bytes[0] <= 0 || !page.complete()) break;
+            }
+        }
+        return new PageResponse(pages);
+    }
+
+    /**
+     * Sets each key to its value: {@link #batch} with the value of each key in its slice, so at most
+     * {@link Messenger#PIECE_BYTES} of keys and values per member and per round. A key given twice
+     * keeps its last value.
+     */
+    @Override
+    public void setAll(Consistency level, String map, List<KeyValue> entries) {
+        requireClientWrite(map);
+        Map<ByteBuffer, KeyValue> distinct = new LinkedHashMap<>();
+        for (KeyValue kv : entries) {
+            distinct.put(ByteBuffer.wrap(kv.key()), kv);
+        }
+        if (!distinct.isEmpty()) {
+            batch(level, map, new MapOperation.Set(new byte[0], MapOperation.DEFAULT_TTL), slicesOf(distinct.values()));
+        }
+    }
+
+    private List<Slice> slicesOf(java.util.Collection<KeyValue> entries) {
+        Map<Integer, List<KeyValue>> byPartition = new TreeMap<>();
+        for (KeyValue kv : entries) {
+            byPartition
+                    .computeIfAbsent(partitions.partitionOf(kv.key()), p -> new ArrayList<>())
+                    .add(kv);
+        }
+        List<Slice> slices = new ArrayList<>(byPartition.size());
+        byPartition.forEach((p, kvs) -> slices.add(new Slice(
+                p,
+                kvs.stream().map(KeyValue::key).toList(),
+                kvs.stream().map(KeyValue::value).toList(),
+                false)));
+        return slices;
+    }
+
+    @Override
+    public void clear(String map) {
+        requireClientWrite(map);
+        scanAll(Scan.Kind.CLEAR, map);
+    }
+
+    private List<ScanResult> scanAll(Scan.Kind kind, String map) {
+        Scan scan = new Scan(kind, map);
+        return askAll(
+                scan, () -> handleScan(scan), ScanResult.class, () -> quorums.check(map, kind != Scan.Kind.CLEAR));
+    }
+
+    /**
+     * Asks every data member, this one through {@code local}; when one does not answer (it may be
+     * down and not yet removed), starts over with the current member list until {@code operationTimeout}.
+     *
+     * @param check runs before each round; throws to give up (the split-brain protection)
+     */
+    private <R extends Message> List<R> askAll(Message request, Supplier<R> local, Class<R> answer, Runnable check) {
+        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        while (true) {
+            awaitJoined(deadline);
+            check.run();
+            try {
+                return askOnce(request, local, answer);
+            } catch (LegioException e) {
+                if (clock.nanos() > deadline || !running) {
+                    throw e;
+                }
+                sleep(200);
+            }
+        }
+    }
+
+    private <R extends Message> List<R> askOnce(Message request, Supplier<R> local, Class<R> answer) {
+        List<R> results = new ArrayList<>();
+        List<CompletableFuture<Message>> remote = new ArrayList<>();
+        List<Member> holders = membership.view().dataMembers();
+        if (holders.isEmpty()) {
+            throw new LegioException(NO_DATA_MEMBER);
+        }
+        for (Member m : holders) {
+            if (isSelf(m)) {
+                results.add(local.get());
+            } else {
+                remote.add(messenger.request(m.address(), request));
+            }
+        }
+        for (CompletableFuture<Message> f : remote) {
+            try {
+                Message response = scheduler.await(f);
+                if (!answer.isInstance(response)) {
+                    throw new LegioException("A member could not answer " + request);
+                }
+                results.add(answer.cast(response));
+            } catch (ExecutionException e) {
+                throw new LegioException("A member did not answer " + request, e.getCause());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new LegioException("Interrupted", e);
+            }
+        }
+        return results;
+    }
+
+    private void awaitJoined(long deadline) {
+        while (!membership.joined()) {
+            if (clock.nanos() > deadline) {
+                throw new LegioException("Not part of a cluster");
+            }
+            sleep(50);
+        }
+    }
+
+    // --- owner side ---------------------------------------------------------------------------
+
+    /**
+     * The answer as {@code request}'s caller reads it: a caller of a generation that predates
+     * {@link Refused} gets a {@link Failure} with the same reason.
+     */
+    private static Message toCaller(MapRequest request, Message answer) {
+        return answer instanceof Refused refused && !request.readsRefused()
+                ? new Failure("Write to " + request.map() + " refused: " + refused.reason())
+                : answer;
+    }
+
+    /** {@link #execute}, with a store that cannot keep the write answering {@link Refused}. */
+    private Message serve(
+            Consistency level, long issuedAt, Attempt attempt, String map, byte[] key, MapOperation operation) {
+        try {
+            Message answer = execute(level, issuedAt, attempt, map, key, operation);
+            return answer == NO_QUORUM ? new Refused(noQuorumReason(map)) : answer;
+        } catch (UncheckedIOException | StoreFullException e) {
+            return new Refused(e.getMessage());
+        } catch (LegioException e) {
+            if (!operation.isRead() && membership.clusterState() == io.fginc.legio.ClusterState.PASSIVE) {
+                return new Refused(e.getMessage()); // turned PASSIVE after the caller checked
+            }
+            throw e;
+        }
+    }
+
+    /** Why this primary refused an operation for want of members, as the caller reads it in {@link Refused}. */
+    private String noQuorumReason(String map) {
+        int min = settings(map).minClusterSize();
+        Member self = membership.self();
+        return "the primary " + self.host() + ":" + self.port() + " sees " + quorums.dataMembers()
+                + " data members, the map needs " + min + " (minClusterSize)";
+    }
+
+    /**
+     * Runs a batch on the partitions this member serves, key after key, each one as a single-key
+     * operation; sends back the rest of a partition lost on the way, and the partitions it does not
+     * serve. An entry processor is prepared once for the whole batch.
+     *
+     * <p>The answer leaves well before the caller gives up, and stays small: after {@link
+     * #BATCH_SHARE} of {@code callTimeout}, or once its outcomes hold {@link Messenger#PIECE_BYTES},
+     * the keys not yet run go back in {@code retry}, from where this member stopped, and the caller
+     * sends them again at once. Without a level, the backups of the writes
+     * are sent without waiting key by key, and awaited together at the end, at most half of
+     * {@code callTimeout}, like the backups of a single write.
+     */
+    private BatchResponse handleBatch(BatchRequest request) {
+        if (!request.operation().isRead()) requireWritable();
+        if (quorums.refusal(request.map(), request.operation().isRead()) != null) {
+            // nothing applied: the caller retries, and gives up once its own view lacks the members too
+            return new BatchResponse(List.of(), request.slices());
+        }
+        Attempt attempt = Attempt.of(request.writer(), request.issuedAt(), request.resentSince());
+        Prepared prepared = prepare(request.operation());
+        List<KeyOutcome> outcomes = new ArrayList<>();
+        List<Slice> retry = new ArrayList<>();
+        List<CompletableFuture<Void>> backups = new ArrayList<>();
+        long stopAt = clock.nanos() + config.callTimeout().toNanos() / BATCH_SHARE;
+        boolean ran = false;
+        long answered = 0;
+        List<Slice> slices = request.slices();
+        slices:
+        for (int s = 0; s < slices.size(); s++) {
+            Slice slice = slices.get(s);
+            int p = slice.partition();
+            if (ran && (clock.nanos() > stopAt || answered >= Messenger.PIECE_BYTES)) {
+                retry.addAll(slices.subList(s, slices.size()));
+                break;
+            }
+            List<byte[]> keys = slice.keys();
+            if (keys == null) {
+                keys = membership.joined() && partitions.isPrimary(p) ? liveKeys(request.map(), p) : null;
+                if (keys == null) {
+                    retry.add(slice);
+                    continue;
+                }
+            }
+            Map<ByteBuffer, Loaded> preloaded =
+                    slice.liveOnly() ? Map.of() : preload(request.map(), request.operation(), keys);
+            for (int i = 0; i < keys.size(); i++) {
+                if (ran && (clock.nanos() > stopAt || answered >= Messenger.PIECE_BYTES)) {
+                    // the rest of the partition, and the other partitions, in a later request
+                    retry.add(rest(slice, keys, i));
+                    retry.addAll(slices.subList(s + 1, slices.size()));
+                    break slices;
+                }
+                ran = true;
+                byte[] key = keys.get(i);
+                MapOperation operation = request.operation();
+                if (slice.values() != null) {
+                    operation = operation instanceof MapOperation.Set set
+                            ? new MapOperation.Set(slice.values().get(i), set.ttl())
+                            : null;
+                }
+                Message answer;
+                if (operation == null) {
+                    answer = new Refused("values per key come only with a set");
+                } else {
+                    try {
+                        answer = execute(
+                                request.level(),
+                                request.issuedAt(),
+                                attempt,
+                                request.map(),
+                                key,
+                                operation,
+                                prepared,
+                                slice.liveOnly(),
+                                preloaded.get(ByteBuffer.wrap(key)),
+                                backups);
+                    } catch (UncheckedIOException refused) {
+                        // the store cannot keep this write (a full block store): not applied
+                        answer = new Refused(refused.getMessage());
+                    }
+                }
+                if ((answer instanceof MapResponse response && !response.primary()) || answer == NO_QUORUM) {
+                    retry.add(rest(slice, keys, i));
+                    break;
+                }
+                if (answer == SKIPPED) {
+                    continue;
+                }
+                KeyOutcome.Status status = switch (answer) {
+                    case MapResponse r -> r.flag() ? KeyOutcome.Status.TRUE : KeyOutcome.Status.FALSE;
+                    case Unavailable u -> KeyOutcome.Status.UNAVAILABLE;
+                    case Refused r -> KeyOutcome.Status.UNAVAILABLE;
+                    default -> KeyOutcome.Status.SUPERSEDED;
+                };
+                byte[] value = switch (answer) {
+                    case MapResponse r -> r.value();
+                    // the reason, which a caller that predates it ignores with the status
+                    case Refused r -> r.reason().getBytes(StandardCharsets.UTF_8);
+                    default -> null;
+                };
+                outcomes.add(new KeyOutcome(key, status, value));
+                answered += key.length + (value == null ? 0 : value.length) + OUTCOME_BYTES;
+            }
+        }
+        replication.await(backups, backupPatience);
+        return new BatchResponse(outcomes, retry);
+    }
+
+    /** The keys of {@code slice} from {@code from} on; {@code keys} are those it was run on (all live keys when it named none). */
+    private static Slice rest(Slice slice, List<byte[]> keys, int from) {
+        return slice.keys() == null
+                ? new Slice(slice.partition(), List.copyOf(keys.subList(from, keys.size())), slice.liveOnly())
+                : slice.from(from);
+    }
+
+    /** A member runs a batch for {@code callTimeout / BATCH_SHARE}, then answers with what is left. */
+    static final int BATCH_SHARE = 4;
+
+    /** Encoded bytes of a {@link KeyOutcome} besides its key and value. */
+    private static final int OUTCOME_BYTES = 16;
+
+    /**
+     * Loads at once, with {@link Store#loadAll}, the keys of a batch slice that memory lacks; empty
+     * when the map has no store or the operation needs no current value. A failed load leaves each
+     * key to load on its own.
+     */
+    private Map<ByteBuffer, Loaded> preload(String map, MapOperation operation, List<byte[]> keys) {
+        Store external = storeOf(map);
+        if (external == null || operation instanceof MapOperation.Set || keys.isEmpty()) {
+            return Map.of();
+        }
+        int p = partitions.partitionOf(keys.getFirst());
+        long now = clock.millis();
+        List<byte[]> missing = new ArrayList<>();
+        List<Loaded> seen = new ArrayList<>();
+        partitions.withLock(p, () -> {
+            if (!partitions.serves(p, map)) return;
+            primarySince(p, now);
+            for (byte[] key : keys) {
+                if (partitions.lacks(p, map, key)) continue; // unknown here: not loaded over it
+                Versioned stored = store.get(p, map, key);
+                if ((stored == null || stored.removed() || isExpired(p, map, key, stored, now))
+                        && writeBehind.pending(p, map, key) == null) {
+                    missing.add(key);
+                    seen.add(new Loaded(stored, ownership[p].removals, null));
+                }
+            }
+        });
+        if (missing.isEmpty()) {
+            return Map.of();
+        }
+        List<byte[]> values;
+        try {
+            values = external.loadAll(missing);
+        } catch (Exception | LinkageError e) {
+            LOG.log(System.Logger.Level.DEBUG, () -> "MapLoader failed a batch, loading key by key");
+            return Map.of();
+        }
+        Map<ByteBuffer, Loaded> loaded = new HashMap<>();
+        for (int i = 0; i < missing.size(); i++) {
+            Loaded peeked = seen.get(i);
+            loaded.put(ByteBuffer.wrap(missing.get(i)), new Loaded(peeked.seen(), peeked.removals(), values.get(i)));
+        }
+        return loaded;
+    }
+
+    /** The live keys of the map in a partition this member serves, waiting for it to be ready; {@code null} when it does not serve it. */
+    private List<byte[]> liveKeys(String map, int p) {
+        partitions.awaitReady(p);
+        long now = clock.millis();
+        return partitions.withLock(p, () -> {
+            if (!partitions.serves(p, map) || partitions.lacks(p, map)) {
+                return null;
+            }
+            primarySince(p, now);
+            List<byte[]> keys = new ArrayList<>();
+            store.forEach(p, map, e -> {
+                if (!e.value().removed() && !isExpired(p, map, e.key(), e.value(), now)) {
+                    keys.add(e.key());
+                }
+            });
+            return keys;
+        });
+    }
+
+    /** An entry processor ready to run, or the error that kept it from being prepared. */
+    private record Prepared(Processor processor, byte[] error) {}
+
+    /** The answer for a key skipped because it was absent. */
+    private static final MapResponse SKIPPED = new MapResponse(true, null, true);
+
+    /** The decision to skip an absent key. */
+    private static final Outcome SKIP = new Outcome(null, null, true);
+
+    /** The decision to refuse: this primary does not see the map's minimum cluster size. */
+    private static final Outcome QUORUM_LOST = new Outcome(null, null, false);
+
+    /** {@link #execute}'s answer when this primary does not see the map's minimum cluster size; never sent as is. */
+    private static final Refused NO_QUORUM = new Refused("no quorum");
+
+    private Prepared prepare(MapOperation operation) {
+        if (!(operation instanceof MapOperation.Process process)) {
+            return null;
+        }
+        Processors runtime = processors;
+        if (runtime == null) {
+            return new Prepared(null, null);
+        }
+        try {
+            return new Prepared(runtime.prepare(process.processor()), null);
+        } catch (Exception | LinkageError e) {
+            return new Prepared(null, runtime.encodeError(e));
+        }
+    }
+
+    private Message execute(
+            Consistency level, long issuedAt, Attempt attempt, String map, byte[] key, MapOperation operation) {
+        return execute(level, issuedAt, attempt, map, key, operation, prepare(operation), false, null, null);
+    }
+
+    /** Most times an operation loads its key again because the entry changed during the load. */
+    static final int LOAD_ATTEMPTS = 5;
+
+    /**
+     * Runs one operation as the key's primary, loading the key from the map's external store first
+     * when memory has no live value for it (read-through).
+     *
+     * @param issuedAt    when the caller sent the write ({@link Long#MAX_VALUE}: no date): one that
+     *                    arrives {@code callTimeout} late, after a newer version, is {@link Superseded}
+     * @param attempt     the attempt of a set without a level that its copies record ({@link
+     *                    WriteReceipts}), {@code null} for none
+     * @param prepared    the code of an entry processor, {@code null} for the other operations
+     * @param liveOnly    answer {@link #SKIPPED} without running the operation when the key is absent
+     * @param preloaded   what a batch already loaded for the key, {@code null} for nothing
+     * @param deferred    where to put the backups of a write without a level instead of waiting for
+     *                    them, for a batch that waits for all of them at once; {@code null}: wait here
+     */
+    private Message execute(
+            Consistency level,
+            long issuedAt,
+            Attempt attempt,
+            String map,
+            byte[] key,
+            MapOperation operation,
+            Prepared prepared,
+            boolean liveOnly,
+            Loaded preloaded,
+            List<CompletableFuture<Void>> deferred) {
+        Store external = storeOf(map);
+        boolean loads = external != null && !liveOnly && !(operation instanceof MapOperation.Set);
+        Loaded loaded = preloaded;
+        Runnable indexed = indexes == null
+                ? null
+                : indexes.prepareWrite(partitions.partitionOf(key), map, key, written(operation));
+        try {
+            for (int load = 0; ; load++) {
+                if (loads && loaded == null && quorums.refusal(map, operation.isRead()) != null) {
+                    return NO_QUORUM; // without quorum, the external store is not even read
+                }
+                if (loads && loaded == null) {
+                    try {
+                        loaded = load(external, map, key);
+                    } catch (Exception | LinkageError e) {
+                        return new Refused("MapLoader of " + map + " failed: " + e);
+                    }
+                }
+                Message answer = execute(
+                        level, issuedAt, attempt, map, key, operation, prepared, liveOnly, external, loaded, deferred);
+                if (answer != RELOAD) {
+                    return answer;
+                }
+                if (load >= LOAD_ATTEMPTS) {
+                    return new Refused("The entry of " + map + " kept changing while it was being loaded");
+                }
+                loaded = null;
+            }
+        } finally {
+            if (indexed != null) indexed.run();
+        }
+    }
+
+    /** The value bytes {@code operation} stores as they are, {@code null} when it computes them or writes none. */
+    private static byte[] written(MapOperation operation) {
+        return switch (operation) {
+            case MapOperation.Put put -> put.value();
+            case MapOperation.PutIfAbsent put -> put.value();
+            case MapOperation.Set set -> set.value();
+            case MapOperation.Replace replace -> replace.value();
+            case MapOperation.ReplaceIf replace -> replace.value();
+            default -> null;
+        };
+    }
+
+    /**
+     * What the external store gave for a key, and the memory it was loaded for: the entry seen (or
+     * {@code null}) and the partition's count of entries dropped without a trace, so that a load is
+     * only used when nothing changed in between.
+     */
+    private record Loaded(Versioned seen, long removals, byte[] value) {
+
+        boolean matches(Versioned stored, long currentRemovals) {
+            return removals == currentRemovals
+                    && (seen == null
+                            ? stored == null
+                            : stored != null
+                                    && stored.timestamp() == seen.timestamp()
+                                    && stored.writer().equals(seen.writer())
+                                    && stored.removed() == seen.removed());
+        }
+    }
+
+    /** Whether two copies hold the same version of the entry, both absent included. */
+    private static boolean sameCopy(Versioned a, Versioned b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.timestamp() == b.timestamp()
+                && a.writer().equals(b.writer())
+                && a.removed() == b.removed()
+                && Arrays.equals(a.value(), b.value());
+    }
+
+    /** The answer asking to load the key again: it changed while it was loaded. */
+    private static final Message RELOAD = new Refused("reload");
+
+    /** Refusal of an operation, decided under the lock. */
+    private static final Outcome REFUSE = new Outcome(null, null, false);
+
+    /** Asks to load again, decided under the lock. */
+    private static final Outcome LOAD_AGAIN = new Outcome(null, null, false);
+
+    /**
+     * Loads the key from {@code external} when memory has no live value for it and no write-behind
+     * write pending; {@code null} when no load is needed (or this member does not serve the key).
+     * Calls the store outside the partition lock.
+     */
+    private Loaded load(Store external, String map, byte[] key) throws Exception {
+        int p = partitions.partitionOf(key);
+        long now = clock.millis();
+        Loaded seen = partitions.withLock(p, () -> {
+            if (!partitions.serves(p, map) || partitions.lacks(p, map, key)) return null;
+            primarySince(p, now);
+            Versioned stored = store.get(p, map, key);
+            if (stored != null && !stored.removed() && !isExpired(p, map, key, stored, now)) return null;
+            if (writeBehind.pending(p, map, key) != null) return null;
+            return new Loaded(stored, ownership[p].removals, null);
+        });
+        return seen == null ? null : new Loaded(seen.seen(), seen.removals(), external.load(key));
+    }
+
+    /** Copies {@link Consistency#AVAILABLE} asks for: all existing copies unless the storage policy sets a minimum. */
+    private int availableCopies(String map, int existing) {
+        int required = minimumCopies.applyAsInt(map);
+        return required > 0 ? required : existing;
+    }
+
+    /** One attempt of {@link #execute}: {@link #RELOAD} when the loaded value no longer applies. */
+    private Message execute(
+            Consistency level,
+            long issuedAt,
+            Attempt attempt,
+            String map,
+            byte[] key,
+            MapOperation operation,
+            Prepared prepared,
+            boolean liveOnly,
+            Store external,
+            Loaded loaded,
+            List<CompletableFuture<Void>> deferred) {
+        int p = partitions.partitionOf(key);
+        if (!membership.joined() || !partitions.isPrimary(p)) {
+            return MapResponse.NOT_PRIMARY;
+        }
+        boolean batched = deferred != null; // only a batch gathers the backups of its keys
+        // Refused before waiting for the partition, as a batch, a page or a scan is: the refusal depends
+        // on this member's view only, and a sync with a member just cut away can last as long as the
+        // caller waits. The check under the lock below still covers a view that changes meanwhile.
+        if (!operation.isRead()) requireWritable();
+        if (quorums.refusal(map, operation.isRead()) != null) {
+            return NO_QUORUM;
+        }
+        partitions.awaitReady(p);
+        PartitionTable table = partitions.table();
+        Restart restart = partitions.restart();
+        if (restart != null && restart.open() && restart.lost().contains(p) && !restart.allows(map, p)) {
+            return new Refused(lostReason(map, p, restart));
+        }
+        if (!partitions.serves(p, map)) return MapResponse.NOT_PRIMARY;
+        List<Member> replicas = table.replicas(p);
+        if (replicas.isEmpty() || !isSelf(replicas.getFirst())) return MapResponse.NOT_PRIMARY;
+        int required = level == null
+                ? 1
+                : level == Consistency.AVAILABLE
+                        ? availableCopies(map, replicas.size())
+                        : level.required(config.backupCount() + 1);
+        if (replicas.size() < required) return new Unavailable(required, replicas.size(), false, "");
+        if (prepared != null && prepared.processor() == null) {
+            return new MapResponse(true, prepared.error(), false); // a null error: no runtime installed here
+        }
+        long observedEpoch = partitions.epoch(p);
+        // Reconcile before evaluating predicates and previous values. Blind sets only need W.
+        boolean reconcile = required > 1 && !(operation instanceof MapOperation.Set);
+        List<Observed> replies =
+                reconcile ? replication.read(replicas, new Probe(p, observedEpoch, map, key), required) : List.of();
+        if (reconcile && replies.size() + 1 < required) return new Unavailable(required, replies.size() + 1, false, "");
+        /*
+         * repair: a version to copy to the backups without waiting (reconciled, or loaded);
+         * queued: the write-behind entry to copy with the write; refusal: why the store refused.
+         */
+        record Decision(
+                Outcome outcome,
+                Versioned repair,
+                EventMark event,
+                Versioned queued,
+                String refusal,
+                WriteReceipt receipt) {
+            Decision(Outcome outcome, Versioned repair, EventMark event) {
+                this(outcome, repair, event, null, null, null);
+            }
+
+            Decision(Outcome outcome, Versioned repair, EventMark event, Versioned queued, String refusal) {
+                this(outcome, repair, event, queued, refusal, null);
+            }
+        }
+
+        MapConfig mapConfig = settings(map);
+        MapStoreConfig storeConfig = external == null ? null : mapConfig.store();
+        boolean loads = external != null && !liveOnly && !(operation instanceof MapOperation.Set);
+        boolean writeThrough = storeConfig != null && storeConfig.writes() && !storeConfig.writeBehind();
+        boolean queues = storeConfig != null && storeConfig.writeBehind();
+        MapCounters count = counters(map);
+        List<Dropped> dropped = new ArrayList<>(0);
+        long[] remaining = operation instanceof MapOperation.Get ? new long[1] : null;
+        long[] servedEpoch = {0};
+        WriteReceipt[] receipt = {null};
+        Decision decision = partitions.withLock(p, () -> {
+            if (!operation.isRead()) requireWritable();
+            if (!partitions.serves(p, map) || partitions.table() != table || partitions.epoch(p) != observedEpoch) {
+                return null; // no longer primary, or still syncing: the caller asks again
+            }
+            if (!operation.isRead() && partitions.departing()) {
+                return null; // its copy is handed over already: the caller asks again, the next owner by then
+            }
+            // A key this copy could not store (store full) is unknown here: only a write that does not
+            // depend on the value before it is served; the others wait until it is pulled again.
+            boolean lacked = partitions.lacks(p, map, key);
+            if (lacked && !(operation instanceof MapOperation.Set) && !(operation instanceof MapOperation.Delete)) {
+                return null;
+            }
+            servedEpoch[0] = partitions.lastEvent(p, map).mark().epoch();
+            if (quorums.refusal(map, operation.isRead()) != null) {
+                return new Decision(QUORUM_LOST, null, EventMark.NONE);
+            }
+            long now = clock.millis();
+            primarySince(p, now);
+            ownership[p].operations++;
+            Versioned stored = store.get(p, map, key);
+            Versioned original = stored;
+            Versioned repair = null;
+            if (lacked) {
+                // nothing reconciled into a copy that cannot hold it: the write supersedes every copy
+            } else if (!replies.isEmpty() && conflicts.resolves(map)) {
+                Versioned winner = stored;
+                for (Observed reply : replies) {
+                    if (reply.value() != null) {
+                        winner = conflicts.resolve(p, map, key, winner, reply.value());
+                    }
+                }
+                if (winner != stored) {
+                    store.put(p, map, key, winner);
+                    events.rewritten(p);
+                }
+                for (Observed reply : replies) {
+                    if (!sameCopy(winner, reply.value())) {
+                        repair = winner;
+                    }
+                }
+                stored = winner;
+            } else if (!replies.isEmpty()) {
+                Versioned winner = stored;
+                boolean different = false;
+                for (Observed reply : replies) {
+                    Versioned other = reply.value();
+                    if (other == null) {
+                        different |= winner != null;
+                        continue;
+                    }
+                    if (winner == null
+                            || other.supersedes(winner)
+                            || (other.removed() && !winner.removed() && !winner.supersedes(other))) {
+                        winner = other;
+                        different = true;
+                    } else if (winner.supersedes(other) || winner.removed() != other.removed()) different = true;
+                }
+                if (winner != stored) {
+                    store.put(p, map, key, winner);
+                    events.rewritten(p);
+                }
+                stored = winner;
+                if (different) repair = winner;
+            }
+            // A batch names each key: its primary may have run part of the attempt.
+            byte[] named = attempt != null && batched ? key : null;
+            if (attempt != null) {
+                Lookup known = ownership[p].receipts.lookup(attempt, named);
+                if (known instanceof Applied applied) {
+                    // applied already, maybe replaced since: answer as then, write nothing
+                    return new Decision(new Outcome(null, null, applied.flag()), repair, EventMark.NONE);
+                }
+                if (known == Lookup.UNKNOWN) return new Decision(null, null, EventMark.NONE);
+            }
+            if (stored != null
+                    && stored.timestamp() > issuedAt
+                    && now - HybridClock.physicalMillis(issuedAt)
+                            >= config.callTimeout().toMillis()) return new Decision(null, null, EventMark.NONE);
+            boolean expired = stored != null && !stored.removed() && isExpired(p, map, key, stored, now);
+            Versioned current = expired ? stored.asRemoved() : stored;
+            // The clock is normally past the stored entry already; it is not when the entry's writer
+            // had a clock beyond the maximum drift, and a write must still supersede the entry.
+            if (liveOnly && (current == null || current.removed())) {
+                return new Decision(SKIP, repair, EventMark.NONE);
+            }
+            Versioned base = stored;
+            Versioned fetched = null;
+            if (loads && (current == null || current.removed())) {
+                // read-through: a pending write-behind value is the current one, else the store's
+                WriteBehind.Pending pending = writeBehind.pending(p, map, key);
+                byte[] value;
+                if (pending != null) {
+                    value = pending.value();
+                } else if (loaded != null && loaded.matches(original, ownership[p].removals)) {
+                    value = loaded.value();
+                } else {
+                    return new Decision(LOAD_AGAIN, null, EventMark.NONE);
+                }
+                if (value != null) {
+                    String refusal = sizeRefusal(key, value);
+                    if (refusal != null) return new Decision(REFUSE, null, EventMark.NONE, null, refusal);
+                    long at = Math.max(hybridClock.now(), stored == null ? 0 : stored.timestamp() + 1);
+                    fetched = new Stamp(
+                                    at,
+                                    membership.self().uuid(),
+                                    millis(mapConfig.timeToLive()),
+                                    millis(mapConfig.maxIdle()))
+                            .version(value);
+                    current = fetched;
+                    base = fetched;
+                }
+            }
+            long timestamp = Math.max(hybridClock.now(), base == null ? 0 : base.timestamp() + 1);
+            Stamp stamp = new Stamp(
+                    timestamp, membership.self().uuid(), millis(mapConfig.timeToLive()), millis(mapConfig.maxIdle()));
+            if (operation instanceof MapOperation.Extension extension
+                    && !map.startsWith(extension.service().dataPrefix()))
+                throw new LegioException("Command outside service namespace");
+            Outcome result;
+            if (operation instanceof MapOperation.Process process) {
+                result = process.run(key, current, stamp, prepared.processor(), processors);
+                count.processed.increment();
+            } else {
+                result = operation.apply(current, stamp);
+            }
+            if (lacked && operation instanceof MapOperation.Delete && result.written() == null) {
+                // the key may live on the other copies: the removal marker supersedes them
+                boolean present = replies.stream()
+                        .anyMatch(r -> r.value() != null && !r.value().removed());
+                result = new Outcome(stamp.version(null), null, present);
+            }
+            Versioned written = result.written();
+            if (written != null) {
+                String refusal = sizeRefusal(key, written.value());
+                if (refusal != null) return new Decision(REFUSE, null, EventMark.NONE, null, refusal);
+            }
+            if (written != null && writeThrough) {
+                // before anything changes in memory: a failure leaves the map as it was
+                try {
+                    if (written.removed()) {
+                        external.delete(key);
+                    } else {
+                        external.store(key, written.value());
+                    }
+                } catch (Exception | LinkageError e) {
+                    return new Decision(REFUSE, null, EventMark.NONE, null, "MapStore of " + map + " failed: " + e);
+                }
+            }
+            if (expired) {
+                count.expirations.increment();
+                EventMark expiry = publish(count, p, map, EventType.EXPIRED, key, stored.value(), null);
+                if (written == null && fetched == null) {
+                    store.put(p, map, key, current);
+                    if (reconcile) repair = current;
+                    dropped.add(Dropped.of(map, key, stored, true, expiry));
+                }
+            }
+            if (written == null && fetched != null) {
+                store.put(p, map, key, fetched); // a load is no change: no event, not written back
+                repair = fetched;
+            }
+            if (written != null) {
+                // Before the event: a write the store cannot keep publishes nothing.
+                String refusal = keep(p, map, key, written, mapConfig, now, count, dropped);
+                if (refusal != null) {
+                    return new Decision(REFUSE, null, EventMark.NONE, null, refusal);
+                }
+                if (attempt != null) {
+                    receipt[0] = attempt.receipt(batched, result.flag());
+                    ownership[p].receipts.remember(receipt[0], named, now);
+                }
+                if (lacked) {
+                    partitions.known(p, map, key);
+                }
+            }
+            EventMark event = EventMark.NONE;
+            if (written != null) {
+                byte[] before = current == null ? null : current.value();
+                if (!written.removed()) {
+                    event = publish(
+                            count,
+                            p,
+                            map,
+                            before == null ? EventType.ADDED : EventType.UPDATED,
+                            key,
+                            before,
+                            written.value());
+                } else if (before != null) {
+                    event = publish(count, p, map, EventType.REMOVED, key, before, null);
+                }
+            }
+            Versioned queued = null;
+            if (written != null && queues) {
+                queued = writeBehind.enqueue(p, map, key, written, now);
+            }
+            if (operation.isRead()) {
+                if (result.flag()) {
+                    count.hits.increment();
+                    store.touch(p, map, key, now);
+                    if (remaining != null) remaining[0] = cacheMillis(current.expiry(), now);
+                } else {
+                    count.misses.increment();
+                }
+            } else if (written != null) {
+                (written.removed() ? count.removals : count.puts).increment();
+            }
+            if (written != null && !written.removed() && mapConfig.maxSize() > 0) {
+                evict(p, map, key, mapConfig, partitionLimit(mapConfig), now, count, dropped);
+                if (nearMemoryLimit(map)) {
+                    evict(p, map, key, mapConfig, store.liveCount(p, map) - MEMORY_EVICTIONS, now, count, dropped);
+                }
+            }
+            return new Decision(result, repair, event, queued, null, receipt[0]);
+        });
+        if (decision == null) return MapResponse.NOT_PRIMARY;
+        Outcome outcome = decision.outcome();
+        if (outcome == null) return new Superseded();
+        if (outcome == QUORUM_LOST) return NO_QUORUM;
+        if (outcome == LOAD_AGAIN) return RELOAD;
+        if (outcome == REFUSE) {
+            discard(p, observedEpoch, dropped); // entries evicted to make room before the store refused
+            return new Refused(decision.refusal());
+        }
+        if (outcome == SKIP) {
+            if (decision.repair() != null) {
+                replication.repair(replicas, new Backup(map, p, observedEpoch, key, decision.repair()), replies);
+            }
+            discard(p, observedEpoch, dropped);
+            return SKIPPED;
+        }
+        if (operation.isRead() || outcome.written() != null) keyMeter.primary(map, key, outcome.written() != null);
+        Replication.Acknowledged acknowledged = null;
+        if (outcome.written() != null) {
+            Backup backup =
+                    new Backup(map, p, observedEpoch, key, outcome.written(), decision.event(), decision.receipt());
+            // Without a level, wait for every backup, but answer well before the caller gives up:
+            // a backup that is frozen or slow gets the write later, from a hint.
+            boolean patient = level == null || level == Consistency.AVAILABLE;
+            int wanted = patient ? replicas.size() : required;
+            Duration patience = patient && replicas.size() > 1 ? backupPatience : null;
+            List<Backup> backups = decision.queued() == null
+                    ? List.of(backup)
+                    : List.of(backup, new Backup(WriteBehind.queueOf(map), p, observedEpoch, key, decision.queued()));
+            if (level == null && deferred != null) {
+                deferred.add(replication.send(replicas, backups)); // without a level, acknowledgements decide nothing
+            } else {
+                acknowledged = replication.write(replicas, backups, wanted, patience);
+            }
+        } else if (decision.repair() != null) {
+            replication.repair(replicas, new Backup(map, p, observedEpoch, key, decision.repair()), replies);
+        }
+        discard(p, observedEpoch, dropped);
+        if (level != null && acknowledged != null && acknowledged.copies() < required)
+            return new Unavailable(required, acknowledged.copies(), true, acknowledged.refusal());
+        return new MapResponse(
+                true, outcome.value(), outcome.flag(), servedEpoch[0], remaining == null ? 0 : remaining[0]);
+    }
+
+    /** A get just touched the entry. A local cache hit will not touch it again on the primary. */
+    private static long cacheMillis(Expiry expiry, long now) {
+        long ttl = expiry.expiresAtMillis() == 0 ? Long.MAX_VALUE : expiry.expiresAtMillis() - now;
+        return expiry.maxIdleMillis() == 0 ? ttl : Math.min(ttl, expiry.maxIdleMillis());
+    }
+
+    /**
+     * Whether a live entry is expired at {@code now}. Max idle counts from the latest of: the last
+     * read served here, the write, the moment this member became primary. Caller holds the lock.
+     */
+    private boolean isExpired(int p, String map, byte[] key, Versioned entry, long now) {
+        return isExpired(p, map, key, entry.expiry(), entry.writeMillis(), now);
+    }
+
+    private boolean isExpired(int p, String map, byte[] key, Expiry expiry, long writeMillis, long now) {
+        if (expiry.none()) {
+            return false;
+        }
+        if (expiry.ttlExpired(now)) {
+            return true;
+        }
+        if (expiry.maxIdleMillis() == 0) {
+            return false;
+        }
+        long lastAccess = Math.max(lastAccess(p, map, key, writeMillis).lastAccessMillis(), ownership[p].primarySince);
+        return expiry.expired(now, lastAccess);
+    }
+
+    /** The entry's access record as eviction and max idle see it: never before its write. Caller holds the lock. */
+    private EntryAccess lastAccess(int p, String map, byte[] key, Versioned entry) {
+        return lastAccess(p, map, key, entry.writeMillis());
+    }
+
+    private EntryAccess lastAccess(int p, String map, byte[] key, long writeMillis) {
+        EntryAccess recorded = store.access(p, map, key);
+        return new EntryAccess(Math.max(recorded.lastAccessMillis(), writeMillis), recorded.hits());
+    }
+
+    /**
+     * Brings the partition's ownership up to date and returns since when this member is its
+     * primary. Called on every operation and every second by {@link #expire()}: a primary role
+     * lost and regained between two calls goes unnoticed. Caller holds the lock.
+     */
+    private long primarySince(int p, long now) {
+        Ownership o = ownership[p];
+        PartitionTable table = partitions.table();
+        if (o.table != table) {
+            boolean primary = isSelf(table.primary(p));
+            if (primary && !o.primary) {
+                o.primarySince = now;
+            }
+            o.primary = primary;
+            o.table = table;
+        }
+        return o.primarySince;
+    }
+
+    /**
+     * Whether {@code map} is kept off-heap and the native memory of this member is past 7/8 of its
+     * limit: each write to a map with a maximum size then evicts {@link #MEMORY_EVICTIONS} entries of
+     * the map in its partition, more than it adds. Writes spread over the partitions, so every
+     * partition gives back a little before the limit is reached, rather than the one written to at
+     * the limit giving everything.
+     */
+    private boolean nearMemoryLimit(String map) {
+        MemberInfo.OffHeap memory = offHeap.get();
+        return memory.present()
+                && memory.maxBytes() != Long.MAX_VALUE
+                && memory.reservedBytes() > memory.maxBytes() - memory.maxBytes() / 8
+                && config.offHeap(map);
+    }
+
+    /**
+     * Largest entry, key and value, a map keeps: half of {@link Messenger#maxItemBytes()}, so that its
+     * copies, events (old and new value) and transfers fit in one message.
+     */
+    private int maxEntryBytes() {
+        return messenger.maxItemBytes() / 2;
+    }
+
+    /** Check reads from the external store and writes before any write-through or local change. */
+    private String sizeRefusal(byte[] key, byte[] value) {
+        long bytes = (long) key.length + (value == null ? 0 : value.length);
+        int limit = maxEntryBytes();
+        if (bytes <= limit) return null;
+        return "an entry of " + bytes + " bytes (key and value) is larger than an entry may be, " + limit
+                + " bytes: half of what a message between members carries, so that an event can hold its"
+                + " old and new value (maxMessageBytes, LEGIO_MAX_MESSAGE_BYTES, on every member)";
+    }
+
+    /**
+     * Stores the primary's size-checked write; {@code null} when done, else why the store refused it. A store
+     * at its memory limit ({@link StoreFullException}, off-heap maps) gets room from the map's own
+     * entries in the partition when the map has a maximum size: an eighth of them at a time, chosen
+     * as {@link #evict} chooses, until the write fits or only the entry written is left. The other
+     * partitions keep theirs: at the limit, the partition written to pays. Caller holds the lock.
+     */
+    private String keep(
+            int p,
+            String map,
+            byte[] key,
+            Versioned written,
+            MapConfig mapConfig,
+            long now,
+            MapCounters count,
+            List<Dropped> dropped) {
+        int previous = Integer.MAX_VALUE;
+        while (true) {
+            try {
+                store.put(p, map, key, written);
+                return null;
+            } catch (StoreFullException e) {
+                int live = store.liveCount(p, map);
+                if (mapConfig.maxSize() == 0) {
+                    return e.getMessage() + "; give " + map + " a maxSize to evict its entries instead, or raise"
+                            + " LEGIO_OFFHEAP_MAX_BYTES";
+                }
+                if (live <= 1 || live >= previous) {
+                    return e.getMessage() + "; the entries of " + map + " in this partition are evicted already:"
+                            + " raise LEGIO_OFFHEAP_MAX_BYTES or lower the maxSize of the maps kept off-heap";
+                }
+                previous = live;
+                evict(p, map, key, mapConfig, live - Math.max(1, live / 8), now, count, dropped);
+            }
+        }
+    }
+
+    /** Share of a bounded map per primary partition, at least one entry. */
+    private int partitionLimit(MapConfig mapConfig) {
+        return Math.max(1, mapConfig.maxSize() / Math.max(1, ownedPartitions()));
+    }
+
+    /**
+     * After a takeover even a partition that stayed here may have a smaller share. Enforce it
+     * during the sweep without waiting for another write. Charge a full sample per eviction and
+     * leave room for expiry to progress. Caller holds the lock.
+     */
+    private int trim(int p, String map, int limit, long now, List<Dropped> dropped) {
+        if (!boundedMaps || !ownership[p].primary || limit <= EVICTION_SAMPLE) return 0;
+        MapConfig mapConfig = settings(map);
+        if (mapConfig.maxSize() == 0 || !partitions.serves(p, map) || partitions.departing()) return 0;
+        int live = store.liveCount(p, map);
+        int excess = live - partitionLimit(mapConfig);
+        if (excess <= 0) return 0;
+        int victims = Math.min(excess, (limit - 1) / EVICTION_SAMPLE);
+        evict(p, map, null, mapConfig, live - victims, now, counters(map), dropped);
+        return victims * EVICTION_SAMPLE;
+    }
+
+    /**
+     * Evicts sampled entries until the map has at most {@code limit} live entries in the partition.
+     * An expired entry sampled goes first, as an expiration. The entry just written, if any, is spared.
+     * Caller holds the lock.
+     */
+    private void evict(
+            int p,
+            String map,
+            byte[] written,
+            MapConfig mapConfig,
+            int limit,
+            long now,
+            MapCounters count,
+            List<Dropped> dropped) {
+        while (store.liveCount(p, map) > limit) {
+            StoredEntry victim = null;
+            EntryAccess victimAccess = null;
+            boolean expired = false;
+            for (StoredEntry e : store.sample(p, map, EVICTION_SAMPLE, ownership[p].random)) {
+                if (Arrays.equals(e.key(), written)) {
+                    continue;
+                }
+                if (isExpired(p, map, e.key(), e.value(), now)) {
+                    victim = e;
+                    expired = true;
+                    break;
+                }
+                EntryAccess access = lastAccess(p, map, e.key(), e.value());
+                if (victim == null || mapConfig.evictionPolicy().compare(access, victimAccess) < 0) {
+                    victim = e;
+                    victimAccess = access;
+                }
+            }
+            if (victim == null) {
+                return;
+            }
+            EventMark event;
+            if (expired) {
+                store.put(p, map, victim.key(), victim.value().asRemoved());
+                count.expirations.increment();
+                event = publish(
+                        count,
+                        p,
+                        map,
+                        EventType.EXPIRED,
+                        victim.key(),
+                        victim.value().value(),
+                        null);
+            } else {
+                store.remove(p, map, victim.key());
+                ownership[p].removals++;
+                count.evictions.increment();
+                event = publish(
+                        count,
+                        p,
+                        map,
+                        EventType.EVICTED,
+                        victim.key(),
+                        victim.value().value(),
+                        null);
+            }
+            dropped.add(Dropped.of(map, victim.key(), victim.value(), expired, event));
+        }
+    }
+
+    /** Partitions this member is primary for, cached per partition table. */
+    private int ownedPartitions() {
+        PartitionTable table = partitions.table();
+        OwnedCount owned = ownedCount;
+        if (owned.table() != table) {
+            int n = 0;
+            for (int p = 0; p < table.partitionCount(); p++) {
+                if (isSelf(table.primary(p))) {
+                    n++;
+                }
+            }
+            owned = new OwnedCount(table, n);
+            ownedCount = owned;
+        }
+        return owned.count();
+    }
+
+    /** Tells the backups about dropped entries, without waiting: a backup that misses it purges by itself or keeps a stale entry until it becomes primary. */
+    private void discard(int p, long epoch, List<Dropped> dropped) {
+        if (dropped.isEmpty()) {
+            return;
+        }
+        List<Member> replicas = partitions.table().replicas(p);
+        Discard discard = new Discard(p, epoch, List.copyOf(dropped));
+        for (Member m : replicas) {
+            if (!isSelf(m)) {
+                messenger.send(m.address(), discard);
+            }
+        }
+    }
+
+    private Message handleDiscard(Discard discard) {
+        int p = discard.partition();
+        partitions.withLock(p, () -> {
+            if (!partitions.acceptsFrom(p, discard.epoch())) {
+                return;
+            }
+            boolean[] changed = {false};
+            long tombstoneLimit = clock.millis() - config.tombstoneTtl().toMillis();
+            store.inBatch(p, () -> {
+                for (Dropped d : discard.entries()) {
+                    partitions.noteEvent(p, d.map(), d.event());
+                    Versioned stored = store.get(p, d.map(), d.key());
+                    Versioned marker = d.marker();
+                    if (stored == null || stored.supersedes(marker)) {
+                        continue;
+                    }
+                    // as the primary did: an entry older than tombstoneTtl expires without a marker
+                    if (d.expired() && (marker.writeMillis() >= tombstoneLimit || holdsTombstones(d.map()))) {
+                        store.put(p, d.map(), d.key(), marker);
+                    } else {
+                        store.remove(p, d.map(), d.key());
+                    }
+                    changed[0] = true;
+                }
+            });
+            if (changed[0]) {
+                partitions.rewritten(p); // only when this member serves it
+            }
+        });
+        return new Ack();
+    }
+
+    public KeyMeter keyMeter() {
+        return keyMeter;
+    }
+
+    /** Periodic catch-up for writes missed by temporarily unavailable replicas. */
+    public void retryHints() {
+        replication.retry();
+    }
+
+    private Message handleBackup(Backup backup) {
+        int p = backup.partition();
+        BackupVerdict verdict;
+        try {
+            if (p < 0 || p >= ownership.length) {
+                // no such partition: refused as such, nothing to record
+                verdict = partitions.applyBackup(
+                        p, backup.map(), backup.key(), backup.value(), backup.epoch(), backup.event());
+            } else {
+                // Under one lock with the copy: once primary, this member answers an attempt sent again.
+                verdict = partitions.withLock(p, () -> {
+                    BackupVerdict v = partitions.applyBackup(
+                            p, backup.map(), backup.key(), backup.value(), backup.epoch(), backup.event());
+                    WriteReceipt receipt = backup.receipt();
+                    if (v == BackupVerdict.ACCEPTED && receipt != null) {
+                        ownership[p].receipts.remember(receipt, receipt.keyed() ? backup.key() : null, clock.millis());
+                    }
+                    return v;
+                });
+            }
+        } catch (UncheckedIOException | StoreFullException e) {
+            // Not acknowledged: the primary keeps the write as a hint and sends it again later.
+            long now = clock.millis();
+            long last = lastBackupRefusalLog;
+            if (now - last >= BACKUP_REFUSAL_LOG_INTERVAL_MILLIS) {
+                lastBackupRefusalLog = now;
+                LOG.log(
+                        System.Logger.Level.WARNING,
+                        () -> "Backup copies refused here, " + backup.map() + " first: " + e.getMessage()
+                                + " (logged once a minute at most)");
+            }
+            return new Failure(e.getMessage());
+        }
+        if (verdict == BackupVerdict.ACCEPTED) keyMeter.backup(backup.map(), backup.key());
+        return new BackupAck(verdict, partitions.epoch(p));
+    }
+
+    /**
+     * Counts the live, unexpired entries of the partitions this node is primary for; clears
+     * every partition. A count reads the store's counter of a partition where no entry of the map
+     * can expire, and scans the others. A partition whose copy lacks entries of the map (its store
+     * was full, {@link PartitionService#lacks(int, String)}) is not counted: the scan fails and the
+     * caller asks again, as a read of a lacking key waits (a page waits the same way, {@link
+     * #handlePage}). A persistent map is cleared entry by entry, with removal markers: a member that comes back on its disk within {@code tombstoneTtl} keeps its copies, and
+     * the markers are what stops their entries from coming back.
+     */
+    private ScanResult handleScan(Scan scan) {
+        long[] count = {0};
+        long now = clock.millis();
+        if (scan.kind() == Scan.Kind.CLEAR) requireClientWrite(scan.map());
+        // nothing read nor cleared here: the caller starts over, and gives up once its own view lacks the members too
+        quorums.check(scan.map(), scan.kind() != Scan.Kind.CLEAR);
+        for (int p = 0; p < partitions.partitionCount(); p++) {
+            int partition = p;
+            if (scan.kind() == Scan.Kind.CLEAR) {
+                partitions.withLock(p, () -> {
+                    if (config.persistent(scan.map())) {
+                        markRemoved(partition, scan.map());
+                    } else {
+                        store.removeMap(partition, scan.map());
+                    }
+                    partitions.cleared(partition, scan.map());
+                    ownership[partition].removals++;
+                    if (partitions.serves(partition)) {
+                        events.cleared(partition, scan.map());
+                    }
+                });
+                continue;
+            }
+            if (!partitions.isPrimary(p)) {
+                continue;
+            }
+            partitions.awaitReady(p);
+            boolean lacks = partitions.withLock(p, () -> {
+                if (partitions.lacks(partition, scan.map())) {
+                    return true;
+                }
+                primarySince(partition, now);
+                if (scan.kind() == Scan.Kind.SIZE && store.expiringCount(partition, scan.map()) == 0) {
+                    count[0] += store.liveCount(partition, scan.map());
+                    return false;
+                }
+                store.forEach(partition, scan.map(), e -> {
+                    if (e.value().removed() || isExpired(partition, scan.map(), e.key(), e.value(), now)) {
+                        return;
+                    }
+                    count[0]++;
+                });
+                return false;
+            });
+            if (lacks) {
+                // nothing counted: the caller starts over, until the copy is whole or operationTimeout
+                throw new LegioException("Partition " + partition + " of " + scan.map() + " lacks entries the store"
+                        + " of " + membership.self().host() + ":"
+                        + membership.self().port()
+                        + " could not hold: the map is counted or listed once they are back");
+            }
+        }
+        return new ScanResult(count[0]);
+    }
+
+    /**
+     * Replaces every live entry of {@code map} in the partition by a removal marker newer than it.
+     * Caller holds the partition lock.
+     */
+    private void markRemoved(int partition, String map) {
+        List<StoredEntry> live = new ArrayList<>();
+        store.forEach(partition, map, e -> {
+            if (!e.value().removed()) {
+                live.add(e);
+            }
+        });
+        // The keys this copy could not store get a marker too: an older version pulled later
+        // from another copy does not come back.
+        List<byte[]> lacking = new ArrayList<>();
+        for (byte[] key : partitions.lacking(partition, map)) {
+            if (store.get(partition, map, key) == null) {
+                lacking.add(key);
+            }
+        }
+        if (live.isEmpty() && lacking.isEmpty()) {
+            return;
+        }
+        long now = hybridClock.now();
+        String writer = membership.self().uuid();
+        store.inBatch(partition, () -> {
+            for (StoredEntry e : live) {
+                store.put(
+                        partition,
+                        map,
+                        e.key(),
+                        new Versioned(null, Math.max(now, e.value().timestamp() + 1), writer));
+            }
+            for (byte[] key : lacking) {
+                store.put(partition, map, key, new Versioned(null, now, writer));
+            }
+        });
+    }
+
+    @Override
+    public int partitionOf(String map, byte[] key) {
+        return partitions.partitionOf(key);
+    }
+
+    @Override
+    public Member primary(int partition) {
+        return membership.joined() ? partitions.table().primary(partition) : null;
+    }
+
+    @Override
+    public List<byte[]> localKeys(String map) {
+        List<byte[]> keys = new ArrayList<>();
+        for (int p = 0; p < partitions.partitionCount(); p++) {
+            int partition = p;
+            partitions.withLock(p, () -> {
+                if (partitions.isPrimary(partition)) {
+                    long now = clock.millis();
+                    primarySince(partition, now);
+                    store.forEach(partition, map, e -> {
+                        if (!e.value().removed() && !isExpired(partition, map, e.key(), e.value(), now)) {
+                            keys.add(e.key());
+                        }
+                    });
+                }
+            });
+        }
+        return keys;
+    }
+
+    @Override
+    public List<KeyValue> primaryEntries(String map, int partition) {
+        return partitions.withLock(partition, () -> {
+            if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) {
+                return null;
+            }
+            List<KeyValue> entries = new ArrayList<>();
+            long now = clock.millis();
+            primarySince(partition, now);
+            store.forEach(partition, map, e -> {
+                if (!e.value().removed() && !isExpired(partition, map, e.key(), e.value(), now)) {
+                    entries.add(new KeyValue(e.key(), e.value().value()));
+                }
+            });
+            return entries;
+        });
+    }
+
+    @Override
+    public boolean primaryVersions(String map, int partition, java.util.function.Consumer<EntryVersion> visitor) {
+        return partitions.withLock(partition, () -> {
+            if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) return false;
+            long cursor = 0;
+            do cursor = store.forEachVersion(partition, map, cursor, MAX_PAGE, visitor);
+            while (cursor != 0);
+            return true;
+        });
+    }
+
+    /**
+     * Background purge, meant to run every second. Goes on where the previous run stopped, map by map
+     * and partition by partition, until {@link #EXPIRY_BUDGET} entries were examined or every
+     * partition was visited once; a partition lock is held for at most {@link #EXPIRY_CHUNK} entries.
+     * A map within its size limit with neither entries that can expire nor removal markers ({@link
+     * PartitionStore#expiringCount}, {@link PartitionStore#removedCount}) is skipped without reading
+     * its entries. Drops removal markers older than {@code tombstoneTtl} (judged by the physical part of their
+     * timestamp) and turns expired entries into removal markers (dropped at once when older than
+     * {@code tombstoneTtl}). On a backup, only the time to live is judged here; the primary counts the
+     * expirations and tells the backups.
+     */
+    public void expire() {
+        keyMeter.expire();
+        long now = clock.millis();
+        long tombstoneLimit = now - config.tombstoneTtl().toMillis();
+        int count = partitions.partitionCount();
+        for (int p = 0; p < count; p++) {
+            int partition = p;
+            partitions.withLock(p, () -> {
+                primarySince(partition, now);
+                ownership[partition].receipts.expire(now);
+            });
+        }
+        expiryPartition %= count;
+        int examined = 0;
+        int visited = 0;
+        while (examined < EXPIRY_BUDGET && visited < count) {
+            int p = expiryPartition;
+            int limit = Math.min(EXPIRY_CHUNK, EXPIRY_BUDGET - examined);
+            List<Dropped> dropped = new ArrayList<>(0);
+            long[] epoch = {0};
+            int seen = partitions.withLock(p, () -> {
+                epoch[0] = partitions.epoch(p);
+                int[] n = {0};
+                store.inBatch(p, () -> n[0] = expireStep(p, limit, now, tombstoneLimit, dropped));
+                return n[0];
+            });
+            discard(p, epoch[0], dropped);
+            examined += Math.max(1, seen); // a step that finds nothing still counts: the loop ends
+            if (expiryMap == null) { // the partition is done
+                expiryPartition = (p + 1) % count;
+                visited++;
+            }
+        }
+    }
+
+    /**
+     * Examines at most {@code limit} entries of partition {@code p} from where the purge stopped,
+     * within one map; leaves {@link #expiryMap} {@code null} once the partition is done. Returns the
+     * number of entries examined. Caller holds the lock.
+     */
+    private int expireStep(int p, int limit, long now, long tombstoneLimit, List<Dropped> dropped) {
+        for (String map : store.maps(p)) {
+            if (expiryMap != null) {
+                int order = map.compareTo(expiryMap);
+                if (order < 0 || (order == 0 && expiryCursor == 0)) {
+                    continue; // already purged in this pass over the partition
+                }
+                if (order > 0) {
+                    expiryCursor = 0; // the map stopped in has gone
+                }
+            }
+            expiryMap = map;
+            int sampled = expiryCursor == 0 ? trim(p, map, limit, now, dropped) : 0;
+            if (expiryCursor == 0 && store.expiringCount(p, map) == 0 && store.removedCount(p, map) == 0) {
+                if (sampled > 0) return sampled;
+                continue;
+            }
+            List<EntryVersion> versions = new ArrayList<>();
+            expiryCursor = store.forEachVersion(p, map, expiryCursor, limit - sampled, versions::add);
+            expire(p, versions, now, tombstoneLimit, dropped);
+            if (sampled > 0 || expiryCursor != 0 || !versions.isEmpty()) {
+                return sampled + versions.size();
+            }
+        }
+        expiryMap = null;
+        expiryCursor = 0;
+        return 0;
+    }
+
+    /** Whether some member still waits for the others of its cluster before serving its persistent maps. */
+    private boolean restarting() {
+        for (io.fginc.legio.internal.cluster.MemberRecord r : membership.records()) {
+            if (r.state() == io.fginc.legio.internal.cluster.MemberState.ALIVE
+                    && io.fginc.legio.internal.cluster.PersistenceAttribute.of(r.attributes())
+                                    .orElse(null)
+                            instanceof io.fginc.legio.internal.cluster.PersistenceAttribute.Recovering) {
+                return true;
+            }
+        }
+        Restart restart = partitions.restart();
+        return restart != null && !restart.open();
+    }
+
+    private static String lostReason(String map, int partition, Restart restart) {
+        return "partition " + partition + " of the persistent map " + map + " is lost: its copies were all on "
+                + restart.lostMembers()
+                + ", which did not come back with their data after the restart of the cluster. Start them"
+                + " with it, or accept the loss (LegioNode.acceptDataLoss, POST /cluster/persistence/accept-loss)";
+    }
+
+    /**
+     * Whether removal markers of {@code map} must stay whatever their age: those of a persistent map
+     * until the restarted cluster had {@code tombstoneTtl} to settle its copies ({@link Restart}).
+     */
+    private boolean holdsTombstones(String map) {
+        Restart restart = partitions.restart();
+        return restart != null && restart.holdsTombstones(map);
+    }
+
+    /**
+     * Purges the given entries of one partition. Caller holds the lock. Judges versions only: large
+     * values kept away from the heap (file blocks) are not read.
+     */
+    private void expire(int p, List<EntryVersion> versions, long now, long tombstoneLimit, List<Dropped> dropped) {
+        boolean primary = ownership[p].primary;
+        // A primary still syncing has not claimed its epoch yet: its expirations go without event.
+        boolean serving = primary && partitions.serves(p);
+        for (EntryVersion v : versions) {
+            if (v.removed()) {
+                if (v.writeMillis() < tombstoneLimit && !holdsTombstones(v.map())) {
+                    store.remove(p, v.map(), v.key());
+                    ownership[p].removals++;
+                }
+                continue;
+            }
+            boolean gone = primary
+                    ? isExpired(p, v.map(), v.key(), v.expiry(), v.writeMillis(), now)
+                    : v.expiry().ttlExpired(now);
+            if (!gone) {
+                continue;
+            }
+            if (primary) {
+                MapCounters count = counters(v.map());
+                count.expirations.increment();
+                EventMark event = EventMark.NONE;
+                if (serving) {
+                    // the value is read only for the event: a version scan never loads it
+                    Versioned current = store.get(p, v.map(), v.key());
+                    event = publish(
+                            count,
+                            p,
+                            v.map(),
+                            EventType.EXPIRED,
+                            v.key(),
+                            current == null ? null : current.value(),
+                            null);
+                }
+                dropped.add(new Dropped(v.map(), v.key(), v.timestamp(), v.writer(), true, event));
+            }
+            if (v.writeMillis() < tombstoneLimit && !holdsTombstones(v.map())) {
+                store.remove(p, v.map(), v.key());
+                ownership[p].removals++;
+            } else {
+                store.put(p, v.map(), v.key(), v.asRemoved());
+            }
+        }
+    }
+
+    /** Gives out the event of a change and counts the subscriptions it goes to. Caller holds the lock. */
+    private EventMark publish(
+            MapCounters count, int p, String map, EventType type, byte[] key, byte[] oldValue, byte[] newValue) {
+        count.events.add(events.subscriptions(map));
+        return events.publish(p, map, type, key, oldValue, newValue);
+    }
+
+    /** The map whose write-behind queue {@code map} is; {@code null} when it is no such queue. */
+    public static String queueOwner(String map) {
+        return map.startsWith(WriteBehind.PREFIX) ? map.substring(WriteBehind.PREFIX.length()) : null;
+    }
+
+    private MapConfig settings(String map) {
+        return settings.computeIfAbsent(map, config::mapConfig);
+    }
+
+    private MapCounters counters(String map) {
+        return counters.computeIfAbsent(map, n -> new MapCounters());
+    }
+
+    private boolean isSelf(Member m) {
+        return m != null && m.uuid().equals(membership.self().uuid());
+    }
+
+    /** Milliseconds of a non-negative duration; a positive one is at least 1 ms. */
+    private static long millis(Duration d) {
+        return d.isZero() ? 0 : Math.max(1, TimeUnit.MILLISECONDS.convert(d));
+    }
+
+    private void sleep(long millis) {
+        try {
+            scheduler.sleep(Duration.ofMillis(millis));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new LegioException("Interrupted", e);
+        }
+    }
+}

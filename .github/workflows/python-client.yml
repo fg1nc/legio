@@ -1,0 +1,103 @@
+name: Python client
+on:
+  push:
+    branches: [main]
+    paths:
+      - gradle.properties
+      - clients/python/**
+      - scripts/release/versions.py
+  pull_request:
+    paths:
+      - gradle.properties
+      - scripts/release/versions.py
+      - .github/actions/python-client/action.yml
+      - clients/python/**
+      - clients/parity/**
+      - legio-api/**
+      - legio-operations-api/**
+      - legio-render/**
+      - legio-nuntius-*/**
+      - legio-nuntius/src/testFixtures/**
+      - legio-nuntius/src/main/**
+      - legio-nuntius/build.gradle.kts
+      - legio-server/src/main/java/io/fginc/legio/server/**
+      - clients/example_client.py
+      - .github/workflows/python-client.yml
+  workflow_dispatch:
+    inputs:
+      publish_version:
+        description: "Leave empty to build only. Enter a stable Legio release version to publish its archives publicly on PyPI from main."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: inputs.publish_version == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: |
+            21
+            25
+      - uses: ./.github/actions/python-client
+      - name: Test thin clients and framework integrations on Java 21
+        run: |
+          ./gradlew -Pjava21ClientTests -Porg.gradle.java.installations.paths="$JAVA_HOME_21_X64" \
+            :legio-render:test :legio-nuntius:test :legio-nuntius-spring-boot-starter:test \
+            :legio-nuntius-quarkus:test
+      - name: Test Java 21 consumers against the Java 25 server
+        run: |
+          ./gradlew :legio-api:publishLegioPublicationToStagingRepository :legio-operations-api:publishLegioPublicationToStagingRepository :legio-nuntius:publishLegioPublicationToStagingRepository
+          bash clients/parity/consumer/verify.sh
+
+  # main already points to the next SNAPSHOT. Use the exact files of the release.
+  release-files:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_version != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch and verify the stable release archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.publish_version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REPOSITORY" == fg1nc/legio ]]
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          files=("legio_client-$VERSION-py3-none-any.whl" "legio_client-$VERSION.tar.gz")
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS \
+            --pattern "${files[0]}" --pattern "${files[1]}"
+          mkdir dist
+          for file in "${files[@]}"; do
+            test -s "$file"
+            grep -Fxq "$(sha256sum "$file")" SHA256SUMS
+            mv "$file" dist/
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-client
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: release-files
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-client
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

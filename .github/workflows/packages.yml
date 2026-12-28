@@ -1,0 +1,104 @@
+name: Packages
+# legio-server and legio-console with their own Java. jpackage builds for the machine it runs on, so
+# each platform has its runner, which then forms a cluster out of the archives (CheckPackages.java).
+# Called by release.yml, which publishes the archives. On its own, or called by nightly.yml, it only keeps them
+# as artifacts.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+      revision:
+        required: false
+        type: string
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/packages.yml
+      - gradle/app-package.gradle.kts
+      - scripts/release/CheckPackages.java
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: package (${{ matrix.os }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, os: macos, arch: arm64, ext: tar.gz }
+          # The launcher comes from Corretto, not from the C library of the runner: checked below.
+          - { runner: ubuntu-22.04, os: linux, arch: x64, ext: tar.gz }
+          - { runner: ubuntu-22.04-arm, os: linux, arch: arm64, ext: tar.gz }
+          - { runner: windows-2025, os: windows, arch: x64, ext: zip }
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.revision || github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          # The Java shipped in every archive: the same vendor on the four systems.
+          distribution: corretto
+          java-version: 25
+      - id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=${REQUESTED:-$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]] || exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # npm succeeds without an optional package it could not fetch, and Vite then finds no native binding.
+      - name: Install the npm packages of the console
+        if: hashFiles('legio-console/src/main/web/package.json') != ''
+        run: |
+          installed() { compgen -G 'legio-console/src/main/web/node_modules/@rolldown/binding-*' > /dev/null; }
+          for attempt in 1 2 3; do
+            ./gradlew :legio-console:npmInstall --rerun
+            if installed; then exit 0; fi
+            echo "::warning::npm left out the native binding of Rolldown (attempt $attempt)"
+          done
+          exit 1
+      - run: ./gradlew -Pversion="$VERSION" :legio-core:jar :legio-server:packageArchive :legio-console:packageArchive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - name: Check that the Linux packages start on glibc 2.35 (Ubuntu 22.04) and later
+        if: matrix.os == 'linux'
+        run: |
+          set -euo pipefail
+          needed=$(find legio-server/build/package/image legio-console/build/package/image -type f \
+            \( -perm -u+x -o -name '*.so*' \) -exec grep -ahoE 'GLIBC_2\.[0-9]+' {} + | sort -Vu | tail -1)
+          echo "Newest symbol needed: $needed"
+          [[ -n "$needed" && "$(printf '%s\nGLIBC_2.35\n' "$needed" | sort -V | tail -1)" == GLIBC_2.35 ]]
+      - name: Form a cluster with the archives and run a deployed application
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SUFFIX: ${{ matrix.os }}-${{ matrix.arch }}.${{ matrix.ext }}
+        run: |
+          set -euo pipefail
+          mkdir dist extracted
+          for program in legio-server legio-console; do
+            archive="$program-$VERSION-$SUFFIX"
+            cp "$program/build/package/$archive" dist/
+            if [[ "$SUFFIX" == *.zip ]]; then
+              powershell -NoProfile -Command "Expand-Archive 'dist/$archive' -DestinationPath extracted"
+            else tar -xzf "dist/$archive" -C extracted; fi
+          done
+          java scripts/release/CheckPackages.java extracted "legio-core/build/libs/legio-$VERSION.jar" "$VERSION"
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error

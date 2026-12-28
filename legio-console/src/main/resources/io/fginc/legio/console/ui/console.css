@@ -1,0 +1,71 @@
+/* legio-console --ui: what the page adds to the shared sheets, the command forms and the terminal. */
+.commands { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; align-items: start; }
+.commands > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.commands .menu { gap: 2px; }
+.menu button { justify-content: start; padding: 6px 10px; border: 0; background: none; }
+.menu button[aria-pressed=true] { background: var(--tint); color: var(--accent); }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.form label { display: grid; gap: 3px; color: var(--muted); font-size: 12.5px; }
+.form label :is(input, select) { width: 100%; color: var(--ink); font-size: 13.5px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; max-width: 560px; }
+
+/* The commands sent and their output */
+.entry { display: grid; gap: 2px; padding: 7px 0; border-top: 1px solid var(--line); }
+.entry .cmd { color: var(--muted); font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.err { color: var(--bad); }
+
+/* Terminal: a drawer under the page */
+#terminal { display: flex; flex-direction: column; height: min(260px, 45%); background: var(--bg); border-top: 1px solid var(--line); }
+#terminal .toolbar { padding: 4px 16px; border-bottom: 1px solid var(--line); }
+.screen { flex: 1; overflow: auto; padding: 8px 16px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.screen .cmd, .prompt { color: var(--accent); }
+#terminal .line { display: flex; align-items: center; gap: 8px; padding: 4px 16px 9px; font: 12.5px var(--mono); }
+.prompt { white-space: nowrap; }
+#terminal .line input { flex: 1; padding: 0; border: 0; outline: 0; background: none; font: inherit; }
+
+.overlay { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--scrim); }
+.overlay > div { display: grid; gap: 8px; max-width: 460px; padding: 22px 26px; background: var(--panel); border-radius: 10px; }
+@media (max-width: 860px) {
+  .commands { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .commands .menu { display: flex; overflow-x: auto; }
+  .menu button { flex: none; }
+}
+
+/* Detached jobs */
+.jobs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+/* SQL Studio */
+.sql-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+.sql-studio > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sql-tables { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.sql-tables summary { padding: 4px 0; cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.sql-tables details[open] { display: grid; gap: 6px; padding-bottom: 8px; }
+.sql-tables ul { margin: 0; padding: 0 0 0 8px; list-style: none; border-left: 1px solid var(--line); }
+.sql-tables li button { display: grid; width: 100%; height: auto; padding: 3px 6px; gap: 0; justify-content: start; justify-items: start; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.sql-tables li button:hover:not(:disabled) { background: var(--tint); }
+.sql-tables li small, .sql-rows th small { display: block; color: var(--muted); font: 11.5px var(--mono); }
+.sql-editor { height: 200px; min-height: 90px; overflow: hidden; resize: vertical; border: 1px solid var(--line); border-radius: var(--radius); }
+.sql-editor:focus-within { border-color: var(--accent); }
+#sql-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sql-plan { margin: 0; padding: 10px 12px; overflow: auto; background: var(--bg); border-radius: var(--radius); font: 12.5px/1.55 var(--mono); }
+.sql-steps { display: grid; gap: 10px; margin: 0; padding-left: 22px; overflow-wrap: anywhere; }
+.sql-steps small { margin-left: 8px; color: var(--muted); }
+.sql-steps code.one { display: block; padding-left: 12px; }
+.sql-problem { display: grid; gap: 8px; justify-items: start; padding: 10px 14px; border-radius: var(--radius); background: var(--bad-bg); overflow-wrap: anywhere; white-space: pre-wrap; }
+.sql-joins { display: inline-flex; gap: 6px; align-items: center; }
+.sql-runs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.sql-runs :is(h3, p) { margin: 0; }
+.sql-runs [aria-current] { font-weight: 600; }
+.sql-rows { max-height: 460px; }
+.sql-rows td { font-family: var(--mono); font-size: 12.5px; white-space: pre; }
+.sql-null { color: var(--muted); font-style: italic; }
+@media (max-width: 860px) { .sql-studio { grid-template-columns: minmax(0, 1fr); } }
+
+.log-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 65vh;
+  line-height: 1.55;
+  padding: 1rem;
+}

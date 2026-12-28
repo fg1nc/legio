@@ -1,0 +1,1431 @@
+openapi: 3.1.0
+info:
+  title: Legio HTTP
+  version: 1.6.0
+  description: |
+    Entrées de maps de chaînes UTF-8. Les codecs Java et Python convertissent les types en texte chez le client. Encoder chaque segment séparément.
+    Les services portables utilisent la même version côté serveur et client.
+    Hors flux binaire et SSE, enlever un seul LF final des réponses de service non vides.
+    Le format fields encode chaque champ UTF-8 en base64url sans remplissage précédé
+    du signe +. Le caractère ~ représente null. Un point sépare les champs et un LF
+    sépare les lignes. Un enregistrement imbriqué est lui-même encodé comme un champ.
+    Les listes de scalaires forment une ligne de champs. Les listes de structures
+    contiennent une ligne par structure. Les nombres sont décimaux, les booléens
+    valent true ou false et les instants et durées suivent ISO 8601.
+    Une écriture interrompue peut avoir pris effet. Ne pas la rejouer automatiquement.
+    Accès anonyme uniquement sur un serveur sans authentification configurée.
+security:
+  - bearer: []
+  - {}
+paths:
+  /v1/maps/{name}/entries/{key}:
+    parameters:
+      - name: X-Legio-Consistency
+        in: header
+        description: Seuil de réponses sur les copies configurées, primaire inclus. Un seuil indisponible renvoie 503.
+        schema:
+          type: string
+          enum: [ONE, QUORUM, ALL, AVAILABLE]
+      - name: name
+        in: path
+        required: true
+        description: Nom exact de la map, sans préfixe réservé __legio.
+        schema:
+          allOf:
+            - $ref: '#/components/schemas/Segment'
+            - not: {pattern: '^__legio'}
+      - name: key
+        in: path
+        required: true
+        description: Clé de chaîne, au plus 389 120 octets UTF-8 après décodage par défaut. Plafond configurable côté serveur.
+        schema:
+          $ref: '#/components/schemas/Segment'
+    get:
+      operationId: getEntry
+      summary: Lire une valeur (read ou rw)
+      responses:
+        '200':
+          description: Valeur UTF-8 exacte, éventuellement vide.
+          content:
+            text/plain:
+              schema: {type: string}
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          description: La valeur n’est pas une chaîne.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: not_a_string}
+        '414':
+          $ref: '#/components/responses/KeyTooLarge'
+        default:
+          $ref: '#/components/responses/Failure'
+    put:
+      operationId: putEntry
+      parameters:
+        - name: X-Legio-Ttl-Millis
+          in: header
+          description: Durée de vie en millisecondes. Zéro désactive l’expiration. Sans cet en-tête, la map applique sa durée par défaut.
+          schema: {type: integer, format: int64, minimum: 0}
+      summary: Créer ou remplacer une valeur (rw)
+      requestBody:
+        required: true
+        description: Chaîne brute UTF-8 de 0 à 1 048 576 octets inclus.
+        content:
+          text/plain:
+            schema: {type: string}
+      responses:
+        '200':
+          $ref: '#/components/responses/Previous'
+        '201':
+          description: Nouvelle entrée, sans valeur précédente.
+        '409':
+          $ref: '#/components/responses/NotText'
+        '413':
+          description: Valeur supérieure à 1 048 576 octets.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: value_too_large}
+        '414':
+          $ref: '#/components/responses/KeyTooLarge'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: deleteEntry
+      summary: Supprimer une entrée (rw)
+      responses:
+        '200':
+          $ref: '#/components/responses/Previous'
+        '409':
+          $ref: '#/components/responses/NotText'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '414':
+          $ref: '#/components/responses/KeyTooLarge'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/getAll:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/Threshold'
+    post:
+      operationId: getAll
+      summary: Lire les clés présentes (read ou rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Keys'
+      responses:
+        '200':
+          $ref: '#/components/responses/Rows'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/putAll:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/Threshold'
+    post:
+      operationId: putAll
+      summary: Écrire un lot, atomiquement par clé (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Entries'
+      responses:
+        '200':
+          $ref: '#/components/responses/Written'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/removeAll:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/Threshold'
+    post:
+      operationId: removeAll
+      summary: Supprimer un lot et renvoyer les valeurs retirées (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Keys'
+      responses:
+        '200':
+          $ref: '#/components/responses/Rows'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/page:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/PageLimit'
+    post:
+      operationId: page
+      summary: Lire une page dans l’ordre du moteur (read ou rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/putIfAbsent/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: putIfAbsent
+      summary: Insérer uniquement en cas d’absence (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/replace/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: replace
+      summary: Modifier uniquement en cas de présence (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/replaceIf/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: replaceIf
+      summary: Remplacer si la valeur correspond (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Comparison'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/removeIf/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: removeIf
+      summary: Supprimer si la valeur correspond (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
+  /structures/id:
+    get:
+      summary: Créer un identifiant
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/counter/{name}/get:
+    get:
+      summary: Lire le compteur local
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/counter/{name}/add:
+    post:
+      summary: Ajouter un entier signé et retourner le total
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/set/{name}/add:
+    post:
+      summary: Ajouter une valeur et indiquer si l’ensemble a changé
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/set/{name}/remove:
+    post:
+      summary: Retirer une valeur et indiquer si l’ensemble a changé
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/set/{name}/list:
+    get:
+      summary: Lire les valeurs triées sur une ligne de champs
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/queue/{name}/offer:
+    post:
+      summary: Indiquer si la file a accepté la valeur
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/queue/{name}/peek:
+    get:
+      summary: Lire la tête de la file sans retrait
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '204': {description: File vide}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/queue/{name}/size:
+    get:
+      summary: Lire la taille de la file
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/queue/{name}/poll:
+    post:
+      summary: Retirer la tête de la file avec attente facultative
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}, {$ref: '#/components/parameters/WaitMillis'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '204': {description: File vide}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/topic/{name}/publish:
+    post:
+      summary: Publier et retourner le numéro de séquence
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/maps/{name}:
+    get:
+      summary: Écouter les changements de la map
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/CursorId'}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/topics/{name}:
+    get:
+      summary: Lire le journal du topic et ses futures publications
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Capacity'}, {$ref: '#/components/parameters/CursorId'}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/trees:
+    get:
+      summary: Lister les arbres sur une ligne de champs
+      parameters: [{$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/ls:
+    get:
+      summary: Noms des enfants
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/OptionalPath'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/directory:
+    get:
+      summary: Une ligne par enfant avec nom, répertoire, taille et instant de modification
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/OptionalPath'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/stat:
+    get:
+      summary: Répertoire, taille et instant de modification
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/cat:
+    get:
+      summary: Aperçu de 64 Kio et indicateur de troncature
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/mkdir:
+    post:
+      summary: Créer les répertoires
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/mv:
+    post:
+      summary: Déplacer le fichier ou le répertoire
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}, {$ref: '#/components/parameters/Target'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/rm:
+    delete:
+      summary: Supprimer le fichier ou le répertoire vide
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /file-ops/upload:
+    put:
+      summary: Écrire le fichier et retourner le nombre d’octets
+      parameters: [{$ref: '#/components/parameters/Tree'}, {$ref: '#/components/parameters/Path'}]
+      requestBody: {$ref: '#/components/requestBodies/Upload'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /api/files/{tree}/download:
+    get:
+      summary: Télécharger une version du fichier
+      parameters: [{$ref: '#/components/parameters/TreeSegment'}, {$ref: '#/components/parameters/Path'}]
+      responses:
+        '200': {$ref: '#/components/responses/Download'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/observe/info:
+    get:
+      summary: Vue locale (opérateur)
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/observe/cluster:
+    get:
+      summary: Vue agrégée potentiellement partielle (opérateur)
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/observe/persistence:
+    get:
+      summary: Redémarrage et pertes (opérateur)
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/observe/maintenance:
+    get:
+      summary: État de maintenance (opérateur)
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/observe/jvm:
+    get:
+      summary: Mesures JVM du processus ciblé (opérateur)
+      parameters: [{$ref: '#/components/parameters/Uuid'}, {$ref: '#/components/parameters/Generation'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /api/maps:
+    get:
+      summary: Noms lisibles ou catalogue avec les statistiques autorisées
+      description: |
+        Avec format=names, un nom par ligne. Avec details=stats et format=fields,
+        deux champs (complete, maps). Chaque ligne de maps contient le nom et
+        la réponse structurée de /map-ops/{name}/stats. Les droits sont appliqués
+        avant la collecte des compteurs.
+      parameters:
+        - {name: details, in: query, schema: {type: string, enum: [stats, overview]}}
+        - {name: format, in: query, schema: {type: string, enum: [names, fields, json, text]}}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/keys:
+    get:
+      summary: Clés filtrées de la map partitionnée
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/InspectionFormat'}, {$ref: '#/components/parameters/Filter'}, {$ref: '#/components/parameters/Offset'}, {$ref: '#/components/parameters/PageLimit'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/list:
+    get:
+      summary: Entrées filtrées de la map partitionnée
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/InspectionFormat'}, {$ref: '#/components/parameters/Filter'}, {$ref: '#/components/parameters/Offset'}, {$ref: '#/components/parameters/PageLimit'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /replicated/{name}/keys:
+    get:
+      summary: Clés filtrées de la map répliquée
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/InspectionFormat'}, {$ref: '#/components/parameters/Filter'}, {$ref: '#/components/parameters/Offset'}, {$ref: '#/components/parameters/PageLimit'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /replicated/{name}/list:
+    get:
+      summary: Entrées filtrées de la map répliquée
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/InspectionFormat'}, {$ref: '#/components/parameters/Filter'}, {$ref: '#/components/parameters/Offset'}, {$ref: '#/components/parameters/PageLimit'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /compute/deploy:
+    post:
+      summary: Installer un JAR de confiance avec un jeton opérateur
+      description: Avec format=fields, true à la création et false pour une application déjà installée. Plafond de 4096 entrées et 16 Mio décompressés.
+      security: [{bearer: []}]
+      parameters:
+        - {name: id, in: query, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/InspectionFormat'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /info:
+    get:
+      summary: Rapport du cluster
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/members:
+    get:
+      summary: Membres
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/partitions:
+    get:
+      summary: Partitions
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/quorum:
+    get:
+      summary: État du quorum
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/metrics:
+    get:
+      summary: Mesures JSON ou Prometheus
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/migrations:
+    get:
+      summary: Migrations
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/persistence:
+    get:
+      summary: Persistance et journal
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /api/datasets/jobs:
+    get:
+      summary: Diagnostics détaillés des jobs Dataset ou d’un job précis
+      parameters:
+        - {name: id, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/ReportFormat'}
+      responses:
+        '200':
+          description: Diagnostics des étapes
+          headers:
+            X-Legio-Job-State:
+              description: État si un seul job est renvoyé. RUNNING indique un calcul en cours.
+              schema: {type: string}
+          content:
+            application/json: {schema: {}}
+            text/plain: {schema: {type: string}}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /api/datasets/outcome:
+    get:
+      summary: Résultat publié d’un job Dataset
+      parameters:
+        - {name: id, in: query, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/ReportFormat'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/stats:
+    get:
+      summary: Quorum et statistiques de la map
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/route:
+    get:
+      summary: Partition et UUID du propriétaire éventuel
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/RouteKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/indexes:
+    get:
+      summary: Une ligne par index avec chemin et type
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+    put:
+      summary: Créer un index (opérateur)
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}, {$ref: '#/components/parameters/Type'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+    delete:
+      summary: Supprimer un index (opérateur)
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Path'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/load:
+    post:
+      summary: Charger les entrées depuis le stockage externe (opérateur)
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/state:
+    get:
+      summary: Politique active
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+    put:
+      summary: Changer la politique du cluster (opérateur)
+      parameters: [{$ref: '#/components/parameters/State'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/attribute:
+    get:
+      summary: Lire un attribut du membre
+      parameters: [{$ref: '#/components/parameters/Attribute'}, {$ref: '#/components/parameters/ReportFormat'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+    put:
+      summary: Modifier un attribut du membre (opérateur)
+      parameters: [{$ref: '#/components/parameters/Attribute'}, {$ref: '#/components/parameters/Value'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/persistence/accept-loss:
+    post:
+      summary: Accepter les pertes de partitions du cluster (opérateur)
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/persistence/backup:
+    post:
+      summary: Créer une sauvegarde (opérateur)
+      description: |
+        Nom horodaté si le nom est omis. En format fields, la sauvegarde et la
+        restauration renvoient name, createdAt, partitions, maps, entries, bytes, took, directory.
+      parameters:
+        - {$ref: '#/components/parameters/Fields'}
+        - {name: name, in: query, schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/persistence/restore:
+    post:
+      summary: Fusionner une sauvegarde nommée (opérateur)
+      parameters: [{$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/BackupName'}, {$ref: '#/components/parameters/Mode'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /cluster/maintenance:
+    get:
+      summary: Consulter la maintenance ou prévisualiser le départ
+      description: Pour une prévisualisation, fournir value=preview et key=UUID@génération. Sans action, key désigne un UUID facultatif.
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [fields, json, text]}}
+        - {name: key, in: query, schema: {type: string}}
+        - {name: value, in: query, schema: {type: string, enum: [preview]}}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+    put:
+      summary: Démarrer la maintenance, reprendre, arrêter ou redémarrer sous supervision
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [fields, json, text]}}
+        - {$ref: '#/components/parameters/Process'}
+        - {$ref: '#/components/parameters/MaintenanceAction'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/code:
+    post:
+      summary: Figer les JAR d’un lot durable (opérateur)
+      description: |
+        Le corps est un JAR, ou plusieurs à la suite dont sizes donne les tailles en octets.
+        Envoyer le JAR de l’application puis ses dépendances, 64 Mio au total une fois décompressés.
+        Les mêmes fichiers donnent la même empreinte. Demande une persistance synchrone,
+        LEGIO_CP_VOTERS et une carte LEGIO_BATCH_OBJECTS persistante.
+      security: [{bearer: []}]
+      parameters:
+        - {name: sizes, in: query, description: 'Tailles séparées par des virgules, par exemple 5120,20480.', schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/java-archive:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Empreinte du code, à donner dans code.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/freeze:
+    post:
+      summary: Figer une copie d’une carte sous un nom définitif (opérateur)
+      description: |
+        Arrêter les écritures de la carte avant l’appel. Un nom déjà pris rend la première copie,
+        sans relire la carte.
+      security: [{bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [map, name]
+              properties:
+                map: {type: string}
+                name: {type: string, example: positions/2026-12-24}
+      responses:
+        '200':
+          description: Copie immuable de la carte.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrozenMap'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/submit:
+    post:
+      summary: Accepter un lot qui survit à un arrêt complet (opérateur)
+      description: |
+        La même demande rend le même reçu et relance un lot inachevé. Le même identifiant avec
+        une autre demande est refusé. Après un arrêt de tout le cluster, renvoyer la demande.
+        Une réponse 504 ne dit pas si le lot est accepté, renvoyer la demande sans la modifier.
+        Le lot se consulte par /batches/open sur le serveur qui l’a accepté, ou sur un membre
+        nommé dans read ou control.
+      security: [{bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/DurableRequest'}
+      responses:
+        '200':
+          description: Le lot est accepté.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchReceipt'}
+        '409': {description: Cet identifiant désigne déjà une autre demande.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/status:
+    get:
+      summary: Avancement d’un lot durable et coût d’un arrêt
+      description: Demande le droit batch-read ou batch-control sur cet identifiant, ou le jeton opérateur. Pour un autre travail, rend son état comme /compute/status.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/BatchId'}]
+      responses:
+        '200':
+          description: Nombres d’indices. unsaved et written valent null quand le membre qui calcule ne répond pas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DurableProgress'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/open:
+    get:
+      summary: État et révision d’un lot détaché
+      description: Demande le droit batch-read ou batch-control sur cet identifiant, ou le jeton opérateur. Le membre qui sert HTTP doit aussi être lecteur ou contrôleur du lot.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/BatchId'}]
+      responses:
+        '200': {$ref: '#/components/responses/BatchView'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/page:
+    get:
+      summary: Résultats d’un lot réussi, par indices absolus
+      security: [{bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BatchId'}
+        - {$ref: '#/components/parameters/BatchRevision'}
+        - {name: index, in: query, required: true, description: Premier indice absolu de la page., schema: {type: integer, format: int64, minimum: 0}}
+        - {name: limit, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 256}}
+      responses:
+        '200':
+          description: Une ligne par indice. value contient le texte du résultat, failure et message décrivent une erreur métier.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/BatchRow'}
+        '409': {description: Lot inachevé ou révision dépassée. Relire le lot.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/pause:
+    post:
+      summary: Mettre un lot en pause
+      description: Demande le droit batch-control sur cet identifiant, ou le jeton opérateur.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/BatchId'}, {$ref: '#/components/parameters/BatchRevision'}]
+      responses:
+        '200': {$ref: '#/components/responses/BatchView'}
+        '409': {description: Révision dépassée ou transition impossible. Relire le lot avant toute nouvelle décision.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/resume:
+    post:
+      summary: Reprendre un lot en pause
+      description: Demande le droit batch-control sur cet identifiant, ou le jeton opérateur.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/BatchId'}, {$ref: '#/components/parameters/BatchRevision'}]
+      responses:
+        '200': {$ref: '#/components/responses/BatchView'}
+        '409': {description: Révision dépassée ou transition impossible. Relire le lot avant toute nouvelle décision.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /batches/cancel:
+    post:
+      summary: Annuler un lot
+      description: Demande le droit batch-control sur cet identifiant, ou le jeton opérateur.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/BatchId'}, {$ref: '#/components/parameters/BatchRevision'}]
+      responses:
+        '200': {$ref: '#/components/responses/BatchView'}
+        '409': {description: Révision dépassée ou transition impossible. Relire le lot avant toute nouvelle décision.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/compute/{operation}:
+    post:
+      summary: Exécuter un plan de calcul ou une tâche déjà déployée
+      description: |
+        Corps au format fields sans LF final, 4 Mio au maximum. Une liste de
+        structures imbriquée est un seul champ contenant leurs lignes.
+        Les durées sont en millisecondes. Une réponse scalaire ou un objet
+        nullable est encodé dans un champ unique. Un objet obligatoire occupe
+        une ligne. Une liste vide ou une opération void donne un corps vide.
+        Le suffixe ? indique une valeur nullable.
+
+        Pour submit-detached, utiliser le jeton opérateur et les identifiants des
+        membres lecteurs et contrôleurs, 64 par liste au maximum. La conservation
+        est exprimée en millisecondes de 1 à 2592000000 à partir du succès.
+        Répéter à l’identique après perte de la réponse. Le reçu d’origine revient
+        avec created=false. cancel et l’expiration conservent l’identifiant,
+        remove-job le libère. result fournit un texte ou une référence de map.
+        Le côté sans majorité d’une coupure réseau montre ses calculs détachés à
+        l’état SUSPENDED et refuse submit-detached, cancel et remove-job par 503,
+        sans rien enregistrer.
+
+        - query(Query plan, String? cursor, int limit) → Table
+        - describe(String map, String contains, String? cursor, int limit) → Descriptions
+        - execute-on-key(String map, String key, Processor processor) → Change
+        - execute-on-keys(String map, List<String> keys, Processor processor) → List<Change>
+        - execute-on-entries(String map, Processor processor) → List<Change>
+        - applications() → List<Application>
+        - undeploy(String id) → boolean
+        - execute(Task task, Destination destination) → List<Answer>
+        - submit(String id, Task task) → boolean
+        - submit-detached(String id, Task task, List<String> readers, List<String> controllers, Duration retention) → Receipt
+        - schedule(String id, String cron, Task task) → boolean
+        - service(String id, Task task) → boolean
+        - jobs() → List<Job>
+        - job(String id) → Job?
+        - result(String id) → JobResult
+        - remove-job(String id) → boolean
+        - cancel(String id) → boolean
+        - durable-progress(String id) → DurableProgress?
+        - batch(String id) → BatchView
+        - batch-page(String id, String revision, long index, int limit) → List<BatchRow>
+        - batch-control(String id, String revision, BatchAction action) → BatchView
+        - count(String map, Action action) → Count
+        - start-dataset(String map, Action action) → String
+        - datasets() → List<Progress>
+        - dataset(String id) → Progress?
+        - outcome(String id) → Outcome?
+        - cancel-dataset(String id) → boolean
+        - start-stream(Pipeline plan) → Stream
+        - streams() → List<Stream>
+        - stream(String id) → Stream?
+        - cancel-stream(String id) → void
+
+        Structures et énumérations
+
+        - Query(String map, String where, List<String> select, Aggregate? aggregate, String? field, String? group)
+        - Cell(CellType type, String? value)
+        - Row(List<Cell> values)
+        - Table(List<String> columns, List<Row> rows, String? next)
+        - Description(String key, String value, int keyBytes, int valueBytes, boolean encrypted, String? error)
+        - Descriptions(List<Description> items, String? next)
+        - Processor(Mutation mutation, String? value)
+        - Change(String key, String? previous)
+        - Task(String application, String className)
+        - Destination(Target target, String? member, String? map, String? key)
+        - Answer(String? member, String? value)
+        - Application(String id, int classes, long bytes, String deployedAt)
+        - Receipt(String id, String definition, String acceptedAt, boolean created)
+        - JobResult(String? value, String? outputMap, long entries)
+        - Job(String id, Kind? kind, String? cron, String state, String? owner, long attempts, int completedSteps, int steps, long dueMillis, String? error)
+        - BatchView(String state, String revision, long start, long end, List<String> history)
+        - DurableProgress(String id, String state, String? owner, long attempt, long start, long end, long saved, long unsaved, long failed, long redone, long written, long savedAt, String output, Protection protection)
+        - Protection(int copies, int incomplete, int voters, List<String> absent, int machines)
+        - BatchRow(long index, String? value, String? failure, String? message)
+        - Count(String id, long count)
+        - Progress(String id, String actionId, String status, int done, int tasks, String? error)
+        - Outcome(String status, String? result, String? expiresAt, String? error, String? outputMap, boolean externalEffectsPossible)
+        - Pipeline(String name, String source, int sourceCapacity, String destination, int destinationCapacity, String prefix)
+        - Stream(String id, String name, String status, String? error)
+        - Aggregate = COUNT | SUM | AVG | MIN | MAX
+        - Mutation = SET | APPEND | REMOVE
+        - Target = ANY | ALL | MEMBER | KEY
+        - Action = COUNT | DISTINCT
+        - Kind = JOB | CRON | SERVICE
+        - BatchAction = PAUSE | RESUME | CANCEL
+        - CellType = TEXT | NUMBER | BOOLEAN | NULL
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - query
+              - describe
+              - execute-on-key
+              - execute-on-keys
+              - execute-on-entries
+              - applications
+              - undeploy
+              - execute
+              - submit
+              - submit-detached
+              - schedule
+              - service
+              - jobs
+              - job
+              - result
+              - remove-job
+              - cancel
+              - durable-progress
+              - batch
+              - batch-page
+              - batch-control
+              - count
+              - start-dataset
+              - datasets
+              - dataset
+              - outcome
+              - cancel-dataset
+              - start-stream
+              - streams
+              - stream
+              - cancel-stream
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '409': {description: Identifiant déjà réservé pour une autre définition ou état incompatible}
+        '410': {description: Résultat du calcul expiré}
+        '504': {description: Issue de la soumission inconnue. Répéter la même demande avec le même identifiant.}
+        '413': {description: Corps dépassant 4 Mio}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/cp/{operation}:
+    post:
+      summary: Gérer une session CP avec le jeton opérateur
+      description: |
+        Corps au format fields sans LF final, 4 Mio au maximum. Une liste de
+        structures imbriquée est un seul champ contenant leurs lignes.
+        Les durées sont en millisecondes. Une réponse scalaire ou un objet
+        nullable est encodé dans un champ unique. Un objet obligatoire occupe
+        une ligne. Une liste vide ou une opération void donne un corps vide.
+        Le suffixe ? indique une valeur nullable.
+
+        open renvoie un identifiant UUID à renvoyer sur le même serveur.
+        Bail de 1 000 à 300 000 ms, attente strictement inférieure au bail.
+        Update(String map, String key, String? expected, String? value) compare
+        puis modifie une entrée. null indique une absence ou une suppression.
+
+        - open(Duration lease) → String
+        - renew() → void
+        - try-lock(String name, Duration timeout) → long
+        - unlock(String name) → void
+        - is-locked(String name) → boolean
+        - init-semaphore(String name, int permits) → boolean
+        - try-acquire(String name, int permits, Duration timeout) → boolean
+        - release(String name, int permits) → void
+        - available-permits(String name) → int
+        - get(String name) → long
+        - set(String name, long value) → void
+        - add-and-get(String name, long delta) → long
+        - get-and-add(String name, long delta) → long
+        - compare-and-set(String name, long expected, long update) → boolean
+        - map-get(String name, String key) → String?
+        - map-put(String name, String key, String value) → String?
+        - map-remove(String name, String key) → String?
+        - map-compare-and-set(String name, String key, String? expected, String? update) → boolean
+        - map-size(String name) → int
+        - map-keys(String name) → List<String>
+        - transact(List<Update> updates) → boolean
+        - close() → void
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - open
+              - renew
+              - try-lock
+              - unlock
+              - is-locked
+              - init-semaphore
+              - try-acquire
+              - release
+              - available-permits
+              - get
+              - set
+              - add-and-get
+              - get-and-add
+              - compare-and-set
+              - map-get
+              - map-put
+              - map-remove
+              - map-compare-and-set
+              - map-size
+              - map-keys
+              - transact
+              - close
+        - name: X-Legio-Session
+          in: header
+          description: Obligatoire pour toutes les opérations sauf open.
+          schema: {type: string, format: uuid}
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '413': {description: Corps dépassant 4 Mio}
+        '410': {description: 'Session fermée, expirée ou inconnue sur ce serveur'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+components:
+  parameters:
+    ReportFormat:
+      name: format
+      in: query
+      schema: {type: string, enum: [json, text]}
+    InspectionFormat:
+      name: format
+      in: query
+      description: |
+        Pour les pages au format fields, six champs (matched, offset, limit, more,
+        columns, rows). matched vaut null si le filtre n’a pas parcouru toute la map.
+        Chaque ligne de rows contient une clé et sa description, ou null en mode KEYS.
+        Les pages ENTRIES sont destinées à l’affichage. La pagination typée par
+        curseur utilise POST /map-ops/{name}/page.
+      schema: {type: string, enum: [fields, json, text]}
+    Filter:
+      name: q
+      in: query
+      description: Sous-chaîne de la clé, sans distinction de casse.
+      schema: {type: string}
+    Offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+    PageLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+    Fields:
+      name: format
+      in: query
+      required: true
+      schema: {type: string, enum: [fields]}
+    Capacity:
+      name: capacity
+      in: query
+      required: true
+      description: Capacité fixée à la première écriture.
+      schema: {type: integer, minimum: 1, maximum: 2147483647}
+    WaitMillis:
+      name: waitMillis
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, maximum: 300000}
+    Key:
+      name: key
+      in: query
+      required: false
+      schema: {type: string}
+    CursorId:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Prochain numéro attendu pour un topic. Sur une map, signale une reconnexion.
+      schema: {type: integer, minimum: 0}
+    Tree:
+      name: tree
+      in: query
+      required: true
+      schema: {type: string}
+    Path:
+      name: path
+      in: query
+      required: true
+      schema: {type: string}
+    OptionalPath:
+      name: path
+      in: query
+      required: false
+      schema: {type: string}
+    Target:
+      name: target
+      in: query
+      required: true
+      schema: {type: string}
+    TreeSegment:
+      name: tree
+      in: path
+      required: true
+      schema: {type: string}
+    Uuid:
+      name: uuid
+      in: query
+      required: true
+      schema: {type: string}
+    Generation:
+      name: generation
+      in: query
+      required: true
+      schema: {type: integer, format: int64}
+    RouteKey:
+      name: key
+      in: query
+      required: true
+      schema: {type: string}
+    Type:
+      name: type
+      in: query
+      required: true
+      schema: {type: string, enum: [HASH, SORTED]}
+    State:
+      name: value
+      in: query
+      required: true
+      schema: {type: string, enum: [ACTIVE, FROZEN, PASSIVE]}
+    Attribute:
+      name: key
+      in: query
+      required: true
+      schema: {type: string}
+    Value:
+      name: value
+      in: query
+      required: true
+      schema: {type: string}
+    BackupName:
+      name: name
+      in: query
+      required: true
+      schema: {type: string}
+    Mode:
+      name: mode
+      in: query
+      required: false
+      schema: {type: string, enum: [REQUIRE_PERSISTENCE, ALLOW_VOLATILE_MAPS], default: REQUIRE_PERSISTENCE}
+    Process:
+      name: key
+      in: query
+      required: true
+      description: UUID@génération du membre connecté.
+      schema: {type: string}
+    MaintenanceAction:
+      name: value
+      in: query
+      required: true
+      schema: {type: string, enum: [start, resume, stop, restart]}
+    BatchId:
+      name: id
+      in: query
+      required: true
+      description: Identifiant exact du lot détaché.
+      schema: {type: string}
+    BatchRevision:
+      name: revision
+      in: query
+      required: true
+      description: Révision opaque reçue à l’ouverture.
+      schema: {type: string}
+    MapName:
+      name: name
+      in: path
+      required: true
+      description: Nom de la map, sans préfixe réservé __legio.
+      schema: {$ref: '#/components/schemas/Segment'}
+    MapKey:
+      name: key
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Segment'}
+    Threshold:
+      name: X-Legio-Consistency
+      in: header
+      description: Seuil appliqué à chaque clé, confirmé par le même en-tête en réponse.
+      schema: {type: string, enum: [ONE, QUORUM, ALL, AVAILABLE]}
+    PageLimit:
+      name: limit
+      in: query
+      required: true
+      schema: {type: integer, minimum: 1, maximum: 64}
+  requestBodies:
+    Upload:
+      required: true
+      content:
+        application/octet-stream:
+          schema: {type: string, format: binary}
+    Value:
+      description: Valeur UTF-8 brute, 1 Mio au maximum.
+      required: true
+      content:
+        text/plain:
+          schema: {type: string}
+    Comparison:
+      description: Valeurs attendue et nouvelle encodées séparément en base64url sans remplissage et séparées par un deux-points. Au plus 1 Mio par valeur décodée.
+      required: true
+      content:
+        text/plain:
+          schema: {type: string}
+          example: 'NA:Mw'
+    Keys:
+      description: Même format que les entrées, avec valeur vide pour chaque clé. Au plus 64 clés distinctes et 4 Mio.
+      content:
+        text/plain:
+          schema: {type: string}
+          example: "MTI:\nMTM:"
+    Entries:
+      description: |
+        De 0 à 64 lignes séparées par LF, sans LF final. Chaque ligne contient la clé et
+        la valeur UTF-8 encodées séparément en base64url sans remplissage et séparées par
+        un deux-points. Clés distinctes. Maximum 4 Mio au total et 1 Mio par valeur décodée.
+        Un échec peut laisser une partie des écritures appliquées.
+      content:
+        text/plain:
+          schema: {type: string}
+          example: "MTI:NA\nMTM:OA"
+    Cursor:
+      description: Curseur opaque de la page précédente, corps vide pour commencer.
+      content:
+        text/plain:
+          schema: {type: string}
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Segment:
+      type: string
+      minLength: 1
+      pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+      not: {enum: ['.', '..']}
+    BatchView:
+      type: object
+      required: [state, revision, start, end, history]
+      properties:
+        state: {type: string, description: État du calcul détaché ou PAUSED.}
+        revision: {type: string}
+        start: {type: integer, format: int64, description: Premier indice.}
+        end: {type: integer, format: int64, description: Borne supérieure exclue.}
+        history:
+          type: array
+          maxItems: 32
+          description: Dernières actions, chacune avec son heure en millisecondes, l’identifiant du membre et l’action.
+          items: {type: string}
+    FrozenMap:
+      type: object
+      required: [name, map, entries, digest]
+      properties:
+        name: {type: string}
+        map: {type: string, description: Map d’origine. Le calcul lit la copie sous ce nom.}
+        entries: {type: integer, format: int64}
+        digest: {type: string, description: SHA-256 des entrées.}
+    DurableRequest:
+      type: object
+      description: |
+        Chaque composant du record se donne par une clé param.<nom>, par exemple param.graine=42.
+        source se répète, une fois par copie lue.
+      required: [id, class, from, to, output, code]
+      properties:
+        id: {type: string, maxLength: 200}
+        class: {type: string, description: 'Record du JAR, par son nom complet.', example: exemple.Scenario}
+        from: {type: integer, format: int64, minimum: 0}
+        to: {type: integer, format: int64, description: Borne exclue.}
+        output: {type: string, description: Map persistante vide et réservée à ce lot.}
+        code: {type: string, description: Empreinte rendue par /batches/code.}
+        source: {type: array, items: {type: string}, description: Copies faites par /batches/freeze.}
+        read: {type: string, description: Membres lecteurs séparés par des virgules.}
+        control: {type: string, description: Membres contrôleurs séparés par des virgules.}
+        retain-ms: {type: integer, format: int64, default: 86400000}
+        packets: {type: integer, default: 4}
+        bytes: {type: integer, format: int64, default: 4000000}
+        packet-bytes: {type: integer, default: 500000}
+      patternProperties:
+        '^param\.': {type: string}
+    BatchReceipt:
+      type: object
+      required: [id, definition, acceptedAt, created]
+      properties:
+        id: {type: string}
+        definition: {type: string, description: SHA-256 de la demande.}
+        acceptedAt: {type: string, format: date-time}
+        created: {type: boolean, description: false si cette demande était déjà acceptée.}
+    DurableProgress:
+      type: object
+      required: [id, state, owner, attempt, start, end, saved, unsaved, failed, redone, written, savedAt, output, protection, error]
+      properties:
+        id: {type: string}
+        state: {type: string}
+        owner: {type: [string, 'null'], description: Membre qui calcule.}
+        attempt: {type: integer, format: int64, minimum: 0, description: 'Tentatives, celle en cours comprise.'}
+        start: {type: integer, format: int64, minimum: 0}
+        end: {type: integer, format: int64, minimum: 1, description: Borne exclue.}
+        saved: {type: integer, format: int64, minimum: 0, description: 'Résultats sur disque, échecs compris.'}
+        unsaved: {type: [integer, 'null'], format: int64, minimum: 0, description: 'Calculés, pas encore enregistrés.'}
+        failed: {type: integer, format: int64, minimum: 0, description: Indices enregistrés dont le calcul a échoué.}
+        redone: {type: integer, format: int64, minimum: 0, description: Indices recalculés après une interruption. Borne haute.}
+        written: {type: [integer, 'null'], format: int64, minimum: 0, description: 'Copiés dans output, après le dernier indice.'}
+        savedAt: {type: [integer, 'null'], format: int64, description: 'Dernier enregistrement, en millisecondes depuis 1970.'}
+        output: {type: string}
+        protection:
+          type: object
+          required: [margin, copies, incomplete, voters, absent, machines]
+          properties:
+            margin:
+              type: string
+              enum: [PROTECTED, NO_MARGIN, WAITING]
+              description: PROTECTED si une machine peut s’arrêter, WAITING s’il en manque pour enregistrer.
+            copies: {type: integer, description: Copies demandées sur disque.}
+            incomplete: {type: integer, description: Partitions qui n’ont pas toutes leurs copies.}
+            voters: {type: integer}
+            absent: {type: array, items: {type: string}, description: Votants qui ne répondent pas.}
+            machines: {type: integer, description: Machines distinctes qui gardent des données.}
+        error: {type: [string, 'null'], description: Cause de l’échec du lot.}
+    BatchRow:
+      type: object
+      required: [index, value, failure, message]
+      properties:
+        index: {type: integer, format: int64}
+        value: {type: [string, 'null']}
+        failure: {type: [string, 'null']}
+        message: {type: [string, 'null']}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+  responses:
+    BatchView:
+      description: État du lot après la demande
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/BatchView'}
+    Service:
+      description: Résultat scalaire ou lignes de champs. Les rapports d’administration sans format explicite acceptent aussi du JSON.
+      content:
+        text/plain:
+          schema: {type: string}
+        application/json:
+          schema: {}
+    ServiceFailure:
+      description: Requête mal formée, accès refusé, conflit ou indisponibilité. Les réponses 401 et 403 interrompent aussi la reprise des flux.
+    Events:
+      description: |
+        Flux SSE. Chaque data contient les champs curseur, type, clé, ancienne valeur, valeur,
+        partition et nombre de pertes. LOST signale une lacune de taille inconnue si le nombre
+        vaut -1. Conserver le dernier id uniquement après la fin de la trame.
+      content:
+        text/event-stream:
+          schema: {type: string}
+    Download:
+      description: Vérifier la taille avant de remplacer la destination.
+      headers:
+        Content-Length:
+          required: true
+          schema: {type: integer, format: int64, minimum: 0}
+      content:
+        application/octet-stream:
+          schema: {type: string, format: binary}
+    Rows:
+      description: Entrées présentes dans le format de la requête putAll. Le serveur ajoute un LF final si la réponse contient des entrées.
+      content:
+        text/plain:
+          schema: {type: string}
+    Written:
+      description: Lot appliqué, réponse vide.
+    Page:
+      description: Première ligne contenant le prochain curseur ou une chaîne vide en fin de parcours, puis les entrées au format de getAll. Le serveur termine la réponse par un LF supplémentaire.
+      content:
+        text/plain:
+          schema: {type: string}
+    Changed:
+      description: true si la condition a permis la mutation, false sinon. La réponse se termine par un LF.
+      content:
+        text/plain:
+          schema: {type: string}
+    Previous:
+      description: Valeur précédente exacte, éventuellement vide, obtenue au moment de la mutation.
+      content:
+        text/plain:
+          schema: {type: string}
+    NotText:
+      description: La valeur existante n’est pas une chaîne. L’entrée reste intacte.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: not_a_string}
+    KeyTooLarge:
+      description: La clé dépasse la limite du serveur après décodage UTF-8.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: key_too_large}
+    Missing:
+      description: Clé absente.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: not_found}
+    Failure:
+      description: |
+        400 invalid_request, 401 jeton absent ou invalide (sans JSON),
+        403 Forbidden, 404 unknown_resource, 405 method_not_allowed,
+        409 valeur incompatible, 413 corps trop grand, 414 clé trop grande,
+        503 unavailable ou unknown_outcome. Ne pas rejouer une écriture dont le résultat est inconnu. Une erreur HTTP peut arriver sans corps JSON.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

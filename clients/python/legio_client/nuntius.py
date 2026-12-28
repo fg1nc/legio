@@ -1,0 +1,468 @@
+"""Python counterpart of the Java Nuntius client. Operator documents are separate from typed services."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import tempfile
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
+from http.client import HTTPException
+from pathlib import Path
+from typing import Any, Generic, cast, overload
+
+from ._http import (
+    _HEADER,
+    Consistency,
+    LegioError,
+    _check,
+    _encode,
+    _option,
+    _segment,
+    _text,
+)
+from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapPage, V, field, records
+from ._v1 import EntryTransport
+from .compute import Compute, Coordination
+from .services import (
+    Administration,
+    Counter,
+    Feed,
+    Files,
+    Observation,
+    OperatorReports,
+    Queue,
+    StringSet,
+    Topic,
+    _strings,
+)
+
+_UNSET = object()
+_LONG = 3600
+Output = Callable[[str], None]
+
+
+class Nuntius(EntryTransport):
+    """Access the same server operations as Java Nuntius, using snake_case names."""
+
+    def __init__(
+        self,
+        url: str | Sequence[str] = "http://127.0.0.1:8080",
+        *,
+        token: str | None = None,
+        timeout: float = 30,
+    ):
+        super().__init__(url, token=token, timeout=timeout)
+        self._feeds: set[Feed] = set()
+        self._sessions: set[Coordination] = set()
+
+    def __enter__(self) -> Nuntius:  # noqa: PYI034 - Python 3.10 has no typing.Self
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        for session in self._sessions.copy():
+            with suppress(OSError, LegioError, HTTPException):
+                session.close()
+        self._closed = True
+        for stream in self._feeds.copy():
+            stream.close()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: str | None = None,
+        *,
+        consistency: str | None = None,
+        timeout: float | None = None,
+    ) -> str:
+        headers = {_HEADER: consistency} if consistency is not None else {}
+        data = body.encode() if body is not None else None
+        with self._open(method, path, data, headers=headers, timeout=timeout) as response:
+            return _text(response)
+
+    def _optional(self, method: str, path: str, consistency: str | None = None) -> str | None:
+        try:
+            return self._request(method, path, consistency=consistency)
+        except LegioError as error:
+            if error.status == 404:
+                return None
+            raise
+
+    @overload
+    def map(self, name: str, consistency: Consistency | None = None) -> MapView[str, str]: ...
+    @overload
+    def map(
+        self, name: str, consistency: Consistency | None = None, *, keys: Codec[K]
+    ) -> MapView[K, str]: ...
+    @overload
+    def map(
+        self, name: str, consistency: Consistency | None = None, *, values: Codec[V]
+    ) -> MapView[str, V]: ...
+    @overload
+    def map(
+        self, name: str, consistency: Consistency | None = None, *, keys: Codec[K], values: Codec[V]
+    ) -> MapView[K, V]: ...
+    def map(
+        self,
+        name: str,
+        consistency: Consistency | None = None,
+        *,
+        keys: Codec[Any] = TEXT,
+        values: Codec[Any] = TEXT,
+    ) -> MapView[Any, Any]:
+        return MapView(self, name, consistency, keys, values)
+
+    @overload
+    def replicated_map(self, name: str) -> ReplicatedMap[str, str]: ...
+    @overload
+    def replicated_map(self, name: str, *, keys: Codec[K]) -> ReplicatedMap[K, str]: ...
+    @overload
+    def replicated_map(self, name: str, *, values: Codec[V]) -> ReplicatedMap[str, V]: ...
+    @overload
+    def replicated_map(
+        self, name: str, *, keys: Codec[K], values: Codec[V]
+    ) -> ReplicatedMap[K, V]: ...
+    def replicated_map(
+        self, name: str, *, keys: Codec[Any] = TEXT, values: Codec[Any] = TEXT
+    ) -> ReplicatedMap[Any, Any]:
+        return ReplicatedMap(self, name, None, keys, values)
+
+    def _map_names(self) -> list[str]:
+        with self._open("GET", "/api/maps?format=names", timeout=2) as response:
+            if response.status == 404:
+                return []
+            _check(response)
+            if response.headers.get_content_type() != "text/plain" or not response.getheader(
+                "Content-Type"
+            ):
+                return []
+            return [
+                name
+                for name in re.split(r"\r\n?|\n", response.read().decode())
+                if name.strip() and not re.search(r"[\x00-\x1f\x7f-\x9f]", name)
+            ]
+
+    def reports(self) -> OperatorReports:
+        return OperatorReports(self)
+
+    def compute(self) -> Compute:
+        return Compute(self)
+
+    def open_session(self, lease_millis: int = 30000) -> Coordination:
+        return Coordination(self, lease_millis)
+
+    def observe(self) -> Observation:
+        return Observation(self)
+
+    def admin(self) -> Administration:
+        return Administration(self)
+
+    def counter(self, name: str) -> Counter:
+        return Counter(self, name)
+
+    def crdt_set(self, name: str) -> StringSet:
+        return StringSet(self, name)
+
+    def queue(self, name: str, capacity: int = 2147483647) -> Queue:
+        return Queue(self, name, capacity)
+
+    def topic(self, name: str, capacity: int) -> Topic:
+        return Topic(self, name, capacity)
+
+    def next_id(self) -> str:
+        return self._request("GET", "/structures/id")
+
+    def watch(self, name: str, key: str | None = None) -> Feed:
+        return Feed(self, f"/events/maps/{_encode(name)}?format=fields" + _option("key", key))
+
+    def files(self, tree: str) -> Files:
+        return Files(self, tree)
+
+    def file_trees(self) -> list[str]:
+        return _strings(self._request("GET", "/file-ops/trees?format=fields"))
+
+    def _send_file(self, method: str, path: str, local: str | Path) -> str:
+        with open(local, "rb") as source:
+            headers = {"Content-Length": str(os.fstat(source.fileno()).st_size)}
+            with self._open(method, path, source, headers=headers, timeout=_LONG) as response:
+                return _text(response)
+
+    def _send_files(self, path: str, files: list[str | Path]) -> str:
+        """Post the files one after the other, with their sizes in the query."""
+        sizes = [os.stat(file).st_size for file in files]
+
+        def content() -> Iterator[bytes]:
+            for file in files:
+                with open(file, "rb") as source:
+                    while block := source.read(65536):
+                        yield block
+
+        path += "&sizes=" + ",".join(map(str, sizes))
+        headers = {"Content-Length": str(sum(sizes))}
+        with self._open("POST", path, content(), headers=headers, timeout=_LONG) as response:
+            return _text(response)
+
+    def _send_form(self, path: str, form: str) -> str:
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        with self._open("POST", path, form.encode(), headers=headers, timeout=_LONG) as response:
+            return _text(response)
+
+    def _upload(self, tree: str, path: str, local: str | Path) -> int:
+        url = f"/file-ops/upload?tree={_encode(tree)}" + _option("path", path)
+        return int(self._send_file("PUT", url, local))
+
+    def _download(self, tree: str, path: str, local: str | Path) -> int:
+        """Replace the target only after receiving the advertised number of bytes."""
+        url = f"/api/files/{_encode(tree)}/download?path={_encode(path)}"
+        with self._open("GET", url, timeout=_LONG) as response:
+            _check(response, 200)
+            length = response.getheader("Content-Length")
+            if length is None or not re.fullmatch("[0-9]+", length):
+                raise OSError("Missing or invalid Content-Length")
+            target = Path(local).absolute()
+            with tempfile.TemporaryDirectory(dir=target.parent, prefix=".legio-") as directory:
+                temp = Path(directory) / "download"
+                with temp.open("wb") as dest:
+                    shutil.copyfileobj(response, dest)
+                    size = dest.tell()
+                if size != int(length):
+                    raise OSError(f"Incomplete download: {size} of {length} bytes")
+                temp.replace(target)
+                return size
+
+    def _follow(self, path: str, output: Output, feed: Feed) -> None:
+        headers = {"Accept": "text/event-stream"}
+        if feed.cursor >= 0:
+            headers["Last-Event-ID"] = str(feed.cursor)
+        owner = self._select()
+        connected = False
+        delay = 0.25
+        while not self._closed and not feed.stopped.is_set():
+            try:
+                with self._open("GET", path, owner=owner, headers=headers, timeout=10) as response:
+                    _check(response, 200)
+                    if response.headers.get_content_type() != "text/event-stream":
+                        raise ValueError("Expected text/event-stream")
+                    feed.ready.set()
+                    connected = True
+                    delay = 0.25
+                    cursor = None
+                    data: list[str] = []
+                    while not self._closed and not feed.stopped.is_set():
+                        raw = response.readline()
+                        if not raw:
+                            break
+                        line = raw.decode().rstrip("\r\n")
+                        if not line:
+                            if data:
+                                # Exceptions from user code must not trigger a reconnect.
+                                connected = False
+                                output("\n".join(data))
+                                connected = True
+                            if cursor is not None:
+                                headers["Last-Event-ID"] = cursor
+                            cursor = None
+                            data.clear()
+                        elif line.startswith("id:"):
+                            cursor = line[3:].strip()
+                            if not re.fullmatch("[0-9]{1,19}", cursor):
+                                raise ValueError("Invalid event cursor")
+                        elif line.startswith("data:"):
+                            data.append(line[5:].removeprefix(" "))
+            except LegioError as error:
+                if not connected or error.status // 100 != 5:
+                    raise
+            except (OSError, HTTPException):
+                if not connected:
+                    raise
+            if not self._closed:
+                feed.stopped.wait(delay)
+                delay = min(5.0, delay * 2)
+
+
+class _Entries(Generic[K, V]):
+    """Shared local codecs and wire operations."""
+
+    _prefix: str
+
+    def __init__(
+        self,
+        client: Nuntius,
+        name: str,
+        consistency: Consistency | None,
+        keys: Codec[K],
+        values: Codec[V],
+    ):
+        _segment(name)
+        if name.isspace() or name.startswith("__legio"):
+            raise ValueError("Reserved map name")
+        if consistency not in (None, "ONE", "QUORUM", "ALL", "AVAILABLE"):
+            raise ValueError("Unknown consistency level")
+        self._client = client
+        self._name = name
+        self._consistency = consistency
+        self._base = self._prefix + _encode(name)
+        self._entries = self._base + "/entries/"
+        self._keys = keys
+        self._values = values
+
+    def name(self) -> str:
+        return self._name
+
+    def _key(self, key: K) -> str:
+        if key is None:
+            raise TypeError("Missing key")
+        text = self._keys.encode(key)
+        _segment(text)
+        return text
+
+    def _value(self, value: V) -> str:
+        if value is None:
+            raise TypeError("Missing value")
+        text = self._values.encode(value)
+        if not isinstance(text, str):
+            raise TypeError("Expected encoded text")
+        return text
+
+    def _decode(self, value: str | None) -> V | None:
+        if value is None:
+            return None
+        result = self._values.decode(value)
+        if result is None:
+            raise ValueError("Codec returned None")
+        return result
+
+    def _operation(self, method: str, path: str, body: str | None, *, scoped: bool = True) -> str:
+        level = self._consistency if scoped else None
+        headers: dict[str, str] = {_HEADER: level} if level else {}
+        data = body.encode() if body is not None else None
+        with self._client._open(method, self._base + "/" + path, data, headers=headers) as response:
+            _check(response, 200)
+            if level and response.getheader(_HEADER) != level:
+                raise LegioError(response.status, "consistency_not_confirmed")
+            return _text(response)
+
+    def _flag(self, action: str, key: K, value: str | None = None) -> bool:
+        method = "GET" if action == "contains" else "PUT"
+        result = self._operation(method, action + "/" + _encode(self._key(key)), value)
+        if result not in ("true", "false"):
+            raise ValueError(f"Expected a boolean for {action}")
+        return result == "true"
+
+    def contains_key(self, key: K) -> bool:
+        return self._flag("contains", key)
+
+    def size(self) -> int:
+        return int(self._client._request("GET", self._base + "/size"))
+
+    def clear(self) -> None:
+        self._client._request("DELETE", self._base + "/clear")
+
+
+class ReplicatedMap(_Entries[K, V]):
+    """Local replica of the contacted member, with asynchronous propagation."""
+
+    _prefix = "/replicated/"
+
+    def get(self, key: K) -> V | None:
+        return self._decode(self._client._optional("GET", self._entries + _encode(self._key(key))))
+
+    def put(self, key: K, value: V) -> V | None:
+        encoded, text = self._key(key), self._value(value)
+        with self._client._open("PUT", self._entries + _encode(encoded), text.encode()) as response:
+            if response.status == 201:
+                return None
+            _check(response, 200)
+            return self._decode(_text(response))
+
+    def remove(self, key: K) -> V | None:
+        return self._decode(
+            self._client._optional("DELETE", self._entries + _encode(self._key(key)))
+        )
+
+
+class MapView(_Entries[K, V]):
+    """Partitioned map supporting conditional writes, batches and cursor pages."""
+
+    _prefix = "/map-ops/"
+
+    def get(self, key: K) -> V | None:
+        return self._decode(
+            self._client._entry("GET", self._name, self._key(key), self._consistency)
+        )
+
+    def put(self, key: K, value: V, ttl_millis: int | None = None) -> V | None:
+        return self._decode(
+            self._client._entry(
+                "PUT", self._name, self._key(key), self._consistency, self._value(value), ttl_millis
+            )
+        )
+
+    @overload
+    def remove(self, key: K) -> V | None: ...
+    @overload
+    def remove(self, key: K, expected: V) -> bool: ...
+    def remove(self, key: K, expected: object = _UNSET) -> V | bool | None:
+        if expected is not _UNSET:
+            return self._flag("removeIf", key, self._value(cast(V, expected)))
+        return self._decode(
+            self._client._entry("DELETE", self._name, self._key(key), self._consistency)
+        )
+
+    def put_if_absent(self, key: K, value: V) -> bool:
+        return self._flag("putIfAbsent", key, self._value(value))
+
+    def replace(self, key: K, value: V, new_value: object = _UNSET) -> bool:
+        if new_value is _UNSET:
+            return self._flag("replace", key, self._value(value))
+        return self._flag(
+            "replaceIf",
+            key,
+            field(self._value(value)) + ":" + field(self._value(cast(V, new_value))),
+        )
+
+    def _batch(
+        self, action: str, keys: Iterable[K], values: Mapping[K, V] | None = None
+    ) -> dict[K, V]:
+        entries: dict[str, str] = {}
+        for key in keys:
+            encoded = self._key(key)
+            if encoded in entries or len(entries) >= MAX_ENTRIES:
+                raise ValueError("Duplicate or excess entry")
+            entries[encoded] = self._value(values[key]) if values is not None else ""
+        body = "\n".join(field(k) + ":" + field(v) for k, v in entries.items())
+        raw = records(self._operation("POST", action, body))
+        if not raw.keys() <= entries.keys() or (values is not None and raw):
+            raise ValueError("Unexpected batch reply")
+        return dict(self._pairs(raw))
+
+    def _pairs(self, raw: dict[str, str]) -> Iterable[tuple[K, V]]:
+        for text, value in raw.items():
+            key = self._keys.decode(text)
+            if self._key(key) != text:
+                raise ValueError("Non-canonical key")
+            decoded = self._decode(value)
+            if decoded is None:
+                raise ValueError("Missing value")
+            yield key, decoded
+
+    def put_all(self, entries: Mapping[K, V]) -> None:
+        self._batch("putAll", entries, entries)
+
+    def get_all(self, keys: Iterable[K]) -> dict[K, V]:
+        return self._batch("getAll", keys)
+
+    def remove_all(self, keys: Iterable[K]) -> dict[K, V]:
+        return self._batch("removeAll", keys)
+
+    def page(self, cursor: str | None = None, limit: int = MAX_ENTRIES) -> MapPage[K, V]:
+        if cursor == "" or type(limit) is not int or not 1 <= limit <= MAX_ENTRIES:
+            raise ValueError("Invalid page")
+        reply = self._operation("POST", f"page?limit={limit}", cursor or "", scoped=False)
+        continuation, body = reply.split("\n", 1)
+        return MapPage(tuple(self._pairs(records(body, limit))), continuation or None)

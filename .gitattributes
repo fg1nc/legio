@@ -1,0 +1,8 @@
+# A checkout uses the same line endings as the Java formatter on every OS.
+*.java text eol=lf
+/release text eol=lf
+
+# Copied into Debian machines, from a Windows checkout too.
+/legio-stress/vagrant/** text eol=lf
+/scripts/release/*.sh text eol=lf
+/scripts/stress/*.sh text eol=lf

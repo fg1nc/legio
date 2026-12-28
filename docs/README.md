@@ -1,0 +1,65 @@
+# Guide de Legio
+
+Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, lancez deux consoles avec `--data` sur votre machine. Vous pourrez écrire dans l’une, lire dans l’autre et observer ce qui se passe quand un membre quitte le cluster.
+
+**[Commencer avec deux consoles →](guides/demarrage.md)** · [Référence du projet](../README.md) · [Catalogue des démos](../legio-examples/README.md)
+
+## Choisir un parcours
+
+| Je veux… | Guide | Résultat à vérifier |
+| --- | --- | --- |
+| comprendre le placement des clés | [Démarrage](guides/demarrage.md) | La deuxième console lit `monde` après le départ de la première |
+| savoir quels modules ajouter | [Choisir ses modules](guides/modules.md) | Mon application n’embarque que les fonctions qu’elle utilise |
+| savoir ce qui est gratuit et le vérifier | [Legio Community](COMMUNITY.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
+| décider quand accepter une écriture | [Données et cohérence](guides/donnees.md) | Je sais combien de copies doivent répondre pendant une coupure |
+| traiter des commandes en Java | [Calcul et streaming](guides/calcul.md) | Un Dataset compte deux commandes pour Paris et une pour Lyon |
+| retrouver mes données après un arrêt complet | [Persistance et restauration](guides/persistance.md) | Une cible vide relit la commande sauvegardée |
+| tester la reprise avec des volumes | [Kubernetes](guides/kubernetes.md) | Je retrouve les 40 commandes sur une installation vide après restauration |
+| approuver ou retirer un membre | [Trusted Nodes](guides/trusted-nodes.md) | Je peux isoler un poste puis le rétablir sur des liaisons mTLS |
+| essayer un serveur HTTPS sur mon Mac | [Deux consoles et un serveur](guides/trusted-nodes.md#deux-consoles-et-un-serveur-https-sur-un-mac) | Je relis par HTTPS une valeur écrite dans la console |
+| comprendre une alerte | [Exploitation et diagnostic](guides/exploitation.md) | Je peux distinguer un défaut de réplication, une reprise en attente et un refus d’écriture |
+| suivre les métriques de tous les serveurs | [Métriques dans Grafana](guides/metriques-grafana.md) | Je vois dans Grafana le nombre d’entrées de chaque cluster |
+| suivre les logs de tous les serveurs | [Logs dans Grafana](guides/logs-grafana.md) | Je filtre dans Grafana les erreurs d’un cluster |
+| retirer un serveur | [Maintenance et redémarrage](guides/maintenance.md) | Je peux transférer ses données, vérifier les confirmations et le réintégrer |
+
+## Qui fait quoi dans le cluster ?
+
+```mermaid
+flowchart LR
+    C["Client HTTP"] --> S["Serveur Legio"]
+    S --> A["Membre A · primaire de la clé"]
+    J["Application Java embarquée"] --> A
+    A -->|réplication| B["Membre B · copie de secours"]
+    B -->|accusé| A
+```
+
+Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A détenir la copie de secours. Un membre de données peut aussi exécuter des tâches. Un membre léger (*lite*) peut soumettre un calcul sans héberger de partitions. La console démarre un membre. Le client HTTP se connecte à un serveur existant.
+
+## Références par composant
+
+- **Accéder au cluster** avec la [console embarquée](../legio-console/README.md), le [client en ligne de commande](../legio-cli/README.md) ou le [serveur HTTP](../legio-server/README.md).
+- **Intégrer Legio à une application** avec le [starter Spring Boot](../legio-spring-boot-starter/README.md).
+- **Lire et écrire des données externes** avec [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) et [Kafka](../legio-stream-kafka/README.md).
+- **Interroger des datasets en SQL** avec [`legio-sql`](../legio-sql/README.md).
+- **Exploiter** le [chart Helm](../charts/legio/README.md), les [métriques](../legio-metrics/README.md) et leur [envoi vers Grafana](guides/metriques-grafana.md), les [traces](guides/traces-grafana.md) et les [logs dans Grafana](guides/logs-grafana.md).
+- **Évaluer les garanties** avec les [limites connues](../README.md#limites-connues) et le [banc de pannes](../legio-chaos/README.md).
+
+## Versions et évolution du projet
+
+Les guides suivent le code de la branche consultée. Pour une version publiée, consultez
+les guides du tag correspondant.
+
+- **Suivre les changements** dans le [journal des versions](../CHANGELOG.md) et consulter les
+  [règles de stabilité de l’API](VERSIONS-STABLES.md).
+- **Transférer des données persistantes** avec la [sauvegarde et la restauration](guides/persistance.md).
+- **Comprendre les choix techniques** avec l’[architecture](../ARCHITECTURE.md) et les
+  [mesures de performances](../scripts/performance/README.md).
+- **Vérifier une version** avec le [plan de qualification](QUALIFICATION.md).
+- **Publier une version** avec la [procédure actuelle](../README.md#publier-une-version).
+- **Préparer une version** avec le [catalogue des fonctionnalités](CATALOGUE.md).
+- **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularite.md).
+- **Examiner la proposition d’architecture** pour [démarrer avec les maps et ajouter des services par membre](CAPACITES-DES-MEMBRES.md).
+- **Consulter la [feuille de route](../ROADMAP.md)**.
+  Les documents sur le [calcul autonome](CALCUL-AUTONOME.md) et les
+  [lots de tâches](LOTS-DE-TACHES.md) contiennent des propositions d’API.
+  La note sur les [lots durables](LOTS-DURABLES.md) explique les choix de la version 1.6.0.
