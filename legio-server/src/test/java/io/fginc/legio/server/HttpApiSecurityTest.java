@@ -558,10 +558,10 @@ class HttpApiSecurityTest {
                         .statusCode());
         assertEquals(
                 400, send("PUT", "/cluster/state?value=private-state", TOKEN).statusCode());
-        // A request is recorded once answered: its client can read the log just before.
+        // An unknown caller is refused first, then recorded.
         String events = get(audit, TOKEN).body();
         long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
-        while (!events.contains("state.unknown") && System.nanoTime() < deadline) {
+        while (!events.contains("unauthenticated") && System.nanoTime() < deadline) {
             Thread.sleep(20);
             events = get(audit, TOKEN).body();
         }

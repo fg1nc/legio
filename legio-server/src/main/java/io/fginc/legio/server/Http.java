@@ -146,6 +146,7 @@ final class Http {
     }
 
     static void sendBytes(HttpExchange ex, int status, byte[] bytes, String contentType) throws IOException {
+        AdminAudit.answering(status);
         ex.getResponseHeaders().set("Content-Type", contentType);
         boolean head = ex.getRequestMethod().equals("HEAD");
         ex.sendResponseHeaders(status, head || bytes.length == 0 ? -1 : bytes.length);

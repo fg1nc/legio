@@ -307,6 +307,10 @@ droits : n’installez que du code de confiance.
 rend l’authentification obligatoire, même sans jeton configuré. Chaque droit est refusé par défaut. Dans l’audit, le
 nom d’un utilisateur est précédé de celui de l’extension, par exemple `ldap:alice`.
 
+**Audit.** Une extension d’audit reçoit chaque demande d’administration une fois exécutée, avant l’envoi de la réponse.
+L’appelant attend donc la fin de l’écriture : limitez sa durée. Seul le refus d’un appelant inconnu est transmis après
+la réponse.
+
 **Panne.** Une extension absente, incompatible ou en erreur au démarrage est écartée et le log en donne la raison.
 Le membre démarre quand même, avec ses données et ses calculs. L’API refuse alors tout appelant sans jeton du
 serveur : gardez `LEGIO_HTTP_TOKEN` comme accès de secours. Seule une liste `LEGIO_EXTENSIONS` mal écrite arrête le serveur.
