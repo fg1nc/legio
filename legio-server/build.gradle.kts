@@ -90,7 +90,7 @@ jib {
     }
     to {
         image = if (githubRelease) {
-            "ghcr.io/fg1nc/legio-server:${project.version}"
+            "ghcr.io/fg1nc/legio:${project.version}"
         } else "legio-server"
         if (!githubRelease) tags = setOf(project.version.toString(), "latest")
     }
