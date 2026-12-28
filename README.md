@@ -3655,15 +3655,26 @@ pas la cohérence de toutes les répliques.
 
 ## Dépendance Gradle et publication
 
-Les modules sont publiés sur Maven Central. Dans le `gradle.properties` de votre application,
-définissez `legioVersion` avec le numéro de la version choisie, sans le préfixe `v` du tag.
+Les modules sont publiés dans GitHub Packages. GitHub demande un compte et un jeton même pour lire un paquet
+public : créez un [jeton personnel classique](https://github.com/settings/tokens) avec le seul droit `read:packages`.
+Placez votre nom d’utilisateur dans `GITHUB_ACTOR` et le jeton dans `GITHUB_TOKEN`. Dans le `gradle.properties` de
+votre application, définissez `legioVersion` avec le numéro de la version choisie, sans le préfixe `v` du tag.
 
 Pour embarquer un membre, ajoutez ce bloc à `build.gradle.kts`. Pour un client HTTP,
 utilisez `io.fginc.legio:legio-nuntius:$legioVersion` comme dépendance. Dans les deux cas,
 Gradle récupère aussi `legio-api`.
 
 ```kotlin
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    maven {
+        url = uri("https://maven.pkg.github.com/fg1nc/legio")
+        credentials {
+            username = System.getenv("GITHUB_ACTOR")
+            password = System.getenv("GITHUB_TOKEN")
+        }
+    }
+}
 val legioVersion: String by project
 dependencies { implementation("io.fginc.legio:legio:$legioVersion") }
 ```

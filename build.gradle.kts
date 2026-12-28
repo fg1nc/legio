@@ -289,13 +289,15 @@ subprojects {
                 name = "staging"
                 url = rootProject.layout.buildDirectory.dir("staging").get().asFile.toURI()
             }
-        }
-        // Maven Central wants every file signed. The key is an ASCII-armored private key.
-        providers.environmentVariable("MAVEN_SIGNING_KEY").orNull?.let { key ->
-            apply(plugin = "signing")
-            extensions.configure<SigningExtension> {
-                useInMemoryPgpKeys(key, System.getenv("MAVEN_SIGNING_PASSWORD"))
-                sign(extensions.getByType<PublishingExtension>().publications)
+            if (providers.gradleProperty("githubRelease").orNull == "true") {
+                repositories.maven {
+                    name = "GitHub"
+                    url = uri("https://maven.pkg.github.com/fg1nc/legio")
+                    credentials {
+                        username = System.getenv("GITHUB_ACTOR")
+                        password = System.getenv("GITHUB_TOKEN")
+                    }
+                }
             }
         }
     }

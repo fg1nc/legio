@@ -10,7 +10,8 @@ changement dans l’audit.
 
 - **Nouveau nom.** Le groupe Maven et les paquets Java s’appellent `io.fginc.legio` au lieu de `io.legio`. Depuis une
   version précédente, changez vos dépendances et vos `import`, puis recompilez.
-- **Maven Central.** Les modules s’y téléchargent sans compte ni jeton.
+- **Téléchargement.** Les modules sont dans [GitHub Packages](README.md#dépendance-gradle-et-publication), qui demande
+  un compte GitHub et un jeton de lecture. L’image Docker s’appelle `ghcr.io/fg1nc/legio`.
 - **Cluster neuf.** Ne mélangez pas des membres 1.6.1 avec des membres plus anciens. La reprise de leurs fichiers de
   données n’a pas été essayée.
 - **Audit avant la réponse.** Une demande d’administration est transmise aux extensions d’audit avant que l’appelant

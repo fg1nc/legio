@@ -115,8 +115,7 @@ jobs:
         with:
           version: ${{ needs.prepare.outputs.version }}
 
-  # Only an administrator tagging a commit of main can authorize a publication, and only once the
-  # repository is public: Maven Central never removes a version.
+  # Only an administrator tagging a commit of main can authorize a publication, from the public repository.
   publish:
     needs: [prepare, verify, native, packages]
     if: needs.prepare.outputs.tag != '' && !github.event.repository.private && github.repository == 'fg1nc/legio'
@@ -171,18 +170,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Waits on Central for a maintainer to publish it. Before the image: a refused file stops the release here.
-      - name: Sign the Maven modules and send them to Maven Central
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
-          MAVEN_SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-        run: |
-          : "${MAVEN_SIGNING_KEY:?Missing signing key}" "${MAVEN_CENTRAL_USERNAME:?Missing Central token}"
-          ./gradlew --no-daemon --no-build-cache -Pversion="$VERSION" publishAllPublicationsToStagingRepository
-          python3 -B scripts/release/central.py "$VERSION"
       # Built from the sources alone: no build cache read or written.
       - id: image
         env:
@@ -198,6 +185,11 @@ jobs:
           docker buildx imagetools inspect "$image@$digest" --raw > manifest.json
           jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]' manifest.json
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Publish the Maven modules to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./gradlew --no-daemon --no-build-cache -Pversion="$VERSION" -PgithubRelease=true publishAllPublicationsToGitHubRepository
 
   # The `legio` command as a native executable per platform, built by GraalVM
   # (native-image builds for the machine it runs on).
