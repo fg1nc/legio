@@ -40,10 +40,18 @@ SECTIONS = {
 GUIDES = {page for pages in SECTIONS.values() for page in pages.values()}
 INTRO = """# Guide de Legio
 
-Lancez deux processus Java, partagez une valeur entre eux puis exécutez un calcul sur le cluster. Pour le premier exercice, préparez un JDK 25 et une copie du dépôt.
+Lancez deux processus Java, partagez une valeur entre eux puis exécutez un calcul sur le cluster. Pour le premier exercice, préparez un JDK 25 et une copie du [dépôt Legio](https://github.com/fg1nc/legio).
 
 [Créer mon premier cluster](demarrage.md){ .md-button .md-button--primary }
-[Legio ↗](https://getlegio.dev/){ .md-button }
+[Code source ↗](https://github.com/fg1nc/legio){ .md-button }
+
+## Choisir un guide
+
+- **Développer une application** — [Partager des données](donnees.md) puis [distribuer un calcul](calcul.md).
+- **Déployer un cluster** — [Définir les nœuds de confiance](trusted-nodes.md) puis [installer Legio sur Kubernetes](kubernetes.md).
+- **Préparer une reprise** — [Sauvegarder et restaurer les données](persistance.md) et [diagnostiquer un incident](exploitation.md).
+
+[Site de Legio](https://getlegio.dev/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/CHANGELOG.md)
 """
 
 
