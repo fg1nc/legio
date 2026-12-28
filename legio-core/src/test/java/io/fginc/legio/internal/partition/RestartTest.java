@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 import org.junit.jupiter.api.Test;
 
@@ -121,6 +122,31 @@ class RestartTest {
             assertNotNull(recovered.get(0, "orders", key), "acknowledged order survives an early crash");
             assertEquals(42, recovered.get(0, "orders", key).value()[0]);
             assertEquals(now[0] - HOUR, alive);
+        }
+    }
+
+    @Test
+    void aClusterKilledSoonAfterItsFirstStartLosesNothing() throws IOException {
+        Restart first = restart(a, journal(a), 0, false);
+        first.evaluate(new ClusterView(List.of(a)));
+        first.placed(List.of(a), Map.of());
+        now[0] += 200;
+        long founded = now[0]; // b and c start blank a moment after a, which places them
+        first.placed(List.of(a, b, c), Map.of());
+
+        // The three members die before the periodic mark of a.
+        disk.powerLoss(new SplittableRandom(1));
+        now[0] += 5_000;
+        try (var recovered = journal(a)) {
+            Restart next = restart(a, recovered, recovered.lastAlive(), true);
+            var view = new ClusterView(List.of(a, b, c));
+            for (Member m : List.of(b, c)) {
+                next.recordChanged(
+                        record(m, new PersistenceAttribute.Running(false, List.of(), founded, now[0], founded)));
+            }
+            next.evaluate(view);
+            assertTrue(next.open());
+            assertEquals(Set.of(), next.lost(), "b and c came back with their data");
         }
     }
 

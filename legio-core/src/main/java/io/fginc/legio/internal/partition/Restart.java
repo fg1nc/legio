@@ -656,6 +656,10 @@ public final class Restart {
         List<Entry> entries = new ArrayList<>(next.values());
         entries.sort((a, b) -> a.member().uuid().compareTo(b.member().uuid()));
         if (!entries.equals(baseline)) {
+            // A member that started blank just before counts, at the next start, as one that lost its
+            // data if this member is last known alive before it (blank()). The mark goes first: a
+            // baseline never names a member younger than the mark beside it.
+            journal.markAlive(now);
             baseline = List.copyOf(entries);
         }
         save();
