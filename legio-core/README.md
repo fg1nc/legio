@@ -15,7 +15,7 @@ et activez les services correspondants.
 ## Utilisation
 
 ```kotlin
-// build.gradle.kts : dépôt Maven Central et version, voir « Dépendance Gradle et publication » du README racine
+// build.gradle.kts : dépôt GitHub Packages et version, voir « Dépendance Gradle et publication » du README racine
 dependencies { implementation("io.fginc.legio:legio:$legioVersion") }
 ```
 

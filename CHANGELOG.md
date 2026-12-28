@@ -1,7 +1,22 @@
 # Journal des versions
 
-Les versions 1.0 à 1.6 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
+Les versions 1.0 à 1.6.0 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
 Leurs notes expliquent d’où viennent les formats, les API et les limites actuels.
+
+## 1.6.1
+
+Première version publiée sous licence [Apache 2.0](LICENSE). Ses fonctions sont celles de la 1.6.0, avec un
+changement dans l’audit.
+
+- **Nouveau nom.** Le groupe Maven et les paquets Java s’appellent `io.fginc.legio` au lieu de `io.legio`. Depuis une
+  version précédente, changez vos dépendances et vos `import`, puis recompilez.
+- **Téléchargement.** Les modules sont dans [GitHub Packages](README.md#dépendance-gradle-et-publication), qui demande
+  un compte GitHub et un jeton de lecture. L’image Docker s’appelle `ghcr.io/fg1nc/legio`.
+- **Cluster neuf.** Ne mélangez pas des membres 1.6.1 avec des membres plus anciens. La reprise de leurs fichiers de
+  données n’a pas été essayée.
+- **Audit avant la réponse.** Une demande d’administration est transmise aux extensions d’audit avant que l’appelant
+  reçoive sa réponse. Une extension qui l’écrit sur disque ne perd donc plus une demande confirmée si le serveur est
+  tué. Une [extension d’audit](legio-server/README.md#extensions) fait attendre l’appelant : limitez sa durée.
 
 ## 1.6.0
 

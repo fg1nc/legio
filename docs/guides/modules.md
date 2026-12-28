@@ -35,7 +35,7 @@ pas de texte SQL : passez par la console ou par une application Java. Voir [les 
 ## Application Java
 
 Partez du cœur. Il suffit pour les maps partitionnées, leur réplication et les opérations atomiques sur une clé.
-Configurez [Maven Central et la version de Legio](../../README.md#dépendance-gradle-et-publication) dans votre projet Gradle.
+Configurez [GitHub Packages et la version de Legio](../../README.md#dépendance-gradle-et-publication) dans votre projet Gradle.
 
 ```kotlin
 dependencies {
