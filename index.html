@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="./casque.svg" />
+    <link rel="stylesheet" href="./site.css" />
+    <title>Legio — Grille de données et de calcul pour la JVM</title>
+    <meta
+      name="description"
+      content="Legio répartit les données entre plusieurs JVM et exécute vos calculs Java sur les nœuds qui les hébergent."
+    />
+    <style>
+      #feature-map { margin-top: 4rem; scroll-margin-top: 6rem; }
+      #feature-map h3 { font-size: clamp(26px, 3vw, 40px); margin: 0 0 12px; }
+      #feature-map p { max-width: 76ch; color: var(--muted); margin: 10px 0; }
+      #feature-map a { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+      #feature-map select { color: inherit; background: var(--paper); font: inherit; padding: 8px; border: 1px solid var(--muted); border-radius: 4px; margin: 12px 12px 12px 4px; }
+      .milestone { display: grid; grid-template-columns: minmax(145px, 18%) 1fr 145px; gap: 18px; border-top: 1px solid var(--line); padding: 18px 0; }
+      .milestone[hidden] { display: none; }
+      .milestone b, .milestone span { font: 600 14px/1.6 var(--mono); color: var(--accent); }
+      .milestone span { text-align: right; }
+      .milestone small { display: block; color: var(--muted); font: 13px/1.6 var(--mono); }
+      #feature-map .milestone p { margin: 4px 0 0; font-size: 16px; }
+      @media (max-width: 700px) {
+        .milestone { grid-template-columns: 1fr auto; gap: 10px; }
+        .milestone div { grid-area: 2 / 1 / 3 / -1; }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="laurier" viewBox="0 0 32 32" fill="currentColor">
+          <path d="M29 30Q11 25 6 8" stroke="currentColor" fill="none" stroke-width="1.3" />
+          <path
+            d="M7 12Q1 8 5 1q5 5 2 11Zm4 7Q5 20 1 11q8 1 10 8Zm-1-3Q7 9 14 6q.4 7-4 10Zm7 9Q9 27 4 20q8-1 13 5Zm-2-3q-3-7 4-11 0 8-4 11Zm9 6q-7 6-14 0 5-2 14 0Zm-3-2q-1-7 6-9-1 6-6 9Z"
+          />
+        </symbol>
+        <symbol id="external" viewBox="0 0 24 24">
+          <path d="M5 19 19 5M6 5h13v13" stroke="currentColor" fill="none" stroke-width="1.8" />
+        </symbol>
+        <symbol id="next" viewBox="0 0 24 24">
+          <path d="M3 12h17m-7-7 7 7-7 7" stroke="currentColor" fill="none" stroke-width="1.8" />
+        </symbol>
+      </defs>
+    </svg>
+    <header class="wrap" id="haut">
+      <a href="#haut" class="brand"><img src="./casque.svg" alt="" width="38" height="38" />Legio</a>
+      <nav aria-label="Navigation principale">
+        <a href="#presentation">Présentation</a><a href="#fonctions">Fonctionnalités</a>
+        <a href="#demarrage">Démarrage</a><a href="https://docs.getlegio.dev/">Documentation</a>
+      </nav>
+      <a class="repo" href="https://github.com/fg1nc/legio"
+        ><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path
+            d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.8-.25.8-.56v-2.17c-3.25.71-3.94-1.37-3.94-1.37-.52-1.36-1.29-1.72-1.29-1.72-1.06-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.05 1.8 2.74 1.28 3.41.98.11-.76.41-1.28.74-1.57-2.59-.3-5.31-1.29-5.31-5.75 0-1.27.45-2.31 1.2-3.13-.12-.29-.52-1.48.12-3.08 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.84 0c2.22-1.5 3.2-1.19 3.2-1.19.64 1.6.24 2.79.12 3.08.75.82 1.2 1.86 1.2 3.13 0 4.47-2.73 5.45-5.33 5.74.42.37.8 1.07.8 2.16v3.21c0 .31.21.67.81.56A11.6 11.6 0 0 0 12 .7Z"
+          /></svg
+        >GitHub</a
+      >
+    </header>
+    <main>
+      <section class="hero wrap">
+        <div class="intro">
+          <div class="motto" lang="la">
+            <svg aria-hidden="true"><use href="#laurier" /></svg>
+            Divide et impera
+            <svg aria-hidden="true"><use href="#laurier" /></svg>
+          </div>
+          <h1>Le calcul<br />au plus près<br /><em>des données.</em></h1>
+          <p>
+            Legio est une grille de données et de calcul pour la JVM. Elle répartit les données entre
+            plusieurs machines et exécute vos traitements là où elles sont stockées.
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="#demarrage"
+              >Démarrer <svg aria-hidden="true"><use href="#next" /></svg
+            ></a>
+            <a class="btn secondary" href="#fonctions">Fonctionnalités</a>
+          </div>
+        </div>
+        <div class="art">
+          <img
+            src="./colisee.svg"
+            alt="Un Colisée bleu relié à sept serveurs sur une grille. Une partition a son primaire au centre et une copie sur le nœud VI."
+            width="668"
+            height="540"
+          />
+        </div>
+      </section>
+      <section id="presentation" class="wrap band split">
+        <div>
+          <div class="tag">I · Présentation</div>
+          <h2>Comment fonctionne Legio&nbsp;?</h2>
+        </div>
+        <div class="prose">
+          <p>
+            Plusieurs processus Java forment un cluster. Chacun peut héberger une partie des données et
+            exécuter des tâches. Une application peut rejoindre le cluster avec le JDK 25 ou s’y connecter à
+            distance par HTTP.
+          </p>
+          <p>
+            Prenons un site marchand. Pour calculer les ventes du jour, chaque nœud additionne les commandes
+            qu’il héberge. L’application rassemble les sous-totaux au lieu de télécharger chaque commande.
+          </p>
+          <p>
+            Pour chaque partition, un nœud joue le rôle de primaire. Par défaut, Legio place aussi une copie
+            de secours sur un autre membre si le cluster le permet. Si le primaire tombe en panne, cette copie
+            peut prendre le relais.
+          </p>
+          <a class="link" href="https://github.com/fg1nc/legio/blob/main/ARCHITECTURE.md"
+            >Lire l’architecture <svg aria-hidden="true"><use href="#external" /></svg
+          ></a>
+        </div>
+      </section>
+      <section class="wrap band" id="fonctions">
+        <div class="tag">II · Capacités</div>
+        <h2>Fonctionnalités</h2>
+        <p><a href="#feature-map" style="color: var(--accent)">Comparer les versions et les offres ↓</a></p>
+        <p class="lead">
+          Le cœur fonctionne avec le JDK 25 seul. Ajoutez les modules dont vous avez besoin pour connecter vos
+          outils ou déployer le cluster.
+        </p>
+        <div class="features">
+          <article>
+            <h3>
+              <svg
+                viewBox="0 0 32 32"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="m2 9 14-7 14 7-14 7zm0 7 14 7 14-7M2 23l14 7 14-7" /></svg
+              >Données partagées
+            </h3>
+            <ul>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#structures-distribuées"
+                  >Maps partitionnées et répliquées</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#structures-distribuées"
+                  >Files FIFO, topics, compteurs et ensembles</a
+                >
+              </li>
+              <li>
+                <a
+                  href="https://github.com/fg1nc/legio/blob/main/README.md#expiration-taille-maximale-et-statistiques"
+                  >Expiration, éviction et cache local</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/legio-offheap/README.md"
+                  >Stockage hors du tas Java</a
+                >
+              </li>
+            </ul>
+          </article>
+          <article>
+            <h3>
+              <svg
+                viewBox="0 0 32 32"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M12 12h8v8h-8zM2 2h7v7H2zm21 0h7v7h-7zM2 23h7v7H2zm21 0h7v7h-7zM9 9l3 3m8 0 3-3M9 23l3-3m8 0 3 3"
+                /></svg
+              >Calcul distribué
+            </h3>
+            <ul>
+              <li>
+                <a href="https://docs.getlegio.dev/calcul/"
+                  >Tâches Java sur le nœud d’une clé</a>
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/legio-batch/README.md">Lots détachés et reprise à chaud</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#datasets"
+                  >Filtres, jointures et agrégations par lots</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/legio-sql/README.md"
+                  >Requêtes SQL sur les datasets</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#streaming"
+                  >Traitement de flux par fenêtres de temps</a
+                >
+              </li>
+            </ul>
+          </article>
+          <article>
+            <h3>
+              <svg
+                viewBox="0 0 32 32"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M5 5h9v9H5zM18 18h9v9h-9zM19 6h4q4 0 4 4v3l-3-3m3 3 3-3M13 26H9q-4 0-4-4v-3l-3 3m3-3 3 3"
+                /></svg
+              >Résilience
+            </h3>
+            <ul>
+              <li>
+                <a href="https://docs.getlegio.dev/demarrage/"
+                  >Copies de secours et redistribution</a
+                >
+              </li>
+              <li>
+                <a href="https://docs.getlegio.dev/donnees/"
+                  >Niveau de cohérence par opération</a
+                >
+              </li>
+              <li>
+                <a href="https://docs.getlegio.dev/persistance/"
+                  >Persistance, sauvegarde et restauration</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/docs/guides/observatory-cp.md"
+                  >Coordination et verrous avec Raft</a
+                >
+              </li>
+            </ul>
+          </article>
+          <article>
+            <h3>
+              <svg
+                viewBox="0 0 32 32"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M10 7 2 16l8 9M22 7l8 9-8 9M19 3l-6 26" /></svg
+              >Intégrations
+            </h3>
+            <ul>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/clients/README.md"
+                  >Clients JVM, Python et API HTTP v1</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#modules"
+                  >Spring Boot, Quarkus et JCache</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#datasets"
+                  >Lecture et écriture CSV, JDBC et Parquet</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/legio-stream-kafka/README.md"
+                  >Sources et destinations Kafka</a
+                >
+              </li>
+            </ul>
+          </article>
+          <article>
+            <h3>
+              <svg
+                viewBox="0 0 32 32"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M16 2 4 7v9q0 8 12 14 12-6 12-14V7ZM10 16l4 4 8-9" /></svg
+              >Sécurité
+            </h3>
+            <ul>
+              <li>
+                <a href="https://docs.getlegio.dev/trusted-nodes/"
+                  >Approbation des membres et mTLS</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/clients/README.md"
+                  >Droits HTTP par client et par map</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/legio-crypto/README.md"
+                  >Chiffrement applicatif des maps et fichiers</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/docs/guides/audit.md">Journal d’audit</a>
+              </li>
+            </ul>
+          </article>
+          <article>
+            <h3>
+              <svg
+                viewBox="0 0 32 32"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M3 4v24h26M8 21l6-8 5 4 9-12m-7 0h7v7" /></svg
+              >Exploitation
+            </h3>
+            <ul>
+              <li>
+                <a href="https://docs.getlegio.dev/exploitation/"
+                  >Console web Legio Observatory</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/README.md#métriques-et-traces"
+                  >Mesures JMX, Prometheus et traces OpenTelemetry</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/legio-cli/README.md"
+                  >Ligne de commande et scripts</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/fg1nc/legio/blob/main/charts/legio/README.md"
+                  >Déploiement Kubernetes avec Helm</a
+                >
+              </li>
+            </ul>
+          </article>
+        </div>
+        <div id="feature-map">
+          <h3>Carte des fonctionnalités</h3>
+          <p>Community couvre les besoins d’une équipe sur un cluster. Enterprise reprend Community et ajoute la gestion de plusieurs équipes ou sites. Les fonctions des versions 1.5 et 1.6 sont intégrées au code source. Ces anciennes versions ne sont pas proposées au téléchargement. La branche de développement vise la 1.7. Les objectifs suivants restent à confirmer.</p>
+          <p>Un astérisque (*) indique que le choix de l’offre reste à confirmer. <a href="https://github.com/fg1nc/legio/blob/main/docs/VERSIONS-STABLES.md">Feuille de route détaillée ↗</a></p>
+          <label hidden>Afficher
+            <select>
+              <option value="">Tous les statuts</option>
+              <option>Disponible</option>
+              <option>En développement</option>
+              <option>Objectif</option>
+              <option>À l’étude</option>
+            </select>
+          </label>
+          <output aria-live="polite"></output>
+          <div class="milestone" data-status="Disponible">
+            <b>1.5<small>Disponible</small></b>
+            <div><strong>Piloter un lot à distance</strong><p>Lancez un calcul détaché, déconnectez le client et retrouvez le résultat plus tard. Le cluster permet la reprise à chaud.</p></div>
+            <span>Community</span>
+          </div>
+          <div class="milestone" data-status="Disponible">
+            <b>1.6<small>Disponible</small></b>
+            <div><strong>Reprendre après un arrêt complet</strong><p>Un <a href="https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées">lot durable</a> conserve son code et ses entrées sur disque. Après redémarrage, il reprend après le dernier segment validé.</p></div>
+            <span>Community</span>
+          </div>
+          <div class="milestone" data-status="En développement">
+            <b>1.7<small>En développement</small></b>
+            <div><strong>Partager le cluster</strong><p>Définir des priorités et répartir les ressources équitablement entre applications.</p></div>
+            <span>Community</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.8<small>Objectif</small></b>
+            <div><strong>Enchaîner des calculs</strong><p>Décrire les dépendances entre tâches et reprendre un traitement interrompu sans relancer les étapes terminées.</p></div>
+            <span>Community</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.9<small>Objectif</small></b>
+            <div><strong>Suivre les changements</strong><p>Conserver les abonnements aux modifications des maps et rejouer les flux à partir de points de reprise.</p></div>
+            <span>Community *</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.10<small>Objectif</small></b>
+            <div><strong>Sauvegarder à chaud</strong><p>Copier les données sans interrompre les écritures.</p></div>
+            <span>Community</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.10<small>Objectif</small></b>
+            <div><strong>Restaurer à un instant précis</strong><p>Automatiser les sauvegardes incrémentales et choisir le moment de la restauration.</p></div>
+            <span>Enterprise</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.11<small>Objectif</small></b>
+            <div><strong>Comprendre le coût des requêtes</strong><p>Examiner les plans SQL avec EXPLAIN et ANALYZE et optimiser les jointures.</p></div>
+            <span>Community *</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.12<small>Objectif</small></b>
+            <div><strong>Sécuriser un cluster</strong><p>Se connecter avec OpenID Connect et renouveler les clés de chiffrement.</p></div>
+            <span>Community</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.12<small>Objectif</small></b>
+            <div><strong>Gérer plusieurs équipes</strong><p>Relier les annuaires, attribuer des rôles et des quotas par équipe et exporter un journal de conformité.</p></div>
+            <span>Enterprise</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.13<small>Objectif</small></b>
+            <div><strong>Exploiter et analyser</strong><p>Ajuster la capacité du cluster avec un opérateur Kubernetes et consulter les résultats dans Jupyter.</p></div>
+            <span>Community *</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>1.14<small>Objectif</small></b>
+            <div><strong>Étendre les maps</strong><p>Combiner plusieurs champs dans un index, compresser les données et définir des quotas par application.</p></div>
+            <span>Community *</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>2.0<small>Objectif</small></b>
+            <div><strong>Répliquer entre deux sites</strong><p>Administrer deux clusters autonomes et orchestrer la reprise après sinistre.</p></div>
+            <span>Enterprise</span>
+          </div>
+          <div class="milestone" data-status="Objectif">
+            <b>2.1<small>Objectif</small></b>
+            <div><strong>Fédérer plusieurs sites</strong><p>Relier les clusters par un réseau multisite avec relais.</p></div>
+            <span>Enterprise *</span>
+          </div>
+          <div class="milestone" data-status="À l’étude">
+            <b>2.2 à 2.6<small>À l’étude</small></b>
+            <div><strong>Pistes à arbitrer</strong><p>Collections supplémentaires, échanges analytiques, clients, stockage avancé et recherche vectorielle.</p></div>
+            <span>À définir</span>
+          </div>
+        </div>
+        <script>
+          (() => {
+            const map = document.getElementById("feature-map");
+            const filter = map.querySelector("select");
+            const rows = [...map.querySelectorAll(".milestone")];
+            function refresh() {
+              for (const row of rows) row.hidden = !!filter.value && row.dataset.status !== filter.value;
+              const count = rows.filter(row => !row.hidden).length;
+              map.querySelector("output").textContent = count + " sur " + rows.length;
+            }
+            filter.parentElement.hidden = false;
+            filter.addEventListener("change", refresh);
+            refresh();
+          })();
+        </script>
+      </section>
+      <section class="wrap band" id="demarrage">
+        <div class="tag">III · Démarrage</div>
+        <h2>Votre première map partagée</h2>
+        <p class="lead">
+          Écrivez «&nbsp;Paris&nbsp;» sous la clé <code>FR</code> dans la map <code>cities</code>. Retrouvez
+          la même valeur depuis une autre JVM, quel que soit le langage du client.
+        </p>
+        <div class="step">
+          <div class="prose">
+            <h3>1. Lancer le cluster</h3>
+            <p>
+              Prévoyez un JDK 25, Git et deux terminaux sous macOS ou Linux. Le premier lancement télécharge
+              Gradle et les dépendances.
+            </p>
+            <p>
+              Si vous avez déjà le dépôt, placez-vous à sa racine et lancez uniquement la dernière commande.
+            </p>
+          </div>
+          <div>
+            <div class="editor">
+              <div class="row">
+                <span>Terminal 1</span
+                ><button type="button" class="copy" hidden>
+                  <span aria-live="polite">Copier</span
+                  ><svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    aria-hidden="true"
+                  >
+                    <rect x="8" y="8" width="12" height="13" rx="2" />
+                    <path d="M16 5V3H4v13h2" />
+                  </svg>
+                </button>
+              </div>
+              <pre tabindex="0"><code>git clone https://github.com/fg1nc/legio.git
+cd legio
+./gradlew :legio-nuntius:classes demo -Pdemo=web-console -Pserve=600</code></pre>
+            </div>
+            <p class="note">
+              La démo démarre trois membres sur votre machine et ouvre deux consoles HTTP locales pendant dix
+              minutes. Laissez ce terminal ouvert.
+            </p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="prose">
+            <h3>2. Choisir un client</h3>
+            <p>
+              Repérez la ligne <code>Web console:</code> et saisissez le premier port. Par exemple, pour
+              <code>http://127.0.0.1:53120/</code>, entrez <strong>53120</strong>.
+            </p>
+            <label for="port">Port de la console locale</label>
+            <div class="port">
+              127.0.0.1:<input
+                id="port"
+                inputmode="numeric"
+                placeholder="53120"
+                maxlength="5"
+                required
+                pattern="[0-9]{1,5}"
+                aria-describedby="hint"
+                autocomplete="off"
+              />
+            </div>
+            <small id="hint" aria-live="polite">Le port s’applique aux quatre exemples.</small>
+            <noscript>Remplacez PORT dans le code par le port de la console.</noscript>
+            <p>
+              Dans le deuxième terminal, placez-vous à la racine du dépôt <code>legio</code> et collez le bloc
+              de votre choix.
+            </p>
+          </div>
+          <div>
+            <div class="languages" role="group" aria-label="Langage du client" hidden>
+              <button type="button" aria-controls="java">Java</button
+              ><button type="button" aria-controls="kotlin">Kotlin</button
+              ><button type="button" aria-controls="go">Go</button
+              ><button type="button" aria-controls="python">Python</button>
+            </div>
+            <div id="java" class="sample">
+              <p class="note">
+                <strong>Java.</strong> Nuntius avec le JDK 25 du serveur. Le script crée un fichier Java
+                temporaire et le lance directement.
+              </p>
+              <div class="editor">
+                <div class="row">
+                  <span>Terminal 2 · Java</span
+                  ><button type="button" class="copy" hidden>
+                    <span aria-live="polite">Copier</span
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      aria-hidden="true"
+                    >
+                      <rect x="8" y="8" width="12" height="13" rx="2" />
+                      <path d="M16 5V3H4v13h2" />
+                    </svg>
+                  </button>
+                </div>
+                <pre tabindex="0"><code>dir=$(mktemp -d)
+cat &gt; "$dir/Villes.java" &lt;&lt;'JAVA'
+import io.legio.nuntius.Nuntius;
+import java.net.URI;
+
+class Villes {
+    public static void main(String[] args) {
+        var url = URI.create("http://127.0.0.1:<mark>PORT</mark>");
+        try (var client = Nuntius.connect(url)) {
+            var villes = client.map("cities");
+            villes.put("FR", "Paris");
+            System.out.println(villes.get("FR"));
+        }
+    }
+}
+JAVA
+cp_legio="legio-api/build/classes/java/main:legio-nuntius/build/classes/java/main"
+java -cp "$cp_legio" "$dir/Villes.java"</code></pre>
+              </div>
+              <a class="link" href="https://github.com/fg1nc/legio/blob/main/legio-nuntius/README.md"
+                >Référence du client JVM <svg aria-hidden="true"><use href="#external" /></svg
+              ></a>
+            </div>
+            <div id="kotlin" class="sample">
+              <p class="note">
+                <strong>Kotlin.</strong> Installez un compilateur Kotlin compatible avec le JDK 25 (kotlinc
+                2.5.0 testé). Le script Kotlin utilise le client Java Nuntius.
+              </p>
+              <div class="editor">
+                <div class="row">
+                  <span>Terminal 2 · Kotlin</span
+                  ><button type="button" class="copy" hidden>
+                    <span aria-live="polite">Copier</span
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      aria-hidden="true"
+                    >
+                      <rect x="8" y="8" width="12" height="13" rx="2" />
+                      <path d="M16 5V3H4v13h2" />
+                    </svg>
+                  </button>
+                </div>
+                <pre tabindex="0"><code>dir=$(mktemp -d)
+cat &gt; "$dir/villes.kts" &lt;&lt;'KOTLIN'
+import io.legio.nuntius.Nuntius
+import java.net.URI
+
+val url = URI.create("http://127.0.0.1:<mark>PORT</mark>")
+Nuntius.connect(url).use { client -&gt;
+    val villes = client.map("cities")
+    villes.put("FR", "Paris")
+    println(villes.get("FR"))
+}
+KOTLIN
+cp_legio="legio-api/build/classes/java/main:legio-nuntius/build/classes/java/main"
+kotlinc -classpath "$cp_legio" -script "$dir/villes.kts"</code></pre>
+              </div>
+              <a class="link" href="https://github.com/fg1nc/legio/blob/main/legio-nuntius/README.md"
+                >Référence du client JVM <svg aria-hidden="true"><use href="#external" /></svg
+              ></a>
+            </div>
+            <div id="go" class="sample">
+              <p class="note">
+                <strong>Go.</strong> Installez Go. Cet exemple appelle l’API HTTP v1 avec la bibliothèque
+                standard et vérifie le statut de chaque réponse.
+              </p>
+              <div class="editor">
+                <div class="row">
+                  <span>Terminal 2 · Go</span
+                  ><button type="button" class="copy" hidden>
+                    <span aria-live="polite">Copier</span
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      aria-hidden="true"
+                    >
+                      <rect x="8" y="8" width="12" height="13" rx="2" />
+                      <path d="M16 5V3H4v13h2" />
+                    </svg>
+                  </button>
+                </div>
+                <pre tabindex="0"><code>dir=$(mktemp -d)
+cat &gt; "$dir/villes.go" &lt;&lt;'GO'
+package main
+
+import (
+    "fmt"
+    "io"
+    "log"
+    "net/http"
+    "strings"
+    "time"
+)
+
+func entry(method, value string) string {
+    url := "http://127.0.0.1:<mark>PORT</mark>/v1/maps/cities/entries/FR"
+    req, err := http.NewRequest(method, url, strings.NewReader(value))
+    if err != nil { log.Fatal(err) }
+    req.Header.Set("Content-Type", "text/plain; charset=utf-8")
+    client := http.Client{Timeout: 5 * time.Second}
+    res, err := client.Do(req)
+    if err != nil { log.Fatal(err) }
+    defer res.Body.Close()
+    if res.StatusCode != 200 &amp;&amp; !(method == "PUT" &amp;&amp; res.StatusCode == 201) {
+        log.Fatal(res.Status)
+    }
+    data, err := io.ReadAll(res.Body)
+    if err != nil { log.Fatal(err) }
+    return string(data)
+}
+
+func main() {
+    entry("PUT", "Paris")
+    fmt.Println(entry("GET", ""))
+}
+GO
+go run "$dir/villes.go"</code></pre>
+              </div>
+              <a class="link" href="https://github.com/fg1nc/legio/blob/main/clients/README.md"
+                >Référence du client HTTP <svg aria-hidden="true"><use href="#external" /></svg
+              ></a>
+            </div>
+            <div id="python" class="sample">
+              <p class="note">
+                <strong>Python.</strong> Avec Python 3.10 ou plus récent, importez le client depuis les
+                sources du dépôt. Aucun paquet supplémentaire à installer.
+              </p>
+              <div class="editor">
+                <div class="row">
+                  <span>Terminal 2 · Python</span
+                  ><button type="button" class="copy" hidden>
+                    <span aria-live="polite">Copier</span
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      aria-hidden="true"
+                    >
+                      <rect x="8" y="8" width="12" height="13" rx="2" />
+                      <path d="M16 5V3H4v13h2" />
+                    </svg>
+                  </button>
+                </div>
+                <pre tabindex="0"><code>PYTHONPATH=clients/python python3 - &lt;&lt;'PYTHON'
+from legio_client import Legio
+
+client = Legio("http://127.0.0.1:<mark>PORT</mark>")
+client.put("cities", "FR", "Paris")
+print(client.get("cities", "FR"))
+PYTHON</code></pre>
+              </div>
+              <a class="link" href="https://github.com/fg1nc/legio/blob/main/clients/python/README.md"
+                >Référence du client Python <svg aria-hidden="true"><use href="#external" /></svg
+              ></a>
+            </div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="prose"><h3>3. Vérifier la lecture</h3></div>
+          <div class="prose">
+            <p>
+              Le client affiche <strong>Paris</strong>. Ouvrez la seconde adresse, indiquée après
+              <code>data-2</code>, puis la map <code>cities</code> dans Observatory. Vous devez y retrouver la
+              clé <code>FR</code> et la valeur <code>Paris</code>.
+            </p>
+            <p>
+              La démo s’arrête après dix minutes ou avec <kbd>Ctrl</kbd> + <kbd>C</kbd> dans le premier
+              terminal. Si vous la relancez, renseignez le nouveau port.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section class="wrap band split" id="documentation">
+        <div>
+          <div class="tag">IV · Guides</div>
+          <h2>Documentation</h2>
+          <a class="link" href="https://docs.getlegio.dev/"
+            >Tous les guides <svg aria-hidden="true"><use href="#external" /></svg
+          ></a>
+        </div>
+        <div class="guides">
+          <details open>
+            <summary>Comment observer la réplication&nbsp;?</summary>
+            <p>
+              Démarrez deux membres de données et écrivez une clé sur le premier. Attendez l’état
+              <code>SAFE</code>, arrêtez le premier membre et relisez la clé sur le second. Avec un seul
+              membre restant, la valeur peut être disponible même si la redondance est insuffisante.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/demarrage/"
+              >Tester avec deux consoles <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+          <details>
+            <summary>Quel niveau de cohérence choisir&nbsp;?</summary>
+            <p>
+              Pour une opération sur une clé, <code>ONE</code> attend une copie, <code>QUORUM</code> une
+              majorité stricte et <code>ALL</code> toutes les copies configurées. Avec deux copies, le quorum
+              exige deux réponses. <code>AVAILABLE</code> attend les copies accessibles dans la vue actuelle
+              du cluster.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/donnees/"
+              >Comparer les seuils en cas de panne <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+          <details>
+            <summary>Comment répartir un calcul&nbsp;?</summary>
+            <p>
+              Pour une clé précise, envoyez la tâche au membre qui la détient avec
+              <code>submitToKeyOwner</code>. Pour un ensemble fini de commandes, utilisez un Dataset. Pour
+              recalculer les ventes chaque minute à mesure que les commandes arrivent, utilisez un flux.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/calcul/"
+              >Compter les commandes par ville <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+          <details>
+            <summary>Comment conserver les données après un arrêt&nbsp;?</summary>
+            <p>
+              Pour retrouver les données après l’arrêt de tous les membres, activez la persistance des maps
+              concernées sur chaque membre de données. Faites une sauvegarde séparée et testez sa restauration
+              dans un cluster vide.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/persistance/"
+              >Sauvegarder et restaurer une map <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+          <details>
+            <summary>Comment contrôler les accès&nbsp;?</summary>
+            <p>
+              La démo utilise uniquement des adresses locales. Pour relier plusieurs machines, configurez
+              l’identité des membres, approuvez leurs certificats et utilisez TLS mutuel. Les droits des
+              clients HTTP se règlent séparément, par map.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/trusted-nodes/"
+              >Configurer les membres de confiance <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+          <details>
+            <summary>Comment diagnostiquer une alerte&nbsp;?</summary>
+            <p>
+              Dans Observatory, repérez les partitions sans copie de secours et les transferts en cours. Avant
+              de redémarrer un autre membre, vérifiez que les copies attendues ont été reconstituées.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/exploitation/"
+              >Lire les indicateurs du cluster <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+          <details>
+            <summary>Comment déployer sur Kubernetes&nbsp;?</summary>
+            <p>
+              Le chart Helm démarre les serveurs Legio. Pour tester la reprise, écrivez des données sur un
+              cluster avec des volumes persistants, redémarrez les pods puis vérifiez les valeurs relues.
+            </p>
+            <a class="link" href="https://docs.getlegio.dev/kubernetes/"
+              >Tester la reprise sur Kubernetes <svg aria-hidden="true"><use href="#external" /></svg
+            ></a>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a href="#haut" class="brand"><img src="./casque.svg" alt="" width="38" height="38" />Legio</a
+      ><a href="https://github.com/fg1nc/legio/blob/main/legio-examples/README.md">Démonstrations</a
+      ><a href="https://github.com/fg1nc/legio/blob/main/CHANGELOG.md">Versions</a
+      ><a href="#haut">Haut de page ↑</a>
+    </footer>
+    <script src="./site.js"></script>
+  </body>
+</html>
