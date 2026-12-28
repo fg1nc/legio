@@ -51,7 +51,7 @@ Lancez deux processus Java, partagez une valeur entre eux puis exécutez un calc
 - **Déployer un cluster** — [Définir les nœuds de confiance](trusted-nodes.md) puis [installer Legio sur Kubernetes](kubernetes.md).
 - **Préparer une reprise** — [Sauvegarder et restaurer les données](persistance.md) et [diagnostiquer un incident](exploitation.md).
 
-[Site de Legio](https://getlegio.dev/) · [Feuille de route](https://github.com/fg1nc/legio/blob/main/docs/VERSIONS-STABLES.md)
+[Site de Legio](https://getlegio.dev/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/CHANGELOG.md)
 """
 
 
