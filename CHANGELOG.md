@@ -1,7 +1,17 @@
 # Journal des versions
 
-Les versions 1.0 à 1.6 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
+Les versions 1.0 à 1.6.0 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
 Leurs notes expliquent d’où viennent les formats, les API et les limites actuels.
+
+## 1.6.1
+
+Première version publiée sous licence [Apache 2.0](LICENSE). Ses fonctions sont celles de la 1.6.0.
+
+- **Nouveau nom.** Le groupe Maven et les paquets Java s’appellent `io.fginc.legio` au lieu de `io.legio`. Depuis une
+  version précédente, changez vos dépendances et vos `import`, puis recompilez.
+- **Maven Central.** Les modules s’y téléchargent sans compte ni jeton.
+- **Cluster neuf.** Ne mélangez pas des membres 1.6.1 avec des membres plus anciens. La reprise de leurs fichiers de
+  données n’a pas été essayée.
 
 ## 1.6.0
 
