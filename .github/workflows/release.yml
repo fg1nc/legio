@@ -148,7 +148,7 @@ jobs:
           # main may have advanced while the build was running.
           [[ "$(gh api "$repo/compare/$REVISION...main" -q .merge_base_commit.sha)" == "$REVISION" ]] || exit 1
           [[ "$(gh api "$repo/commits/refs/tags/$TAG" -q .sha)" == "$REVISION" ]] || exit 1
-          package="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/legio-server"
+          package="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/legio"
           # The first release creates the package.
           if ! gh api --paginate "$package/versions?per_page=100" --jq '.[].metadata.container.tags[]' > existing-tags 2> error; then
             grep -q 'HTTP 404' error || { cat error >&2; exit 1; }
@@ -194,7 +194,7 @@ jobs:
           GITHUB_SHA="$REVISION" ./gradlew --no-daemon --no-build-cache -Djib.serialize=true -Pversion="$VERSION" -PgithubRelease=true :legio-server:jib
           digest=$(cat legio-server/build/jib-image.digest)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-          image="ghcr.io/fg1nc/legio-server:$VERSION"
+          image="ghcr.io/fg1nc/legio:$VERSION"
           docker buildx imagetools inspect "$image@$digest" --raw > manifest.json
           jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]' manifest.json
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -328,7 +328,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
           fi
           echo >> notes.md
-          echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio-server:$VERSION@$DIGEST" >> notes.md
+          echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio:$VERSION@$DIGEST" >> notes.md
           python_files=()
           if [[ -f clients/python/pyproject.toml ]]; then
             python_files=("legio_client-$VERSION-py3-none-any.whl" "legio_client-$VERSION.tar.gz")
