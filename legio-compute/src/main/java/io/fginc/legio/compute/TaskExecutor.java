@@ -1,6 +1,7 @@
 package io.fginc.legio.compute;
 
 import io.fginc.legio.*;
+import io.fginc.legio.compute.protocol.DeferredSubmission;
 import io.fginc.legio.spi.Serializer;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,7 +15,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /// Java submission and fan-out on the member's compute engine.
-final class TaskExecutor implements ClusterExecutor {
+final class TaskExecutor implements ClusterExecutor, DeferredSubmission {
     private final ComputeService compute;
     private final MemberContext member;
     private final Serializer serializer;
@@ -87,6 +88,23 @@ final class TaskExecutor implements ClusterExecutor {
             }
         }
         return total;
+    }
+
+    @Override
+    public String payer() {
+        return compute.payer();
+    }
+
+    @Override
+    public <R> CompletableFuture<R> submit(Mandatum<R> task, String payer) {
+        Objects.requireNonNull(payer, "payer");
+        return run(
+                new ComputeService.AnyMember(), MemberContext.encodeTask(Objects.requireNonNull(task, "task")), payer);
+    }
+
+    @Override
+    public <R> CompletableFuture<R> follow(CompletableFuture<R> source) {
+        return TaskFuture.of(compute, source);
     }
 
     /** Snapshot on the caller thread so the Java adapter can reject a whole batch before dispatch. */

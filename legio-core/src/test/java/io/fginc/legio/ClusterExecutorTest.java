@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.compute.ComputeAccess;
+import io.fginc.legio.compute.protocol.SubmissionQueue;
 import io.fginc.legio.engine.Compute;
 import io.fginc.legio.internal.partition.PartitionTable;
 import java.io.Serializable;
@@ -320,6 +321,20 @@ class ClusterExecutorTest {
         assertTrue(task.cancel(true));
         await("mapper stopped", () -> INTERRUPTED.contains(id));
         assertEquals(42, a.executor().submit(ctx -> 42).get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aTaskThatWaitsForASubTaskOfASubmissionQueueGivesItsOnlySlotBack() throws Exception {
+        LegioNode a = start(baseConfig(TestPorts.free(1)[0]).taskConcurrency(1));
+        awaitMembers(1, a);
+        int value = a.executor()
+                .submit(task -> {
+                    try (var queue = new SubmissionQueue(task.legio().executor(), 10, 10, Duration.ofSeconds(1))) {
+                        return queue.submit(sub -> 42, 0, Duration.ZERO).get(15, TimeUnit.SECONDS);
+                    }
+                })
+                .get(30, TimeUnit.SECONDS);
+        assertEquals(42, value);
     }
 
     @Test

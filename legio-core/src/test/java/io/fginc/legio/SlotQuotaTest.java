@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.fail;
 import io.fginc.legio.compute.ComputeAccess;
 import io.fginc.legio.compute.protocol.ComputeScheduling;
 import io.fginc.legio.compute.protocol.ComputeScheduling.Limit;
+import io.fginc.legio.compute.protocol.SubmissionQueue;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.engine.Compute;
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -161,6 +163,24 @@ class SlotQuotaTest {
                         service.submit(leaf); // closing the service waits for it
                     }
                     return null;
+                })
+                .get(30, TimeUnit.SECONDS);
+        assertOneAtOnceForTheCaller();
+    }
+
+    @Test
+    void tasksSentThroughASubmissionQueueCountForTheSameMember() throws Exception {
+        String id = run;
+        caller.executor()
+                .submitToMember(worker.localMember(), task -> {
+                    int sum = 0;
+                    // The queue sends to any member: those that land on the caller count for nothing here.
+                    try (var queue = new SubmissionQueue(task.legio().executor(), 100, 1000, Duration.ofSeconds(1))) {
+                        var futures = new ArrayList<CompletableFuture<Integer>>();
+                        for (int i = 0; i < 6; i++) futures.add(queue.submit(sub -> leaf(id), 0, Duration.ZERO));
+                        for (var future : futures) sum += future.get(20, TimeUnit.SECONDS);
+                    }
+                    return sum + leaf(id);
                 })
                 .get(30, TimeUnit.SECONDS);
         assertOneAtOnceForTheCaller();
