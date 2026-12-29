@@ -5,6 +5,8 @@ import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 
 /**
  * A module added to {@code legio-server} from outside its distribution: another way to sign in, a
@@ -18,7 +20,7 @@ import java.util.Optional;
  * that a lost sign-in cannot open it.
  *
  * <p>Calls come in this order: {@link Provider#start}, {@link #services}, {@link #joined},
- * {@link #signIn}, {@link #audit} and {@link #operationAudit} once each, then {@link #close}.
+ * {@link #signIn}, {@link #audit}, {@link #operationAudit} and {@link #executionAudit} once each, then {@link #close}.
  */
 public interface ServerExtension extends AutoCloseable {
 
@@ -52,6 +54,20 @@ public interface ServerExtension extends AutoCloseable {
      * remote work. No resource names, keys, payloads, job IDs or query parameters are passed.
      */
     default Optional<AuditSink> operationAudit() {
+        return Optional.empty();
+    }
+
+    /**
+     * Optional observations of finite jobs on members with the compute service. The UUID identifies an
+     * execution across members and retries, independently of its caller-supplied name. The action is
+     * {@code compute.execution}; the result is {@code submitted}, {@code succeeded}, {@code failed},
+     * {@code cancelled} or {@code unknown}. These are not HTTP responses. The actor is {@code cluster},
+     * the source is empty and the status is zero.
+     *
+     * <p>Callbacks may be concurrent. Return promptly. Observations from different members can repeat,
+     * arrive out of order or be missing when a member fails. No task input, output or error is passed.
+     */
+    default Optional<BiConsumer<AdminAction, UUID>> executionAudit() {
         return Optional.empty();
     }
 

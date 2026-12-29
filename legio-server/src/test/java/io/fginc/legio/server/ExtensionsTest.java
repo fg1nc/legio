@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.fginc.legio.ClusterExecutor;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.Mandatum;
+import io.fginc.legio.TaskContext;
 import io.fginc.legio.server.spi.Access;
 import io.fginc.legio.server.spi.AdminAction;
 import io.fginc.legio.server.spi.AuditSink;
@@ -21,12 +24,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -69,6 +74,7 @@ class ExtensionsTest {
         SignIn signIn;
         AuditSink audit;
         AuditSink operations;
+        BiConsumer<AdminAction, UUID> executions;
         RuntimeException onStart;
         Error onJoined;
         int closed;
@@ -111,6 +117,11 @@ class ExtensionsTest {
         @Override
         public Optional<AuditSink> operationAudit() {
             return Optional.ofNullable(operations);
+        }
+
+        @Override
+        public Optional<BiConsumer<AdminAction, UUID>> executionAudit() {
+            return Optional.ofNullable(executions);
         }
 
         @Override
@@ -159,10 +170,14 @@ class ExtensionsTest {
     }
 
     private static Extensions extensions(String names, Sample... installed) {
+        return extensions(legio, names, installed);
+    }
+
+    private static Extensions extensions(LegioNode member, String names, Sample... installed) {
         List<Supplier<ServerExtension.Provider>> found = new ArrayList<>();
         for (Sample sample : installed) found.add(() -> sample);
         var extensions = Extensions.start(Map.of("LEGIO_EXTENSIONS", names), found);
-        extensions.joined(legio);
+        extensions.joined(member);
         return extensions;
     }
 
@@ -286,6 +301,71 @@ class ExtensionsTest {
             assertEquals(401, status(api, "GET", "/members", "Authorization", "Person x"));
             assertEquals(403, status(api, "GET", "/maps/prices/bread", "Authorization", "Person eve"));
         });
+    }
+
+    private record Echo(String value) implements Mandatum<String> {
+        @Override
+        public String call(TaskContext context) {
+            return value;
+        }
+    }
+
+    @Test
+    void executionListenersAreOptInIndependentAndUnsubscribedOnClose() throws Exception {
+        assertTrue(new ServerExtension() {}.executionAudit().isEmpty());
+        List<AdminAction> httpEvents = new CopyOnWriteArrayList<>();
+        var legacy = new Sample("legacy");
+        legacy.audit = httpEvents::add;
+        legacy.operations = httpEvents::add;
+        var broken = new Sample("broken");
+        broken.executions = (action, id) -> {
+            if (action.result().equals("submitted")) throw new IllegalStateException("private error");
+            throw new NoClassDefFoundError("missing class");
+        };
+        var observer = new Sample("observer");
+        List<AdminAction> events = new CopyOnWriteArrayList<>();
+        List<UUID> executions = new CopyOnWriteArrayList<>();
+        var done = new CountDownLatch(1);
+        observer.executions = (action, id) -> {
+            events.add(action);
+            executions.add(id);
+            if (action.result().equals("succeeded")) done.countDown();
+        };
+        try (var node = LegioNode.start(LegioConfig.builder()
+                .clusterName("execution-" + UUID.randomUUID())
+                .multicast(false)
+                .persistIdentity(false)
+                .bindAddress("127.0.0.1")
+                .publicAddress("127.0.0.1")
+                .service(ClusterExecutor.SERVICE)
+                .javaSerializationAllow(Echo.class.getName())
+                .banner(false)
+                .build())) {
+            var jobs = node.jobs();
+            try (var loaded = extensions(node, "legacy,broken,observer", legacy, broken, observer)) {
+                assertTrue(loaded.protect(HttpSecurity.NONE).operations().isPresent());
+                assertTrue(jobs.submit("private-name", new Echo("private-value")));
+                assertTrue(done.await(20, TimeUnit.SECONDS));
+                assertEquals("private-value", jobs.result("private-name"));
+                UUID id = jobs.executionId("private-name").orElseThrow();
+                assertEquals(List.of(id, id), executions);
+                assertEquals(
+                        List.of("submitted", "succeeded"),
+                        events.stream().map(AdminAction::result).toList());
+                for (AdminAction action : events) {
+                    assertEquals(node.localMember().uuid(), action.member());
+                    assertEquals("compute.execution", action.action());
+                    assertEquals("cluster", action.actor());
+                    assertEquals("", action.source());
+                    assertEquals(0, action.status());
+                    assertFalse(action.toString().contains("private-"));
+                }
+                assertTrue(httpEvents.isEmpty());
+            }
+            assertEquals(1, observer.closed);
+            assertTrue(jobs.submit("after-close", new Echo("done")));
+            assertEquals(2, events.size());
+        }
     }
 
     @Test

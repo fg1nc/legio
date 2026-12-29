@@ -337,7 +337,25 @@ Les opérations ne remplissent ni l’historique de `/cluster/audit` ni son log 
 Le serveur appelle le récepteur sur le fil de la requête. Une écriture lente augmente donc la latence.
 Le résultat décrit la réponse HTTP du membre contacté. Un code 2xx indique une demande acceptée, un 4xx
 un refus (y compris 404 et 409). Une soumission acceptée ne garantit pas la réussite du calcul.
-Les appels Java internes et les étapes exécutées par les autres membres ne produisent pas de ligne supplémentaire.
+Les appels Java internes et les étapes exécutées par les autres membres ne produisent pas de ligne HTTP supplémentaire.
+
+**Exécutions des tâches finies.** Depuis la 1.7.0, une extension peut fournir séparément
+`ServerExtension.executionAudit()`. Ce rappel facultatif est vide par défaut. Un membre sans service de calcul
+conserve les autres fonctions de l’extension. Sur chaque membre qui confirme une transition de `ClusterJobs`,
+le rappel reçoit un `AdminAction` et un UUID d’exécution opaque. Une reprise conserve cet UUID. Réutiliser
+le nom d’une tâche après retrait crée une nouvelle exécution.
+
+Le membre qui accepte la tâche signale `submitted`. Celui qui confirme l’issue signale `succeeded`,
+`failed` ou `cancelled`. Un retrait avant connaissance de l’issue donne `unknown`. Sur un même membre,
+la soumission précède son issue. Sur plusieurs membres, les observations peuvent arriver dans le désordre,
+se répéter ou manquer en cas de panne. Installer le récepteur sur chaque membre, rapprocher les observations
+par UUID et dédupliquer par couple (UUID, résultat). Aucune relecture automatique n’est assurée.
+
+L’action vaut `compute.execution`. Elle porte l’heure d’observation, l’UUID du membre observateur, sa
+génération, le résultat, une source vide, l’acteur `cluster` et le statut zéro. Aucun identifiant métier,
+argument, résultat applicatif, message d’erreur ou jeton n’est transmis. Les refus HTTP restent dans
+`operationAudit()`. Le rappel peut être concurrent et doit rendre la main rapidement. Une exception
+d’un récepteur ne change ni l’issue de la tâche ni la notification des autres récepteurs.
 
 **Écrire la vôtre.** Implémentez `ServerExtension` et son `Provider` (paquet `io.fginc.legio.server.spi`), puis déclarez le
 fournisseur dans `META-INF/services`.

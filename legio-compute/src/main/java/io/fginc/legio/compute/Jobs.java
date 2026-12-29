@@ -21,12 +21,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /// Replicated scheduler, majority-side claims and publication of detached results.
@@ -115,6 +120,12 @@ final class Jobs implements ClusterJobs {
             long process,
             byte[] result,
             Detachment detachment) {
+        // A registration already carries a random v4 UUID, including in the 1.6 record format.
+        // Claims, retries and replica transfers preserve it. Do not generate another one on reads.
+        UUID executionId() {
+            return UUID.fromString(generation);
+        }
+
         /** Whether the attempt in progress gives the final result of a detached job. */
         boolean publishes() {
             return detachment != null && task.remaining().isEmpty();
@@ -333,6 +344,53 @@ final class Jobs implements ClusterJobs {
     /** Whether a detached job could not be written during this scan: the others wait for the next one. */
     private boolean starved;
 
+    private final List<BiConsumer<UUID, ExecutionEvent>> listeners = new CopyOnWriteArrayList<>();
+    private final Map<UUID, CompletableFuture<Void>> submitting = new ConcurrentHashMap<>();
+
+    @Override
+    public AutoCloseable onExecution(BiConsumer<UUID, ExecutionEvent> listener) {
+        Objects.requireNonNull(listener);
+        BiConsumer<UUID, ExecutionEvent> subscription = listener::accept;
+        listeners.add(subscription);
+        return () -> listeners.remove(subscription);
+    }
+
+    // A concurrent cancellation or a fast completion can win before the insert returns.
+    // Defer its local notification without blocking the scan or a reentrant listener.
+    private <T> T insert(Entry entry, Supplier<T> write, Predicate<T> applied) {
+        if (entry.kind() != Kind.JOB || listeners.isEmpty()) return write.get();
+        UUID uuid = entry.executionId();
+        var pending = new CompletableFuture<Void>();
+        submitting.put(uuid, pending);
+        try {
+            var change = write.get();
+            if (applied.test(change)) emit(uuid, ExecutionEvent.SUBMITTED);
+            return change;
+        } finally {
+            submitting.remove(uuid);
+            pending.complete(null);
+        }
+    }
+
+    private void outcome(Entry entry, ExecutionEvent event) {
+        if (entry.kind() != Kind.JOB || listeners.isEmpty()) return;
+        UUID uuid = entry.executionId();
+        var pending = submitting.get(uuid);
+        if (pending == null) emit(uuid, event);
+        else pending.thenRun(() -> emit(uuid, event));
+    }
+
+    private void emit(UUID uuid, ExecutionEvent event) {
+        for (var listener : listeners) {
+            try {
+                listener.accept(uuid, event);
+            } catch (RuntimeException | LinkageError | AssertionError failure) {
+                System.getLogger(ClusterJobs.class.getName())
+                        .log(System.Logger.Level.WARNING, "Execution listener failed");
+            }
+        }
+    }
+
     Jobs(LegioNode member, MemberContext node, ComputeService compute) {
         this.member = member;
         this.maps = node.maps(ClusterExecutor.SERVICE);
@@ -422,7 +480,7 @@ final class Jobs implements ClusterJobs {
         Consistency level = lite ? Consistency.AVAILABLE : Consistency.QUORUM;
         long now = node.clock().millis();
         byte[] key = format.toBytes(id);
-        byte[] entry = format.toBytes(new Entry(
+        Entry candidate = new Entry(
                 node.newId(),
                 Kind.JOB,
                 new Work(encoded.first(), encoded.next()),
@@ -445,9 +503,11 @@ final class Jobs implements ClusterJobs {
                         encoded.controllers(),
                         definition.resultRetention().toMillis(),
                         0,
-                        Controls.of(definition))));
+                        Controls.of(definition)));
+        byte[] entry = format.toBytes(candidate);
         for (int attempt = 0; attempt < MAX_CONFIRMATIONS; attempt++) {
-            ServiceMaps.Change put = confirmed(id, level, key, null, entry, deadline);
+            var put = insert(
+                    candidate, () -> confirmed(id, level, key, null, entry, deadline), ServiceMaps.Change::applied);
             if (put.applied()) return new JobReceipt(id, encoded.digest(), Instant.ofEpochMilli(now), true);
             Detachment known = ((Entry) format.fromBytes(put.previous())).detachment();
             if (known == null || !known.definition().equals(encoded.digest())) {
@@ -548,7 +608,10 @@ final class Jobs implements ClusterJobs {
                 return entry.status().state() == State.CANCELLED;
             }
             if (entry.detachment() == null) {
-                if (queue.replace(id, entry, entry.cancel())) return true;
+                if (queue.replace(id, entry, entry.cancel())) {
+                    outcome(entry, ExecutionEvent.CANCELLED);
+                    return true;
+                }
                 continue;
             }
             awaitMajority(id, deadline);
@@ -562,6 +625,7 @@ final class Jobs implements ClusterJobs {
                             format.toBytes(entry.cancel()),
                             deadline)
                     .applied()) {
+                outcome(entry, ExecutionEvent.CANCELLED);
                 settle(id, entry);
                 return true;
             }
@@ -604,7 +668,7 @@ final class Jobs implements ClusterJobs {
                 0,
                 null,
                 null);
-        return queue.putIfAbsent(id, entry) == null;
+        return insert(entry, () -> queue.putIfAbsent(id, entry), Objects::isNull) == null;
     }
 
     private Entry batchEntry(String id, boolean control) {
@@ -715,9 +779,18 @@ final class Jobs implements ClusterJobs {
             record(id, entry, action == BatchAction.PAUSE ? Decision.PAUSE : Decision.CANCEL);
         }
         var change = confirmed(id, copies(), format.toBytes(id), format.toBytes(entry), format.toBytes(next), deadline);
+        if (change.applied() && state == State.CANCELLED) outcome(entry, ExecutionEvent.CANCELLED);
         settle(id, entry);
         if (!change.applied()) throw new IllegalStateException("Concurrent batch change");
         return view(next);
+    }
+
+    @Override
+    public java.util.Optional<UUID> executionId(String id) {
+        Entry entry = current(id);
+        if (entry == null || entry.kind() != Kind.JOB) return java.util.Optional.empty();
+        check(id, entry, false);
+        return java.util.Optional.of(entry.executionId());
     }
 
     @Override
@@ -777,13 +850,17 @@ final class Jobs implements ClusterJobs {
             if (entry == null) return false;
             check(id, entry, true);
             if (entry.detachment() == null) {
-                if (queue.remove(id, entry)) return true;
+                if (queue.remove(id, entry)) {
+                    if (!entry.status().state().terminal()) outcome(entry, ExecutionEvent.UNKNOWN);
+                    return true;
+                }
                 continue;
             }
             awaitMajority(id, deadline);
             record(id, entry, Decision.REMOVE);
             if (confirmed(id, copies(), format.toBytes(id), format.toBytes(entry), null, deadline)
                     .applied()) {
+                if (!entry.status().state().terminal()) outcome(entry, ExecutionEvent.UNKNOWN);
                 // Whoever lost against this removal may have recorded its own decision meanwhile.
                 record(id, entry, Decision.REMOVE);
                 return true;
@@ -908,11 +985,16 @@ final class Jobs implements ClusterJobs {
                         null, e.getCause().getMessage(), node.clock().millis());
             }
         }
-        if (entry.detachment() == null) {
-            queue.replace(id, entry, next);
-            return true;
+        Boolean applied =
+                entry.detachment() == null ? Boolean.valueOf(queue.replace(id, entry, next)) : change(id, entry, next);
+        if (Boolean.TRUE.equals(applied)) {
+            switch (next.status().state()) {
+                case SUCCEEDED -> outcome(entry, ExecutionEvent.SUCCEEDED);
+                case FAILED -> outcome(entry, ExecutionEvent.FAILED);
+                default -> {} // intermediate step or retry
+            }
         }
-        return change(id, entry, next) != null;
+        return applied != null;
     }
 
     /** Records the next state of a detached job; {@code null} when it must try again: too few copies, or suspended since. */
