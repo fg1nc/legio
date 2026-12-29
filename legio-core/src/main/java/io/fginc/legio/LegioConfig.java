@@ -1373,7 +1373,9 @@ public final class LegioConfig {
             return this;
         }
         /// How long a suspected member has to refute before it is declared dead and its partitions move
-        /// (default 5 s). Longer than the longest pause (garbage collection) a node may take.
+        /// (default 5 s). Longer than the longest pause (garbage collection) a node may take. It does not
+        /// apply to a killed process: its host refuses connections, and the member is declared dead once a
+        /// second attempt, one probe timeout later, is refused too.
         ///
         /// @param v grace period before declaring a suspected member dead
         /// @return this builder for chaining

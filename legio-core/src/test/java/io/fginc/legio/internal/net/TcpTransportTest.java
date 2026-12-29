@@ -11,6 +11,7 @@ import io.fginc.legio.TcpStats;
 import io.fginc.legio.TestCertificates;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.spi.Address;
+import io.fginc.legio.spi.ConnectionRefusedException;
 import io.fginc.legio.spi.TransportFactory;
 import io.fginc.legio.spi.TransportSecurity;
 import java.io.ByteArrayInputStream;
@@ -209,6 +210,28 @@ class TcpTransportTest {
         assertArrayEquals(new byte[] {7}, answer.get(10, TimeUnit.SECONDS));
         left.get(10, TimeUnit.SECONDS);
         assertEquals(0, leaver.openConnections());
+    }
+
+    @Test
+    void onlyAPortNobodyListensOnIsReportedAsRefused() throws Exception {
+        TcpTransport caller = open();
+        TcpTransport gone = open();
+        Address nobody = new Address("127.0.0.1", gone.port());
+        gone.close();
+        ExecutionException refused = assertThrows(
+                ExecutionException.class,
+                () -> caller.request(nobody, new byte[] {1}, TIMEOUT).get(10, TimeUnit.SECONDS));
+        assertInstanceOf(ConnectionRefusedException.class, refused.getCause());
+
+        // Bound, but silent: the system accepts the connection, nobody answers.
+        try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Address to = new Address("127.0.0.1", silent.getLocalPort());
+            ExecutionException late = assertThrows(
+                    ExecutionException.class,
+                    () -> caller.request(to, new byte[] {1}, Duration.ofMillis(300))
+                            .get(10, TimeUnit.SECONDS));
+            assertFalse(late.getCause() instanceof ConnectionRefusedException, () -> "" + late.getCause());
+        }
     }
 
     /** The requests of the leaving member itself get their answers too. */

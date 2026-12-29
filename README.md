@@ -1833,9 +1833,10 @@ try {
 
 - **Ce que voit un membre** : les membres de données de sa propre liste (les membres lite ne
   comptent pas), vivants ou suspects, lui compris : ceux où la table des partitions place les
-  copies. Un membre en sort une fois déclaré mort, `suspicionTimeout` (5 s) après avoir cessé de
-  répondre, et y revient dès qu'on l'entend de nouveau. Aucun autre délai : la suspicion évite déjà
-  de compter absent un membre en pause GC.
+  copies. Un membre en sort une fois déclaré mort, et y revient dès qu'on l'entend de nouveau.
+  S'il cesse de répondre, il est déclaré mort après `suspicionTimeout` (5 s) : ce délai évite déjà de
+  compter absent un membre en pause GC. Si son processus est tué, sa machine refuse les connexions :
+  il est déclaré mort en une seconde environ quand des requêtes lui sont destinées.
 - **Choisir N** : la majorité stricte des membres de données (3 sur 5, 2 sur 3) : deux côtés d'une
   coupure ne peuvent pas l'avoir à la fois. La map refuse aussi tant que N membres n'ont pas rejoint
   le cluster au démarrage, et dès que les membres arrêtés font descendre le compte sous N.
@@ -3425,8 +3426,8 @@ chaque fichier avait au moins deux copies.
 
 - **Copie de secours pleine** : refus immédiat, avec la raison.
 - **Nœud qui tombe pendant l'envoi** : l'écriture attend qu'il soit retiré du cluster
-  (`suspicionTimeout`), puis se contente des copies restantes ; au-delà de `operationTimeout`,
-  elle échoue.
+  (`suspicionTimeout`, ou une seconde environ si son processus est tué), puis se contente des copies
+  restantes ; au-delà de `operationTimeout`, elle échoue.
 - **Au moins N copies** : `LEGIO_FILES_MIN_COPIES=N` (`.fileMinCopies(N)`) fixe un nombre ferme. Un
   cluster de moins de N membres de données refuse alors les envois. Avec `1`, un envoi passe même si sa
   copie de secours échoue ; elle est réessayée ensuite.

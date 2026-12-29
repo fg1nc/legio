@@ -565,6 +565,17 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
   déclare `DEAD`. Ce délai évite de déclarer mort un nœud en pause GC. Pour accélérer la réfutation,
   un message vers un membre porte d'abord ce que l'émetteur lui reproche, et chaque ping porte
   l'état de son émetteur : un nœud déclaré mort qui parle encore l'apprend aussitôt.
+- **Connexion refusée.** Une machine dont le processus Legio est mort répond « personne n'écoute ici ».
+  Le transport le signale par `ConnectionRefusedException`, jamais pour un délai dépassé ni une machine
+  injoignable. Dès qu'une requête vers un membre casse, ou qu'un autre membre le soupçonne, le nœud le
+  pinge hors tour (une vérification par membre et par `probeInterval` au plus). Au premier refus, le
+  membre devient `SUSPECT` et d'autres membres essaient à leur tour ; au second, `probeTimeout` plus
+  tard, il est `DEAD` sans attendre `suspicionTimeout`, sauf si lui-même ou un autre membre l'a montré
+  vivant entre-temps. Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
+  Un membre en pause GC ou coupé du réseau ne refuse rien : il garde tout son délai. Une machine éteinte
+  ou un conteneur dont l'adresse disparaît ne refuse rien non plus, et prend le délai entier. Un
+  pare-feu qui rejette les connexions au lieu de les ignorer ressemble à une mort si aucun autre membre
+  ne passe : chaque côté conclut plus vite, comme pour une coupure.
 - **Diffusion.** Les changements d'état voyagent en pièces jointes des pings et des réponses
   (*piggyback*, 16 au plus par message), chacun λ·⌈log₂(n+1)⌉ fois avec λ = 4, les moins envoyés
   d'abord (`Dissemination`) : chaque nouvelle atteint tout le cluster en O(log n) périodes, sans

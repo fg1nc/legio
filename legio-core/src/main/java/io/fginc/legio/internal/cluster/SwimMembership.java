@@ -103,9 +103,9 @@ public final class SwimMembership implements Membership {
         final Member target;
         final long number;
         final long since;
-        /** The suspicion raised by a first refusal, null before; a newer record clears it. */
+        /** The suspicion the last refusal raised; null before the first one. */
         MemberRecord suspicion;
-        /** Since that refusal, the member spoke or another member reached it. */
+        /** Since the first refusal, the member spoke or another member reached it. */
         boolean reached;
 
         boolean over;
@@ -741,6 +741,7 @@ public final class SwimMembership implements Membership {
     /**
      * The first refusal makes the member a suspect, so that it can refute, and asks other members to
      * try; the second one, {@code probeTimeout} later, is the verdict unless anything showed it alive.
+     * A record newer than the suspicion takes one more round: it may be a refutation, or older news.
      */
     private void onRefusal(Check check, int attempt) {
         Member target = check.target;
@@ -753,14 +754,16 @@ public final class SwimMembership implements Membership {
                 return;
             }
             long now = clock.nanos();
-            if (check.suspicion != null) {
+            boolean confirmed = known.equals(check.suspicion);
+            if (check.reached || confirmed || attempt >= CHECK_ATTEMPTS) {
                 check.over = true;
-                if (!check.reached && known.equals(check.suspicion)) {
+                if (confirmed && !check.reached) {
                     changed(table.put(known.with(MemberState.DEAD), now));
                     updateView();
                 }
                 return;
             }
+            // First refusal, or a newer record came since: the last news of a dead member still travel.
             check.suspicion = known.with(MemberState.SUSPECT);
             if (known.state() == MemberState.ALIVE) {
                 changed(table.put(check.suspicion, now));

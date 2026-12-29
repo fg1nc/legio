@@ -35,8 +35,11 @@ class SwimSimulationTest {
      * refused, then the confirmation takes one probe timeout on every member.
      */
     private static final Duration CRASH_BOUND = Duration.ofSeconds(5);
-    /** The same when requests are on their way to it: only the confirmation is left. */
-    private static final Duration BUSY_CRASH_BOUND = Duration.ofSeconds(1);
+    /**
+     * The same when requests are on their way to it: only the confirmation is left, done twice when the
+     * victim published something just before.
+     */
+    private static final Duration BUSY_CRASH_BOUND = Duration.ofMillis(1200);
 
     /**
      * Spread bound for one change among 10 nodes, from the resume (1 s periods, 4·⌈log₂ 11⌉ sends):
@@ -127,7 +130,7 @@ class SwimSimulationTest {
     }
 
     @Test
-    void aCrashedNodeInUseIsDeclaredDeadWithinASecond() {
+    void aCrashedNodeInUseIsDeclaredDeadOnceConfirmed() {
         Seeds.check(sim -> {
             List<SimNode> nodes = new ArrayList<>(sim.startTogether(4));
             sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
