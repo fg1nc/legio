@@ -728,7 +728,8 @@ par `Scheduler.await`.
   revenir avec les siennes) : il tire alors ces seules copies, en `SYNCING`. Quand une copie
   part parce que son membre a **quitté la vue** (mort, départ, coupure), la synchronisation
   habituelle s'applique : les copies restantes confirment la nouvelle époque avant que le primaire
-  serve, ce qui écarte un ancien primaire isolé.
+  serve, ce qui écarte un ancien primaire isolé : ses `Backup` sont refusés (`STALE`), et une
+  requête qu'il lit avec plus de `callTimeout` de retard n'est pas servie (section 6).
 - **Transferts découpés** (`Transfers`, `CopyTransfers`). Une copie voyage par morceaux d'au plus
   1 Mio (une entrée plus grosse part seule). Le `Pull` du morceau 0 ouvre un transfert : la source
   prend alors les **versions** de sa copie (`forEachVersion` : aucun bloc de fichier lu, longueur
@@ -926,9 +927,17 @@ application ──put(k,v)──► nœud local
   recommence jusqu'à `operationTimeout` si rien n'est appliqué ou si l'opération est un `Set` : un
   nœud tombé quitte la table, et les copies restantes suffisent alors.
 - À niveau explicite, une écriture conserve l'horodatage HLC de son départ pendant les
-  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`).
+  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`),
+  de même que chaque requête groupée d'écriture (`BatchRequest.issuedAt`), `set` ou non.
   Une requête reçue après `callTimeout` en présence d'une version plus récente est écartée
-  sous verrou (`Superseded`). À elle seule, la date d'une valeur ne prouve pas qu'une écriture
+  sous verrou (`Superseded`). Avant de la servir, le primaire envoie un `Probe` à ses copies de
+  secours, à son époque, et fusionne les versions qu'elles donnent : sa propre copie ne connaît
+  pas les écritures prises par un nouveau primaire pendant qu'il était figé. Si aucune copie ne
+  répond `ACCEPTED` (toutes `STALE`, absentes ou muettes), il répond `NOT_PRIMARY` sans rien
+  écrire ; une réponse `STALE` lance aussi sa resynchronisation. C'est ce qui empêche un membre
+  déclaré mort puis réveillé d'appliquer les requêtes restées dans ses connexions : datées de son
+  horloge du moment, elles l'emporteraient à la fusion par horodatage sur les écritures confirmées
+  entre-temps. Sans copie de secours, rien ne protège de ce cas. À elle seule, la date d'une valeur ne prouve pas qu'une écriture
   a eu lieu. Deux émetteurs ont des compteurs logiques indépendants.
 - **Reçus d'écriture.** Un `set` distant sans niveau (et chaque clé d'un `putAll`) porte son
   émetteur (`Writer` : UUID et génération SWIM du processus) et la date HLC de sa tentative ;

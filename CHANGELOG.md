@@ -43,6 +43,9 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
   Un membre qui continue d’écrire aux autres alors qu’ils ne peuvent pas le joindre (pare-feu
   qui rejette dans un seul sens) n’est plus retiré en boucle : dès son premier message, il garde
   le délai de suspicion et peut réfuter.
+- **Membre figé puis réveillé.** Une écriture restée en attente sur un primaire figé, déclaré mort
+  entre-temps, ne remplace plus à son réveil une écriture plus récente confirmée par le nouveau
+  primaire, et n’apparaît plus après coup quand son appelant a reçu une erreur.
 - **Banc de comparaison.** Après chaque essai, le banc libère le port des serveurs figés.
   Le rapport présente la moyenne des durées observées sur plusieurs essais. Si le trafic
   ne revient pas au seuil attendu, le temps retenu couvre toute la période d’observation
