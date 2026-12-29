@@ -1857,6 +1857,8 @@ public final class MapService implements Maps, LocalPartitions {
         long[] servedEpoch = {0};
         WriteReceipt[] receipt = {null};
         Decision decision = partitions.withLock(p, () -> {
+            // The member may have stopped while waiting for the partition or probing replicas.
+            if ((!operation.isRead() || external != null) && backFromPause()) return null;
             if (!operation.isRead()) requireWritable();
             if (!partitions.serves(p, map) || partitions.table() != table || partitions.epoch(p) != observedEpoch) {
                 return null; // no longer primary, or still syncing: the caller asks again
@@ -2459,6 +2461,8 @@ public final class MapService implements Maps, LocalPartitions {
             int partition = p;
             if (scan.kind() == Scan.Kind.CLEAR) {
                 partitions.withLock(p, () -> {
+                    // A long stop between partitions must not date old removals from the wake-up.
+                    if (backFromPause()) throw pausedRefusal();
                     if (config.persistent(scan.map())) {
                         markRemoved(partition, scan.map());
                     } else {
@@ -2526,6 +2530,8 @@ public final class MapService implements Maps, LocalPartitions {
         if (live.isEmpty() && lacking.isEmpty()) {
             return;
         }
+        // Walking a large partition may itself have spanned a stop.
+        if (backFromPause()) throw pausedRefusal();
         long now = hybridClock.now();
         String writer = membership.self().uuid();
         store.inBatch(partition, () -> {

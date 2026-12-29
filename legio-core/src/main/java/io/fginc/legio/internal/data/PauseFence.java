@@ -17,8 +17,8 @@ import java.time.Duration;
  *
  * <p>The stop shows in two ways: {@link #tick} finds that its previous run is {@code callTimeout}
  * old or more, or {@link #fenced} is asked before {@link #tick} could run after the stop and finds
- * the last tick that old. A pause shorter than {@code callTimeout} (a garbage collection) changes
- * nothing. Call {@link #tick} at {@link #period} at most; before its first run, nothing is fenced.
+ * the last tick that old. The interval includes the time between the last tick and the stop.
+ * Call {@link #tick} at {@link #period} at most; before its first run, nothing is fenced.
  * Thread-safe; {@link #fenced(long)} costs three volatile reads and two comparisons.
  */
 final class PauseFence {
@@ -36,10 +36,10 @@ final class PauseFence {
         this.limit = callTimeout.toNanos();
     }
 
-    /** How often to {@link #tick}: a quarter of {@code callTimeout}, between 10 ms and 250 ms. */
+    /** How often to {@link #tick}: a quarter of {@code callTimeout}, at most 250 ms. */
     static Duration period(Duration callTimeout) {
-        long millis = Math.clamp(callTimeout.toMillis() / 4, 10, 250);
-        return Duration.ofMillis(millis);
+        // Even for small budgets the regular tick must arrive well before the fence.
+        return Duration.ofNanos(Math.min(callTimeout.toNanos() / 4, 250_000_000L));
     }
 
     /** Records that this member runs; a previous run {@code callTimeout} old starts the fence. */

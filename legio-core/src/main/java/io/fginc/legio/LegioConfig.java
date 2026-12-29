@@ -1413,7 +1413,7 @@ public final class LegioConfig {
         }
         /// Timeout of one call to another node.
         ///
-        /// @param v time budget for a single call to another member
+        /// @param v time budget for a single call to another member, at least one millisecond
         /// @return this builder for chaining
         public Builder callTimeout(Duration v) {
             callTimeout = v;
@@ -2061,6 +2061,8 @@ public final class LegioConfig {
             if (!suspicionTimeout.isPositive()) throw new IllegalArgumentException("suspicionTimeout must be positive");
             if (!syncInterval.isPositive()) throw new IllegalArgumentException("syncInterval must be positive");
             positive(callTimeout, "callTimeout");
+            if (callTimeout.compareTo(Duration.ofMillis(1)) < 0)
+                throw new IllegalArgumentException("callTimeout must be at least 1 ms: " + callTimeout);
             positive(operationTimeout, "operationTimeout");
             positive(tombstoneTtl, "tombstoneTtl");
             positive(probeInterval, "probeInterval (LEGIO_PROBE_INTERVAL_MS)");

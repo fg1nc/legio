@@ -72,6 +72,32 @@ class PauseFenceTest {
     void ticksRunFourTimesPerCallTimeoutWithinBounds() {
         assertEquals(Duration.ofMillis(250), PauseFence.period(CALL_TIMEOUT));
         assertEquals(Duration.ofMillis(25), PauseFence.period(Duration.ofMillis(100)));
-        assertEquals(Duration.ofMillis(10), PauseFence.period(Duration.ofMillis(10)));
+        assertEquals(Duration.ofNanos(2_500_000), PauseFence.period(Duration.ofMillis(10)));
+    }
+
+    @Test
+    void shortCallTimeoutsFenceOnlyAfterAMissedInterval() {
+        for (int millis : new int[] {1, 5, 10, 11}) {
+            var clock = new ManualClock();
+            var timeout = Duration.ofMillis(millis);
+            var period = PauseFence.period(timeout);
+            var fence = new PauseFence(clock, timeout);
+            fence.tick();
+            for (int tick = 0; tick < 100; tick++) {
+                clock.advance(period);
+                assertFalse(fence.fenced());
+                fence.tick();
+                assertFalse(fence.fenced());
+            }
+            clock.advance(timeout);
+            assertTrue(fence.fenced());
+            fence.tick();
+            assertTrue(fence.fenced());
+            for (int tick = 0; tick < 4; tick++) {
+                clock.advance(period);
+                fence.tick();
+            }
+            assertFalse(fence.fenced());
+        }
     }
 }

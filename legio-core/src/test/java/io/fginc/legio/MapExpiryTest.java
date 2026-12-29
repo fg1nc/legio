@@ -2,10 +2,13 @@ package io.fginc.legio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.internal.data.MapOperation;
 import io.fginc.legio.internal.data.Maps;
 import io.fginc.legio.spi.Clock;
@@ -13,6 +16,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
@@ -33,6 +39,28 @@ class MapExpiryTest {
     @AfterEach
     void stopAll() {
         started.forEach(l -> l.node().crash());
+    }
+
+    @Test
+    void aClearThatWaitedForThePartitionAcrossAPauseCannotEraseItsEntries() {
+        int[] ports = TestPorts.free(2);
+        var owner = start(baseConfig(ports[0]).partitionCount(1), ports);
+        var observer = start(baseConfig(ports[1]).partitionCount(1).liteMember(true), ports);
+        awaitMembers(2, owner, observer);
+        var map = owner.<String, String>memberMap("orders");
+        map.put("key", "value");
+        var clear = new FutureTask<Void>(map::clear, null);
+        owner.node().partitions().withLock(0, () -> {
+            Thread thread = Thread.ofPlatform().start(clear);
+            await("clear waiting for the partition", () -> thread.getState() == Thread.State.BLOCKED);
+            // The caller passed the initial pause check. Simulate waking before the next timer tick.
+            clock.monotonicOffset.addAndGet(Duration.ofSeconds(2).toNanos());
+        });
+        var failed = assertThrows(ExecutionException.class, () -> clear.get(5, TimeUnit.SECONDS));
+        assertTrue(assertInstanceOf(LegioException.class, failed.getCause())
+                .getMessage()
+                .contains("callTimeout"));
+        assertEquals("value", map.get("key"));
     }
 
     @Test
@@ -345,9 +373,10 @@ class MapExpiryTest {
         return node.node().maps().invoke(map, node.node().serializer().toBytes(key), new MapOperation.Delete());
     }
 
-    /** Real time moved forward by the test; monotonic time stays real so that timeouts work. */
+    /** Wall time and monotonic time can advance independently. */
     private static final class ManualClock implements Clock {
         private final AtomicLong offset = new AtomicLong();
+        private final AtomicLong monotonicOffset = new AtomicLong();
 
         void advance(Duration d) {
             offset.addAndGet(d.toMillis());
@@ -360,7 +389,7 @@ class MapExpiryTest {
 
         @Override
         public long nanos() {
-            return System.nanoTime();
+            return System.nanoTime() + monotonicOffset.get();
         }
     }
 
