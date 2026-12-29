@@ -25,6 +25,14 @@ final class Speculation {
      */
     record Task(long started, long finished, boolean copy, boolean copied) {}
 
+    /** Count only outstanding copies. A late original still occupies its own ordinary slot. */
+    static int availableCopies(List<Task> tasks, int limit) {
+        for (Task task : tasks) {
+            if (task.copy() && task.finished() < 0) limit--;
+        }
+        return Math.max(0, limit);
+    }
+
     /** The indexes in {@code tasks} of the tasks to copy now. */
     static List<Integer> late(List<Task> tasks, int unitsDone, int units, long now, AdaptiveExecution settings) {
         List<Integer> late = new ArrayList<>();
