@@ -21,6 +21,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 /**
  * Typed messaging over a {@link Transport}: encodes messages, routes each incoming request to the
@@ -61,6 +63,7 @@ public final class Messenger {
     private final Map<Class<?>, MessageType<?>> byClass = new ConcurrentHashMap<>();
     private final Map<Class<?>, Handler<?>> handlers = new ConcurrentHashMap<>();
     private volatile boolean stopped;
+    private volatile Consumer<Address> failures = peer -> {};
 
     /** A messenger with the default limit, {@link TransportFactory.Settings#DEFAULT_MESSAGE_BYTES}. */
     public Messenger(Transport transport, Scheduler scheduler, Duration callTimeout, HybridClock clock) {
@@ -97,6 +100,15 @@ public final class Messenger {
     public <T extends Message> void register(MessageType<T> type, Handler<T> handler) {
         register(type);
         handlers.put(type.type(), handler);
+    }
+
+    /**
+     * Tells {@code listener} the address of a peer each time a request to it fails otherwise than by
+     * running out of time: its link broke or could not open. Called on the thread that fails the
+     * request, possibly the sender's own under its locks: it must neither wait nor take a lock.
+     */
+    public void onLinkFailure(Consumer<Address> listener) {
+        failures = listener;
     }
 
     public void start() {
@@ -142,7 +154,17 @@ public final class Messenger {
                     new MessageTooLarge(message.getClass().getSimpleName() + " of " + payload.length + " bytes to " + to
                             + " exceeds maxMessageBytes (" + maxMessageBytes + " bytes); it was not sent"));
         }
-        return transport.request(to, payload, timeout).thenApply(bytes -> {
+        return transport.request(to, payload, timeout).handle((bytes, error) -> {
+            if (error != null) {
+                CompletionException failure =
+                        error instanceof CompletionException c ? c : new CompletionException(error);
+                Throwable cause = failure.getCause();
+                // A peer that refuses this node's credentials is alive.
+                if (!(cause instanceof TimeoutException) && !(cause instanceof HandshakeException)) {
+                    failures.accept(to);
+                }
+                throw failure;
+            }
             try {
                 return explain(to, message, decode(bytes));
             } catch (OutOfMemoryError e) {

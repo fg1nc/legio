@@ -3,6 +3,7 @@ package io.fginc.legio.internal.net;
 import io.fginc.legio.TcpLinkStats;
 import io.fginc.legio.TcpStats;
 import io.fginc.legio.spi.Address;
+import io.fginc.legio.spi.ConnectionRefusedException;
 import io.fginc.legio.spi.PeerDirectoryProvider;
 import io.fginc.legio.spi.RequestHandler;
 import io.fginc.legio.spi.Transport;
@@ -22,6 +23,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -453,7 +455,7 @@ public final class TcpTransport implements Transport {
             socket.connect(new InetSocketAddress(to.host(), to.port()), (int) connectTimeout.toMillis());
         } catch (IOException e) {
             socket.close();
-            throw e;
+            throw refused(e) ? new ConnectionRefusedException(to) : e;
         }
         PeerHandshake.Session secured;
         try {
@@ -484,6 +486,16 @@ public final class TcpTransport implements Transport {
             outbound.remove(to, c);
         }
         return c;
+    }
+
+    /**
+     * Whether the peer's host refused the connection. The JDK also throws a {@link ConnectException}
+     * when the system gives up on a silent host; only the message, the system's own, tells them apart.
+     */
+    private static boolean refused(IOException e) {
+        return e instanceof ConnectException
+                && e.getMessage() != null
+                && e.getMessage().toLowerCase(Locale.ROOT).contains("refused");
     }
 
     private void acceptLoop() {

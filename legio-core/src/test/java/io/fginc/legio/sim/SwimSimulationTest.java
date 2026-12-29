@@ -24,9 +24,20 @@ class SwimSimulationTest {
 
     private static final System.Logger LOG = System.getLogger(SwimSimulationTest.class.getName());
 
-    /** Detection bound: a probe reaches the victim within a round, the verdict falls one period later,
-     * the suspicion spreads in a few periods, then each node's own 5 s suspicion timeout. */
-    private static final Duration DETECTION_BOUND = Duration.ofSeconds(11);
+    /**
+     * Detection bound of a member that stopped answering without closing its port: a probe reaches it
+     * within a round, the verdict falls one period later, the suspicion spreads in a few periods, then
+     * each node's own 5 s suspicion timeout.
+     */
+    private static final Duration SILENCE_BOUND = Duration.ofSeconds(11);
+    /**
+     * Detection bound of a killed process in a cluster at rest: a probe reaches it within a round and is
+     * refused, then the confirmation takes one probe timeout on every member.
+     */
+    private static final Duration CRASH_BOUND = Duration.ofSeconds(5);
+    /** The same when requests are on their way to it: only the confirmation is left. */
+    private static final Duration BUSY_CRASH_BOUND = Duration.ofSeconds(1);
+
     /**
      * Spread bound for one change among 10 nodes, from the resume (1 s periods, 4·⌈log₂ 11⌉ sends):
      * over 1000 seeds the median is 3 periods and the longest 6; two periods of margin.
@@ -34,6 +45,7 @@ class SwimSimulationTest {
     private static final Duration SPREAD_BOUND = Duration.ofSeconds(8);
 
     private static final AtomicLong worstDetection = new AtomicLong();
+    private static final AtomicLong worstBusyDetection = new AtomicLong();
     private static final AtomicLong worstSpread = new AtomicLong();
 
     @AfterAll
@@ -41,7 +53,9 @@ class SwimSimulationTest {
         LOG.log(
                 System.Logger.Level.INFO,
                 "Worst crash detection by all members: " + worstDetection.get()
-                        + " ms; worst spread of a refutation to 10 nodes by gossip alone: " + worstSpread.get()
+                        + " ms, " + worstBusyDetection.get()
+                        + " ms when it is in use; worst spread of a refutation to 10 nodes by gossip alone: "
+                        + worstSpread.get()
                         + " ms");
     }
 
@@ -108,7 +122,109 @@ class SwimSimulationTest {
             sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
             Duration took = sim.scheduler().elapsed().minus(crashedAt);
             worstDetection.accumulateAndGet(took.toMillis(), Math::max);
-            assertTrue(took.compareTo(DETECTION_BOUND) <= 0, "detected in " + took.toMillis() + " ms");
+            assertTrue(took.compareTo(CRASH_BOUND) <= 0, "detected in " + took.toMillis() + " ms");
+        });
+    }
+
+    @Test
+    void aCrashedNodeInUseIsDeclaredDeadWithinASecond() {
+        Seeds.check(sim -> {
+            List<SimNode> nodes = new ArrayList<>(sim.startTogether(4));
+            sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
+            SimNode victim = nodes.remove(3);
+            for (SimNode node : nodes) {
+                node.run("traffic", () -> {
+                    for (int i = 0; ; i++) {
+                        node.map("m").set(node.host() + i % 100, i);
+                        node.sleep(Duration.ofMillis(10));
+                    }
+                });
+            }
+            sim.runFor(Duration.ofSeconds(2));
+
+            Duration crashedAt = sim.scheduler().elapsed();
+            victim.crash();
+            sim.awaitMembers(3, nodes.toArray(SimNode[]::new));
+            Duration took = sim.scheduler().elapsed().minus(crashedAt);
+            worstBusyDetection.accumulateAndGet(took.toMillis(), Math::max);
+            assertTrue(took.compareTo(BUSY_CRASH_BOUND) <= 0, "detected in " + took.toMillis() + " ms");
+        });
+    }
+
+    @Test
+    void aSilentNodeKeepsItsWholeSuspicionTimeoutEvenInUse() {
+        Seeds.check(sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            a.run("traffic", () -> {
+                for (int i = 0; ; i++) {
+                    try {
+                        a.map("m").set("k" + i % 100, i);
+                    } catch (RuntimeException expected) {
+                        // its owner is the silent member
+                    }
+                    a.sleep(Duration.ofMillis(10));
+                }
+            });
+
+            if (sim.seed() % 2 == 0) {
+                c.pause();
+            } else {
+                sim.network().isolate(c.host());
+            }
+            Duration silentAt = sim.scheduler().elapsed();
+            sim.runFor(Duration.ofMillis(4900));
+            assertEquals(3, a.members().size(), "still counted by a");
+            assertEquals(3, b.members().size(), "still counted by b");
+            sim.awaitMembers(2, a, b);
+            Duration took = sim.scheduler().elapsed().minus(silentAt);
+            assertTrue(took.compareTo(SILENCE_BOUND) <= 0, "detected in " + took.toMillis() + " ms");
+        });
+    }
+
+    @Test
+    void aMemberThatRefusesOnlyOneOtherIsNeverDeclaredDead() {
+        Seeds.check(sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            List<MemberRecord> heard = listen(a, b, c);
+
+            sim.network().refuse(a.host(), c.host());
+            sim.runFor(Duration.ofMinutes(1));
+
+            assertTrue(heard.stream().noneMatch(r -> !r.state().counted()), "nobody was removed: " + heard);
+            sim.awaitMembers(3, a, b, c);
+        });
+    }
+
+    @Test
+    void aProcessRestartedAtOnceIsNotTakenForTheDeadOne() {
+        Seeds.check(sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            List<MemberRecord> heard = listen(a, b);
+
+            c.crash();
+            sim.runFor(Duration.ofMillis(sim.seed() % 1000));
+            SimNode again = sim.start(c.host());
+            sim.awaitMembers(3, a, b, again);
+            sim.runFor(Duration.ofSeconds(20));
+
+            sim.awaitMembers(3, a, b, again);
+            String uuid = again.member().uuid();
+            long generation = again.membership().generation(uuid);
+            assertTrue(
+                    heard.stream()
+                            .noneMatch(r -> r.uuid().equals(uuid)
+                                    && r.generation() >= generation
+                                    && !r.state().counted()),
+                    "the new process was never removed: " + heard);
         });
     }
 

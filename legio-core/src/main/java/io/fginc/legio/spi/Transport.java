@@ -23,7 +23,9 @@ public interface Transport extends AutoCloseable {
     /// Sends `payload` to `to`; completes with the response payload. Fails with a
     /// [java.net.ConnectException] only when the payload certainly never reached the peer (no connection
     /// could be opened in time): Legio then sends again a write it would otherwise report as of unknown
-    /// outcome. Any other failure means the peer may have received it. The payload may still be waiting to
+    /// outcome. When the host answers that nobody listens there, that failure is a
+    /// [ConnectionRefusedException], which speeds up the detection of a dead member.
+    /// Any other failure means the peer may have received it. The payload may still be waiting to
     /// leave when this returns: it must not change afterwards.
     ///
     /// @param to remote endpoint to contact
