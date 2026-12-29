@@ -8,7 +8,8 @@ import java.util.Objects;
 /**
  * How dataset jobs correct themselves while they run: speculative copies of late tasks, and reduce
  * stages reshaped by the real sizes of the shuffle they read. Set it with
- * {@link DatasetOptions#ADAPTIVE}; both are on by default. Only the
+ * {@link DatasetOptions#ADAPTIVE}; both policies are enabled by default. Speculation additionally
+ * requires an explicit declaration via {@link Datasets#forPureFunctions()}. Only the
  * member that coordinates a job reads it.
  *
  * <p><b>Speculation.</b> Once {@code speculationQuantile} of a stage's partitions are done, a task

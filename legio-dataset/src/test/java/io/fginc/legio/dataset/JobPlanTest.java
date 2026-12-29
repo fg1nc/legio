@@ -2,6 +2,7 @@ package io.fginc.legio.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +45,21 @@ class JobPlanTest {
                         new byte[] {9, 8},
                         INPUT),
                 new Stage(1, 3, List.of(new ShuffleInput(0)), new ResultOutput(), new byte[] {7})));
+    }
+
+    @Test
+    void onlyExplicitlyPurePlansAllowSpeculationAfterTakeover() {
+        var stages = twoStages().stages();
+        for (var lines : List.of(List.<String>of(), List.of("map", "reduce"))) {
+            var legacy = new JobPlan(stages, lines).encode();
+            assertEquals(2, legacy[0]);
+            assertFalse(JobPlan.decode(legacy).pureFunctions());
+            var declared = new JobPlan(stages, lines, true).encode();
+            var restored = JobPlan.decode(declared);
+            assertTrue(restored.pureFunctions());
+            assertEquals(lines, restored.explanations());
+            assertArrayEquals(declared, restored.encode());
+        }
     }
 
     @Test

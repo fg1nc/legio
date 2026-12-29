@@ -57,6 +57,7 @@ class SimulatedDatasetAdaptiveTest {
 
             Accumulator<Long> seen = a.datasets().counter();
             CompletableFuture<Map<Long, Long>> counts = a.datasets()
+                    .forPureFunctions()
                     .range(0, NUMBERS, 8)
                     .map(n -> {
                         MAPPED.get(seed).incrementAndGet();
