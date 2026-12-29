@@ -133,6 +133,30 @@ Lancez `./gradlew demo -Pdemo=batch-monte-carlo` pour comparer un million de poi
 sur deux membres avec la référence séquentielle. La graine dépend de l’indice,
 donc les frontières des pages et des paquets ne changent pas le résultat.
 
+## Réduire les résultats dans un ordre reproductible
+
+Pour un `Batch<Double>` nommé `tirages`, choisissez une seule des opérations suivantes.
+Chaque appel exécute le lot.
+
+```java
+import io.fginc.legio.batch.BatchReduction;
+
+double somme = BatchReduction.sum(tirages, node, credits);
+long positifs = BatchReduction.fold(tirages, node, credits, 0L,
+        (nombre, valeur) -> valeur > 0 ? nombre + 1 : nombre);
+```
+
+Le coordinateur applique la fonction de réduction dans l’ordre croissant des indices.
+Avec des entrées et une fonction déterministes, changer le nombre de membres ou la taille
+des paquets ne change donc pas le résultat. Un indice en échec interrompt la réduction
+avec une `IllegalStateException` qui indique cet indice.
+
+Pour conserver les petites contributions malgré des valeurs de signes opposés, `sum`
+additionne exactement les valeurs binaires avec `BigDecimal` et arrondit une seule fois
+vers `double`. Ce calcul coûte plus cher qu’une addition directe. Il refuse les valeurs
+nulles ou non finies et signale tout dépassement final par une `ArithmeticException`.
+L’application choisit la tolérance de comparaison avec sa référence.
+
 ## Détacher un lot
 
 Sur un membre qui dispose du service de calcul, préparez un identifiant et une
