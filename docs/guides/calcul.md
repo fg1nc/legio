@@ -312,3 +312,41 @@ La première soumet un calcul depuis un membre léger. La deuxième suit un job 
 Une tâche peut être réexécutée après une panne. Évitez les effets externes non idempotents dans les transformations. Une reprise avec validation unique des sorties dépend du protocole de la destination. La démo utilise une destination transactionnelle. Le [connecteur Kafka](../../legio-stream-kafka/README.md) peut livrer un même message plusieurs fois en sortie.
 
 [Calcul distribué](../../README.md#calcul-distribué) · [Datasets](../../README.md#datasets) · [Streaming](../../README.md#streaming) · [Suite — persistance](persistance.md)
+
+## Partager les créneaux entre applications
+
+Sur chaque membre de calcul, associez les identifiants stables des membres
+qui soumettent les tâches à leurs applications. Deux membres peuvent partager
+le même quota. Ici, les deux émetteurs de clôture utilisent ensemble au plus
+trois des quatre créneaux de chaque membre de calcul.
+
+```java
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.compute.protocol.ComputeScheduling;
+import java.util.Map;
+
+var policy = new ComputeScheduling(
+        Map.of("cloture-1", "cloture", "cloture-2", "cloture", "sim-1", "simulation"),
+        Map.of("cloture", new ComputeScheduling.Limit(2, 3),
+               "simulation", new ComputeScheduling.Limit(0, 4)),
+        2);
+var config = LegioConfig.builder()
+        .taskConcurrency(4)
+        .option(ComputeScheduling.POLICY, policy)
+        .build();
+```
+
+La priorité la plus élevée passe en premier parmi les applications qui
+disposent encore de quota. Les tâches en cours continuent. Dans cet exemple,
+une application en attente gagne un point toutes les deux admissions.
+À priorité égale, celle qui attend depuis le plus longtemps passe en premier.
+Après chaque admission, son bonus repart à zéro. Les jobs d’une même
+application passent à tour de rôle. Les quotas sont des plafonds locaux,
+sans réservation de capacité.
+
+Les membres sans affectation partagent la priorité zéro et la limite globale
+du membre de calcul. Sans politique, la rotation entre jobs reste inchangée.
+Les appels locaux utilisent l’identité du membre local. Une tâche qui cède
+son créneau pendant une attente retrouve son quota d’origine à la reprise.
+Deux applications soumises depuis le même membre partagent donc la même règle,
+même si elles utilisent des archives Java distinctes.

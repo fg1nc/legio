@@ -15,6 +15,7 @@ import io.fginc.legio.compute.ComputeMessages.TaskStates;
 import io.fginc.legio.compute.ComputeMessages.TaskStatus;
 import io.fginc.legio.compute.protocol.Ack;
 import io.fginc.legio.compute.protocol.BatchProgress;
+import io.fginc.legio.compute.protocol.ComputeScheduling;
 import io.fginc.legio.compute.protocol.DurableJobs;
 import io.fginc.legio.compute.protocol.Message;
 import io.fginc.legio.compute.protocol.MessageTooLarge;
@@ -267,7 +268,7 @@ public final class ComputeService
 
     boolean hasFreeSlot() {
         synchronized (slots) {
-            return slots.active < slots.limit;
+            return slots.pool.available();
         }
     }
 
@@ -288,7 +289,7 @@ public final class ComputeService
             localCalls.remove(result);
             return CompletableFuture.failedFuture(new LegioException("Member unavailable"));
         }
-        slots.submit("local-compute", null, () -> {
+        slots.submit("local-compute", membership.self().uuid(), null, () -> {
             try {
                 if (!run.bind()) return;
                 try {
@@ -714,7 +715,7 @@ public final class ComputeService
             return TaskAnswer.refused("member in maintenance");
         }
         String job = request.context() == null ? null : request.context().job();
-        slots.submit("task-" + request.id(), job, () -> execute(key, run, request, rt));
+        slots.submit("task-" + request.id(), key.caller(), job, () -> execute(key, run, request, rt));
         return TaskAnswer.ACCEPTED;
     }
 
@@ -1151,47 +1152,48 @@ public final class ComputeService
      * thread. Each task starts on its own scheduler thread.
      */
     private final class Slots {
-        private final int limit;
-        private final JobSlotQueue waiting = new JobSlotQueue();
-        private final ScopedValue<Thread> owner = ScopedValue.newInstance();
-        private int active;
+        private record Owner(Thread thread, String caller) {}
+
+        private final ApplicationSlots pool;
+        private final ScopedValue<Owner> owner = ScopedValue.newInstance();
 
         Slots(int limit) {
-            this.limit = limit;
+            pool = new ApplicationSlots(limit, config.options().get(ComputeScheduling.POLICY));
         }
 
         boolean heldByCaller() {
-            return owner.isBound() && owner.get() == Thread.currentThread();
+            return owner.isBound() && owner.get().thread() == Thread.currentThread();
         }
 
-        void submit(String name, String job, Runnable task) {
-            acquire(
-                    job,
-                    () -> scheduler.executeCompute(name, () -> {
-                        try {
-                            ScopedValue.where(owner, Thread.currentThread()).run(task);
-                        } finally {
-                            release();
-                        }
-                    }));
+        void submit(String name, String caller, String job, Runnable task) {
+            acquire(caller, job, () -> scheduler.executeCompute(name, () -> run(caller, task)));
         }
 
-        private void acquire(String job, Runnable granted) {
-            synchronized (this) {
-                if (active >= limit) {
-                    waiting.add(job, granted);
-                    return;
-                }
-                active++;
+        private void run(String caller, Runnable task) {
+            try {
+                ScopedValue.where(owner, new Owner(Thread.currentThread(), caller))
+                        .run(task);
+            } finally {
+                release(caller);
             }
-            granted.run();
+        }
+
+        private void acquire(String caller, String job, Runnable granted) {
+            Runnable next;
+            synchronized (this) {
+                next = pool.acquire(caller, job, granted);
+            }
+            if (next != null) next.run();
         }
 
         void release() {
+            release(owner.get().caller());
+        }
+
+        private void release(String caller) {
             Runnable next;
             synchronized (this) {
-                next = waiting.poll();
-                if (next == null) active--;
+                next = pool.release(caller);
             }
             if (next != null) next.run();
         }
@@ -1199,7 +1201,7 @@ public final class ComputeService
         /** Even a cancelled task must own its slot again before unwinding through submit's finally. */
         void reacquire() throws InterruptedException, ExecutionException {
             var resumed = new CompletableFuture<Void>();
-            acquire(null, () -> resumed.complete(null));
+            acquire(owner.get().caller(), null, () -> resumed.complete(null));
             boolean interrupted = false;
             while (!resumed.isDone()) {
                 try {
