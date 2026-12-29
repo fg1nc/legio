@@ -753,8 +753,6 @@ Pour remonter plus loin, choisir une date locale dans **Avant** ou passer `--bef
 depuis l’époque Unix (borne exclusive, implique l’historique). Les lignes de même milliseconde
 que la borne sont donc toutes exclues. Une rotation pendant la lecture peut laisser des trous.
 
-### Recherche dans le journal central
+### Vues facultatives dans Observatory
 
-La page existante de Legio Observatory propose **Journal → Audit** si un service local de recherche
-annonce la capacité `audit.search`. La [configuration et le contrat HTTP](../docs/guides/journal-search.md)
-sont communs à la console et au serveur. L’accès passe par la session locale de la console.
+La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.

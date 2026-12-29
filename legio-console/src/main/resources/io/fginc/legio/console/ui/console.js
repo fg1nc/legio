@@ -777,5 +777,5 @@ refreshBatches();
 connect();
 rolling.refresh();
 
-auditSearch.discover(api);
-setInterval(() => { if (!document.hidden) auditSearch.discover(api); }, 30000);
+installedViews.discover(api);
+setInterval(() => { if (!document.hidden) installedViews.discover(api); }, 30000);

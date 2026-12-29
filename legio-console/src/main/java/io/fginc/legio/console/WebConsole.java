@@ -12,12 +12,12 @@ import io.fginc.legio.reports.FileDownload;
 import io.fginc.legio.reports.FileReports;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.IncidentHistory;
-import io.fginc.legio.reports.JournalSearch;
 import io.fginc.legio.reports.Json;
 import io.fginc.legio.reports.JvmReport;
 import io.fginc.legio.reports.MapExplorer;
 import io.fginc.legio.reports.NetworkProbe;
 import io.fginc.legio.reports.Observatory;
+import io.fginc.legio.reports.ObservatoryViews;
 import io.fginc.legio.reports.SupportBundle;
 import io.fginc.legio.reports.TrafficReport;
 import io.fginc.legio.reports.WebAssets;
@@ -114,7 +114,7 @@ final class WebConsole implements AutoCloseable {
     private static final int MAX_FORM = 1 << 20;
 
     private final Observatory observatory = new Observatory();
-    private final JournalSearch journalSearch = new JournalSearch();
+    private final ObservatoryViews views = new ObservatoryViews();
     private final IncidentHistory history = new IncidentHistory(observatory, true);
     private final SupportBundle diagnostic = new SupportBundle(history);
 
@@ -398,6 +398,10 @@ final class WebConsole implements AutoCloseable {
             }
             String path = ex.getRequestURI().getPath();
             String method = ex.getRequestMethod();
+            if (path.equals(ObservatoryViews.PATH) || path.startsWith(ObservatoryViews.PATH + "/")) {
+                views.handle(ex);
+                return;
+            }
             switch (path) {
                 case "/", "/index.html" -> page(ex, "index.html");
                 case "/api/trusted-nodes" -> {
@@ -410,7 +414,6 @@ final class WebConsole implements AutoCloseable {
                     }
                 }
                 case SupportBundle.PATH -> diagnostic.handle(ex);
-                case JournalSearch.CAPABILITIES, JournalSearch.EVENTS -> journalSearch.handle(ex);
                 case IncidentHistory.PATH, IncidentHistory.CP_PATH -> history.handle(ex);
                 case Observatory.PATH -> {
                     if (allow(ex, "GET")) sendJson(ex, 200, observatory.snapshot());

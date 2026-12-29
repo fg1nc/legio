@@ -274,5 +274,5 @@ window.addEventListener("hashchange", () => {
 render();
 setLive(true);
 
-auditSearch.discover(getJson);
-setInterval(() => { if (!document.hidden) auditSearch.discover(getJson); }, 30000);
+installedViews.discover(getJson);
+setInterval(() => { if (!document.hidden) installedViews.discover(getJson); }, 30000);

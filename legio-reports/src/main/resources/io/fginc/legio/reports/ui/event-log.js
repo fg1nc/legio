@@ -378,8 +378,9 @@ const eventLog = (() => {
   function view(next, args) {
     context = next;
     ui.root ??= build();
-    if (!!ui.root.querySelector("#tab-audit") !== VIEWS.includes("audit")) {
+    if (ui.root.dataset.tabs !== installedViews.revision()) {
       ui.root.querySelector(".head").replaceWith(pageHead([ui.export, observatory.archiveLink("diagnostic")]));
+      ui.root.dataset.tabs = installedViews.revision();
     }
     const text = args || "";
     if (fragment !== text) {
@@ -393,89 +394,4 @@ const eventLog = (() => {
     return ui.root;
   }
   return { view };
-})();
-
-// Optional read-only archive in the existing Journal section. The host owns authentication.
-const auditSearch = (() => {
-  const base = "/api/observatory/journal/";
-  let root, active, checking = false;
-
-  async function discover(request) {
-    if (checking) return;
-    checking = true;
-    let enabled = false;
-    try {
-      const info = await request(base + "capabilities");
-      enabled = info.version === 1 && info.capabilities?.includes("audit.search") === true;
-    } catch { /* The local journal remains available without a search service. */ }
-    finally { checking = false; }
-    const index = VIEWS.indexOf("audit");
-    if (enabled === (index >= 0)) return;
-    if (enabled) VIEWS.push("audit");
-    else {
-      VIEWS.splice(index, 1);
-      active?.abort();
-      root = null;
-      if (location.hash === "#audit") location.replace("#events");
-    }
-    if (["events", "logs", "audit"].includes(route().view)) render();
-  }
-
-  function view(request) {
-    if (root?.isConnected) return root;
-    const field = (name, label, placeholder, type = "search") => h("label", {}, label,
-      h("input", { type, name, placeholder, autocomplete: "off" }));
-    const result = h("select", { name: "result" },
-      [["", "Tous"], ["accepted", "Accepté"], ["refused", "Refusé"], ["error", "Erreur"]]
-        .map(([value, text]) => h("option", { value }, text)));
-    const form = h("form", { class: "toolbar audit-search", onsubmit: e => { e.preventDefault(); search(); } },
-      field("actor", "Acteur", "Nom exact"), field("action", "Action", "data.map.*"),
-      field("member", "Membre", "Identifiant exact"), h("label", {}, "Résultat", result),
-      field("since", "Du", "", "datetime-local"), field("until", "Au (exclu)", "", "datetime-local"),
-      h("button", { type: "submit" }, "Rechercher"),
-      h("button", { type: "button", onclick: () => { form.reset(); search(); } }, "Effacer"));
-    const status = h("span", { class: "muted", role: "status" });
-    const output = h("div", { class: "table-scroll" });
-    const more = h("button", { type: "button", hidden: true, onclick: () => search(true) }, "Page suivante");
-    let filters, before;
-    async function search(next = false) {
-      active?.abort();
-      const controller = active = new AbortController();
-      more.hidden = true;
-      status.textContent = "Recherche…";
-      output.replaceChildren();
-      if (!next) {
-        filters = new URLSearchParams();
-        for (const [k, v] of new FormData(form)) if (v.trim())
-          filters.set(k, ["since", "until"].includes(k) ? new Date(v).toISOString() : v.trim());
-      }
-      const params = new URLSearchParams(filters);
-      if (next) params.set("before", before);
-      try {
-        const data = await request(base + "events?" + params, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        before = data.nextBefore;
-        more.hidden = !before;
-        const rows = data.events;
-        status.textContent = rows.length ? num(rows.length) + " résultat(s) sur cette page" :
-          before ? "Aucune correspondance sur cette page. Poursuivez la recherche." : "Aucun événement trouvé.";
-        if (!rows.length) return;
-        output.replaceChildren(h("table", {}, h("thead", {}, h("tr", {},
-          ["Heure locale", "Acteur", "Action", "Résultat", "HTTP", "Membre", "N°"].map(s => h("th", {}, s)))),
-          h("tbody", {}, rows.map(e => h("tr", {},
-            h("td", {}, new Date(e.time).toLocaleString("fr-FR")),
-            h("td", {}, e.actor), h("td", {}, h("code", {}, e.action)),
-            h("td", {}, { accepted: "Accepté", refused: "Refusé", error: "Erreur" }[e.result] ?? e.result),
-            h("td", {}, e.status || "—"), h("td", {}, h("button", { type: "button", title: e.member,
-              onclick: () => { form.elements.namedItem("member").value = e.member; search(); } }, e.member.slice(0, 12))),
-            h("td", { title: e.journal }, e.number))))));
-      } catch {
-        if (!controller.signal.aborted) status.textContent = "Recherche indisponible. Vérifiez les filtres et vos droits.";
-      }
-    }
-    root = page(null, form, h("div", { class: "toolbar" }, status, more), output);
-    search();
-    return root;
-  }
-  return { view, discover };
 })();
