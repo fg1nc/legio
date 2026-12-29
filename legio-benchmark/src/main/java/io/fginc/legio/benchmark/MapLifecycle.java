@@ -134,7 +134,7 @@ public class MapLifecycle {
     @AuxCounters(AuxCounters.Type.EVENTS)
     public static class Failure {
         public double operationsPerSecondBefore;
-        /** From the outage to the first full second at 80 % of the traffic before it; -1 if never. */
+        /** From the outage to the first full second at 80 % of the traffic before it; the whole time watched if never. */
         public double secondsToRecover;
         /** Time under 5 % of the traffic before the outage. */
         public double secondsStopped;
@@ -201,6 +201,7 @@ public class MapLifecycle {
         for (int i = outage + 1; i + 10 <= done.length() && recovered < 0; i++) {
             if (mean(done, i, 10) >= 0.8 * usual) recovered = (i * slot - lostAt) / 1000.0;
         }
+        if (recovered < 0) recovered = (done.length() * slot - lostAt) / 1000.0;
         int stopped = 0;
         for (int i = outage + 1; i < done.length(); i++) {
             if (done.get(i) < 0.05 * usual) stopped++;
