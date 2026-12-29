@@ -756,3 +756,21 @@ que la borne sont donc toutes exclues. Une rotation pendant la lecture peut lais
 ### Vues facultatives dans Observatory
 
 La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.
+
+## Image Docker
+
+Depuis la racine du dépôt, avec Java 25 et Docker, construisez les deux images Community.
+
+```sh
+./gradlew jibDockerBuild
+docker run --rm -it -p 127.0.0.1:18080:18080 legio-console:latest
+```
+
+Ouvrez la page sur le port 18080 de localhost avec le lien indiqué dans les journaux.
+Pour construire sans Docker, remplacez `jibDockerBuild` par `jibBuildTar`.
+Chaque module produit son fichier `build/jib-image.tar`.
+
+Utilisez la même version de `ghcr.io/fg1nc/legio` et de
+`ghcr.io/fg1nc/legio-console`. Les deux images sont publiées pour Linux amd64 et
+arm64 et démarrent avec l’UID et le GID 1000. Seules les versions stables
+font avancer `latest`.
