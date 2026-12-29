@@ -62,6 +62,13 @@ cours. Un membre `liteMember(true)` peut exécuter des tâches sans détenir de
 partition. `submit` répartit le travail sur les exécuteurs annoncés et
 `broadcast` envoie une tâche à chacun de ceux que l’appelant voit.
 
+Pendant une migration depuis la 1.6.2, les requêtes ordinaires gardent le format
+de cette version. Les membres qui annoncent `compute.payer@1` acceptent aussi
+l’identité du donneur d’ordre initial pour les tâches déléguées et les demandes
+de capacité. Les anciens membres appliquent leur limite globale. Attendre la
+mise à niveau de tous les exécutants avant de compter sur les quotas par application.
+La préversion 1.7.0-RC1 publiée utilise un format intermédiaire incompatible.
+
 Par défaut, un membre qui active le calcul ou Dataset accepte les tâches.
 Avec `LegioConfig.builder().computeWorker(false)`, il garde `executor()` et
 Dataset pour soumettre, sans annoncer `compute@1` ni `dataset@1`. Il annonce
