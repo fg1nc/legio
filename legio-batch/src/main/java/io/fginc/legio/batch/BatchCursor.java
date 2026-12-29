@@ -1,7 +1,9 @@
 package io.fginc.legio.batch;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 
 /// Single-threaded pull cursor. A pause between pages stops new submissions.
@@ -14,6 +16,18 @@ public final class BatchCursor<T> implements AutoCloseable {
     private boolean closed;
     private long delivered;
     private long errors;
+    private double nanosPerIndex;
+
+    /// Estimated active reading time for the remaining indices, excluding pauses between pages.
+    /// Empty before a measurable page or after early closure. Zero after the last result.
+    /// Each new timed page accounts for half of the estimate. Buffered results can make
+    /// individual pages faster. Estimates beyond Duration’s nanosecond conversion saturate.
+    public Optional<Duration> estimatedRemaining() {
+        long left = batch.toExclusive() - batch.fromInclusive() - delivered;
+        if (left == 0) return Optional.of(Duration.ZERO);
+        if (closed || nanosPerIndex == 0) return Optional.empty();
+        return Optional.of(Duration.ofNanos((long) Math.ceil(left * nanosPerIndex)));
+    }
 
     BatchCursor(Batch<T> batch, Batch.Credits credits, int pageSize, AdaptiveRun<T> run) {
         this.batch = batch;
@@ -33,6 +47,7 @@ public final class BatchCursor<T> implements AutoCloseable {
         long left = batch.toExclusive() - batch.fromInclusive() - delivered;
         if (left == 0) return List.of();
         int count = (int) Math.min(left, pageSize);
+        long start = run.nowNanos();
         var page = new ArrayList<Batch.Result<T>>(count);
         try {
             for (int i = 0; i < count; i++) {
@@ -40,6 +55,11 @@ public final class BatchCursor<T> implements AutoCloseable {
             }
             var results = List.copyOf(page);
             for (var result : results) if (result instanceof Batch.Failure<?>) errors++;
+            long elapsed = run.nowNanos() - start;
+            if (elapsed > 0) {
+                double sample = (double) elapsed / count;
+                nanosPerIndex = nanosPerIndex == 0 ? sample : (sample + nanosPerIndex) / 2;
+            }
             delivered += count;
             return results;
         } catch (InterruptedException | ExecutionException | RuntimeException | Error failure) {
