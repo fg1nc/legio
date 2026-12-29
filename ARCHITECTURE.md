@@ -575,7 +575,8 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
   Un membre en pause GC ou coupé du réseau ne refuse rien : il garde tout son délai. Une machine éteinte
   ou un conteneur dont l'adresse disparaît ne refuse rien non plus, et prend le délai entier. Un
   pare-feu qui rejette les connexions au lieu de les ignorer ressemble à une mort si aucun autre membre
-  ne passe : chaque côté conclut plus vite, comme pour une coupure.
+  ne passe : chaque côté conclut plus vite, comme pour une coupure. Un processus tué puis relancé en
+  quelques secondes sort donc de la vue et y revient ; `baselineDelay` lui garde ses partitions.
 - **Diffusion.** Les changements d'état voyagent en pièces jointes des pings et des réponses
   (*piggyback*, 16 au plus par message), chacun λ·⌈log₂(n+1)⌉ fois avec λ = 4, les moins envoyés
   d'abord (`Dissemination`) : chaque nouvelle atteint tout le cluster en O(log n) périodes, sans
