@@ -182,7 +182,8 @@ with Nuntius(os.environ["LEGIO_MORNING_URL"], token=jeton) as client:
 Les droits désignent des membres du cluster. Si `SubmissionUnknown` est levée,
 répéter exactement la même demande pour retrouver le reçu d’origine.
 Un identifiant déjà pris par une autre définition donne `LegioError` 409.
-Une lecture après expiration donne `LegioError` 410. La conservation par défaut est
+Une lecture après expiration donne `LegioError` 410. Le résultat d’un calcul en échec donne
+`LegioError` 409 avec l’erreur du calcul. La conservation par défaut est
 de 24 h à compter du succès. `cancel` conserve l’identifiant. `remove_job` le libère
 et retire également les services ou tâches récurrentes. Voir les
 [garanties et limites communes](../../legio-api/README.md#calcul-détaché).

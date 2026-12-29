@@ -287,6 +287,31 @@ class PortableComputeTest {
     }
 
     @Test
+    void theResultOfAFailedJobIsItsErrorNotAServerFailure() throws Exception {
+        try (var node = LegioNode.start(
+                        member(UUID.randomUUID().toString(), TestPorts.one()).build());
+                var server = http(node);
+                var remote = Nuntius.connect(url(server), OP)) {
+            var task = new Task("failing-v1", "example.FailingTask");
+            try (var input = example.FailingTask.class.getResourceAsStream("/example/FailingTask.class")) {
+                node.applications().deploy(task.application(), Map.of(task.className(), input.readAllBytes()));
+            }
+            var calc = remote.compute();
+            assertTrue(calc.submit("boom", task));
+            await(() -> calc.job("boom").state().equals("FAILED"));
+            var failed = assertThrows(HttpStatusException.class, () -> calc.result("boom"));
+            assertEquals(409, failed.statusCode());
+            assertTrue(failed.body().contains("Job failed: "), failed.body());
+            assertTrue(failed.body().contains("boom"), failed.body());
+            assertTrue(calc.removeJob("boom"));
+            assertEquals(
+                    400,
+                    assertThrows(HttpStatusException.class, () -> calc.result("boom"))
+                            .statusCode());
+        }
+    }
+
+    @Test
     void topicPipelineFiltersAndCancels() throws Exception {
         try (var node = LegioNode.start(
                         member(UUID.randomUUID().toString(), TestPorts.one()).build());

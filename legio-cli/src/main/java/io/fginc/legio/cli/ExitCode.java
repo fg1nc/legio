@@ -13,7 +13,9 @@ public enum ExitCode {
     /** The server refused the token: missing or unknown (401), or without the right (403). */
     AUTH(4),
     /** Doctor completed all checks and found a problem. */
-    DEGRADED(5);
+    DEGRADED(5),
+    /** {@code job result}: the job failed or was cancelled, so it has no result. The message gives its error. */
+    JOB_FAILED(6);
 
     private final int code;
 

@@ -826,6 +826,9 @@ paths:
         Répéter à l’identique après perte de la réponse. Le reçu d’origine revient
         avec created=false. cancel et l’expiration conservent l’identifiant,
         remove-job le libère. result fournit un texte ou une référence de map.
+        Pour un calcul en échec, result répond 409 avec {"error":"Job failed: <erreur du calcul>"} ;
+        pour un calcul annulé, 409 avec {"error":"Job cancelled"} ; pour un identifiant inconnu ou
+        retiré, 400.
         Le côté sans majorité d’une coupure réseau montre ses calculs détachés à
         l’état SUSPENDED et refuse submit-detached, cancel et remove-job par 503,
         sans rien enregistrer.
@@ -943,7 +946,7 @@ paths:
           content:
             text/plain:
               schema: {type: string}
-        '409': {description: Identifiant déjà réservé pour une autre définition ou état incompatible}
+        '409': {description: 'Identifiant déjà réservé pour une autre définition ou état incompatible ; pour result, calcul en échec, annulé ou inachevé'}
         '410': {description: Résultat du calcul expiré}
         '504': {description: Issue de la soumission inconnue. Répéter la même demande avec le même identifiant.}
         '413': {description: Corps dépassant 4 Mio}

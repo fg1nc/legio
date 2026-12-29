@@ -80,6 +80,8 @@ final class HttpBackend implements LegioClient, AutoCloseable {
             boolean refused = e.statusCode() == 401 || e.statusCode() == 403;
             String body = e.body().strip();
             String hint = e.statusCode() == 401 && token == null ? " (set --token or LEGIO_TOKEN)" : "";
+            String job = e.statusCode() == 409 ? jobOutcome(body) : null;
+            if (job != null) return new Failure(ExitCode.JOB_FAILED, job);
             return new Failure(
                     refused ? ExitCode.AUTH : ExitCode.SERVER,
                     "HTTP " + e.statusCode() + (body.isEmpty() ? "" : ": " + body) + hint);
@@ -87,6 +89,22 @@ final class HttpBackend implements LegioClient, AutoCloseable {
         if (error instanceof java.nio.file.FileSystemException)
             return new Failure(ExitCode.SERVER, "local file: " + error.getMessage());
         return new Failure(ExitCode.SERVER, "cannot reach " + server + ": " + reason(error));
+    }
+
+    /// The error of a job that failed or was cancelled, as the server's `result` route reports it, or null
+    /// for any other conflict.
+    private static String jobOutcome(String body) {
+        try {
+            var json = com.google.gson.JsonParser.parseString(body);
+            if (!json.isJsonObject()
+                    || !(json.getAsJsonObject().get("error") instanceof com.google.gson.JsonPrimitive e)) return null;
+            String error = e.getAsString();
+            return error.equals("Job failed") || error.startsWith("Job failed: ") || error.equals("Job cancelled")
+                    ? error
+                    : null;
+        } catch (RuntimeException notJson) {
+            return null;
+        }
     }
 
     /**
