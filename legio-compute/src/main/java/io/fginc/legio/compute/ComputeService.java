@@ -1165,13 +1165,15 @@ public final class ComputeService
         }
 
         void submit(String name, String job, Runnable task) {
-            acquire(job, () -> scheduler.executeCompute(name, () -> {
-                try {
-                    ScopedValue.where(owner, Thread.currentThread()).run(task);
-                } finally {
-                    release();
-                }
-            }));
+            acquire(
+                    job,
+                    () -> scheduler.executeCompute(name, () -> {
+                        try {
+                            ScopedValue.where(owner, Thread.currentThread()).run(task);
+                        } finally {
+                            release();
+                        }
+                    }));
         }
 
         private void acquire(String job, Runnable granted) {
