@@ -199,7 +199,7 @@ public record Setting(
                     "DATASET_MAX_SPECULATIVE_COPIES",
                     "<count>",
                     DATASETS,
-                    "Maximum concurrent speculative copies per round (default: 1, zero disables copies)"),
+                    "Maximum concurrent speculative copies per round (default: task concurrency, zero disables copies)"),
             text(
                     "DATASET_SPECULATION_MULTIPLIER",
                     "<x>",
