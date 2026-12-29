@@ -544,11 +544,11 @@ Vous n’avez rien à renvoyer. Au retour des membres, chaque lot retrouve l’�
 
 | Avant l’arrêt | Au retour |
 |---|---|
-| En cours ou en attente | Il repart après le dernier segment validé, avec les mêmes droits |
-| En pause | Il revient en pause et attend `RESUME` |
-| En échec | Il repart. La cause de l’échec a pu disparaître avec le redémarrage |
-| Annulé ou retiré avec `jobs().remove(id)` | Il ne revient pas. La même demande le fait continuer |
-| Terminé | Ses résultats sont dans la map de sortie. Son job n’est pas recréé. La même demande le recrée et recopie les résultats |
+| En cours ou en attente | Il repart après le dernier segment validé, avec les mêmes droits et le même UUID d’exécution, sans second événement `submitted` |
+| En pause | Il revient en pause et attend `RESUME`, sous le même UUID |
+| En échec | Il repart sous le même UUID, qui recevra donc une seconde issue. La cause de l’échec a pu disparaître avec le redémarrage |
+| Annulé ou retiré avec `jobs().remove(id)` | Il ne revient pas. La même demande le fait continuer sous un nouvel UUID |
+| Terminé | Ses résultats sont dans la map de sortie. Son job n’est pas recréé. La même demande le recrée sous un nouvel UUID et recopie les résultats |
 
 Les maps persistantes attendent le retour de tous les membres de données, au plus
 `persistenceRecoveryTimeout` (5 min). Si des partitions manquent encore, les lots attendent, avec un avertissement

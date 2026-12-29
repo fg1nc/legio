@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 /// The durable batches of one store of frozen objects. Each has a decision in the registry, a copy of it
 /// with the frozen objects, and a job in memory that a stop of the cluster erases.
@@ -118,15 +119,19 @@ final class Catalog {
         }
         try {
             log.accept(id, entry.plan());
-            boolean paused = log.asked(id) == Decision.PAUSE;
-            if (!paused && jobs.state(id) == null) {
+            var asked = log.asked(id);
+            boolean paused = asked == Decision.PAUSE;
+            boolean lost = jobs.state(id) == null;
+            // Read before asking again, which erases what was asked.
+            boolean continues = !lost || !created && interrupted(id, asked);
+            if (!paused && lost) {
                 // Asked again: neither a former cancellation nor the attempts already made hold it back.
                 log.ask(id, Decision.RUN);
                 if (!created && entry.active())
                     registry.claim(entry, Manifest.of(entry).renewed().encode());
             }
             // A finished batch submitted again after its job was removed only publishes its results again.
-            jobs.submit(id, definition(id, plan, acceptance), acceptance.submitter(), paused);
+            jobs.submit(id, definition(id, plan, acceptance), acceptance.submitter(), paused, execution(id, continues));
         } catch (LegioException lost) {
             if (lost instanceof JobRefusedException refused && refused.reason() == Reason.CONFLICT) throw refused;
             throw unknown(id, lost);
@@ -137,6 +142,25 @@ final class Catalog {
     private static UnknownOutcomeException unknown(String id, LegioException cause) {
         return new UnknownOutcomeException(
                 "Durable batch " + id + " may have been accepted; send it again (" + cause.getMessage() + ")", cause);
+    }
+
+    /// Whether the job that disappeared stopped with the processes, before any outcome: it was neither
+    /// cancelled, removed nor finished. Its execution then goes on.
+    private boolean interrupted(String id, Decision asked) {
+        if (asked == Decision.CANCEL || asked == Decision.REMOVE) return false;
+        var progress = log.progress(id);
+        return progress == null || !progress.finished();
+    }
+
+    /// The execution the next job of the batch carries, recorded with the frozen objects before the job
+    /// exists, so that the stop of every member does not lose it.
+    ///
+    /// @param continues whether the job goes on with the execution recorded before, already announced.
+    ///     Otherwise the job opens a new execution, announced when its job is created
+    private DurableJobs.Execution execution(String id, boolean continues) {
+        UUID known = log.execution(id);
+        if (continues && known != null) return new DurableJobs.Execution(known, true);
+        return new DurableJobs.Execution(log.execution(id, known, UUID.fromString(local.newId())), false);
     }
 
     /// The same bytes on every member, so that a batch put back and one submitted again are the same job.
@@ -201,7 +225,8 @@ final class Catalog {
         var plan = Plan.decode(store.get(Plan.KIND, acceptance.digest()));
         log.accept(id, entry.plan());
         boolean paused = asked == Decision.PAUSE;
-        boolean created = jobs.submit(id, definition(id, plan, acceptance), acceptance.submitter(), paused)
+        boolean created = jobs.submit(
+                        id, definition(id, plan, acceptance), acceptance.submitter(), paused, execution(id, true))
                 .created();
         if (created) {
             LOG.log(System.Logger.Level.INFO, "Durable batch " + id + (paused ? " is back, paused" : " resumes"));

@@ -31,7 +31,8 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
   Le plafond de copies simultanées par tour, `LEGIO_DATASET_MAX_SPECULATIVE_COPIES`, vaut
   par défaut `LEGIO_TASK_CONCURRENCY`. La valeur zéro désactive les copies.
 - **Calcul distribué.** Chaque exécution finie de `ClusterJobs` dispose d’un UUID stable pendant
-  les reprises. Les extensions peuvent suivre la soumission et l’issue du calcul avec
+  les reprises. Un lot durable repris après l’arrêt de tous les membres garde son UUID, sans
+  second événement `submitted`. Les extensions peuvent suivre la soumission et l’issue du calcul avec
   `ServerExtension.executionAudit()`. Voir le [guide du calcul](docs/guides/calcul.md).
 - **Résultat d’un calcul en échec.** La route HTTP `result` répond 409 avec l’erreur du calcul
   au lieu de 503. `legio job result` écrit cette erreur et sort avec le nouveau code 6, aussi

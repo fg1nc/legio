@@ -5,6 +5,8 @@ import io.fginc.legio.JobDefinition;
 import io.fginc.legio.JobReceipt;
 import io.fginc.legio.engine.EngineHost;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 /// Compute extension for detached batches that outlive the stop of the cluster. Jobs stay in memory: the
 /// batch engine keeps the decisions on disk and puts the jobs back.
@@ -33,11 +35,24 @@ public interface DurableJobs extends EngineHost.Engine {
     /// Call once, before the member joins. Without a journal, this member cannot control durable batches.
     void recordWith(Journal journal);
 
+    /// The execution a job carries, as [ClusterJobs#executionId] shows it. The caller keeps it on disk, so
+    /// that a batch put back after the stop of every member goes on as the same execution.
+    ///
+    /// @param id UUID of the execution
+    /// @param announced whether [ClusterJobs.ExecutionEvent#SUBMITTED] was already emitted for it: a job
+    ///     put back under this UUID is then not announced again
+    record Execution(UUID id, boolean announced) {
+        public Execution {
+            Objects.requireNonNull(id, "id");
+        }
+    }
+
     /// As [ClusterJobs#submitDetached], on behalf of the member that submitted the batch first.
     ///
     /// @param submitter member that keeps the rights of the submitter
     /// @param paused whether the job waits for a [Decision#RUN]
-    JobReceipt submit(String id, JobDefinition definition, String submitter, boolean paused);
+    /// @param execution execution the job carries if this call creates it. An existing job keeps its own
+    JobReceipt submit(String id, JobDefinition definition, String submitter, boolean paused, Execution execution);
 
     /// A durable batch as its job shows it, without its rights.
     ///

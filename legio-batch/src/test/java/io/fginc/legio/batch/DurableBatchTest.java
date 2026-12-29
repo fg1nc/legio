@@ -46,6 +46,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
@@ -508,6 +509,55 @@ class DurableBatchTest {
         Thread.sleep(3_000);
         assertNull(node.jobs().status("job"), "a finished batch has nothing left to do");
         assertResults(node, 0, 270, 1);
+    }
+
+    @Test
+    void aBatchResumedAfterTheStopOfEveryMemberKeepsItsExecution() throws Exception {
+        var events = new ConcurrentLinkedQueue<String>();
+        var node = startAll();
+        nodes.forEach(member -> member.jobs().onExecution((execution, event) -> events.add(execution + " " + event)));
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = batches.freezeCode(
+                classes("app.jar", Scenario.class, Position.class, Rates.class), rate("rate.jar", "100"));
+        var positions = batches.freeze("positions", "positions");
+        var calls = tmp.resolve("calls");
+        var batch = new DurableBatch<>(0, 270, new Scenario(1, calls.toString(), 256), code, CREDITS, "results")
+                .reading(positions);
+        batches.submit("job", batch);
+        UUID execution = node.jobs().executionId("job").orElseThrow();
+        await(
+                "second segment",
+                () -> Files.exists(calls)
+                        && Files.readAllLines(calls).stream().anyMatch(line -> Long.parseLong(line) >= 256));
+
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        for (String name : VOTERS) {
+            start(name, config -> config).jobs().onExecution((resumed, event) -> events.add(resumed + " " + event));
+        }
+        awaitCopies();
+        node = nodes.getFirst();
+        Files.createFile(Path.of(calls + ".open"));
+        awaitJob("job");
+        assertEquals(
+                execution, node.jobs().executionId("job").orElseThrow(), "the resumed batch is the same execution");
+        assertEquals(ClusterJobs.State.SUCCEEDED, finished(node, "job").state());
+        await("outcome", () -> events.contains(execution + " SUCCEEDED"));
+        assertEquals(
+                List.of(execution + " SUBMITTED", execution + " SUCCEEDED"),
+                events.stream().distinct().toList(),
+                "one execution, announced once, with one outcome");
+
+        // Sent again once the job is removed, the batch only publishes its results again: a new execution.
+        assertTrue(node.jobs().remove("job"));
+        batches = DurableBatches.on(node, "objects");
+        batches.submit("job", batch);
+        UUID again = node.jobs().executionId("job").orElseThrow();
+        assertNotEquals(execution, again);
+        assertEquals(ClusterJobs.State.SUCCEEDED, finished(node, "job").state());
+        await("second outcome", () -> events.contains(again + " SUCCEEDED"));
+        assertTrue(events.contains(again + " SUBMITTED"));
     }
 
     private void awaitJob(String id) throws Exception {
