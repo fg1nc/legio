@@ -243,7 +243,7 @@ public final class LegioCache<K, V> implements Cache<K, V> {
                     checkOpen();
                     loadAll(toLoad).forEach((key, value) -> {
                         checkOpen();
-                        if (key != null && value != null) upsert(key, value, replaceExistingValues);
+                        if (key != null && value != null) upsert(key, value, replaceExistingValues, true);
                     });
                 }
                 if (completionListener != null) completionListener.onCompletion();
@@ -898,8 +898,8 @@ public final class LegioCache<K, V> implements Cache<K, V> {
     /**
      * Closes this cache object; its entries stay in the cluster ({@link CacheManager#destroyCache} drops them).
      * A background {@link #loadAll} still running stops at its next step, and the close waits for it, up to
-     * 10 seconds, before it closes the loader: a loader is never called once closed, and is closed during a
-     * call only when that call outlasts the wait.
+     * 10 seconds, before closing the loader. A load calling close does not wait for itself. Loads
+     * returning after close cannot start a map write.
      */
     @Override
     public void close() {
@@ -1024,6 +1024,10 @@ public final class LegioCache<K, V> implements Cache<K, V> {
      * writer; returns the live value it replaced. With {@code replace} false, leaves a live value.
      */
     private CachedValue<V> upsert(K key, V value, boolean replace) {
+        return upsert(key, value, replace, false);
+    }
+
+    private CachedValue<V> upsert(K key, V value, boolean replace, boolean loaded) {
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             long now = now();
             CachedValue<V> current = read(key);
@@ -1032,7 +1036,10 @@ public final class LegioCache<K, V> implements Cache<K, V> {
             long at = live ? expiry.update(now, current.expiresAt()) : expiry.creation(now);
             if (!live && at <= now) return null; // expired at once: not stored
             CachedValue<V> next = new CachedValue<>(value, at, version(), now);
-            if (swap(key, current, next, now)) {
+            boolean written = loaded
+                    ? manager.commitLoad(this, () -> swap(key, current, next, now))
+                    : swap(key, current, next, now);
+            if (written) {
                 if (replace) statistics.puts(1);
                 listeners.awaitWrite(next.version());
                 return live ? current : null;
@@ -1055,7 +1062,7 @@ public final class LegioCache<K, V> implements Cache<K, V> {
             long at = expiry.creation(now);
             if (at <= now) return null;
             CachedValue<V> next = new CachedValue<>(value, at, version(), now);
-            if (swap(key, current, next, now)) {
+            if (manager.commitLoad(this, () -> swap(key, current, next, now))) {
                 listeners.awaitWrite(next.version());
                 return value;
             }

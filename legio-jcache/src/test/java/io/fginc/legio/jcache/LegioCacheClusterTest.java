@@ -22,11 +22,15 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import javax.cache.Cache;
@@ -43,8 +47,10 @@ import javax.cache.event.CacheEntryListenerException;
 import javax.cache.event.CacheEntryRemovedListener;
 import javax.cache.event.CacheEntryUpdatedListener;
 import javax.cache.expiry.CreatedExpiryPolicy;
+import javax.cache.expiry.ExpiryPolicy;
 import javax.cache.integration.CacheLoader;
 import javax.cache.integration.CacheWriter;
+import javax.cache.integration.CompletionListenerFuture;
 import javax.cache.processor.EntryProcessor;
 import javax.cache.processor.EntryProcessorException;
 import javax.cache.processor.MutableEntry;
@@ -275,6 +281,100 @@ class LegioCacheClusterTest {
     }
 
     @Test
+    void destroyingReservesTheNameUntilTheOldCacheIsCleared() throws Exception {
+        CacheManager manager = manager(start(1).getFirst(), "a");
+        var loading = new CountDownLatch(1);
+        var answer = new CountDownLatch(1);
+        var config = new MutableConfiguration<String, String>()
+                .setTypes(String.class, String.class)
+                .setCacheLoaderFactory(() -> new ClosingLoader(new CopyOnWriteArrayList<>(), loading, answer));
+        var old = manager.createCache("orders", config);
+        old.put("old", "old value");
+        old.loadAll(Set.of("k"), true, null);
+        assertTrue(loading.await(5, TimeUnit.SECONDS));
+        var destroy = CompletableFuture.runAsync(() -> manager.destroyCache("orders"));
+        try {
+            await("the old cache to be released", () -> manager.getCache("orders") == null);
+            assertThrows(CacheException.class, () -> manager.createCache("orders", config));
+            assertThrows(CacheException.class, () -> manager.destroyCache("orders"));
+            // Closing a cache does not hold the registry lock across the loader call.
+            manager.createCache("other", config).close();
+        } finally {
+            answer.countDown();
+        }
+        destroy.get(5, TimeUnit.SECONDS);
+        var fresh = manager.createCache("orders", config);
+        assertNull(fresh.get("old"));
+        fresh.put("k", "new value");
+        assertEquals("new value", fresh.get("k"));
+    }
+
+    @Test
+    void expiryReturningAfterTheCloseTimeoutCannotWriteIntoTheRecreatedCache() throws Exception {
+        CacheManager manager = manager(start(1).getFirst(), "a");
+        var deciding = new CountDownLatch(1);
+        var answer = new CompletableFuture<Void>();
+        var config = new MutableConfiguration<String, String>()
+                .setTypes(String.class, String.class)
+                .setCacheLoaderFactory(() -> new CountingLoader(new AtomicInteger()))
+                .setExpiryPolicyFactory(() -> new OnCreation(() -> {
+                    deciding.countDown();
+                    answer.join();
+                }));
+        var old = manager.createCache("orders", config);
+        var load = new CompletionListenerFuture();
+        old.loadAll(Set.of("k"), true, load);
+        Cache<String, String> fresh;
+        try {
+            assertTrue(deciding.await(5, TimeUnit.SECONDS));
+            // The expiry policy is still blocked when the ten-second wait runs out.
+            var destroy = CompletableFuture.runAsync(() -> manager.destroyCache("orders"));
+            destroy.get(15, TimeUnit.SECONDS);
+            assertFalse(load.isDone());
+            fresh = manager.createCache("orders", new MutableConfiguration<String, String>());
+        } finally {
+            answer.complete(null);
+        }
+        var failure = assertThrows(ExecutionException.class, () -> load.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
+        assertNull(fresh.get("k"));
+    }
+
+    @Test
+    void aLoadCanDestroyItsOwnCacheWithoutWaitingForItselfOrWritingAfterTheClear() throws Exception {
+        CacheManager manager = manager(start(1).getFirst(), "a");
+        var config = new MutableConfiguration<String, String>()
+                .setCacheLoaderFactory(() -> new CountingLoader(new AtomicInteger()))
+                .setExpiryPolicyFactory(() -> new OnCreation(() -> manager.destroyCache("orders")));
+        var old = manager.createCache("orders", config);
+        var load = new CompletionListenerFuture();
+        old.loadAll(Set.of("k"), true, load);
+        var failure = assertThrows(ExecutionException.class, () -> load.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
+        assertTrue(old.isClosed());
+        assertNull(manager.createCache("orders", config).get("k"));
+    }
+
+    @Test
+    void destructionDuringAnAdmittedLoadWriteLeavesTheMapIntactForARetry() {
+        var node = start(1).getFirst();
+        var manager = manager(node, "a").unwrap(LegioCacheManager.class);
+        var config = new MutableConfiguration<String, String>();
+        var old = manager.createCache("orders", config);
+        old.put("k", "old value");
+        LegioCache<?, ?> cache = old.unwrap(LegioCache.class);
+        // Simulate destruction inside the operation, after admission but before the map has replied.
+        manager.commitLoad(cache, () -> {
+            assertThrows(CacheException.class, () -> manager.destroyCache("orders"));
+            assertThrows(CacheException.class, () -> manager.createCache("orders", config));
+            assertEquals(1, node.memberMap("jcache:orders").size());
+            return true;
+        });
+        manager.destroyCache("orders");
+        assertNull(manager.createCache("orders", config).get("k"));
+    }
+
+    @Test
     void aLoadAllStillReadingWhenTheCacheIsDestroyedNeverCallsTheClosedLoader() throws Exception {
         List<LegioNode> members = start(1);
         List<String> steps = new CopyOnWriteArrayList<>();
@@ -443,6 +543,24 @@ class LegioCacheClusterTest {
     }
 
     // ---- what the caches run; serializable for the factories
+
+    record OnCreation(Runnable action) implements ExpiryPolicy {
+        @Override
+        public javax.cache.expiry.Duration getExpiryForCreation() {
+            action.run();
+            return javax.cache.expiry.Duration.ETERNAL;
+        }
+
+        @Override
+        public javax.cache.expiry.Duration getExpiryForAccess() {
+            return null;
+        }
+
+        @Override
+        public javax.cache.expiry.Duration getExpiryForUpdate() {
+            return null;
+        }
+    }
 
     record CountingLoader(AtomicInteger loads) implements CacheLoader<String, String>, Serializable {
         @Override
