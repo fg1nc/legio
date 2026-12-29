@@ -17,8 +17,7 @@ on:
       - legio-operations-api/**
       - legio-render/**
       - legio-nuntius-*/**
-      - legio-nuntius/src/testFixtures/**
-      - legio-nuntius/src/main/**
+      - legio-nuntius/src/**
       - legio-nuntius/build.gradle.kts
       - legio-server/src/main/java/io/fginc/legio/server/**
       - clients/example_client.py
@@ -46,15 +45,20 @@ jobs:
         with:
           distribution: corretto
           java-version: |
+            17
             21
             25
       - uses: ./.github/actions/python-client
+      - name: Test standalone Nuntius and its contracts on Java 17
+        run: |
+          ./gradlew -Pjava17ClientTests -Porg.gradle.java.installations.paths="$JAVA_HOME_17_X64" \
+            :legio-api:test :legio-operations-api:test :legio-nuntius:test
       - name: Test thin clients and framework integrations on Java 21
         run: |
           ./gradlew -Pjava21ClientTests -Porg.gradle.java.installations.paths="$JAVA_HOME_21_X64" \
             :legio-render:test :legio-nuntius:test :legio-nuntius-spring-boot-starter:test \
             :legio-nuntius-quarkus:test
-      - name: Test Java 21 consumers against the Java 25 server
+      - name: Test Java 17, 21 and 25 consumers against the Java 25 server
         run: |
           ./gradlew :legio-api:publishLegioPublicationToStagingRepository :legio-operations-api:publishLegioPublicationToStagingRepository :legio-nuntius:publishLegioPublicationToStagingRepository
           bash clients/parity/consumer/verify.sh

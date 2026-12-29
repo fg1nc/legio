@@ -28,7 +28,7 @@ public final class Business {
         }
         var plan = new Compute.Query("cities", "__key = 'cross'", List.of("this"), null, null, null);
         var page = client.compute().query(plan, null, 1);
-        if (!"Python".equals(page.rows().getFirst().values().getFirst().value())) {
+        if (!"Python".equals(page.rows().get(0).values().get(0).value())) {
             throw new AssertionError("Unexpected projection");
         }
         var ids = client.map("ids", Codec.INTEGER, Codec.LONG, Consistency.AVAILABLE);

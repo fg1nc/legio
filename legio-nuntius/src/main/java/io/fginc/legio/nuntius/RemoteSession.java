@@ -59,7 +59,7 @@ final class RemoteSession implements Coordination {
     public long tryLock(String name, Duration timeout) throws IOException, InterruptedException {
         return Long.parseLong(ComputeWire.read(
                         call("try-lock", fields(name, io.fginc.legio.api.Services.waitMillis(timeout))), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
@@ -70,20 +70,20 @@ final class RemoteSession implements Coordination {
     @Override
     public boolean isLocked(String name) throws IOException, InterruptedException {
         return ServiceWire.flag(
-                ComputeWire.read(call("is-locked", fields(name)), 1).getFirst());
+                ComputeWire.read(call("is-locked", fields(name)), 1).get(0));
     }
 
     @Override
     public boolean initSemaphore(String name, int permits) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("init-semaphore", fields(name, permits)), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
     public boolean tryAcquire(String name, int permits, Duration timeout) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(
                         call("try-acquire", fields(name, permits, io.fginc.legio.api.Services.waitMillis(timeout))), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
@@ -94,12 +94,12 @@ final class RemoteSession implements Coordination {
     @Override
     public int availablePermits(String name) throws IOException, InterruptedException {
         return Integer.parseInt(
-                ComputeWire.read(call("available-permits", fields(name)), 1).getFirst());
+                ComputeWire.read(call("available-permits", fields(name)), 1).get(0));
     }
 
     @Override
     public long get(String name) throws IOException, InterruptedException {
-        return Long.parseLong(ComputeWire.read(call("get", fields(name)), 1).getFirst());
+        return Long.parseLong(ComputeWire.read(call("get", fields(name)), 1).get(0));
     }
 
     @Override
@@ -110,47 +110,47 @@ final class RemoteSession implements Coordination {
     @Override
     public long addAndGet(String name, long delta) throws IOException, InterruptedException {
         return Long.parseLong(
-                ComputeWire.read(call("add-and-get", fields(name, delta)), 1).getFirst());
+                ComputeWire.read(call("add-and-get", fields(name, delta)), 1).get(0));
     }
 
     @Override
     public long getAndAdd(String name, long delta) throws IOException, InterruptedException {
         return Long.parseLong(
-                ComputeWire.read(call("get-and-add", fields(name, delta)), 1).getFirst());
+                ComputeWire.read(call("get-and-add", fields(name, delta)), 1).get(0));
     }
 
     @Override
     public boolean compareAndSet(String name, long expected, long update) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("compare-and-set", fields(name, expected, update)), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
     public String mapGet(String name, String key) throws IOException, InterruptedException {
-        return ComputeWire.read(call("map-get", fields(name, key)), 1).getFirst();
+        return ComputeWire.read(call("map-get", fields(name, key)), 1).get(0);
     }
 
     @Override
     public String mapPut(String name, String key, String value) throws IOException, InterruptedException {
-        return ComputeWire.read(call("map-put", fields(name, key, value)), 1).getFirst();
+        return ComputeWire.read(call("map-put", fields(name, key, value)), 1).get(0);
     }
 
     @Override
     public String mapRemove(String name, String key) throws IOException, InterruptedException {
-        return ComputeWire.read(call("map-remove", fields(name, key)), 1).getFirst();
+        return ComputeWire.read(call("map-remove", fields(name, key)), 1).get(0);
     }
 
     @Override
     public boolean mapCompareAndSet(String name, String key, String expected, String update)
             throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("map-compare-and-set", fields(name, key, expected, update)), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
     public int mapSize(String name) throws IOException, InterruptedException {
         return Integer.parseInt(
-                ComputeWire.read(call("map-size", fields(name)), 1).getFirst());
+                ComputeWire.read(call("map-size", fields(name)), 1).get(0));
     }
 
     @Override
@@ -161,6 +161,6 @@ final class RemoteSession implements Coordination {
     @Override
     public boolean transact(List<Update> updates) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("transact", fields(lines(updates, ComputeWire::encode))), 1)
-                .getFirst());
+                .get(0));
     }
 }

@@ -219,14 +219,18 @@ subprojects {
                 }
             }
         }
-        val portable = project.name in setOf("legio-api", "legio-operations-api", "legio-render", "legio-nuntius") || project.name.startsWith("legio-nuntius-")
-        val target = if (portable) JavaVersion.VERSION_21 else JavaVersion.VERSION_25
+        val client = project.name in setOf("legio-api", "legio-operations-api", "legio-nuntius")
+        val target = when {
+            client -> JavaVersion.VERSION_17
+            project.name == "legio-render" || project.name.startsWith("legio-nuntius-") -> JavaVersion.VERSION_21
+            else -> JavaVersion.VERSION_25
+        }
         extensions.configure<JavaPluginExtension> {
             sourceCompatibility = target
             targetCompatibility = target
         }
         tasks.withType<JavaCompile>().configureEach {
-            // Gradle runs on JDK 25, including for Java 21 consumers.
+            // Gradle runs on JDK 25, including for Java 17 and 21 consumers.
             options.release.set(target.majorVersion.toInt())
             options.encoding = "UTF-8"
             options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing", "-Werror"))
@@ -242,10 +246,15 @@ subprojects {
                 environment("LEGIO_LOG_COLOR", "always")
             }
         }
-        if (portable && providers.gradleProperty("java21ClientTests").isPresent) {
+        val testJvm = when {
+            client && providers.gradleProperty("java17ClientTests").isPresent -> 17
+            target != JavaVersion.VERSION_25 && providers.gradleProperty("java21ClientTests").isPresent -> 21
+            else -> null
+        }
+        if (testJvm != null) {
             val toolchains = extensions.getByType<JavaToolchainService>()
             tasks.withType<Test>().configureEach {
-                javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+                javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(testJvm)) })
             }
         }
         tasks.withType<Test>().configureEach {

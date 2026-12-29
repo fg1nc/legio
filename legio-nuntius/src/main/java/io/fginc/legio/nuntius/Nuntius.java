@@ -13,7 +13,6 @@ import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +59,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         URI owner = endpoint();
         String token = io.fginc.legio.operations.ComputeWire.read(
                         portable("cp/open", ServiceWire.fields(millis), null, owner), 1)
-                .getFirst();
+                .get(0);
         var session =
                 new RemoteSession(this, owner, java.util.UUID.fromString(token).toString());
         sessions.add(session);
@@ -107,8 +106,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private final ServerPool pool;
     private final String token;
     private volatile boolean closed;
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final ClientTransport http = new ClientTransport();
 
     private static final Duration LONG_TIMEOUT = Duration.ofHours(1);
     /** Why a download without a length is refused, and what to do about it. */
@@ -548,7 +546,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             }
         }
         // A graceful close would wait forever for an open event stream.
-        http.shutdownNow();
+        http.close();
     }
 
     static String option(String key, String value) {
@@ -661,7 +659,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                         endpoint().resolve("/api/files/" + segment(tree) + "/download?path=" + segment(path)))
                 .timeout(LONG_TIMEOUT);
         if (token != null) request.header("Authorization", "Bearer " + token);
-        var response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = http.send(request.build(), http.stream());
         try (var in = response.body()) {
             if (response.statusCode() != 200)
                 throw new HttpStatusException(

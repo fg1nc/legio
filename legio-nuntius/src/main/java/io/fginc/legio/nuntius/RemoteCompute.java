@@ -74,7 +74,7 @@ record RemoteCompute(Nuntius client)
     @Override
     public boolean undeploy(String id) throws IOException, InterruptedException {
         return ServiceWire.flag(
-                ComputeWire.read(call("undeploy", fields(id)), 1).getFirst());
+                ComputeWire.read(call("undeploy", fields(id)), 1).get(0));
     }
 
     @Override
@@ -88,7 +88,7 @@ record RemoteCompute(Nuntius client)
     @Override
     public boolean submit(String id, Task task) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("submit", fields(id, encode(task))), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
@@ -138,7 +138,7 @@ record RemoteCompute(Nuntius client)
         String route = "code?format=fields&sizes="
                 + Arrays.stream(sizes).mapToObj(Long::toString).collect(Collectors.joining(","));
         String reply = client.batches(route, "application/octet-stream", BodyPublishers.concat(bodies));
-        return Objects.requireNonNull(ComputeWire.read(reply, 1).getFirst());
+        return Objects.requireNonNull(ComputeWire.read(reply, 1).get(0));
     }
 
     @Override
@@ -162,13 +162,13 @@ record RemoteCompute(Nuntius client)
     @Override
     public boolean schedule(String id, String cron, Task task) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("schedule", fields(id, cron, encode(task))), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
     public boolean service(String id, Task task) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("service", fields(id, encode(task))), 1)
-                .getFirst());
+                .get(0));
     }
 
     @Override
@@ -178,7 +178,7 @@ record RemoteCompute(Nuntius client)
 
     @Override
     public DurableProgress durableProgress(String id) throws IOException, InterruptedException {
-        String value = ComputeWire.read(call("durable-progress", fields(id)), 1).getFirst();
+        String value = ComputeWire.read(call("durable-progress", fields(id)), 1).get(0);
         return value == null ? null : ComputeWire.durableProgress(value);
     }
 
@@ -202,7 +202,7 @@ record RemoteCompute(Nuntius client)
 
     @Override
     public Job job(String id) throws IOException, InterruptedException {
-        String value = ComputeWire.read(call("job", fields(id)), 1).getFirst();
+        String value = ComputeWire.read(call("job", fields(id)), 1).get(0);
         return value == null ? null : ComputeWire.job(value);
     }
 
@@ -213,13 +213,13 @@ record RemoteCompute(Nuntius client)
 
     @Override
     public boolean cancel(String id) throws IOException, InterruptedException {
-        return ServiceWire.flag(ComputeWire.read(call("cancel", fields(id)), 1).getFirst());
+        return ServiceWire.flag(ComputeWire.read(call("cancel", fields(id)), 1).get(0));
     }
 
     @Override
     public boolean removeJob(String id) throws IOException, InterruptedException {
         return ServiceWire.flag(
-                ComputeWire.read(call("remove-job", fields(id)), 1).getFirst());
+                ComputeWire.read(call("remove-job", fields(id)), 1).get(0));
     }
 
     @Override
@@ -230,7 +230,7 @@ record RemoteCompute(Nuntius client)
     @Override
     public String startDataset(String map, Action action) throws IOException, InterruptedException {
         return Objects.requireNonNull(
-                ComputeWire.read(call("start-dataset", fields(map, action)), 1).getFirst());
+                ComputeWire.read(call("start-dataset", fields(map, action)), 1).get(0));
     }
 
     @Override
@@ -240,20 +240,20 @@ record RemoteCompute(Nuntius client)
 
     @Override
     public Progress dataset(String id) throws IOException, InterruptedException {
-        String value = ComputeWire.read(call("dataset", fields(id)), 1).getFirst();
+        String value = ComputeWire.read(call("dataset", fields(id)), 1).get(0);
         return value == null ? null : ComputeWire.progress(value);
     }
 
     @Override
     public Outcome outcome(String id) throws IOException, InterruptedException {
-        String value = ComputeWire.read(call("outcome", fields(id)), 1).getFirst();
+        String value = ComputeWire.read(call("outcome", fields(id)), 1).get(0);
         return value == null ? null : ComputeWire.outcome(value);
     }
 
     @Override
     public boolean cancelDataset(String id) throws IOException, InterruptedException {
         return ServiceWire.flag(
-                ComputeWire.read(call("cancel-dataset", fields(id)), 1).getFirst());
+                ComputeWire.read(call("cancel-dataset", fields(id)), 1).get(0));
     }
 
     @Override
@@ -268,7 +268,7 @@ record RemoteCompute(Nuntius client)
 
     @Override
     public Stream stream(String id) throws IOException, InterruptedException {
-        String value = ComputeWire.read(call("stream", fields(id)), 1).getFirst();
+        String value = ComputeWire.read(call("stream", fields(id)), 1).get(0);
         return value == null ? null : ComputeWire.stream(value);
     }
 

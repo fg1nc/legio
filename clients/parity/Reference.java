@@ -82,7 +82,7 @@ class Reference {
         if (contract != null) resources.add(contract);
         for (var method : type.getMethods()) {
             if (method.getDeclaringClass() == Object.class || method.isSynthetic()) continue;
-            // Single origins are exercised below, the pool by the real Java 21 consumer.
+            // Single origins are exercised below, the pool by the real Java 17 consumer.
             if (Modifier.isStatic(method.getModifiers())
                     && Set.of("connect(URI)", "connect(URI,String)", "connect(List,String)").contains(signature(method, method.getParameterTypes())))
                 continue;

@@ -119,6 +119,7 @@ class ServerTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("NUNTIUS_CONSUMER"), "run clients/parity/consumer/verify.sh")
     def test_published_java_client(self):
         consumer = Path(os.environ["NUNTIUS_CONSUMER"])
+        java17 = Path(os.environ["JAVA_HOME_17_X64"]) / "bin/java"
         java21 = Path(os.environ["JAVA_HOME_21_X64"]) / "bin/java"
         client = Legio(self.url, token=self.writer)
         for classes, libs in (
@@ -131,11 +132,10 @@ class ServerTest(unittest.TestCase):
                 with zipfile.ZipFile(jar) as archive:
                     for name in archive.namelist():
                         if name.endswith(".class"):
-                            self.assertEqual(
-                                65, int.from_bytes(archive.read(name)[6:8], "big"), name
-                            )
+                            major = 65 if name.startswith("META-INF/versions/21/") else 61
+                            self.assertEqual(major, int.from_bytes(archive.read(name)[6:8], "big"), name)
             path = os.pathsep.join(map(str, [consumer / classes, *jars]))
-            for java in (java21, "java"):
+            for java in (java17, java21, "java"):
                 for launch in (
                     ["-cp", path, "smoke.Consumer"],
                     ["-p", path, "-m", "example.consumer/smoke.Consumer"],

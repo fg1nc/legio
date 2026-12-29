@@ -4,7 +4,6 @@ import io.fginc.legio.api.Services.Event;
 import io.fginc.legio.api.Services.Feed;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.util.Set;
 import java.util.concurrent.*;
@@ -17,8 +16,8 @@ final class RemoteFeed implements Feed {
     private volatile boolean closed;
     private volatile Exception failure;
 
-    RemoteFeed(HttpClient http, HttpRequest.Builder request, Set<RemoteFeed> active) {
-        reader = Thread.ofVirtual().unstarted(() -> {
+    RemoteFeed(ClientTransport http, HttpRequest.Builder request, Set<RemoteFeed> active) {
+        reader = ClientTransport.thread(() -> {
             try {
                 new EventStream(line -> events.put(ServiceWire.event(line)))
                         .follow(http, request, () -> closed, () -> ready.complete(null));

@@ -1,4 +1,10 @@
-# Nuntius · Client HTTP Java 21
+# Nuntius · Client HTTP Java 17
+
+Le client autonome fonctionne dès Java 17. Le même JAR utilise les threads virtuels à partir de Java 21.
+Sous Java 17, chaque abonnement actif utilise deux threads classiques en arrière-plan pour la lecture et la
+surveillance du flux. Utilisez `try-with-resources` pour fermer le client et ses abonnements.
+Les intégrations Spring Boot et Quarkus demandent toujours Java 21. Le serveur et les membres embarqués
+restent en Java 25.
 
 Une application distante utilise une seule dépendance directe. Gradle et Maven récupèrent
 [`legio-api`](../legio-api/README.md) et [`legio-operations-api`](../legio-operations-api/README.md) avec le client. Le reste vient du JDK, dont `java.net.http`.

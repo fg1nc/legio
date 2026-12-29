@@ -74,7 +74,7 @@ qui doit l’exécuter avec `LegioConfig.builder().service(...)`.
 Les deux clients de soumission ci-dessus contiennent les plans, les contrats
 d’exécution et le code Java de leur domaine. Un flux ne dépend pas du client
 Dataset. Le module [legio-operations-api](../legio-operations-api/README.md)
-fournit les vues Java 21 sur un membre ou sur Nuntius. Un membre de stockage
+fournit les vues Java 17 sur un membre ou sur Nuntius. Un membre de stockage
 seul ne charge aucun de ces modules. L’appel local échoue si le service manque.
 
 ```java

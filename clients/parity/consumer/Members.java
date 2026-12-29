@@ -5,7 +5,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import smoke.Business;
 
-// Java 25 launcher. Load the external consumer's Java 21 business class without Nuntius.
+// Java 25 launcher. Load the external consumer's Java 17 business class without Nuntius.
 class Members {
     private static LegioConfig.Builder member(String cluster) {
         return LegioConfig.builder()
