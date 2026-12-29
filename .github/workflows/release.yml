@@ -343,3 +343,10 @@ jobs:
             "dist/legio-$VERSION.tgz" "dist/legio-$VERSION-"{linux-x64,linux-arm64,macos-arm64,windows-x64.exe} \
             "dist/legio-"{server,console}"-$VERSION-"{linux-x64.tar.gz,linux-arm64.tar.gz,macos-arm64.tar.gz,windows-x64.zip} \
             "${python_files[@]/#/dist/}" dist/SHA256SUMS
+
+  community-latest:
+    needs: github-release
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/community-latest.yml
