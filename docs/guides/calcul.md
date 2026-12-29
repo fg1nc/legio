@@ -168,8 +168,10 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 
 Un nom peut servir à nouveau après suppression. Pour distinguer deux exécutions, utilisez
 `legio.jobs().executionId(nom)` avec les mêmes droits que pour `status`. Une nouvelle tentative
-ou un changement de membre conserve l’UUID du calcul. Une nouvelle soumission acceptée après
-suppression reçoit un autre UUID.
+ou un changement de membre conserve l’UUID du calcul. Un lot durable repris après l’arrêt de
+tous les membres le conserve aussi : il n’émet pas de second `submitted`, et son issue arrive
+sous cet UUID. Une nouvelle soumission acceptée après suppression reçoit un autre UUID, comme
+un lot durable annulé ou terminé que l’on soumet à nouveau.
 
 Une extension peut implémenter `ServerExtension.executionAudit()` sur chaque membre de calcul.
 Elle reçoit un `AdminAction` et l’UUID. L’action `compute.execution` indique `submitted` à
@@ -191,7 +193,7 @@ Une panne entre écriture et notification peut faire perdre un événement. Il n
 Le détachement protège le calcul contre la déconnexion du client. Si tous les membres peuvent s’arrêter, préparez un lot durable avec `DurableBatches` avant de le lancer. Activer la persistance des maps ne suffit pas à rendre durable un job soumis avec `submitDetached`.
 
 1. Configurez la persistance sur chaque membre de données et chaque votant. Le lot conserve une copie des JAR et des entrées avant son acceptation.
-2. Après le redémarrage, attendez que toutes les partitions soient disponibles. Un lot en cours repart après le dernier segment validé. Un lot en pause reste en pause.
+2. Après le redémarrage, attendez que toutes les partitions soient disponibles. Un lot en cours repart après le dernier segment validé, sous le même UUID d’exécution. Un lot en pause reste en pause.
 3. Si le journal signale un objet manquant, restaurez cet objet puis appelez `DurableBatches.resume(node)`.
 
 Consultez la [configuration d’un lot durable](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées) pour les paramètres Java et les conditions de reprise.
