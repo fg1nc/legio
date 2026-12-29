@@ -1,6 +1,7 @@
 package io.fginc.legio.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -67,6 +68,7 @@ class ExtensionsTest {
         int contract = CONTRACT;
         SignIn signIn;
         AuditSink audit;
+        AuditSink operations;
         RuntimeException onStart;
         Error onJoined;
         int closed;
@@ -104,6 +106,11 @@ class ExtensionsTest {
         @Override
         public Optional<AuditSink> audit() {
             return Optional.ofNullable(audit);
+        }
+
+        @Override
+        public Optional<AuditSink> operationAudit() {
+            return Optional.ofNullable(operations);
         }
 
         @Override
@@ -279,6 +286,68 @@ class ExtensionsTest {
             assertEquals(401, status(api, "GET", "/members", "Authorization", "Person x"));
             assertEquals(403, status(api, "GET", "/maps/prices/bread", "Authorization", "Person eve"));
         });
+    }
+
+    @Test
+    void operationsAreOptInRedactedAndSeparateFromAdministration() throws Exception {
+        List<AdminAction> operations = new CopyOnWriteArrayList<>();
+        List<AdminAction> admin = new CopyOnWriteArrayList<>();
+        var legacy = new Sample("legacy");
+        legacy.audit = admin::add;
+        var broken = new Sample("broken");
+        broken.operations = action -> {
+            throw new IllegalStateException("offline");
+        };
+        var observer = new Sample("observer");
+        observer.operations = operations::add;
+        String auth = "Bearer " + TOKEN;
+        serve(
+                extensions("legacy,broken,observer", legacy, broken, observer),
+                Map.of("LEGIO_HTTP_TOKEN", TOKEN, "LEGIO_HTTP_CLIENTS", "viewer:" + READER + ":read=prices"),
+                api -> {
+                    assertEquals(
+                            201, status(api, "PUT", "/v1/maps/private-map/entries/private-key", "Authorization", auth));
+                    assertEquals(200, status(api, "GET", "/maps/prices/bread", "Authorization", "Bearer " + READER));
+                    assertEquals(403, status(api, "DELETE", "/maps/prices/bread", "Authorization", "Bearer " + READER));
+                    assertEquals(
+                            409,
+                            status(
+                                    api,
+                                    "GET",
+                                    "/compute/jobs",
+                                    "Authorization",
+                                    auth)); // No job service on this member.
+                    assertEquals(
+                            403,
+                            status(api, "POST", "/compute/submit?id=private-id", "Authorization", "Bearer " + READER));
+                    assertEquals(
+                            403,
+                            status(api, "POST", "/compute/private-operation", "Authorization", "Bearer " + READER));
+                    assertEquals(200, status(api, "PUT", "/cluster/state?value=ACTIVE", "Authorization", auth));
+                    assertEquals(200, status(api, "GET", "/cluster/audit", "Authorization", auth));
+                    assertEquals(
+                            List.of("state.active"),
+                            admin.stream().map(AdminAction::action).toList());
+                    assertEquals(
+                            List.of(
+                                    "data.map.write",
+                                    "data.map.read",
+                                    "data.map.delete",
+                                    "compute.jobs",
+                                    "compute.submit",
+                                    "compute.unknown"),
+                            operations.stream().map(AdminAction::action).toList());
+                    assertEquals("viewer", operations.get(1).actor());
+                    assertEquals("refused", operations.get(2).result());
+                    assertEquals(409, operations.get(3).status());
+                    assertEquals(401, status(api, "GET", "/v1/maps/private-map/entries/private-key"));
+                    for (int i = 0; i < 500 && operations.size() < 7; i++) Thread.sleep(10);
+                    assertEquals(7, operations.size());
+                    assertEquals("unauthenticated", operations.getLast().actor());
+                    assertEquals(401, operations.getLast().status());
+                    for (String secret : List.of("private-", TOKEN, READER, "bread"))
+                        assertFalse(operations.toString().contains(secret));
+                });
     }
 
     @Test

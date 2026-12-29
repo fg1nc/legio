@@ -128,6 +128,7 @@ final class EventsApi {
             headers.set("Content-Type", "text/event-stream; charset=utf-8");
             headers.set("Cache-Control", "no-store");
             headers.set("X-Accel-Buffering", "no");
+            AdminAudit.answering(200);
             ex.sendResponseHeaders(200, 0);
             OutputStream out = ex.getResponseBody();
             write(out, "id: " + cursor + "\n: ready");

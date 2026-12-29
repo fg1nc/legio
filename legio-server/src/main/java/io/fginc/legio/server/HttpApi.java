@@ -336,7 +336,7 @@ public final class HttpApi implements AutoCloseable {
                         "text/plain; version=0.0.4; charset=utf-8");
             }
         });
-        var audit = new AdminAudit(legio, security.audit());
+        var audit = new AdminAudit(legio, security.audit(), security.operations());
         var levels = new LogLevels();
         guarded(server, security, guard, "/cluster/logs", ex -> levels.handle(legio, ex))
                 .getFilters()
@@ -453,12 +453,12 @@ public final class HttpApi implements AutoCloseable {
                 }
             });
         }
-        authenticated(
+        audit.watch(authenticated(
                 server,
                 security,
                 guard,
                 "/maps/",
-                admitted(legio, telemetry, ex -> maps(legio, ex, keys, observatory)));
+                admitted(legio, telemetry, ex -> maps(legio, ex, keys, observatory))));
         authenticated(
                         server,
                         security,
@@ -467,47 +467,52 @@ public final class HttpApi implements AutoCloseable {
                         admitted(legio, telemetry, new MapOperationsApi(legio, false, keys)::handle))
                 .getFilters()
                 .addFirst(audit);
-        authenticated(
+        audit.watch(authenticated(
                 server,
                 security,
                 guard,
                 "/replicated/",
-                admitted(legio, telemetry, new MapOperationsApi(legio, true, keys)::handle));
-        authenticated(server, security, guard, "/stats/", admitted(legio, telemetry, ex -> stats(legio, ex)));
-        authenticated(server, security, guard, "/api/maps", admitted(legio, telemetry, new MapsApi(legio)::handle));
-        guarded(
+                admitted(legio, telemetry, new MapOperationsApi(legio, true, keys)::handle)));
+        audit.watch(
+                authenticated(server, security, guard, "/stats/", admitted(legio, telemetry, ex -> stats(legio, ex))));
+        audit.watch(authenticated(
+                server, security, guard, "/api/maps", admitted(legio, telemetry, new MapsApi(legio)::handle)));
+        audit.watch(guarded(
                 server,
                 security,
                 guard,
                 "/file-ops/",
-                admitted(legio, telemetry, new FileOperationsApi(legio)::handle));
-        guarded(server, security, guard, "/api/files", admitted(legio, telemetry, new FilesApi(legio)::handle));
+                admitted(legio, telemetry, new FileOperationsApi(legio)::handle)));
+        audit.watch(guarded(
+                server, security, guard, "/api/files", admitted(legio, telemetry, new FilesApi(legio)::handle)));
         var batches = new JobsApi(legio, new DurableBatchesApi(legio, batchObjects));
-        authenticated(server, security, guard, "/batches/", admitted(legio, telemetry, batches::batch));
-        guarded(server, security, guard, "/compute/", admitted(legio, telemetry, batches::handle));
-        guarded(
+        audit.watch(authenticated(server, security, guard, "/batches/", admitted(legio, telemetry, batches::batch)));
+        audit.watch(guarded(server, security, guard, "/compute/", admitted(legio, telemetry, batches::handle)));
+        audit.watch(guarded(
                 server,
                 security,
                 guard,
                 ApplicationsApi.PATH,
-                admitted(legio, telemetry, new ApplicationsApi(legio)::handle));
-        guarded(server, security, guard, DatasetsApi.PATH, admitted(legio, telemetry, new DatasetsApi(legio)::handle));
-        authenticated(
-                server, security, guard, EventsApi.PATH, admitted(legio, telemetry, new EventsApi(legio)::handle));
-        authenticated(
+                admitted(legio, telemetry, new ApplicationsApi(legio)::handle)));
+        audit.watch(guarded(
+                server, security, guard, DatasetsApi.PATH, admitted(legio, telemetry, new DatasetsApi(legio)::handle)));
+        audit.watch(authenticated(
+                server, security, guard, EventsApi.PATH, admitted(legio, telemetry, new EventsApi(legio)::handle)));
+        audit.watch(authenticated(
                 server,
                 security,
                 guard,
                 StructuresApi.PATH,
-                admitted(legio, telemetry, new StructuresApi(legio)::handle));
-        authenticated(
+                admitted(legio, telemetry, new StructuresApi(legio)::handle)));
+        audit.watch(authenticated(
                 server,
                 security,
                 guard,
                 "/v1/",
-                admitted(legio, telemetry, new ClientApi(legio, keys, observatory)::handle));
+                admitted(legio, telemetry, new ClientApi(legio, keys, observatory)::handle)));
         var portable = new PortableApi(legio, keys);
-        authenticated(server, security, guard, PortableApi.PATH, admitted(legio, telemetry, portable::handle));
+        audit.watch(
+                authenticated(server, security, guard, PortableApi.PATH, admitted(legio, telemetry, portable::handle)));
         WebUi ui = webUi ? WebUi.load(theme) : null;
         guarded(server, security, guard, "/", ex -> {
             if (ui == null) {
