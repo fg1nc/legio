@@ -11,10 +11,9 @@ import io.fginc.legio.PartitionInfo;
 import io.fginc.legio.PlacementInfo;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.Topology;
-import java.util.HashMap;
+import io.fginc.legio.internal.partition.PartitionTable;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +33,7 @@ class TopologySimulationTest {
             }
             ClusterInfo before = SimulatedClusterTest.awaitRedundancy(sim, nodes.getFirst(), Redundancy.SAFE);
             assertEquals(new PlacementInfo(true, 3, 0, 6, 0, List.of()), before.placement(), before::toString);
-            assertSpread(before, 2, 6);
+            assertSpread(before, nodes);
             for (SimNode node : nodes) {
                 assertEquals(replicas(before), replicas(node.info()), "same table on " + node);
             }
@@ -50,7 +49,7 @@ class TopologySimulationTest {
             }
             ClusterInfo after = SimulatedClusterTest.awaitRedundancy(sim, survivors.getFirst(), Redundancy.SAFE);
             assertEquals(new PlacementInfo(true, 2, 0, 4, 0, List.of()), after.placement(), after::toString);
-            assertSpread(after, 2, 4);
+            assertSpread(after, survivors);
             for (SimNode node : survivors) {
                 assertEquals(replicas(after), replicas(node.info()), "same table on " + node);
             }
@@ -95,24 +94,27 @@ class TopologySimulationTest {
         return Topology.of("zone-" + (char) ('a' + (n - 1) / 2), "host-" + n);
     }
 
-    /** Every partition has {@code copies} copies in as many zones, and each member about its share. */
-    private static void assertSpread(ClusterInfo info, int copies, int members) {
-        Map<Member, Topology> topology = new HashMap<>();
-        for (MemberInfo m : info.members()) {
-            topology.put(m.member(), m.topology());
-        }
-        Map<Member, Integer> held = new HashMap<>();
+    /**
+     * Rendezvous hashing gives each member its share on average across identities. For any one
+     * seed, check the exact placement instead. With distinct hosts and no racks, the backup must
+     * be the first member outside the primary's zone in the ranking without topology.
+     */
+    private static void assertSpread(ClusterInfo info, List<SimNode> nodes) {
+        var members = nodes.stream().map(SimNode::member).toList();
+        var zones = nodes.stream()
+                .collect(Collectors.toMap(
+                        SimNode::member, n -> topologyOf(n.host()).zone()));
+        var ranking = PartitionTable.of(members, info.partitionCount(), members.size() - 1);
+        assertEquals(info.partitionCount(), info.partitions().size());
         for (PartitionInfo p : info.partitions()) {
-            assertEquals(copies, p.replicas().size(), () -> "partition " + p.id() + "\n" + info);
-            Set<String> zones =
-                    p.replicas().stream().map(m -> topology.get(m).zone()).collect(Collectors.toSet());
-            assertEquals(copies, zones.size(), () -> "partition " + p.id() + " in " + zones + "\n" + info);
-            p.replicas().forEach(m -> held.merge(m, 1, Integer::sum));
+            var ranked = ranking.replicas(p.id());
+            Member primary = ranked.getFirst();
+            Member backup = ranked.stream()
+                    .filter(m -> !zones.get(m).equals(zones.get(primary)))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(List.of(primary, backup), p.replicas(), () -> "partition " + p.id() + " ranked " + ranked);
         }
-        double share = (double) copies * info.partitionCount() / members;
-        assertEquals(members, held.size());
-        held.forEach((m, n) -> assertTrue(
-                n > share * 0.6 && n < share * 1.4, () -> m + " holds " + n + " copies, share " + share + "\n" + info));
     }
 
     private static List<List<Member>> replicas(ClusterInfo info) {
