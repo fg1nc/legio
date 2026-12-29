@@ -1,5 +1,6 @@
 {
   "resources": [
+    { "glob": "io/fginc/legio/operations/banner.txt" },
     { "glob": "io/fginc/legio/operations/build.properties" }
   ]
 }
