@@ -3,6 +3,12 @@
 Les versions 1.0 à 1.6.0 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
 Leurs notes expliquent d’où viennent les formats, les API et les limites actuels.
 
+## 1.7.0 (en développement)
+
+- **Calcul distribué.** Chaque exécution finie de `ClusterJobs` dispose d’un UUID stable pendant
+  les reprises. Les extensions peuvent suivre la soumission et l’issue du calcul avec
+  `ServerExtension.executionAudit()`. Voir le [guide du calcul](docs/guides/calcul.md).
+
 ## 1.6.2
 
 - **Serveur.** Les extensions peuvent recevoir les décisions HTTP sur les accès aux données et les

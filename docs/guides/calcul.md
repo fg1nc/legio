@@ -164,6 +164,28 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 - **Résultat.** Le membre qui termine le calcul vérifie la relecture du résultat avant de publier `SUCCEEDED`. Un échec du stockage ou de la validation donne `FAILED`. Les lecteurs doivent disposer des classes et des sérialiseurs du résultat.
 - **Limites.** L’arrêt de tous les membres perd le job. Une action Dataset ou `aggregate` lancée hors d’un job reste liée à son appelant.
 
+### Suivre une exécution par UUID (1.7.0)
+
+Un nom peut servir à nouveau après suppression. Pour distinguer deux exécutions, utilisez
+`legio.jobs().executionId(nom)` avec les mêmes droits que pour `status`. Une nouvelle tentative
+ou un changement de membre conserve l’UUID du calcul. Une nouvelle soumission acceptée après
+suppression reçoit un autre UUID.
+
+Une extension peut implémenter `ServerExtension.executionAudit()` sur chaque membre de calcul.
+Elle reçoit un `AdminAction` et l’UUID. L’action `compute.execution` indique `submitted` à
+l’acceptation, puis `succeeded`, `failed` ou `cancelled` lors de la confirmation du résultat
+global. La suppression d’un calcul encore en cours produit `unknown`. Une suspension temporaire,
+l’échec d’une tentative rejouée ou une demande d’annulation refusée ne terminent pas le calcul.
+
+Le statut HTTP vaut zéro. Les événements ne contiennent ni nom métier, ni arguments, ni résultat,
+ni message d’erreur. Le suivi concerne les tâches finies de `ClusterJobs`, hors services et tâches
+périodiques. Les décisions HTTP restent accessibles séparément via `operationAudit()`.
+
+Le rappel est synchrone et peut être invoqué par plusieurs threads. Rendez la main rapidement.
+Un membre émet ses notifications locales dans l’ordre de soumission puis de fin. Entre membres,
+regroupez les événements par UUID et prévoyez les doublons et les arrivées dans le désordre.
+Une panne entre écriture et notification peut faire perdre un événement. Il n’y a pas de rejeu.
+
 ### Reprendre après un arrêt complet
 
 Le détachement protège le calcul contre la déconnexion du client. Si tous les membres peuvent s’arrêter, préparez un lot durable avec `DurableBatches` avant de le lancer. Activer la persistance des maps ne suffit pas à rendre durable un job soumis avec `submitDetached`.

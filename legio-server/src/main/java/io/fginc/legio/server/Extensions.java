@@ -3,6 +3,7 @@ package io.fginc.legio.server;
 import com.sun.net.httpserver.Authenticator;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsExchange;
+import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.server.spi.Access;
 import io.fginc.legio.server.spi.AdminAction;
@@ -24,6 +25,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +46,7 @@ final class Extensions implements AutoCloseable {
     private final Map<String, SignIn> signIns = new LinkedHashMap<>();
     private final Map<String, AuditSink> operations = new LinkedHashMap<>();
     private final Map<String, AuditSink> audits = new LinkedHashMap<>();
+    private AutoCloseable executionSubscription;
     private boolean incomplete;
 
     private Extensions() {}
@@ -138,6 +142,7 @@ final class Extensions implements AutoCloseable {
     }
 
     void joined(LegioNode node) {
+        Map<String, BiConsumer<AdminAction, UUID>> executions = new LinkedHashMap<>();
         for (var entry : List.copyOf(running.entrySet())) {
             String name = entry.getKey();
             ServerExtension extension = entry.getValue();
@@ -146,18 +151,32 @@ final class Extensions implements AutoCloseable {
                 Optional<SignIn> signIn = extension.signIn();
                 Optional<AuditSink> audit = extension.audit();
                 Optional<AuditSink> operationAudit = extension.operationAudit();
+                var executionAudit = extension.executionAudit();
+                executionAudit.ifPresent(sink -> executions.put(name, sink));
                 operationAudit.ifPresent(a -> operations.put(name, a));
                 signIn.ifPresent(s -> signIns.put(name, s));
                 audit.ifPresent(a -> audits.put(name, a));
                 log.info(
-                        "Extension {} started{}{}{}",
+                        "Extension {} started{}{}{}{}",
                         name,
                         signIn.isPresent() ? ", signs callers in" : "",
                         audit.isPresent() ? ", audits" : "",
-                        operationAudit.isPresent() ? ", audits operations" : "");
+                        operationAudit.isPresent() ? ", audits operations" : "",
+                        executionAudit.isPresent() ? ", requests execution events" : "");
             } catch (RuntimeException | LinkageError e) {
                 failed(name, "cannot start", e);
             }
+        }
+        if (!executions.isEmpty()) {
+            node.service(ClusterJobs.class).ifPresent(jobs -> {
+                try {
+                    executionSubscription = jobs.onExecution(new ExecutionAudit(node, executions));
+                } catch (RuntimeException | LinkageError e) {
+                    log.warn(
+                            "Cannot subscribe to execution events: {}",
+                            e.getClass().getName());
+                }
+            });
         }
     }
 
@@ -199,6 +218,16 @@ final class Extensions implements AutoCloseable {
 
     @Override
     public void close() {
+        if (executionSubscription != null) {
+            try {
+                executionSubscription.close();
+            } catch (Exception | LinkageError e) {
+                log.warn(
+                        "Cannot unsubscribe from execution events: {}",
+                        e.getClass().getName());
+            }
+            executionSubscription = null;
+        }
         running.forEach(Extensions::close);
         running.clear();
     }

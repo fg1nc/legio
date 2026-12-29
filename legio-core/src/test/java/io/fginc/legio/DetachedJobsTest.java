@@ -102,6 +102,77 @@ class DetachedJobsTest {
     }
 
     @Test
+    void reentrantCancellationDoesNotOvertakeSubmissionForOtherListeners() throws Exception {
+        var node = start("a", TestPorts.free(1), 0);
+        awaitMembers(1, node);
+        var jobs = node.jobs();
+        var events = new CopyOnWriteArrayList<ClusterJobs.ExecutionEvent>();
+        var controller = jobs.onExecution((id, event) -> {
+            if (event == ClusterJobs.ExecutionEvent.SUBMITTED) jobs.cancel(run);
+        });
+        var witness = jobs.onExecution((id, event) -> events.add(event));
+        try (controller;
+                witness) {
+            assertTrue(jobs.submit(run, ctx -> {
+                Thread.sleep(10000);
+                return 1;
+            }));
+            assertEquals(State.CANCELLED, jobs.status(run).state());
+            assertFalse(jobs.submit(run, ctx -> 2));
+            assertTrue(jobs.remove(run));
+        }
+        assertTrue(jobs.submit(run, ctx -> 3));
+        assertEquals(List.of(ClusterJobs.ExecutionEvent.SUBMITTED, ClusterJobs.ExecutionEvent.CANCELLED), events);
+    }
+
+    @Test
+    void executionIdReadsTheOriginalGenerationOfA162Registration() {
+        var node = start("a", TestPorts.free(1), 0);
+        awaitMembers(1, node);
+        // Serialized by Legio 1.6.2 with MemberContext.systemFormat(), before the executionId API.
+        // A cancelled, single-step job has no work or result, and no separate executionId field.
+        var bytes = java.util.Base64.getMimeDecoder().decode("""
+                KSFpby5mZ2luYy5sZWdpby5jb21wdXRlLkpvYnMkRW50cnkICmdlbmVyYXRpb24mASRjMDg1
+                MDg5My1mMTJjLTQyZDItYjliMi1iZDFmOTM4Yjk0ODgEa2luZCUoH2lvLmZnaW5jLmxlZ2lv
+                LkNsdXN0ZXJKb2JzJEtpbmQDSk9CBHRhc2sBAARjcm9uAQAGc3RhdHVzmwEpIWlvLmZnaW5j
+                LmxlZ2lvLkNsdXN0ZXJKb2JzJFN0YXR1cwcFc3RhdGUsKCBpby5mZ2luYy5sZWdpby5DbHVz
+                dGVySm9icyRTdGF0ZQlDQU5DRUxMRUQFb3duZXIBAAhhdHRlbXB0cwIDAA5jb21wbGV0ZWRT
+                dGVwcwICAAVzdGVwcwICAglkdWVNaWxsaXMCAwAFZXJyb3IBAAdwcm9jZXNzAgMABnJlc3Vs
+                dAEACmRldGFjaG1lbnQBAA==
+                """);
+        var format = MemberContext.systemFormat();
+        var legacy = format.fromBytes(bytes);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, format.toBytes(legacy));
+        var queue = MemberContext.of(node)
+                .maps(ClusterExecutor.SERVICE)
+                .<String, Object>systemMap(ClusterExecutor.SERVICE.controlPrefix() + "jobs");
+        queue.put(run, legacy);
+        assertEquals(State.CANCELLED, node.jobs().status(run).state());
+        assertEquals(
+                UUID.fromString("c0850893-f12c-42d2-b9b2-bd1f938b9488"),
+                node.jobs().executionId(run).orElseThrow());
+    }
+
+    @Test
+    void executionIdBelongsToTheRegistrationAndNotItsBusinessName() {
+        var node = start("a", TestPorts.free(1), 0);
+        awaitMembers(1, node);
+        var jobs = node.jobs();
+        assertTrue(jobs.executionId(run).isEmpty());
+        assertTrue(jobs.submit(run, ctx -> 1));
+        var first = jobs.executionId(run).orElseThrow();
+        assertEquals(4, first.version());
+        assertNotEquals(run, first.toString());
+        assertFalse(jobs.submit(run, ctx -> 2));
+        await("first result", () -> jobs.status(run).state() == State.SUCCEEDED);
+        assertEquals(first, jobs.executionId(run).orElseThrow());
+        assertTrue(jobs.remove(run));
+        assertTrue(jobs.executionId(run).isEmpty());
+        assertTrue(jobs.submit(run, ctx -> 3));
+        assertNotEquals(first, jobs.executionId(run).orElseThrow());
+    }
+
+    @Test
     void sameRequestFindsTheSameJobAndAnotherDefinitionConflicts() {
         int[] ports = TestPorts.free(3);
         LegioNode a = start("a", ports, 0);
@@ -109,10 +180,12 @@ class DetachedJobsTest {
         LegioNode lite = start("lite", ports, 2, config -> config.liteMember(true));
         awaitMembers(3, a, b, lite);
         JobReceipt first = lite.jobs().submitDetached(run, gated(run).readableBy("a", "b"));
+        UUID execution = lite.jobs().executionId(run).orElseThrow();
         // The order members are named in does not matter, nor does the member that sends the request.
         for (LegioNode node : List.of(lite, a, b)) {
             JobReceipt again = node.jobs().submitDetached(run, gated(run).readableBy("b", "a"));
             assertEquals(new JobReceipt(run, first.definition(), first.acceptedAt(), false), again);
+            assertEquals(execution, node.jobs().executionId(run).orElseThrow());
         }
         GATES.get(run).countDown();
         await("finished", () -> a.jobs().status(run).state() == State.SUCCEEDED);
@@ -187,6 +260,7 @@ class DetachedJobsTest {
         assertThrows(SecurityException.class, () -> a.jobs().cancel(run));
         assertThrows(SecurityException.class, () -> a.jobs().remove(run));
         assertThrows(SecurityException.class, () -> c.jobs().status(run));
+        assertThrows(SecurityException.class, () -> c.jobs().executionId(run));
         assertThrows(SecurityException.class, () -> c.jobs().result(run));
         assertTrue(c.jobs().registrations().isEmpty());
         assertEquals(1, a.jobs().registrations().size());
@@ -405,6 +479,7 @@ class DetachedJobsTest {
         awaitMembers(2, a, b);
         String id = idOwnedBy(b);
         b.jobs().submitDetached(id, gated(run).readableBy("a"));
+        UUID execution = b.jobs().executionId(id).orElseThrow();
         await("running on the member that stops", () -> {
             var status = a.jobs().status(id);
             return status.state() == State.RUNNING && status.completedSteps() == 1;
@@ -426,6 +501,7 @@ class DetachedJobsTest {
         });
         assertEquals(42, a.jobs().result(id));
         assertFalse(seen.contains(State.SUSPENDED), seen.toString());
+        assertEquals(execution, a.jobs().executionId(id).orElseThrow());
     }
 
     // --- helpers ------------------------------------------------------------------------------

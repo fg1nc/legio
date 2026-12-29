@@ -3,6 +3,9 @@ package io.fginc.legio;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 
 /**
  * A replicated queue indexed by caller-supplied id. Any member can observe a job or remove it.
@@ -32,6 +35,33 @@ import java.util.List;
  * member nor the code that runs on it.
  */
 public interface ClusterJobs {
+    /** Facts about a finite execution. UNKNOWN means the entry was removed before its outcome was known. */
+    enum ExecutionEvent {
+        SUBMITTED,
+        SUCCEEDED,
+        FAILED,
+        CANCELLED,
+        UNKNOWN
+    }
+
+    /**
+     * Identifies a finite execution independently of its reusable name, subject to the same read rights as status.
+     * Returns empty for missing or non-job registrations and implementations without execution tracking.
+     */
+    default Optional<UUID> executionId(String id) {
+        return Optional.empty();
+    }
+
+    /**
+     * Observe finite jobs whose transitions are confirmed by this member. Register on each member to observe
+     * the cluster. Notifications are best effort without replay. Different members may deliver out of order.
+     * Listeners must be thread-safe and return promptly. Close the handle to unsubscribe.
+     * @return the local subscription, a no-op on implementations without tracking
+     */
+    default AutoCloseable onExecution(BiConsumer<UUID, ExecutionEvent> listener) {
+        return () -> {};
+    }
+
     /** Current execution state of a replicated registration, as observed by {@link ClusterJobs#status(String)}. */
     public enum State {
         /** A member can claim this work when it becomes due. */
