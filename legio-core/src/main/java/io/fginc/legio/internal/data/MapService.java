@@ -681,6 +681,10 @@ public final class MapService implements Maps, LocalPartitions {
         if (!operation.isRead()) requireClientWrite(map);
         long deadline = clock.nanos() + config.operationTimeout().toNanos();
         boolean datedSet = level == null && operation instanceof MapOperation.Set;
+        // As for a single key: with a level, the first date across redirects; without one, each
+        // request dated when it leaves, so that a primary reading it callTimeout late can tell.
+        // Only a set names its writer (write receipts).
+        boolean dated = level == null && !operation.isRead();
         long issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
         List<KeyResult> results = new ArrayList<>();
         // Each request carries one retry date. Keep the keys of an unanswered request together
@@ -710,7 +714,7 @@ public final class MapService implements Maps, LocalPartitions {
                     byPrimary.computeIfAbsent(primary, m -> new ArrayList<>()).add(slice);
                 }
             }
-            long sentAt = datedSet ? hybridClock.now() : issuedAt;
+            long sentAt = dated ? hybridClock.now() : issuedAt;
             Map<Member, CompletableFuture<Message>> calls = new LinkedHashMap<>();
             Map<Member, List<Slice>> local = new LinkedHashMap<>();
             byPrimary.replaceAll((member, all) -> firstPiece(all, pending));

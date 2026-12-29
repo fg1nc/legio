@@ -754,6 +754,53 @@ class MapRetrySimulationTest {
     }
 
     /**
+     * The same frozen primary with grouped writes that are not sets: removeAll and executeOnKeys,
+     * without a level, wait in its queue until their callers give up; newer values are then
+     * acknowledged by the backup turned primary. Once the frozen member wakes, neither the late
+     * removal nor the late processor changes them.
+     */
+    @Test
+    void groupedWritesLeftWaitingOnAFrozenPrimaryDoNotOverwriteNewerOnesAfterItWakes() {
+        Seeds.check(ONE_PARTITION, sim -> {
+            var c = new Cluster(sim);
+            LegioMap<String, String> map = c.client.map("m");
+            map.put("removed", "0");
+            map.put("processed", "0");
+            c.primary.pause();
+            AtomicInteger gaveUp = new AtomicInteger();
+            c.client.run("removeAll on the frozen primary", () -> {
+                try {
+                    map.removeAll(Set.of("removed"));
+                } catch (LegioException e) {
+                    gaveUp.incrementAndGet();
+                }
+            });
+            c.client.run("executeOnKeys on the frozen primary", () -> {
+                try {
+                    map.executeOnKeys(Set.of("processed"), e -> {
+                        e.setValue("A");
+                        return null;
+                    });
+                } catch (LegioException e) {
+                    gaveUp.incrementAndGet();
+                }
+            });
+            sim.await("both grouped writes gave up", () -> gaveUp.get() == 2, Duration.ofSeconds(30));
+            sim.awaitMembers(2, c.client, c.backup);
+            map.put("removed", "B");
+            map.put("processed", "B");
+            c.primary.resume();
+            sim.awaitMembers(3, c.client, c.backup, c.primary);
+            sim.runFor(Duration.ofSeconds(15));
+            for (SimNode node : c.nodes) {
+                LegioMap<String, String> seen = node.map("m");
+                assertEquals("B", seen.get("removed"), "removed, read on " + node);
+                assertEquals("B", seen.get("processed"), "processed, read on " + node);
+            }
+        });
+    }
+
+    /**
      * The same frozen primary, without a second write: the late put(k, A), reported to its caller as
      * failed, never shows up once the primary wakes.
      */
