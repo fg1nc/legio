@@ -3,6 +3,7 @@ rootProject.name = "legio"
 include("legio-api", "legio-core", "legio-server", "legio-console", "legio-examples", "legio-python", "legio-nuntius", "legio-cli")
 include("legio-render", "legio-operations-api")
 include("legio-bench")
+include("legio-benchmark")
 include("legio-chaos")
 // Release load bench on virtual machines (legio-stress/README.md), never published.
 include("legio-stress")

@@ -17,3 +17,6 @@ hs_err_pid*.log
 # SQL Studio, built with npm
 node_modules/
 /public-docs/
+
+# Benchmark history of this machine
+/legio-benchmark/results/

@@ -12,7 +12,7 @@ import zipfile
 
 # Take the expected inventory from the source tree, independently of Gradle's staging output.
 # A missing publication (including a project omitted from settings) must fail this check.
-UNPUBLISHED = {"legio-bench", "legio-chaos", "legio-service-test", "legio-stress", "legio-testing"}
+UNPUBLISHED = {"legio-bench", "legio-benchmark", "legio-chaos", "legio-service-test", "legio-stress", "legio-testing"}
 MODULES = {
     "legio" if build.parent.name == "legio-core" else build.parent.name
     for build in Path(__file__).resolve().parents[2].glob("legio-*/build.gradle.kts")
