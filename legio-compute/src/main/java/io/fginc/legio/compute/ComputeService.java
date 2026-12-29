@@ -30,7 +30,6 @@ import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceScheduler;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -289,7 +288,7 @@ public final class ComputeService
             localCalls.remove(result);
             return CompletableFuture.failedFuture(new LegioException("Member unavailable"));
         }
-        slots.submit("local-compute", () -> {
+        slots.submit("local-compute", null, () -> {
             try {
                 if (!run.bind()) return;
                 try {
@@ -714,7 +713,8 @@ public final class ComputeService
             runs.remove(key, run);
             return TaskAnswer.refused("member in maintenance");
         }
-        slots.submit("task-" + request.id(), () -> execute(key, run, request, rt));
+        String job = request.context() == null ? null : request.context().job();
+        slots.submit("task-" + request.id(), job, () -> execute(key, run, request, rt));
         return TaskAnswer.ACCEPTED;
     }
 
@@ -1152,7 +1152,7 @@ public final class ComputeService
      */
     private final class Slots {
         private final int limit;
-        private final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
+        private final JobSlotQueue waiting = new JobSlotQueue();
         private final ScopedValue<Thread> owner = ScopedValue.newInstance();
         private int active;
 
@@ -1164,20 +1164,22 @@ public final class ComputeService
             return owner.isBound() && owner.get() == Thread.currentThread();
         }
 
-        void submit(String name, Runnable task) {
-            acquire(() -> scheduler.executeCompute(name, () -> {
-                try {
-                    ScopedValue.where(owner, Thread.currentThread()).run(task);
-                } finally {
-                    release();
-                }
-            }));
+        void submit(String name, String job, Runnable task) {
+            acquire(
+                    job,
+                    () -> scheduler.executeCompute(name, () -> {
+                        try {
+                            ScopedValue.where(owner, Thread.currentThread()).run(task);
+                        } finally {
+                            release();
+                        }
+                    }));
         }
 
-        private void acquire(Runnable granted) {
+        private void acquire(String job, Runnable granted) {
             synchronized (this) {
                 if (active >= limit) {
-                    waiting.add(granted);
+                    waiting.add(job, granted);
                     return;
                 }
                 active++;
@@ -1197,7 +1199,7 @@ public final class ComputeService
         /** Even a cancelled task must own its slot again before unwinding through submit's finally. */
         void reacquire() throws InterruptedException, ExecutionException {
             var resumed = new CompletableFuture<Void>();
-            acquire(() -> resumed.complete(null));
+            acquire(null, () -> resumed.complete(null));
             boolean interrupted = false;
             while (!resumed.isDone()) {
                 try {
