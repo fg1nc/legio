@@ -99,31 +99,44 @@ d’annulation des autres paquets. Les résultats déjà consommés restent acqu
 ### Placer les paquets près des données
 
 Si les données sont réparties en plages, indiquez le membre préféré pour
-chacune. Ici, les 500 000 premiers indices sont proches de `first` et les
-autres de `second`, deux objets `Member` connus de l’application.
+chacune. Ici, chaque bloc de 1 000 indices se trouve sur un membre, à tour de rôle.
+`owners` est une liste de `Member` connue de l’application.
 
 ```java
-java.util.function.LongFunction<Batch.Placement> placement = index ->
-        index < 500_000
-                ? new Batch.Placement(first, 500_000)
-                : new Batch.Placement(second, 1_000_000);
+java.util.function.LongFunction<Batch.Placement> placement = index -> {
+    long block = index / 1_000;
+    var owner = owners.get((int) (block % owners.size()));
+    return new Batch.Placement(owner, (block + 1) * 1_000);
+};
 batch.run(node, credits, placement, result -> {
     // Consommer les résultats dans l’ordre des indices.
 });
 ```
 
 Le coordinateur appelle la fonction de placement une fois au début de chaque
-plage. Elle reste sur l’appelant et peut consulter un catalogue local. La borne
+plage, quelques plages avant d’en livrer les résultats. Elle reste sur l’appelant et peut consulter un catalogue local. La borne
 exclusive doit dépasser l’indice demandé. Le dernier paquet s’arrête au plus
 tard à la fin du lot. Pour lire par pages, utilisez
 `batch.cursor(node, credits, 1000, placement)`.
 
-Le coordinateur cherche un créneau libre sur le membre indiqué, puis sur un
-membre ayant le même nom d’hôte annoncé, puis sur les autres exécuteurs.
-Si le membre préféré travaille encore, un autre peut prendre les indices
-restants de sa plage. Aucun paquet en vol n’est dupliqué. Tous les exécuteurs
+Un membre libre prend la prochaine plage qui lui revient, puis une plage d’un
+membre ayant le même nom d’hôte annoncé. À défaut, il aide à finir la première
+plage en cours, même si ses données sont ailleurs. Aucun paquet en vol n’est dupliqué. Tous les exécuteurs
 doivent donc pouvoir accéder aux données. Sans indication de placement,
 l’ordre habituel des exécuteurs disponibles est conservé.
+
+Les résultats sont livrés dans l’ordre des indices. Un paquet calculé en avance
+garde donc ses crédits jusqu’à son tour, et le lot n’avance pas plus loin que ses
+crédits. Prévoyez plus de paquets que de membres et des plages courtes, de l’ordre
+de quelques paquets. Avec une très longue plage par membre, la plupart des paquets
+sont calculés loin de leurs données. Mesure avec 1 ms par indice et 16 paquets de crédit :
+
+| Indices par plage | Près des données, 2 membres | Près des données, 4 membres |
+|---|---|---|
+| 50 | 100 % | 99 % |
+| 250 | 99 % | 97 % |
+| 1 000 | 99 % | 89 % |
+| 16 000 / nombre de membres | 62 % | 37 % |
 
 ## Lire les résultats par pages
 
