@@ -299,6 +299,15 @@ class PortableComputeTest {
             var calc = remote.compute();
             assertTrue(calc.submit("boom", task));
             await(() -> calc.job("boom").state().equals("FAILED"));
+            var recorded = assertThrows(
+                    io.fginc.legio.JobFailedException.class, () -> node.jobs().result("boom"));
+            assertTrue(recorded.getMessage().contains("boom"));
+            try (var reader = Nuntius.connect(url(server), READER)) {
+                var denied = assertThrows(
+                        HttpStatusException.class, () -> reader.compute().result("boom"));
+                assertEquals(403, denied.statusCode());
+                assertFalse(denied.body().contains(recorded.getMessage()));
+            }
             var failed = assertThrows(HttpStatusException.class, () -> calc.result("boom"));
             assertEquals(409, failed.statusCode());
             assertTrue(failed.body().contains("Job failed: "), failed.body());

@@ -313,12 +313,10 @@ final class PortableApi implements AutoCloseable {
                 } catch (io.fginc.legio.JobResultExpiredException expired) {
                     Http.sendError(ex, 410, "Job result expired");
                     yield null;
-                } catch (io.fginc.legio.api.LegioException failure) {
-                    // A failed job is an answer about the job, like a cancelled one: 409 with its error.
-                    // Any other failure stays a server failure.
-                    var job = target.job(id);
-                    if (job == null || !"FAILED".equals(job.state())) throw failure;
-                    Http.sendError(ex, 409, job.error() == null ? "Job failed" : "Job failed: " + job.error());
+                } catch (io.fginc.legio.JobFailedException failure) {
+                    // Never look up the name again: it may already denote a different execution.
+                    String error = failure.getMessage();
+                    Http.sendError(ex, 409, error == null ? "Job failed" : "Job failed: " + error);
                     yield null;
                 }
             }
