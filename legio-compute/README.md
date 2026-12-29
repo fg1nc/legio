@@ -36,7 +36,9 @@ dès la mise en file et ne réserve aucun créneau sur les membres de calcul.
 La limite compte les tentatives de soumission, y compris les refus. Chaque instance
 a son propre budget, indépendant des quotas du worker. Les appels directs à
 `node.executor()` ne consomment pas ce budget. Une file pleine ou fermée lève
-`RejectedExecutionException`. Fermer la file annule les tâches encore en attente.
+`RejectedExecutionException`. Si l’envoi d’une tâche échoue, même sur une `Error` comme
+le `StackOverflowError` d’une tâche trop imbriquée pour être sérialisée, seul son résultat
+échoue et la file envoie les suivantes. Fermer la file annule les tâches encore en attente.
 La file reste en mémoire et ne survit pas à un redémarrage du soumetteur.
 
 ## Installation et activation
