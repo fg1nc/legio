@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
@@ -18,11 +19,15 @@ import java.util.function.Supplier;
 final class Witnesses {
     static final String MAP = "stress-verified";
 
+    /** Final reads in flight at once. All of them together would open one connection each and be refused. */
+    static final int FINAL_READS = 32;
+
     private final Api api;
     private final Supplier<List<Node>> nodes;
     private final String consistency;
     private final long pauseMillis;
     private final AtomicBoolean active = new AtomicBoolean(true);
+    private final Semaphore finalReads = new Semaphore(FINAL_READS);
     private final List<Future<History>> writers = new ArrayList<>();
 
     Witnesses(Api api, Supplier<List<Node>> nodes, String consistency, long pauseMillis) {
@@ -76,8 +81,8 @@ final class Witnesses {
     }
 
     /**
-     * Final reads of every acknowledged key from one server, each retried a few times so that one
-     * refused request does not count as unverified, then the sum of the reports.
+     * Final reads of every acknowledged key from one server, {@link #FINAL_READS} at a time, each retried
+     * a few times so that one refused request does not count as unverified, then the sum of the reports.
      */
     History.Report verify(ExecutorService pool, String base) throws Exception {
         int acknowledged = 0, reads = 0, errors = 0, lost = 0, unverified = 0, invented = 0, regressions = 0;
@@ -104,7 +109,12 @@ final class Witnesses {
     private History.Event finalRead(String base, String key) throws InterruptedException {
         History.Event event = null;
         for (int attempt = 0; attempt < 5; attempt++) {
-            event = request(base, key, null);
+            finalReads.acquire();
+            try {
+                event = request(base, key, null);
+            } finally {
+                finalReads.release();
+            }
             if (event.success()) return event;
             Thread.sleep(1000);
         }

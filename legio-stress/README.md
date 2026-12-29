@@ -82,7 +82,8 @@ legio-stress/build/install/legio-stress/bin/legio-stress run --version dev --pro
 1. Paliers de clients simultanés, sans panne : le débit le plus haut donne la saturation.
 2. Plateau à ce niveau. Les pannes se suivent : ordre, instants et victimes viennent de la graine.
 3. Arrêt de la charge, retour de tous les membres et de l'état `SAFE`, puis relecture de chaque écriture
-   confirmée avec le vérificateur de [`legio-chaos`](../legio-chaos/README.md).
+   confirmée avec le vérificateur de [`legio-chaos`](../legio-chaos/README.md). Au plus 32
+   relectures à la fois.
 
 | Panne | Effet |
 |---|---|
@@ -119,9 +120,32 @@ Entre les redémarrages, le banc vérifie les métriques locales de chaque serve
 Codes de sortie : `0` réussi, `1` écriture perdue, panne en échec ou erreur, `2` régression de
 performance seulement, `64` arguments invalides.
 
-## Préparer une machine Windows
+## Sous Windows
 
-1. Hyper-V actif, avec le « Default Switch », et Vagrant : `winget install Hashicorp.Vagrant`.
-2. Un compte administrateur : le banc crée des VM. Réservez la machine à cet usage.
-3. Variables facultatives : `LEGIO_STRESS_VAGRANT_HOME` et `LEGIO_STRESS_VAGRANT_DOTFILE_PATH`, pour
-   placer les images et les VM sur un autre disque.
+Préparez la machine une fois :
+
+1. Hyper-V actif, avec le « Default Switch », Java 25 et Vagrant : `winget install Hashicorp.Vagrant`.
+2. Un compte administrateur : le banc crée des VM et coupe leur alimentation.
+3. Variables facultatives : `VAGRANT_HOME` et `VAGRANT_DOTFILE_PATH`, pour placer les images et l'état
+   des VM sur un autre disque.
+
+Puis, dans PowerShell, à la racine du dépôt :
+
+```powershell
+$env:VAGRANT_CWD = "$PWD\legio-stress\vagrant"
+$env:VAGRANT_DEFAULT_PROVIDER = "hyperv"
+$banc = ".\legio-stress\build\install\legio-stress\bin\legio-stress.bat"
+
+.\gradlew.bat :legio-server:jibBuildTar :legio-stress:installDist
+& $banc plan --shrink true --env plan.env
+Get-Content plan.env | ForEach-Object { $nom, $valeur = $_ -split '=', 2; Set-Item "env:$nom" $valeur }
+
+vagrant up
+& $banc run --version X.Y.Z-RCn --servers $env:LEGIO_STRESS_SERVERS
+vagrant destroy --force
+```
+
+`plan` compare la taille voulue à la mémoire libre, moins une réserve de 4 Gio. Avec `--shrink true`, il
+réduit les VM et leur nombre de serveurs si la mémoire manque ; sans cette option, il refuse. Dans les
+deux cas, il refuse en dessous de 3 Gio par VM : il faut au moins 13 Gio libres, et 22 Gio pour la taille
+prévue.

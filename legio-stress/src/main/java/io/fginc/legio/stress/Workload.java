@@ -123,10 +123,12 @@ final class Workload {
                 int status = api.get(base + "/maps/" + LOAD_MAP + "/" + key).status();
                 yield status == 200 || status == 404;
             }
-            case SET ->
-                api.send("PUT", base + "/v1/maps/" + LOAD_MAP + "/entries/" + key, value, null)
-                                .status()
-                        == 204;
+            case SET -> {
+                // 200 with the previous value, 201 for a new key.
+                int status = api.send("PUT", base + "/v1/maps/" + LOAD_MAP + "/entries/" + key, value, null)
+                        .status();
+                yield status == 200 || status == 201;
+            }
             case PUT_ALL -> {
                 // The HTTP API has no batch write: a batch is PUT_ALL_SIZE writes in flight at once.
                 var batch = new ArrayList<CompletableFuture<Api.Reply>>();
