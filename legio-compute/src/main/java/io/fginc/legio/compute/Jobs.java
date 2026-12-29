@@ -5,6 +5,7 @@ import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.compute.protocol.BatchRange;
+import io.fginc.legio.compute.protocol.DurableJobs;
 import io.fginc.legio.compute.protocol.DurableJobs.Decision;
 import io.fginc.legio.compute.protocol.DurableJobs.Durable;
 import io.fginc.legio.engine.TaskFailure;
@@ -355,16 +356,21 @@ final class Jobs implements ClusterJobs {
         return () -> listeners.remove(subscription);
     }
 
+    private <T> T insert(Entry entry, Supplier<T> write, Predicate<T> applied) {
+        return insert(entry, write, applied, true);
+    }
+
     // A concurrent cancellation or a fast completion can win before the insert returns.
     // Defer its local notification without blocking the scan or a reentrant listener.
-    private <T> T insert(Entry entry, Supplier<T> write, Predicate<T> applied) {
+    // announce: false for an execution put back whose SUBMITTED was already emitted.
+    private <T> T insert(Entry entry, Supplier<T> write, Predicate<T> applied, boolean announce) {
         if (entry.kind() != Kind.JOB || listeners.isEmpty()) return write.get();
         UUID uuid = entry.executionId();
         var pending = new CompletableFuture<Void>();
         submitting.put(uuid, pending);
         try {
             var change = write.get();
-            if (applied.test(change)) emit(uuid, ExecutionEvent.SUBMITTED);
+            if (announce && applied.test(change)) emit(uuid, ExecutionEvent.SUBMITTED);
             return change;
         } finally {
             submitting.remove(uuid);
@@ -456,10 +462,12 @@ final class Jobs implements ClusterJobs {
 
     @Override
     public JobReceipt submitDetached(String id, JobDefinition definition) {
-        return submit(id, definition, node.self().uuid(), false);
+        return submit(id, definition, node.self().uuid(), false, null);
     }
 
-    JobReceipt submit(String id, JobDefinition definition, String submitter, boolean paused) {
+    /** @param execution execution the new entry carries, or null for a new one */
+    JobReceipt submit(
+            String id, JobDefinition definition, String submitter, boolean paused, DurableJobs.Execution execution) {
         if (id.isBlank()) throw new IllegalArgumentException("Empty job name");
         JobEncoding.Encoded encoded = JobEncoding.encode(definition);
         if (member.inMaintenance()) throw unavailable(id, "member in maintenance", null);
@@ -481,7 +489,7 @@ final class Jobs implements ClusterJobs {
         long now = node.clock().millis();
         byte[] key = format.toBytes(id);
         Entry candidate = new Entry(
-                node.newId(),
+                execution == null ? node.newId() : execution.id().toString(),
                 Kind.JOB,
                 new Work(encoded.first(), encoded.next()),
                 null,
@@ -507,7 +515,10 @@ final class Jobs implements ClusterJobs {
         byte[] entry = format.toBytes(candidate);
         for (int attempt = 0; attempt < MAX_CONFIRMATIONS; attempt++) {
             var put = insert(
-                    candidate, () -> confirmed(id, level, key, null, entry, deadline), ServiceMaps.Change::applied);
+                    candidate,
+                    () -> confirmed(id, level, key, null, entry, deadline),
+                    ServiceMaps.Change::applied,
+                    execution == null || !execution.announced());
             if (put.applied()) return new JobReceipt(id, encoded.digest(), Instant.ofEpochMilli(now), true);
             Detachment known = ((Entry) format.fromBytes(put.previous())).detachment();
             if (known == null || !known.definition().equals(encoded.digest())) {

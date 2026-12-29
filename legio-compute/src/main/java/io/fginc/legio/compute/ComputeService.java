@@ -38,6 +38,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
@@ -149,8 +150,12 @@ public final class ComputeService
 
     @Override
     public io.fginc.legio.JobReceipt submit(
-            String id, io.fginc.legio.JobDefinition definition, String submitter, boolean paused) {
-        return jobs.submit(id, definition, submitter, paused);
+            String id,
+            io.fginc.legio.JobDefinition definition,
+            String submitter,
+            boolean paused,
+            DurableJobs.Execution execution) {
+        return jobs.submit(id, definition, submitter, paused, Objects.requireNonNull(execution, "execution"));
     }
 
     @Override

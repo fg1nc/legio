@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /// What the frozen objects say of the batches that use them: a copy of each decision and of its progress,
@@ -20,6 +21,7 @@ public record BatchLog(LegioMap<String, byte[]> objects) {
     private static final String ACCEPTED = "batch/";
     private static final String PROGRESS = "progress/";
     private static final String ASKED = "asked/";
+    private static final String EXECUTION = "execution/";
 
     /// @param store map of the frozen objects
     public static BatchLog of(LegioNode node, String store) {
@@ -110,9 +112,33 @@ public record BatchLog(LegioMap<String, byte[]> objects) {
         return bytes == null ? Decision.RUN : Decision.valueOf(new String(bytes, StandardCharsets.UTF_8));
     }
 
+    /// {@return the execution the job of the batch carries, or null before the first job}
+    public UUID execution(String id) {
+        byte[] bytes = objects.get(EXECUTION + id);
+        return bytes == null ? null : UUID.fromString(new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    /// Records the execution of the next job of the batch, before that job exists.
+    ///
+    /// @param former the execution this one replaces, as [#execution(String)] returned it: null when the
+    ///     batch has none yet
+    /// @param next the execution to record
+    /// @return `next`, or the execution another member recorded first in place of `former`
+    public UUID execution(String id, UUID former, UUID next) {
+        String key = EXECUTION + id;
+        byte[] bytes = next.toString().getBytes(StandardCharsets.UTF_8);
+        boolean recorded = former == null
+                ? objects.putIfAbsent(key, bytes) == null
+                : objects.replace(key, former.toString().getBytes(StandardCharsets.UTF_8), bytes);
+        if (recorded) return next;
+        UUID winner = execution(id);
+        return winner != null ? winner : execution(id, null, next);
+    }
+
     /// What was asked goes last: until then, nothing restarts a batch being erased.
     public void erase(String id) {
         objects.delete(PROGRESS + id);
+        objects.delete(EXECUTION + id);
         objects.delete(ACCEPTED + id);
         objects.delete(ASKED + id);
     }
