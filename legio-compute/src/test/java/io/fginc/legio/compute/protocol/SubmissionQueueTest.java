@@ -1,0 +1,107 @@
+package io.fginc.legio.compute.protocol;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import io.fginc.legio.ClusterExecutor;
+import io.fginc.legio.Mandatum;
+import java.lang.reflect.Proxy;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(10)
+class SubmissionQueueTest {
+    private static ClusterExecutor executor(Supplier<CompletableFuture<Long>> submit) {
+        return (ClusterExecutor) Proxy.newProxyInstance(
+                ClusterExecutor.class.getClassLoader(),
+                new Class<?>[] {ClusterExecutor.class},
+                (proxy, method, args) -> {
+                    assertEquals("submit", method.getName());
+                    return submit.get();
+                });
+    }
+
+    private static final Mandatum<Long> TASK = ctx -> 1L;
+
+    @Test
+    void priorityAndFifoApplyOnlyToReadyTasks() throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CompletableFuture<Void>();
+        var order = new java.util.concurrent.atomic.AtomicLong();
+        var executor = executor(() -> {
+            started.countDown();
+            release.join();
+            return CompletableFuture.completedFuture(order.incrementAndGet());
+        });
+        try (var queue = new SubmissionQueue(executor, 4, 10, Duration.ofSeconds(1))) {
+            var first = queue.submit(TASK, 0, Duration.ZERO);
+            started.await();
+            var later = queue.submit(TASK, 20, Duration.ofDays(1));
+            var low = queue.submit(TASK, -1, Duration.ZERO);
+            var high = queue.submit(TASK, 5, Duration.ZERO);
+            var tie = queue.submit(TASK, 5, Duration.ZERO);
+            release.complete(null);
+            assertEquals(1L, first.get());
+            assertEquals(2L, high.get());
+            assertEquals(3L, tie.get());
+            assertEquals(4L, low.get());
+            assertFalse(later.isDone());
+        } finally {
+            release.complete(null);
+        }
+    }
+
+    @Test
+    void noEarlyDispatchAndNoExtraAdmissionInAnyWindow() throws Exception {
+        var window = Duration.ofMillis(40);
+        var executor = executor(() -> CompletableFuture.completedFuture(System.nanoTime()));
+        try (var queue = new SubmissionQueue(executor, 10, 2, window)) {
+            long start = System.nanoTime();
+            var times = new ArrayList<Long>();
+            var calls = new ArrayList<CompletableFuture<Long>>();
+            for (int i = 0; i < 7; i++) calls.add(queue.submit(TASK, 1, window));
+            for (var call : calls) times.add(call.get());
+            assertTrue(times.getFirst() - start >= window.toNanos());
+            for (int i = 2; i < times.size(); i++) {
+                assertTrue(times.get(i) - times.get(i - 2) >= window.toNanos());
+            }
+        }
+    }
+
+    @Test
+    void cancellationFreesCapacityAndCloseRejectsNewWork() {
+        var queue = new SubmissionQueue(executor(() -> fail("early dispatch")), 1, 1, Duration.ofSeconds(1));
+        var delayed = Duration.ofHours(1);
+        var a = queue.submit(TASK, 1, delayed);
+        assertThrows(RejectedExecutionException.class, () -> queue.submit(TASK, 1, delayed));
+        assertTrue(a.cancel(false));
+        var b = queue.submit(TASK, 1, delayed);
+        queue.close();
+        assertTrue(b.isCancelled());
+        assertThrows(RejectedExecutionException.class, () -> queue.submit(TASK, 1, Duration.ZERO));
+    }
+
+    @Test
+    void propagatesCancellationAfterSubmission() throws Exception {
+        var sent = new CompletableFuture<Long>();
+        var dispatched = new CountDownLatch(1);
+        try (var queue = new SubmissionQueue(
+                executor(() -> {
+                    dispatched.countDown();
+                    return sent;
+                }),
+                2,
+                1,
+                Duration.ofSeconds(1))) {
+            var call = queue.submit(TASK, 1, Duration.ZERO);
+            dispatched.await();
+            call.cancel(true);
+            assertThrows(java.util.concurrent.CancellationException.class, sent::get);
+        }
+    }
+}
