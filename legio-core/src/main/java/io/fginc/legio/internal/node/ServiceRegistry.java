@@ -222,6 +222,19 @@ final class ServiceRegistry implements ServiceDirectory {
                 .toList();
     }
 
+    @Override
+    public boolean eligible(Target target, Set<Capability> requirements) {
+        if (!accepting) return false;
+        var required = requirements.stream().map(ServiceRegistry::token).toList();
+        return peer(target, required) != null;
+    }
+
+    private MemberRecord peer(Target target, List<String> required) {
+        var record = membership.recordOf(target.uuid()).orElse(null);
+        if (record == null || record.generation() != target.generation()) return null;
+        return eligible(record, token(target.capability()), required) ? record : null;
+    }
+
     private boolean eligible(MemberRecord record, String expected, List<String> required) {
         if (record.uuid().equals(membership.self().uuid()) && membership.inMaintenance()) return false;
         String value = record.attributes().get(MemberRecord.SERVICES);
@@ -243,13 +256,7 @@ final class ServiceRegistry implements ServiceDirectory {
         Objects.requireNonNull(payload);
         if (!valid(operation, payload))
             return CompletableFuture.failedFuture(new Refused("Invalid operation or payload size"));
-        String expected = token(target.capability());
-        MemberRecord peer = membership.records().stream()
-                .filter(r -> r.uuid().equals(target.uuid())
-                        && r.generation() == target.generation()
-                        && eligible(r, expected, List.of()))
-                .findFirst()
-                .orElse(null);
+        MemberRecord peer = peer(target, List.of());
         if (peer == null) return CompletableFuture.failedFuture(new Refused("Unavailable or stale target " + target));
         long id = sequence.incrementAndGet();
         var call = new Call(target, id, operation, timeout.toNanos(), payload);

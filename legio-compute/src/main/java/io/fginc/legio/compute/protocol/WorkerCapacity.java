@@ -21,9 +21,7 @@ public final class WorkerCapacity {
     /// @param payer member id, as given by [PaidCompute#payer()]
     public static CompletableFuture<Boolean> available(
             ServiceDirectory directory, ServiceDirectory.Target target, String payer) {
-        boolean quotas = directory
-                .targets(target.capability(), Set.of(PayerCapability.PAYER))
-                .contains(target);
+        boolean quotas = directory.eligible(target, Set.of(PayerCapability.PAYER));
         byte[] request = quotas ? Codec.encode(out -> out.writeUTF(payer)) : new byte[0];
         return directory
                 .request(target, quotas ? OPERATION : LEGACY_OPERATION, request)

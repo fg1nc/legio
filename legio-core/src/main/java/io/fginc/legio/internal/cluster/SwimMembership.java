@@ -244,11 +244,16 @@ public final class SwimMembership implements Membership {
         listeners.add(listener);
     }
 
+    /** Snapshot of one member, including a tombstone if it is still known. */
+    public Optional<MemberRecord> recordOf(String uuid) {
+        synchronized (lock) {
+            return table.get(uuid);
+        }
+    }
+
     @Override
     public long generation(String uuid) {
-        synchronized (lock) {
-            return table.get(uuid).map(MemberRecord::generation).orElse(Long.MIN_VALUE);
-        }
+        return recordOf(uuid).map(MemberRecord::generation).orElse(Long.MIN_VALUE);
     }
 
     @Override
