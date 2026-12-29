@@ -2,6 +2,7 @@ import com.github.gradle.node.npm.task.NpmTask
 
 plugins {
     application
+    alias(libs.plugins.jib)
     alias(libs.plugins.node)
 }
 
@@ -108,3 +109,12 @@ tasks.test {
 
 // legio-console with its own Java: packageImage, packageArchive.
 apply(from = rootProject.file("gradle/app-package.gradle.kts"))
+
+jib {
+    container {
+        mainClass = application.mainClass.get()
+        workingDirectory = "/tmp"
+        ports = listOf("5702", "18080")
+        args = listOf("--ui", "--no-browser", "--ui-bind", "0.0.0.0", "--ui-port", "18080", "--port=5702")
+    }
+}

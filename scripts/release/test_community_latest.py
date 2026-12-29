@@ -37,3 +37,13 @@ class LatestTest(unittest.TestCase):
             else:
                 with self.assertRaises(ValueError):
                     verify(raw, digest)
+
+    def test_console_digest_is_distinct(self):
+        item = release("1.7.0")
+        console = IMAGE + "-console"
+        with self.assertRaises(ValueError):
+            stable_image([item], console)
+        digest = "sha256:" + "b" * 64
+        item["body"] += f"\nConsole · {console}:1.7.0@{digest}"
+        self.assertEqual(stable_image([item], console), ("1.7.0", digest))
+        self.assertEqual(stable_image([item])[1], "sha256:" + "a" * 64)
