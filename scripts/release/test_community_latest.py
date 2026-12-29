@@ -1,0 +1,37 @@
+import hashlib
+import json
+import unittest
+
+from community_latest import IMAGE, stable_image, verify
+
+
+def release(version, **options):
+    return dict(tag_name="v" + version, draft=options.get("draft", False),
+                prerelease=options.get("prerelease", False),
+                body=f"Image Linux amd64 et arm64 · {IMAGE}:{version}@sha256:" + "a" * 64)
+
+
+class LatestTest(unittest.TestCase):
+    def test_numeric_order_even_if_old_version_republished_last(self):
+        releases = [release("1.6.9"), release("1.6.10"), release("1.6.2"),
+                    release("2.0.0", draft=True), release("2.1.0", prerelease=True),
+                    release("3.0.0-SNAPSHOT")]
+        self.assertEqual(stable_image(releases), ("1.6.10", "sha256:" + "a" * 64))
+
+    def test_missing_digest_does_not_fall_back(self):
+        for body in ("", release("1.6.1")["body"], release("1.6.2")["body"].replace(IMAGE, IMAGE + "-enterprise")):
+            with self.assertRaises(ValueError):
+                stable_image([release("1.6.1"), dict(release("1.6.2"), body=body)])
+
+    def test_digest_and_platforms(self):
+        for architectures in (["amd64", "arm64"], ["amd64"]):
+            raw = json.dumps({"manifests": [{"platform": {"os": "linux", "architecture": arch}}
+                                            for arch in architectures]}).encode()
+            digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+            with self.assertRaises(ValueError):
+                verify(raw, "sha256:" + "0" * 64)
+            if len(architectures) == 2:
+                verify(raw, digest)
+            else:
+                with self.assertRaises(ValueError):
+                    verify(raw, digest)

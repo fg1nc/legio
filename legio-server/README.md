@@ -25,6 +25,11 @@ export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"
 docker compose -f docker/compose.yaml up -d           # trois nœuds, avec ce secret
 ```
 
+Pour télécharger la dernière version stable publiée de Legio Community, utilisez
+`docker pull ghcr.io/fg1nc/legio:latest`. Le tag suit la version stable la plus élevée pour Linux amd64
+et arm64. Pour un déploiement reproductible, épinglez le digest indiqué dans les
+[notes de version](https://github.com/fg1nc/legio/releases).
+
 L'image tourne en uid/gid 1000, jamais en root : un volume monté doit être inscriptible par cet
 utilisateur (`chown 1000:1000`, ou `fsGroup: 1000` dans Kubernetes). Le fichier compose la lance en
 lecture seule (`/tmp` en `tmpfs`), sans capability, et ne publie l'API que sur la boucle locale de
