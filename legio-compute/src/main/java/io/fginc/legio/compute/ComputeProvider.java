@@ -4,9 +4,11 @@ import io.fginc.legio.Member;
 import io.fginc.legio.compute.protocol.BatchProgress;
 import io.fginc.legio.compute.protocol.Messenger;
 import io.fginc.legio.compute.protocol.WorkerCapacity;
+import io.fginc.legio.engine.Codec;
 import io.fginc.legio.engine.EngineHost;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.io.DataInput;
 import java.util.List;
 import java.util.concurrent.Executor;
 
@@ -53,8 +55,8 @@ public final class ComputeProvider implements EngineHost.Provider {
             return engine.batches().snapshot();
         }
         if (WorkerCapacity.OPERATION.equals(request.operation())) {
-            if (request.payload().length != 0) throw new IllegalArgumentException("Expected empty capacity request");
-            return new byte[] {(byte) (engine.hasFreeSlot() ? 1 : 0)};
+            String payer = Codec.decodeExact(request.payload(), DataInput::readUTF);
+            return new byte[] {(byte) (engine.hasFreeSlot(payer) ? 1 : 0)};
         }
         return messenger.handle(request);
     }

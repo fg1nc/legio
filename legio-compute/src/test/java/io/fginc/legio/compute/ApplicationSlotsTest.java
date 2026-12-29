@@ -22,9 +22,11 @@ class ApplicationSlotsTest {
         Runnable other = () -> {};
         assertSame(first, pool.acquire("east", "a", first));
         assertNull(pool.acquire("west", "b", second));
-        assertTrue(pool.available());
+        assertFalse(pool.available("west"), "the quota they share is used up");
+        assertTrue(pool.available("south"));
+        assertTrue(pool.available("unmapped"));
         assertSame(other, pool.acquire("south", "c", other));
-        assertFalse(pool.available());
+        assertFalse(pool.available("unmapped"), "no slot left");
         assertNull(pool.release("south"));
         assertSame(second, pool.release("east"));
         assertNull(pool.release("west"));

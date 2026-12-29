@@ -84,7 +84,8 @@ Dimensionnez la réservation pour les sorties les plus grandes, erreurs comprise
 
 Le lot utilise les exécuteurs annoncés au démarrage. Chacun traite un seul
 paquet de ce lot à la fois. Avant chaque affectation, le coordinateur vérifie
-qu’un créneau est libre. Cette indication instantanée peut changer si un autre
+qu’un créneau est libre et que le [quota](../docs/guides/calcul.md#partager-les-créneaux-entre-applications)
+de l’application n’est pas atteint. Cette indication instantanée peut changer si un autre
 appel soumet du travail entre la vérification et l’envoi. Un membre saturé
 est réévalué après une réponse ou après 25 ms si des crédits restent disponibles.
 Si tous sont occupés, le lot attend. Il reste annulable par interruption.

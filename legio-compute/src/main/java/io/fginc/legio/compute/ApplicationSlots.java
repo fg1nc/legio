@@ -25,8 +25,9 @@ final class ApplicationSlots {
         policy.callers().forEach((id, name) -> callers.put(id, lanes.get(name)));
     }
 
-    boolean available() {
-        return active < limit;
+    /** Whether a task paid by {@code caller} would start at once. */
+    boolean available(String caller) {
+        return active < limit && callers.getOrDefault(caller, fallback).hasRoom();
     }
 
     int waitingTasks() {
@@ -36,7 +37,7 @@ final class ApplicationSlots {
     Runnable acquire(String caller, String job, Runnable granted) {
         Lane lane = callers.getOrDefault(caller, fallback);
         // Any existing waiter must be quota-blocked if the member has spare capacity.
-        if (available() && lane.active < lane.quota) {
+        if (available(caller)) {
             reserve(lane);
             return granted;
         }
@@ -51,7 +52,7 @@ final class ApplicationSlots {
         Lane selected = null;
         long best = Long.MIN_VALUE;
         for (Lane lane : waiting) {
-            if (lane.active >= lane.quota) continue;
+            if (!lane.hasRoom()) continue;
             long score = lane.priority + (grants - lane.since) / grantsPerBoost;
             if (score > best) {
                 best = score;
@@ -85,6 +86,10 @@ final class ApplicationSlots {
         Lane(int priority, int quota) {
             this.priority = priority;
             this.quota = quota;
+        }
+
+        boolean hasRoom() {
+            return active < quota;
         }
     }
 }

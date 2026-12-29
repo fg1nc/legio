@@ -5,7 +5,8 @@ import io.fginc.legio.Member;
 import java.util.Map;
 import java.util.Objects;
 
-/// Worker-local slot policy. Callers are identified by their submitting member ID.
+/// Worker-local slot policy. Callers are identified by their submitting member ID. The tasks that
+/// a task sends count for the caller of the first one.
 /// Higher priorities run first. A waiting application gains one priority point every
 /// {@code grantsPerBoost} admissions until it gets a turn.
 public record ComputeScheduling(Map<String, String> callers, Map<String, Limit> applications, int grantsPerBoost) {

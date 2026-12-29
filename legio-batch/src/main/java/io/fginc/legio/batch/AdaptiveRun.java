@@ -4,6 +4,7 @@ import io.fginc.legio.LegioNode;
 import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.compute.protocol.BatchProgress;
+import io.fginc.legio.compute.protocol.PaidCompute;
 import io.fginc.legio.compute.protocol.WorkerCapacity;
 import io.fginc.legio.engine.Compute;
 import io.fginc.legio.spi.Serializer;
@@ -48,7 +49,7 @@ final class AdaptiveRun<T> implements AutoCloseable {
 
     static <T> AdaptiveRun<T> open(LegioNode node) {
         var local = MemberContext.of(node);
-        var engine = local.engine(Compute.class);
+        var engine = local.engine(PaidCompute.class);
         if (engine == null) throw new IllegalStateException("Enable the compute service on the submitting node");
         var directory = node.serviceDirectory();
         var targets = directory.targets(Compute.WORKER).stream()
@@ -61,7 +62,7 @@ final class AdaptiveRun<T> implements AutoCloseable {
                 local,
                 local.clock()::nanos,
                 workers,
-                member -> WorkerCapacity.available(directory, targets.get(member.uuid())));
+                member -> WorkerCapacity.available(directory, targets.get(member.uuid()), engine.payer()));
     }
 
     AdaptiveRun(
