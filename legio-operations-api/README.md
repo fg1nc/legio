@@ -1,4 +1,4 @@
-# Vues portables des services · Java 21
+# Vues portables des services · Java 17
 
 Ajoutez `io.fginc.legio:legio-operations-api` à la version du cluster et, en JPMS,
 `requires io.fginc.legio.operations;`. Le module dépend uniquement de [legio-api](../legio-api/README.md)
@@ -24,7 +24,7 @@ class Rapport {
 Ces appels utilisent le moteur du membre choisi. Avec Nuntius, le serveur vérifie
 la disponibilité du moteur et les droits à chaque requête. Le module contient aussi
 les contrats de rapports et les formats échangés entre les lanceurs et le serveur.
-Le [rendu](../legio-render/README.md) reste une dépendance d’exécution facultative.
+Le [rendu](../legio-render/README.md) reste une dépendance d’exécution facultative et demande Java 21.
 
 Pour construire un plan Java sur un membre léger, utilisez les
 [clients de soumission](../docs/CAPACITES-DES-MEMBRES.md#soumission-à-distance).

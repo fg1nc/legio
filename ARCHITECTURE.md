@@ -22,10 +22,10 @@ La version 0.1 avait un maître (le plus ancien membre) ; l'appartenance SWIM l'
 ## 2. Couches et paquets
 
 ```
-io.fginc.legio.api                  Contrat Java 21 partagé par le membre et Nuntius, avec Legio, LegioEntries, LegioMap, Codec, Consistency, MapPage et les exceptions
+io.fginc.legio.api                  Contrat Java 17 partagé par le membre et Nuntius, avec Legio, LegioEntries, LegioMap, Codec, Consistency, MapPage et les exceptions
 io.fginc.legio.api.protocol         Encodage des lots et des pages, contrats de rendu des commandes
 io.fginc.legio                      API du membre Java 25 avec LegioNode, LegioMap, ClusterExecutor, LegioConfig, MapConfig, Member et Topology
-io.fginc.legio.operations           Vues Java 21 des traitements et des fichiers, rapports et formats des commandes de calcul
+io.fginc.legio.operations           Vues Java 17 des traitements et des fichiers, rapports et formats des commandes de calcul
 io.fginc.legio.dataset.api          Façade Dataset, planificateur et contrats du client et du moteur
 io.fginc.legio.stream.api           Façade Streaming, plans et contrats du client et du moteur
 io.fginc.legio.files.api            LegioFiles, FileTreeConfig et FileTreeStats
@@ -192,8 +192,8 @@ utilisent les SPI publiques du membre. Aucun n’exporte de paquet ni n’est re
 pour démarrer un nœud sans ces fonctions.
 
 ```
-legio-api        io.fginc.legio.api                                   JDK 21 seul
-legio-operations-api  io.fginc.legio.operations                       legio-api, JDK 21
+legio-api        io.fginc.legio.api                                   JDK 17 seul
+legio-operations-api  io.fginc.legio.operations                       legio-api, JDK 17
 legio-core       io.fginc.legio, spi, engine, internal.*             api, JDK 25 (java.base)
 legio-raft        io.fginc.legio.raft                                core
 legio-cp          io.fginc.legio.cp                                  core, raft à l’exécution
@@ -220,7 +220,7 @@ legio-server     nœud autonome, API HTTP                        core, files, op
 legio-console    lanceur embarqué, page web locale (--ui)       core, files, operations-api, cli, reports, slf4j, Logback, picocli, JLine, jdk.httpserver ; dataset-jdbc, sql facultatif
 legio-examples   une démo par fonction clé, exécutée par un test core, server, python, nuntius, cli, dataset-*, sql, jcache, metrics, otel, offheap, spring-boot-starter, SDK OpenTelemetry, slf4j, Logback
 legio-python     scripts Python                                 core, GraalPy
-legio-nuntius    client HTTP                                    operations-api, java.net.http (JDK 21)
+legio-nuntius    client HTTP                                    operations-api, java.net.http (JDK 17)
 legio-render     sorties texte et JSON des commandes           operations-api, JDK 21 seul
 legio-cli        commandes et lanceur HTTP natif                nuntius, render, Picocli, JLine, Gson
 legio-reports    rendus, options des lanceurs, ressources web   core, files, operations-api, dataset-client, metrics, render, picocli, jdk.httpserver

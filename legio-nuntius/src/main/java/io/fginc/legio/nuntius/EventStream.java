@@ -5,9 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.ProtocolException;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
@@ -26,7 +24,10 @@ final class EventStream {
     }
 
     void follow(
-            HttpClient client, HttpRequest.Builder request, java.util.function.BooleanSupplier closed, Runnable ready)
+            ClientTransport client,
+            HttpRequest.Builder request,
+            java.util.function.BooleanSupplier closed,
+            Runnable ready)
             throws IOException, InterruptedException {
         boolean connected = false;
         int delay = 250;
@@ -34,7 +35,7 @@ final class EventStream {
             if (closed.getAsBoolean()) return;
             if (cursor != null) request.setHeader("Last-Event-ID", cursor);
             try {
-                var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+                var response = client.send(request.build(), client.stream());
                 try (var body = response.body()) {
                     if (response.statusCode() != 200) {
                         throw new HttpStatusException(
@@ -48,7 +49,8 @@ final class EventStream {
                     connected = true;
                     delay = 250;
                     lastLine = System.nanoTime();
-                    Thread watchdog = Thread.startVirtualThread(() -> watchSilence(body));
+                    Thread watchdog = ClientTransport.thread(() -> watchSilence(body));
+                    watchdog.start();
                     try {
                         read(new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8)));
                     } finally {

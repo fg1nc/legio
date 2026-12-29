@@ -256,7 +256,7 @@ public final class ComputeWire {
 
     public static BatchRow batchRow(String line) {
         var f = read(line, 4);
-        return new BatchRow(Long.parseLong(f.getFirst()), f.get(1), f.get(2), f.get(3));
+        return new BatchRow(Long.parseLong(f.get(0)), f.get(1), f.get(2), f.get(3));
     }
 
     public static String encode(JobResult v) {

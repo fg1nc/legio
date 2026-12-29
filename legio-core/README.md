@@ -31,7 +31,7 @@ Chaque nœud qui démarre avec le même nom de cluster le rejoint (multicast sur
 
 | Méthode | Donne | Voir |
 |---|---|---|
-| `map(nom)`, `map(nom, clés, valeurs)` | Map de chaînes ou map typée avec codecs, commune avec Nuntius | [Contrat Java 21](../legio-api/README.md) |
+| `map(nom)`, `map(nom, clés, valeurs)` | Map de chaînes ou map typée avec codecs, commune avec Nuntius | [Contrat Java 17](../legio-api/README.md) |
 | `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../README.md#fonctionnalités) |
 | `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../README.md#structures-distribuées) |
 | `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../README.md#structures-distribuées) |

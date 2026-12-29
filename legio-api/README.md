@@ -1,4 +1,4 @@
-# Legio API · Java 21
+# Legio API · Java 17
 
 `io.fginc.legio:legio-api` contient le contrat applicatif. Il ne dépend que du JDK.
 Pour les maps, le module métier peut se limiter à cette dépendance.
@@ -17,7 +17,7 @@ class Capitales {
 
 | Initialisation | Dépendance directe | Java |
 | --- | --- | --- |
-| [`Nuntius.connect(uri, token)`](../legio-nuntius/README.md) | `io.fginc.legio:legio-nuntius` | 21+ |
+| [`Nuntius.connect(uri, token)`](../legio-nuntius/README.md) | `io.fginc.legio:legio-nuntius` | 17+ |
 | [`LegioNode.start(config)`](../legio-core/README.md) | `io.fginc.legio:legio` | 25+ |
 
 Utilisez la même version pour les trois artefacts. La fermeture d’un client
@@ -28,7 +28,7 @@ arrête ses échanges HTTP. La fermeture d’un membre le fait quitter le cluste
 Les trois classes `ComputeLines`, `MapLines` et `ServiceLines` se trouvent dans
 `io.fginc.legio.operations` de [legio-operations-api](../legio-operations-api/README.md).
 Les applications qui les appellent directement doivent inclure [legio-render](../legio-render/README.md)
-à l’exécution. La CLI et les rapports le font déjà. Aucune dépendance supplémentaire
+à l’exécution (Java 21 minimum pour ce module). La CLI et les rapports le font déjà. Aucune dépendance supplémentaire
 pour le contrat applicatif `Legio`.
 
 ## Maps de chaînes

@@ -15,7 +15,7 @@ Pour accéder aux données en Java, choisissez comment votre application se conn
 | Usage | Point d’entrée | Java | Dépendance Gradle |
 | --- | --- | --- | --- |
 | Rejoindre le cluster comme membre | [`LegioNode.start()`](legio-core/README.md) | 25+ | `io.fginc.legio:legio` |
-| Contacter un serveur par HTTP sans rejoindre le cluster | [`Nuntius.connect(uri, token)`](legio-nuntius/README.md) | 21+ | `io.fginc.legio:legio-nuntius` |
+| Contacter un serveur par HTTP sans rejoindre le cluster | [`Nuntius.connect(uri, token)`](legio-nuntius/README.md) | 17+ | `io.fginc.legio:legio-nuntius` |
 
 Les deux implémentent [`io.fginc.legio.api.Legio`](legio-api/README.md). Utilisez la
 [même version](#dépendance-gradle-et-publication) pour les bibliothèques et le serveur.
@@ -114,8 +114,8 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 
 | Module | Rôle |
 |---|---|
-| [`legio-operations-api`](legio-operations-api/README.md) | Vues Java 21 des traitements et des fichiers, contrats des commandes et rapports |
-| [`legio-api`](legio-api/README.md) | API Java 21 commune au membre et à Nuntius pour les maps, le calcul et les services du cluster |
+| [`legio-operations-api`](legio-operations-api/README.md) | Vues Java 17 des traitements et des fichiers, contrats des commandes et rapports |
+| [`legio-api`](legio-api/README.md) | API Java 17 commune au membre et à Nuntius pour les maps, le calcul et les services du cluster |
 | [`legio-core`](legio-core/README.md) | Moteur Java 25 (`io.fginc.legio:legio`), module JPMS `io.fginc.legio` |
 | [`legio-metrics`](legio-metrics/README.md) | Sonde JVM à la demande, mesures JMX et Prometheus avec le JDK seul |
 | [`legio-spring-boot-starter`](legio-spring-boot-starter/README.md) | Nœud embarqué configuré par propriétés, injecté et arrêté par Spring Boot ; [cache Spring](legio-spring-boot-starter/README.md#cache-spring) (`@Cacheable`) partagé par toutes les instances, avec cache proche et un seul calcul `sync` pour le cluster |
@@ -131,7 +131,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-console`](legio-console/README.md) | Console interactive pour essayer à deux machines : clé-valeur, fichiers et calcul distribué |
 | [`legio-examples`](legio-examples/README.md) | Une démo courte et exécutable par fonction clé (voir [Exemples](#exemples)) |
 | [`legio-python`](legio-python/README.md) | Scripts GraalPy et processus CPython avec Arrow |
-| [`legio-nuntius`](legio-nuntius/README.md) | Client HTTP Java 21, API et JDK uniquement |
+| [`legio-nuntius`](legio-nuntius/README.md) | Client HTTP Java 17, API et JDK uniquement |
 | [`legio-nuntius-spring-boot-starter`](legio-nuntius/README.md#injection-dans-une-application-java-21) | Client distant Java 21 injecté par Spring Boot |
 | [`legio-nuntius-quarkus`](legio-nuntius/README.md#injection-dans-une-application-java-21) | Client distant Java 21 injecté par Quarkus ArC |
 | [`legio-render`](legio-render/README.md) | Rendus texte et JSON Java 21 communs à la CLI et aux rapports |

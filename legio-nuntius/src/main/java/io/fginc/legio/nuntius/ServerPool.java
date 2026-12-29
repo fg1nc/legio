@@ -4,7 +4,6 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -20,8 +19,7 @@ final class ServerPool {
         if (this.servers.isEmpty()) throw new IllegalArgumentException("Expected at least one server");
         for (URI server : this.servers) {
             if (!("http".equalsIgnoreCase(server.getScheme()) || "https".equalsIgnoreCase(server.getScheme()))
-                    || !server.getScheme()
-                            .equalsIgnoreCase(this.servers.getFirst().getScheme())
+                    || !server.getScheme().equalsIgnoreCase(this.servers.get(0).getScheme())
                     || server.getHost() == null
                     || server.getRawUserInfo() != null
                     || server.getPort() == 0
@@ -34,7 +32,7 @@ final class ServerPool {
         }
     }
 
-    URI select(HttpClient http) throws InterruptedException {
+    URI select(ClientTransport http) throws InterruptedException {
         int start = preferred;
         IOException last = null;
         boolean incompatible = false;
