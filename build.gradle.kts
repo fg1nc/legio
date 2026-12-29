@@ -313,3 +313,59 @@ subprojects {
         }
     }
 }
+
+subprojects {
+    pluginManager.withPlugin("com.google.cloud.tools.jib") {
+        val githubRelease = providers.gradleProperty("githubRelease").orNull == "true"
+
+        extensions.configure<com.google.cloud.tools.jib.gradle.JibExtension> {
+            val server = project.name == "legio-server"
+            val repository = if (server) "legio" else "legio-console"
+            from {
+                if (githubRelease) {
+                    platforms {
+                        platform {
+                            architecture = "amd64"
+                            os = "linux"
+                        }
+                        platform {
+                            architecture = "arm64"
+                            os = "linux"
+                        }
+                    }
+                }
+                // Pinned by digest (25.0.5.1_2-jre-resolute, multi-platform index): a moved tag cannot change
+                // the image. To refresh: docker buildx imagetools inspect eclipse-temurin:25-jre (Digest line).
+                image = "eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a"
+            }
+            to {
+                image = if (githubRelease) {
+                    "ghcr.io/fg1nc/$repository:${project.version}"
+                } else project.name
+                if (!githubRelease) tags = setOf(project.version.toString(), "latest")
+            }
+            container {
+                if (githubRelease) {
+                    labels = mapOf(
+                        "org.opencontainers.image.source" to "https://github.com/fg1nc/legio",
+                        "org.opencontainers.image.title" to (if (server) "Legio Server" else "Legio Console"),
+                        "org.opencontainers.image.description" to (if (server) "Legio distributed data and computing server" else "Legio interactive console"),
+                        "org.opencontainers.image.version" to project.version.toString()
+                    ) + providers.environmentVariable("GITHUB_SHA").orNull?.let {
+                        mapOf("org.opencontainers.image.revision" to it)
+                    }.orEmpty()
+                }
+                // Where to mount JDBC drivers.
+                extraClasspath = listOf("/app/drivers/*")
+                // Never root: uid and gid 1000, as the Helm chart and the compose file run it. Mounted
+                // volumes must be writable by that user (Kubernetes: fsGroup 1000).
+                user = "1000:1000"
+                // Heap follows the container memory limit; leave room for threads and buffers.
+                jvmFlags = listOf("-XX:MaxRAMPercentage=70", "-XX:+ExitOnOutOfMemoryError") +
+                    if (server) emptyList() else listOf("--enable-native-access=ALL-UNNAMED")
+                // docker logs and Kubernetes keep the logs as text: no ANSI codes in them.
+                environment = mapOf("LEGIO_MULTICAST" to "false", "LEGIO_LOG_COLOR" to "never")
+            }
+        }
+    }
+}

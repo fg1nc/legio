@@ -67,55 +67,11 @@ val imageClasspath = configurations.create("imageClasspath") {
 }
 dependencies { imageClasspath(project(":legio-otlp")) }
 
-val githubRelease = providers.gradleProperty("githubRelease").orNull == "true"
-
 jib {
     configurationName.set("imageClasspath")
-    from {
-        if (githubRelease) {
-            platforms {
-                platform {
-                    architecture = "amd64"
-                    os = "linux"
-                }
-                platform {
-                    architecture = "arm64"
-                    os = "linux"
-                }
-            }
-        }
-        // Pinned by digest (25.0.5.1_2-jre-resolute, multi-platform index): a moved tag cannot change
-        // the image. To refresh: docker buildx imagetools inspect eclipse-temurin:25-jre (Digest line).
-        image = "eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a"
-    }
-    to {
-        image = if (githubRelease) {
-            "ghcr.io/fg1nc/legio:${project.version}"
-        } else "legio-server"
-        if (!githubRelease) tags = setOf(project.version.toString(), "latest")
-    }
     container {
-        if (githubRelease) {
-            labels = mapOf(
-                "org.opencontainers.image.source" to "https://github.com/fg1nc/legio",
-                "org.opencontainers.image.title" to "Legio Server",
-                "org.opencontainers.image.description" to "Legio distributed data and computing server",
-                "org.opencontainers.image.version" to project.version.toString()
-            ) + providers.environmentVariable("GITHUB_SHA").orNull?.let {
-                mapOf("org.opencontainers.image.revision" to it)
-            }.orEmpty()
-        }
         mainClass = "io.fginc.legio.server.LegioServer"
-        // Where to mount JDBC drivers.
-        extraClasspath = listOf("/app/drivers/*")
-        // Never root: uid and gid 1000, as the Helm chart and the compose file run it. Mounted
-        // volumes must be writable by that user (Kubernetes: fsGroup 1000).
-        user = "1000:1000"
         ports = listOf("5701", "8080")
-        // Heap follows the container memory limit; leave room for threads and buffers.
-        jvmFlags = listOf("-XX:MaxRAMPercentage=70", "-XX:+ExitOnOutOfMemoryError")
-        // docker logs and Kubernetes keep the logs as text: no ANSI codes in them.
-        environment = mapOf("LEGIO_MULTICAST" to "false", "LEGIO_LOG_COLOR" to "never")
     }
 }
 

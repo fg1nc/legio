@@ -102,7 +102,7 @@ jobs:
         run: |
           task=build
           if [[ -n "$QUALIFIED_RUN" ]]; then task=assemble; fi
-          ./gradlew --no-daemon -Pversion="$VERSION" "$task" publishAllPublicationsToStagingRepository :legio-server:jibBuildTar
+          ./gradlew --no-daemon -Pversion="$VERSION" "$task" publishAllPublicationsToStagingRepository :legio-server:jibBuildTar :legio-console:jibBuildTar
       - run: |
           helm lint charts/legio
           helm package charts/legio --version "${{ needs.prepare.outputs.version }}" --app-version "${{ needs.prepare.outputs.version }}" --destination build
@@ -128,6 +128,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      console_digest: ${{ steps.image.outputs.console_digest }}
     environment: release
     permissions:
       contents: read
@@ -150,15 +151,17 @@ jobs:
           # main may have advanced while the build was running.
           [[ "$(gh api "$repo/compare/$REVISION...main" -q .merge_base_commit.sha)" == "$REVISION" ]] || exit 1
           [[ "$(gh api "$repo/commits/refs/tags/$TAG" -q .sha)" == "$REVISION" ]] || exit 1
-          package="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/legio"
-          # The first release creates the package.
-          if ! gh api --paginate "$package/versions?per_page=100" --jq '.[].metadata.container.tags[]' > existing-tags 2> error; then
-            grep -q 'HTTP 404' error || { cat error >&2; exit 1; }
-          fi
-          if grep -Fxq "${TAG#v}" existing-tags; then
-            echo "Image already published. Check the existing release before retrying." >&2
-            exit 1
-          fi
+          for name in legio legio-console; do
+            package="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$name"
+            # The first release creates the package.
+            if ! gh api --paginate "$package/versions?per_page=100" --jq '.[].metadata.container.tags[]' > existing-tags 2> error; then
+              grep -q 'HTTP 404' error || { cat error >&2; exit 1; }
+            fi
+            if grep -Fxq "${TAG#v}" existing-tags; then
+              echo "Image already published. Check the existing release before retrying." >&2
+              exit 1
+            fi
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.recovery_run != ''
         with:
@@ -181,13 +184,17 @@ jobs:
         run: |
           [[ "$(git rev-parse HEAD)" == "$REVISION" ]] || exit 1
           # Jib reads GITHUB_SHA for the OCI revision label.
-          GITHUB_SHA="$REVISION" ./gradlew --no-daemon --no-build-cache -Djib.serialize=true -Pversion="$VERSION" -PgithubRelease=true :legio-server:jib
-          digest=$(cat legio-server/build/jib-image.digest)
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-          image="ghcr.io/fg1nc/legio:$VERSION"
-          docker buildx imagetools inspect "$image@$digest" --raw > manifest.json
-          jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]' manifest.json
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          GITHUB_SHA="$REVISION" ./gradlew --no-daemon --no-build-cache -Djib.serialize=true -Pversion="$VERSION" -PgithubRelease=true :legio-server:jib :legio-console:jib
+          for module in legio-server legio-console; do
+            name=legio key=digest
+            if [[ "$module" == legio-console ]]; then name=legio-console key=console_digest; fi
+            digest=$(cat $module/build/jib-image.digest)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+            image="ghcr.io/fg1nc/$name:$VERSION"
+            docker buildx imagetools inspect "$image@$digest" --raw > manifest.json
+            jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]' manifest.json
+            echo "$key=$digest" >> "$GITHUB_OUTPUT"
+          done
       - name: Publish the Maven modules to GitHub Packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -315,10 +322,12 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           REVISION: ${{ needs.prepare.outputs.revision }}
           DIGEST: ${{ needs.publish.outputs.digest }}
+          CONSOLE_DIGEST: ${{ needs.publish.outputs.console_digest }}
         run: |
           set -euo pipefail
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" -q .sha)" == "$REVISION" ]] || exit 1
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          [[ "$CONSOLE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
           awk -v v="## $VERSION" '$0 == v {f = 1; next} /^## / {f = 0} f' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
@@ -352,6 +361,7 @@ jobs:
           fi
           echo >> notes.md
           echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio:$VERSION@$DIGEST" >> notes.md
+          echo "Console Linux amd64 et arm64 · ghcr.io/fg1nc/legio-console:$VERSION@$CONSOLE_DIGEST" >> notes.md
           python_files=()
           if [[ -f clients/python/pyproject.toml ]]; then
             # PEP 440: 1.7.0-RC2 is 1.7.0rc2 (scripts/release/versions.py).
