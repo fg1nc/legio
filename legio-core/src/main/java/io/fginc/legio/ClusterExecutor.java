@@ -26,6 +26,12 @@ import java.util.function.BinaryOperator;
  * on executors to use dedicated platform threads for slot-bound tasks and read their CPU and
  * allocation counters in {@link #activity}. This adds thread creation and native stack costs.
  *
+ * <p><b>Tasks that send tasks.</b> A task that waits for a returned future, or one derived from it
+ * with {@code thenApply} and the like, gives its slot back until {@code get} or {@code join} returns.
+ * {@link CompletableFuture#allOf} and {@link CompletableFuture#anyOf} keep the slot: wait for each
+ * future instead, or the task can wait for ever for the slot it holds. Sub-tasks count towards the
+ * quota of the member that sent the first task.
+ *
  * <p><b>Failures.</b> An exception thrown by the task fails the returned future with that
  * exception (or a {@link LegioException} with its text when it cannot be serialized). When no
  * member accepts the task within {@code operationTimeout}, the future fails with a

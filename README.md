@@ -2508,6 +2508,8 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
   au plus `LEGIO_TASK_CONCURRENCY` tâches à la fois par nœud, les autres attendent leur tour. Quand
   tous les créneaux sont pris, les files en attente passent à tour de rôle : une par dataset ou par
   lot, et une pour l'ensemble des appels simples (`submit`, `aggregate`, `broadcast`) d'un même membre.
+  Une tâche qui attend une sous-tâche avec `get()` ou `join()` rend son créneau pendant l'attente. Ce
+  n'est pas le cas avec `CompletableFuture.allOf` : attendez alors chaque future séparément.
 - **Pannes.** Si le membre qui exécute une tâche quitte le cluster (crash ou arrêt), `submit` la
   relance sur un autre membre et `submitToKeyOwner` sur le nouveau primaire de la clé : une tâche
   s'exécute **au moins une fois**, et deux fois si son membre n'était que coupé du réseau ; rendez-la

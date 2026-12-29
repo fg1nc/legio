@@ -20,6 +20,7 @@ import io.fginc.legio.compute.protocol.DurableJobs;
 import io.fginc.legio.compute.protocol.Message;
 import io.fginc.legio.compute.protocol.MessageTooLarge;
 import io.fginc.legio.compute.protocol.Messenger;
+import io.fginc.legio.compute.protocol.PaidCompute;
 import io.fginc.legio.engine.Compute;
 import io.fginc.legio.engine.EngineHost.ClusterView;
 import io.fginc.legio.engine.EngineHost.KeyValue;
@@ -85,7 +86,7 @@ import java.util.stream.IntStream;
  * the caller to fetch.
  */
 public final class ComputeService
-        implements Compute, BatchProgress.Source, DurableJobs, io.fginc.legio.MemberContext.Attachment {
+        implements PaidCompute, BatchProgress.Source, DurableJobs, io.fginc.legio.MemberContext.Attachment {
     /** Long-lived services have dedicated threads. Completion means the service has actually exited. */
     record Service(CompletableFuture<byte[]> completion, Runnable interrupt) {}
 
@@ -103,7 +104,12 @@ public final class ComputeService
 
     @Override
     public CompletableFuture<byte[]> submit(Member member, byte[] task, Context context) {
-        return submit(new OnMember(member), task, context);
+        return submit(member, task, context, payer());
+    }
+
+    @Override
+    public CompletableFuture<byte[]> submit(Member member, byte[] task, Context context, String payer) {
+        return submit(new OnMember(member), task, context, payer);
     }
 
     long generation(String uuid) {
@@ -267,10 +273,15 @@ public final class ComputeService
         }
     }
 
-    boolean hasFreeSlot() {
+    boolean hasFreeSlot(String payer) {
         synchronized (slots) {
-            return slots.pool.available();
+            return slots.pool.available(payer);
         }
+    }
+
+    /** Whether the calling thread runs a task that has its slot now. */
+    boolean holdsSlot() {
+        return slots.heldByCaller();
     }
 
     /** Tasks that wait for a slot, resumed ones included. */
@@ -297,8 +308,8 @@ public final class ComputeService
             localCalls.remove(result);
             return CompletableFuture.failedFuture(new LegioException("Member unavailable"));
         }
-        String self = membership.self().uuid();
-        slots.submit("local-compute", self, lane(self, null), () -> {
+        String payer = payer();
+        slots.submit("local-compute", payer, lane(payer, null), () -> {
             try {
                 if (!run.bind()) return;
                 try {
@@ -322,11 +333,18 @@ public final class ComputeService
         return monitor.read(member, membership, messenger);
     }
 
+    @Override
+    public String payer() {
+        return slots.owner.isBound()
+                ? slots.owner.get().payer
+                : membership.self().uuid();
+    }
+
     /// The queue a task waits in. The calls of [ClusterExecutor] each have their own context, although
-    /// an application can send thousands of them: those of one member share a lane, or every call
+    /// an application can send thousands of them: those one member pays for share a lane, or every call
     /// would count as much as a whole job. Other engines name jobs of many tasks, one lane each.
-    static String lane(String caller, Context context) {
-        return context == null || CALLS.contains(context.kind()) ? "calls:" + caller : context.job();
+    static String lane(String payer, Context context) {
+        return context == null || CALLS.contains(context.kind()) ? "calls:" + payer : context.job();
     }
 
     /// The kinds that [#calculation] gives.
@@ -337,11 +355,11 @@ public final class ComputeService
         return new Context(job, kind, -1, 0);
     }
 
-    CompletableFuture<byte[]> submit(Target target, byte[] task) {
-        return submit(target, task, calculation(target instanceof KeyOwner ? "KEY_OWNER" : "CALL"));
+    CompletableFuture<byte[]> submit(Target target, byte[] task, String payer) {
+        return submit(target, task, calculation(target instanceof KeyOwner ? "KEY_OWNER" : "CALL"), payer);
     }
 
-    CompletableFuture<byte[]> submit(Target target, byte[] task, Context context) {
+    private CompletableFuture<byte[]> submit(Target target, byte[] task, Context context, String payer) {
         if (membership.inMaintenance())
             return CompletableFuture.failedFuture(new LegioException("Member in maintenance"));
         if (task.length > messenger.maxItemBytes()) {
@@ -349,7 +367,7 @@ public final class ComputeService
         }
         Kind kind = target instanceof KeyOwner ? Kind.KEY_OWNER : Kind.CALL;
         byte[] key = target instanceof KeyOwner(byte[] k) ? k : null;
-        Job<byte[]> job = new Job<>(target, kind, null, key, new int[0], task, TaskResult::value, context);
+        Job<byte[]> job = new Job<>(target, kind, null, key, new int[0], task, TaskResult::value, context, payer);
         place(job);
         return job.future;
     }
@@ -358,7 +376,7 @@ public final class ComputeService
         Map<Member, CompletableFuture<byte[]>> futures = new LinkedHashMap<>();
         var context = calculation("BROADCAST");
         for (Member m : membership.view().workers()) {
-            futures.put(m, submit(new OnMember(m), task, context));
+            futures.put(m, submit(new OnMember(m), task, context, payer()));
         }
         return futures;
     }
@@ -368,9 +386,10 @@ public final class ComputeService
             return CompletableFuture.failedFuture(tooLarge("A task", function.length));
         }
         CompletableFuture<Map<Integer, byte[]>> future = new CompletableFuture<>();
+        String payer = payer();
         scheduler.execute("aggregate-" + map, () -> {
             try {
-                aggregate(map, function, future);
+                aggregate(map, function, payer, future);
             } catch (RuntimeException e) {
                 future.completeExceptionally(e);
             }
@@ -388,7 +407,7 @@ public final class ComputeService
         // Every slot could be occupied by a task waiting for its own local sub-tasks.
         // Return this task's slot until it has actual work to do again.
         boolean yieldSlot = slots.heldByCaller();
-        if (yieldSlot) slots.release();
+        if (yieldSlot) slots.yield();
         try {
             return scheduler.await(future);
         } catch (InterruptedException interrupted) {
@@ -400,8 +419,31 @@ public final class ComputeService
         }
     }
 
+    /// Gives the slot of the calling task back until the result is closed. Nothing happens elsewhere
+    /// than in a task, or when it already gave its slot back. An interruption while the task waits for
+    /// a slot again is left in the thread's interrupt status.
+    Pause yieldSlot() {
+        if (!slots.heldByCaller()) return () -> {};
+        slots.yield();
+        return () -> {
+            try {
+                slots.reacquire();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        };
+    }
+
+    /// A wait during which the task holds no slot.
+    interface Pause extends AutoCloseable {
+        @Override
+        void close();
+    }
+
     /** Plans rounds of sub-tasks until every partition has one result; see the class comment. */
-    private void aggregate(String map, byte[] function, CompletableFuture<Map<Integer, byte[]>> future) {
+    private void aggregate(String map, byte[] function, String payer, CompletableFuture<Map<Integer, byte[]>> future) {
         var context = calculation("AGGREGATE");
         long iteration = 0;
         int count = partitions.partitionCount();
@@ -446,7 +488,8 @@ public final class ComputeService
                             owned,
                             function,
                             Function.identity(),
-                            phase);
+                            phase,
+                            payer);
                     round.add(job);
                     job.future.whenComplete((r, x) -> {
                         if (x != null && unwrap(x) instanceof TaskFailure failure) {
@@ -733,8 +776,10 @@ public final class ComputeService
             runs.remove(key, run);
             return TaskAnswer.refused("member in maintenance");
         }
-        String lane = lane(key.caller(), request.context());
-        slots.submit("task-" + request.id(), key.caller(), lane, () -> execute(key, run, request, rt));
+        // Like the caller, the payer is what the request says: see fromMember.
+        String payer = request.payer();
+        slots.submit(
+                "task-" + request.id(), payer, lane(payer, request.context()), () -> execute(key, run, request, rt));
         return TaskAnswer.ACCEPTED;
     }
 
@@ -1042,6 +1087,7 @@ public final class ComputeService
         final int[] partitions;
         final byte[] payload;
         final Function<TaskResult, T> extract;
+        final String payer;
         final CompletableFuture<T> future = new CompletableFuture<>();
         volatile Attempt current;
 
@@ -1053,8 +1099,10 @@ public final class ComputeService
                 int[] partitions,
                 byte[] payload,
                 Function<TaskResult, T> extract,
-                Context context) {
+                Context context,
+                String payer) {
             this.context = context;
+            this.payer = payer;
             this.where = where;
             this.kind = kind;
             this.map = map;
@@ -1105,7 +1153,7 @@ public final class ComputeService
             Context placement = context.attempt() != 0 || context.kind().equals("DATASET")
                     ? context
                     : new Context(context.job(), context.kind(), context.stage(), placements.incrementAndGet());
-            return new TaskRequest(id, generation, caller, kind, map, key, partitions, payload, placement);
+            return new TaskRequest(id, generation, caller, kind, map, key, partitions, payload, payer, placement);
         }
 
         void complete(TaskResult result) {
@@ -1168,11 +1216,22 @@ public final class ComputeService
 
     /**
      * At most {@code limit} tasks running at once; the others wait in the {@linkplain #lane lane} of
-     * their job or caller, without holding a thread. Each task starts on its own scheduler thread.
+     * their job or payer, without holding a thread. Each task starts on its own scheduler thread.
      */
     private final class Slots {
-        /** The thread that holds a slot, who pays for it, and the lane it was granted to. */
-        private record Owner(Thread thread, String caller, String lane) {}
+        /** A task that has a slot: its thread, who pays for it, and the lane it was granted to. */
+        private static final class Owner {
+            final Thread thread = Thread.currentThread();
+            final String payer;
+            final String lane;
+            /** False while the task waits without its slot. Only its thread reads and writes it. */
+            boolean holds = true;
+
+            Owner(String payer, String lane) {
+                this.payer = payer;
+                this.lane = lane;
+            }
+        }
 
         private final ApplicationSlots pool;
         private final ScopedValue<Owner> owner = ScopedValue.newInstance();
@@ -1182,38 +1241,39 @@ public final class ComputeService
         }
 
         boolean heldByCaller() {
-            return owner.isBound() && owner.get().thread() == Thread.currentThread();
+            return owner.isBound() && owner.get().thread == Thread.currentThread() && owner.get().holds;
         }
 
-        void submit(String name, String caller, String lane, Runnable task) {
-            acquire(caller, lane, () -> scheduler.executeCompute(name, () -> run(caller, lane, task)));
+        void submit(String name, String payer, String lane, Runnable task) {
+            acquire(payer, lane, () -> scheduler.executeCompute(name, () -> run(payer, lane, task)));
         }
 
-        private void run(String caller, String lane, Runnable task) {
+        private void run(String payer, String lane, Runnable task) {
             try {
-                ScopedValue.where(owner, new Owner(Thread.currentThread(), caller, lane))
-                        .run(task);
+                ScopedValue.where(owner, new Owner(payer, lane)).run(task);
             } finally {
-                release(caller);
+                release(payer);
             }
         }
 
-        private void acquire(String caller, String lane, Runnable granted) {
+        private void acquire(String payer, String lane, Runnable granted) {
             Runnable next;
             synchronized (this) {
-                next = pool.acquire(caller, lane, granted);
+                next = pool.acquire(payer, lane, granted);
             }
             if (next != null) next.run();
         }
 
-        void release() {
-            release(owner.get().caller());
+        /** Only when {@link #heldByCaller()}. Pair it with {@link #reacquire()}. */
+        void yield() {
+            owner.get().holds = false;
+            release(owner.get().payer);
         }
 
-        private void release(String caller) {
+        private void release(String payer) {
             Runnable next;
             synchronized (this) {
-                next = pool.release(caller);
+                next = pool.release(payer);
             }
             if (next != null) next.run();
         }
@@ -1224,7 +1284,7 @@ public final class ComputeService
          */
         void reacquire() throws InterruptedException, ExecutionException {
             var resumed = new CompletableFuture<Void>();
-            acquire(owner.get().caller(), owner.get().lane(), () -> resumed.complete(null));
+            acquire(owner.get().payer, owner.get().lane, () -> resumed.complete(null));
             boolean interrupted = false;
             while (!resumed.isDone()) {
                 try {
@@ -1233,6 +1293,7 @@ public final class ComputeService
                     interrupted = true;
                 }
             }
+            owner.get().holds = true;
             if (Thread.interrupted() || interrupted) throw new InterruptedException();
         }
     }

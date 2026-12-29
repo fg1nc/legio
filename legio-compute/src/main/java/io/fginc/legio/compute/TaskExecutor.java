@@ -10,6 +10,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BinaryOperator;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /// Java submission and fan-out on the member's compute engine.
@@ -55,8 +56,7 @@ final class TaskExecutor implements ClusterExecutor {
     public <R> Map<Member, CompletableFuture<R>> broadcast(Mandatum<R> task) {
         byte[] bytes = MemberContext.encodeTask(Objects.requireNonNull(task, "task"));
         Map<Member, CompletableFuture<R>> futures = new LinkedHashMap<>();
-        compute.broadcast(bytes)
-                .forEach((member, future) -> futures.put(member, this.member.link(future, this::<R>decode)));
+        compute.broadcast(bytes).forEach((member, future) -> futures.put(member, link(future, this::<R>decode)));
         return futures;
     }
 
@@ -67,7 +67,7 @@ final class TaskExecutor implements ClusterExecutor {
         Objects.requireNonNull(reducer, "reducer");
         member.requireReadable(mapName);
         byte[] bytes = MemberContext.encodeTask(Objects.requireNonNull(mapper, "mapper"));
-        return this.member.link(compute.aggregate(mapName, bytes), parts -> reduce(parts, reducer));
+        return link(compute.aggregate(mapName, bytes), parts -> reduce(parts, reducer));
     }
 
     /** Reduce on the task thread, with its application class loader and cancellation context. */
@@ -92,15 +92,25 @@ final class TaskExecutor implements ClusterExecutor {
     /** Snapshot on the caller thread so the Java adapter can reject a whole batch before dispatch. */
     <R> Supplier<CompletableFuture<R>> prepare(Mandatum<R> task) {
         byte[] bytes = MemberContext.encodeTask(task);
-        return () -> run(new ComputeService.AnyMember(), bytes);
+        String payer = compute.payer();
+        return () -> run(new ComputeService.AnyMember(), bytes, payer);
+    }
+
+    /** See {@link ComputeService#yieldSlot()}. */
+    ComputeService.Pause yieldSlot() {
+        return compute.yieldSlot();
+    }
+
+    private <T, R> CompletableFuture<R> link(CompletableFuture<T> task, Function<T, R> decode) {
+        return TaskFuture.of(compute, member.link(task, decode));
     }
 
     private <R> CompletableFuture<R> run(ComputeService.Target target, Mandatum<R> task) {
-        return run(target, MemberContext.encodeTask(Objects.requireNonNull(task, "task")));
+        return run(target, MemberContext.encodeTask(Objects.requireNonNull(task, "task")), compute.payer());
     }
 
-    private <R> CompletableFuture<R> run(ComputeService.Target target, byte[] bytes) {
-        return this.member.link(compute.submit(target, bytes), this::<R>decode);
+    private <R> CompletableFuture<R> run(ComputeService.Target target, byte[] bytes, String payer) {
+        return link(compute.submit(target, bytes, payer), this::<R>decode);
     }
 
     @SuppressWarnings("unchecked")
@@ -112,7 +122,7 @@ final class TaskExecutor implements ClusterExecutor {
     public void changeIndex(String map, String path, MapConfig.IndexType type) {
         var changes = broadcast(new IndexChange(map, path, type));
         if (!changes.containsKey(member.self())) member.changeIndex(map, path, type);
-        CompletableFuture.allOf(changes.values().toArray(CompletableFuture<?>[]::new))
+        TaskFuture.of(compute, CompletableFuture.allOf(changes.values().toArray(CompletableFuture<?>[]::new)))
                 .join();
     }
 

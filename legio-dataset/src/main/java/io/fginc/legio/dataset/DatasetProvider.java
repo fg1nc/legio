@@ -1,8 +1,8 @@
 package io.fginc.legio.dataset;
 
 import io.fginc.legio.compute.protocol.Messenger;
+import io.fginc.legio.compute.protocol.PaidCompute;
 import io.fginc.legio.dataset.api.DatasetOptions;
-import io.fginc.legio.engine.Compute;
 import io.fginc.legio.engine.EngineHost;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
@@ -42,7 +42,7 @@ public final class DatasetProvider implements EngineHost.Provider {
                 host.data(),
                 host.maps(),
                 host.registry(),
-                (Compute) dependencies.getFirst(),
+                (PaidCompute) dependencies.getFirst(),
                 messenger,
                 store,
                 new LocalityPlacement(),

@@ -6,6 +6,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.compute.protocol.Ack;
 import io.fginc.legio.compute.protocol.Message;
 import io.fginc.legio.compute.protocol.Messenger;
+import io.fginc.legio.compute.protocol.PaidCompute;
 import io.fginc.legio.dataset.DatasetMessages.Blocks;
 import io.fginc.legio.dataset.DatasetMessages.FetchBlocks;
 import io.fginc.legio.dataset.DatasetMessages.ReleaseJob;
@@ -126,7 +127,7 @@ public final class DatasetService implements DatasetEngine {
     private final LocalPartitions local;
     private final Maps maps;
     private final RecoverableJobs recovery;
-    private final Compute compute;
+    private final PaidCompute compute;
     private final Messenger messenger;
     private final ShuffleStore store;
     private final TaskPlacement placement;
@@ -161,7 +162,7 @@ public final class DatasetService implements DatasetEngine {
             LocalPartitions local,
             Maps maps,
             java.util.Optional<EngineHost.Registry> registry,
-            Compute compute,
+            PaidCompute compute,
             Messenger messenger,
             ShuffleStore store,
             TaskPlacement placement,
@@ -558,8 +559,13 @@ public final class DatasetService implements DatasetEngine {
                 workers(stage), p -> joined ? partitions.primary(p) : null, done, plan, config.taskConcurrency());
     }
 
+    /** See {@link PaidCompute#payer()}. */
+    String payer() {
+        return compute.payer();
+    }
+
     /** Sends a task for {@code spec} to {@code member}; completes with its outcomes, serialized. */
-    CompletableFuture<byte[]> send(Member member, TaskSpec spec) {
+    CompletableFuture<byte[]> send(Member member, TaskSpec spec, String payer) {
         DatasetRuntime rt = runtime;
         if (rt == null) {
             return CompletableFuture.failedFuture(new IllegalStateException("No dataset runtime"));
@@ -567,7 +573,8 @@ public final class DatasetService implements DatasetEngine {
         return compute.submit(
                 member,
                 rt.task(spec.encode()),
-                new Compute.Context(spec.job(), "DATASET", spec.stage().id(), spec.attempt()));
+                new Compute.Context(spec.job(), "DATASET", spec.stage().id(), spec.attempt()),
+                payer);
     }
 
     /** Tells every data member, and this one, that what they keep for the tasks of {@code job} can go. */

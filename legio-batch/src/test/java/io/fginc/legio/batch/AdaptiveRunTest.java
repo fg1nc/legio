@@ -8,15 +8,18 @@ import io.fginc.legio.LegioNode;
 import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.compute.protocol.ComputeScheduling;
 import io.fginc.legio.compute.protocol.WorkerCapacity;
 import io.fginc.legio.engine.Compute;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +36,8 @@ class AdaptiveRunTest {
     private static final String CLUSTER = UUID.randomUUID().toString();
     private static final CountDownLatch OCCUPIED = new CountDownLatch(1);
     private static final CountDownLatch RELEASE = new CountDownLatch(1);
+    private static final Map<String, CountDownLatch> BLOCKERS = new ConcurrentHashMap<>();
+    private static final Map<String, CountDownLatch> RELEASES = new ConcurrentHashMap<>();
     private static LegioNode node;
 
     @BeforeAll
@@ -84,14 +89,18 @@ class AdaptiveRunTest {
             var batch = new Batch<>(0, 64, i -> i);
             try {
                 assertTrue(OCCUPIED.await(5, TimeUnit.SECONDS));
-                assertFalse(WorkerCapacity.available(directory, target).get(5, TimeUnit.SECONDS));
+                assertFalse(WorkerCapacity.available(
+                                directory, target, node.localMember().uuid())
+                        .get(5, TimeUnit.SECONDS));
                 batch.run(node, credits, result -> results.add(result.index()));
                 assertEquals(LongStream.range(0, 64).boxed().toList(), results);
             } finally {
                 RELEASE.countDown();
             }
             assertTrue(blocker.get(5, TimeUnit.SECONDS));
-            while (!WorkerCapacity.available(directory, target).get(5, TimeUnit.SECONDS)) {
+            while (!WorkerCapacity.available(
+                            directory, target, node.localMember().uuid())
+                    .get(5, TimeUnit.SECONDS)) {
                 if (System.nanoTime() > until) fail("no slot after release");
                 Thread.sleep(10);
             }
@@ -100,6 +109,43 @@ class AdaptiveRunTest {
             assertEquals(LongStream.range(0, 64).boxed().toList(), results);
             assertTrue(node.executor().activity(remote.localMember()).get().stream()
                     .anyMatch(task -> task.kind().equals("BATCH")));
+        }
+    }
+
+    @Test
+    void anotherWorkerTakesOverWhenTheQuotaOfTheCallerIsUsedUp() throws Exception {
+        var policy = new ComputeScheduling(
+                Map.of(node.localMember().uuid(), "simulation"),
+                Map.of("simulation", new ComputeScheduling.Limit(0, 1)),
+                1);
+        var busy = new CountDownLatch(1);
+        BLOCKERS.put(CLUSTER, busy);
+        var release = new CountDownLatch(1);
+        RELEASES.put(CLUSTER, release);
+        try (var remote = LegioNode.start(config().taskConcurrency(4)
+                .option(ComputeScheduling.POLICY, policy)
+                .seeds("127.0.0.1:" + node.localMember().port())
+                .build())) {
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (node.serviceDirectory().targets(Compute.WORKER).size() < 2) {
+                if (System.nanoTime() > until) fail("workers not advertised");
+                Thread.sleep(20);
+            }
+            var blocker = node.executor().submitToMember(remote.localMember(), context -> {
+                BLOCKERS.get(CLUSTER).countDown();
+                return RELEASES.get(CLUSTER).await(20, TimeUnit.SECONDS);
+            });
+            try {
+                assertTrue(busy.await(5, TimeUnit.SECONDS));
+                var results = new ArrayList<Long>();
+                new Batch<>(0, 64, i -> i)
+                        .run(node, new Batch.Credits(4, 1000000, 100000), result -> results.add(result.index()));
+                assertEquals(LongStream.range(0, 64).boxed().toList(), results);
+                assertFalse(blocker.isDone(), "the batch waited for the slot of its own quota");
+            } finally {
+                release.countDown();
+            }
+            assertTrue(blocker.get(5, TimeUnit.SECONDS));
         }
     }
 

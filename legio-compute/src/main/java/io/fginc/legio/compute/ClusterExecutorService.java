@@ -18,6 +18,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * Only the waits run locally. The JDK owns their lifetime, deadlines and cancellation, and never
  * sends a FutureTask, a completion queue or a caller-provided Runnable result over the network.
+ * Every wait gives back the slot of the task it is called from, see {@link TaskFuture}.
  */
 final class ClusterExecutorService implements ExecutorService {
 
@@ -82,21 +83,21 @@ final class ClusterExecutorService implements ExecutorService {
 
     @Override
     public <T> Future<T> submit(Callable<T> task) {
-        return waits.submit(call(task));
+        return new Waiting<>(waits.submit(call(task)));
     }
 
     @Override
     public Future<?> submit(Runnable task) {
-        return waits.submit(run(task));
+        return new Waiting<>(waits.submit(run(task)));
     }
 
     @Override
     public <T> Future<T> submit(Runnable task, T result) {
         var action = run(task);
-        return waits.submit(() -> {
+        return new Waiting<>(waits.submit(() -> {
             action.call();
             return result;
-        });
+        }));
     }
 
     private <T> List<Callable<T>> batch(Collection<? extends Callable<T>> tasks) {
@@ -105,7 +106,10 @@ final class ClusterExecutorService implements ExecutorService {
 
     @Override
     public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks) throws InterruptedException {
-        return waits.invokeAll(batch(tasks));
+        var calls = batch(tasks);
+        try (var _ = cluster.yieldSlot()) {
+            return waits.invokeAll(calls);
+        }
     }
 
     @Override
@@ -123,12 +127,17 @@ final class ClusterExecutorService implements ExecutorService {
                     })
                     .toList();
         }
-        return waits.invokeAll(calls, left, TimeUnit.NANOSECONDS);
+        try (var _ = cluster.yieldSlot()) {
+            return waits.invokeAll(calls, left, TimeUnit.NANOSECONDS);
+        }
     }
 
     @Override
     public <T> T invokeAny(Collection<? extends Callable<T>> tasks) throws InterruptedException, ExecutionException {
-        return waits.invokeAny(batch(tasks));
+        var calls = batch(tasks);
+        try (var _ = cluster.yieldSlot()) {
+            return waits.invokeAny(calls);
+        }
     }
 
     @Override
@@ -139,7 +148,9 @@ final class ClusterExecutorService implements ExecutorService {
         if (calls.isEmpty()) throw new IllegalArgumentException("Empty task collection");
         long left = deadline - System.nanoTime();
         if (left <= 0) throw new TimeoutException();
-        return waits.invokeAny(calls, left, TimeUnit.NANOSECONDS);
+        try (var _ = cluster.yieldSlot()) {
+            return waits.invokeAny(calls, left, TimeUnit.NANOSECONDS);
+        }
     }
 
     @Override
@@ -164,6 +175,62 @@ final class ClusterExecutorService implements ExecutorService {
 
     @Override
     public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
-        return waits.awaitTermination(timeout, unit);
+        try (var _ = cluster.yieldSlot()) {
+            return waits.awaitTermination(timeout, unit);
+        }
+    }
+
+    private final class Waiting<T> implements Future<T> {
+        private final Future<T> future;
+
+        Waiting(Future<T> future) {
+            this.future = future;
+        }
+
+        @Override
+        public T get() throws InterruptedException, ExecutionException {
+            if (isDone()) return future.get();
+            try (var _ = cluster.yieldSlot()) {
+                return future.get();
+            }
+        }
+
+        @Override
+        public T get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
+            if (isDone()) return future.get(timeout, unit);
+            try (var _ = cluster.yieldSlot()) {
+                return future.get(timeout, unit);
+            }
+        }
+
+        @Override
+        public boolean cancel(boolean interrupt) {
+            return future.cancel(interrupt);
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return future.isCancelled();
+        }
+
+        @Override
+        public boolean isDone() {
+            return future.isDone();
+        }
+
+        @Override
+        public T resultNow() {
+            return future.resultNow();
+        }
+
+        @Override
+        public Throwable exceptionNow() {
+            return future.exceptionNow();
+        }
+
+        @Override
+        public State state() {
+            return future.state();
+        }
     }
 }

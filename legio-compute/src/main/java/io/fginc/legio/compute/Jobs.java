@@ -1079,7 +1079,10 @@ final class Jobs implements ClusterJobs {
                         compute.startService(entry.task().current(), context);
                 active.put(id, new Run(claim, service.completion(), service.interrupt()));
             } else {
-                var task = compute.submit(node.self(), entry.task().current(), context);
+                String payer = claim.detachment() == null
+                        ? node.self().uuid()
+                        : claim.detachment().submitter();
+                var task = compute.submit(node.self(), entry.task().current(), context, payer);
                 var outcome = claim.publishes()
                         ? task.thenApplyAsync(
                                 value -> publish(id, claim, value),

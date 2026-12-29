@@ -368,7 +368,20 @@ sans réservation de capacité.
 
 Les membres sans affectation partagent la priorité zéro et la limite globale
 du membre de calcul. Sans politique, la rotation entre jobs reste inchangée.
-Les appels locaux utilisent l’identité du membre local. Une tâche qui cède
-son créneau pendant une attente retrouve son quota d’origine à la reprise.
+Les appels locaux utilisent l’identité du membre local.
 Deux applications soumises depuis le même membre partagent donc la même règle,
 même si elles utilisent des archives Java distinctes.
+
+Une sous-tâche compte pour le membre qui a soumis la première tâche, quel que
+soit le membre qui la lance. C’est aussi le cas des lots, des agrégations et des
+datasets lancés depuis une tâche. Un job détaché compte pour le membre qui l’a
+soumis. Un job nommé, planifié ou de service compte pour le membre qui l’exécute.
+
+Une tâche qui attend une sous-tâche avec `get()` ou `join()` rend son créneau, puis
+en reprend un dans le même quota. L’attente peut donc dépasser le délai donné à
+`get`. Attendez chaque future séparément : `CompletableFuture.allOf(...).join()` garde
+le créneau, et la tâche attend sans fin si ses sous-tâches en ont besoin.
+
+Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.md#distribution-adaptative)
+vérifie qu’un créneau est libre et que le quota de son application n’est pas atteint.
+Sinon, il s’adresse à un autre membre.

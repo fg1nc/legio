@@ -39,6 +39,12 @@ public final class ComputeAccess {
         return ((ComputeService) compute).waitingTasks();
     }
 
+    /** The member that pays for the task on this thread, or {@code null} without a slot of {@code compute}. */
+    public static String payerOfRunningTask(Compute compute) {
+        var service = (ComputeService) compute;
+        return service.holdsSlot() ? service.payer() : null;
+    }
+
     public static void forget(ClusterJobs jobs, String id) {
         ((Jobs) jobs).forget(id);
     }

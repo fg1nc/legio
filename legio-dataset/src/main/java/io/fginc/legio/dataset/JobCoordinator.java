@@ -76,6 +76,9 @@ final class JobCoordinator {
     /** Whether an application on this member waits for the result. */
     private final boolean submitter;
 
+    /** Whose quota the tasks count for: the member that submitted the job. */
+    private final String payer;
+
     private final Predicate<Record> visitor;
 
     private final CompletableFuture<JobResult> future = new CompletableFuture<>();
@@ -109,6 +112,7 @@ final class JobCoordinator {
         this.id = id;
         this.plan = plan;
         this.submitter = true;
+        this.payer = service.payer();
         this.visitor = visitor;
         future.whenComplete((r, e) -> cancelRound());
     }
@@ -119,6 +123,7 @@ final class JobCoordinator {
         this.id = id;
         this.plan = plan;
         this.submitter = false;
+        this.payer = state.submitter();
         this.visitor = null;
         this.state = state;
         this.written = written;
@@ -493,7 +498,8 @@ final class JobCoordinator {
                     ? List.of()
                     : Arrays.stream(partitions).mapToObj(units::get).toList();
             TaskSpec spec = new TaskSpec(id, service.self().uuid(), stage, partitions, attempt, locations, described);
-            sent.add(new Sent(member, partitions, attempt, copy, service.clock().millis(), service.send(member, spec)));
+            sent.add(new Sent(
+                    member, partitions, attempt, copy, service.clock().millis(), service.send(member, spec, payer)));
             metrics.launch(partitions);
             Arrays.stream(partitions).forEach(wanted::add);
             round = sent.stream().map(s -> s.answer).toList();
