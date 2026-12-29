@@ -681,10 +681,16 @@ le primaire interroge ses copies de secours : une version plus récente sur l’
 fait refuser de même. Si aucune ne confirme qu’il est toujours le primaire de la partition,
 il ne l’applique pas et l’appelant qui attend encore réessaie. Un membre figé puis déclaré mort
 n’applique donc pas, à son réveil, les écritures que d’autres membres lui ont envoyées et qui
-attendaient dans ses connexions, groupées ou non. Une écriture reçue par le membre figé lui-même
-(son API Java, une requête HTTP qui lui est adressée) part de lui à son réveil : elle est datée de
-ce moment et appliquée comme une écriture de ce moment.
-Sans copie de secours (`backupCount` à 0), seule sa propre copie compte. Sans version plus
+attendaient dans ses connexions, groupées ou non.
+Un membre arrêté au moins `callTimeout` (`SIGSTOP`, pause du processus, minuteries bloquées,
+tâches de calcul qui occupent tous les fils porteurs sans rendre la main)
+n’écrit rien pendant `callTimeout` après son réveil. Comme point d’entrée ou comme primaire, il
+refuse les écritures, `clear` et les lectures qui chargent depuis le store de la map
+(`LegioException`, HTTP 503). Les requêtes reçues avant l’arrêt, que leurs appelants ont
+abandonnées, ne sont donc pas appliquées avec une date du réveil. Les lectures simples restent
+servies, éventuellement périmées jusqu’à la mise à jour de sa vue. Une pause plus courte que
+`callTimeout` ne change rien. Un membre seul dans sa vue n’est pas concerné.
+Sans copie de secours (`backupCount` à 0), le primaire ne peut interroger que sa propre copie. Sans version plus
 récente et avec une copie de secours qui répond, le décalage seul ne déclenche pas ce refus.
 Synchronisez les horloges bien en deçà de `callTimeout`.
 Un délai HTTP plus court ne garantit pas l’annulation de l’écriture.

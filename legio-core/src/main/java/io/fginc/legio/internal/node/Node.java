@@ -673,6 +673,10 @@ public final class Node {
             scheduler.repeat(
                     config.antiEntropyInterval(), () -> scheduler.execute("anti-entropy", guard(antiEntropy::repair)));
         }
+        // a quarter of callTimeout apart: a stop of the whole process shows (PauseFence). Keep it on the
+        // scheduler's virtual threads: tasks that hold every carrier delay it as they delay waiting requests.
+        maps.watchPauses();
+        scheduler.repeat(MapService.pausePeriod(config.callTimeout()), guard(maps::watchPauses));
         scheduler.repeat(Duration.ofSeconds(1), guard(maps::expire));
         if (indexed != null) scheduler.repeat(Duration.ofSeconds(1), guard(maps::maintainIndexes));
         scheduler.repeat(Duration.ofSeconds(1), guard(maps::retryHints));

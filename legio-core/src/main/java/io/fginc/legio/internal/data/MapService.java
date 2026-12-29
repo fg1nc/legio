@@ -134,6 +134,7 @@ public final class MapService implements Maps, LocalPartitions {
     private final Duration backupPatience;
 
     private final Clock clock;
+    private final PauseFence pauseFence;
     private final KeyMeter keyMeter;
 
     /** The native memory of the off-heap maps now. */
@@ -245,6 +246,7 @@ public final class MapService implements Maps, LocalPartitions {
         this.offHeap = offHeap;
         this.minimumCopies = minimumCopies;
         this.clock = clock;
+        this.pauseFence = new PauseFence(clock, config.callTimeout());
         this.keyMeter = new KeyMeter(clock);
         this.hybridClock = hybridClock;
         this.scheduler = scheduler;
@@ -345,6 +347,41 @@ public final class MapService implements Maps, LocalPartitions {
     @Override
     public boolean hasQuorum(String map) {
         return quorums.present(map);
+    }
+
+    /** How often {@link #watchPauses} runs. */
+    public static Duration pausePeriod(Duration callTimeout) {
+        return PauseFence.period(callTimeout);
+    }
+
+    /** Runs every {@link #pausePeriod}: a run late by {@code callTimeout} or more fences map operations ({@link PauseFence}). */
+    public void watchPauses() {
+        pauseFence.tick();
+    }
+
+    /**
+     * Whether this member is back from a stop of {@code callTimeout} or more, and writes nothing yet:
+     * no write, no clear, no read that may load from the map's store. A member alone in its view is
+     * not fenced: nobody else could have taken its partitions. Plain reads go on (they may be stale
+     * until its view is refreshed, as before).
+     */
+    private boolean backFromPause() {
+        return membership.view().members().size() > 1 && pauseFence.fenced();
+    }
+
+    /**
+     * {@link #backFromPause} for {@code operation} on {@code map} at {@code now}, a reading of
+     * {@link #clock} just taken: a read is fenced only when it may load. Cheapest test first.
+     */
+    private boolean fenced(String map, MapOperation operation, long now) {
+        return pauseFence.fenced(now)
+                && (!operation.isRead() || storeOf(map) != null)
+                && membership.view().members().size() > 1;
+    }
+
+    private LegioException pausedRefusal() {
+        return new LegioException("This member was stopped for callTimeout (" + config.callTimeout()
+                + ") or more: it writes nothing until callTimeout after it");
     }
 
     /** Operations called after this fail fast. */
@@ -542,7 +579,8 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     private Result route(Consistency level, String map, byte[] key, MapOperation operation, boolean retryOnFailure) {
-        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        long now = clock.nanos();
+        long deadline = now + config.operationTimeout().toNanos();
         // With a level, keep the original issue time across redirects. A TCP request can arrive long
         // after its caller timed out and successfully submitted a newer value to another primary.
         // Without one, each attempt carries its own date and, sent again after a lost answer, the date
@@ -556,6 +594,11 @@ public final class MapService implements Maps, LocalPartitions {
             if (!running) {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", lastError);
                 throw new LegioException("Legio node is stopped");
+            }
+            if (fenced(map, operation, now)) {
+                // possibly a request read only now, sent before the stop: its caller gave up
+                if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", pausedRefusal());
+                throw pausedRefusal();
             }
             quorums.check(map, operation.isRead());
             Member primary = membership.joined() ? partitions.table().primary(partition) : null;
@@ -603,6 +646,7 @@ public final class MapService implements Maps, LocalPartitions {
                         if (!again || clock.nanos() > deadline) throw missing;
                         issuedAt = hybridClock.now(); // a new try, answered: nothing of the last one is on its way
                         sleep(50);
+                        now = clock.nanos();
                         continue;
                     }
                     MapResponse response = (MapResponse) answer;
@@ -638,6 +682,7 @@ public final class MapService implements Maps, LocalPartitions {
                         lastError);
             }
             sleep(50);
+            now = clock.nanos();
         }
     }
 
@@ -701,6 +746,12 @@ public final class MapService implements Maps, LocalPartitions {
             if (!running) {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "batch Set", lastError);
                 throw new LegioException("Legio node is stopped");
+            }
+            if (fenced(map, operation, clock.nanos())) {
+                if (!operation.isRead() && (resentSince != Long.MAX_VALUE || !results.isEmpty())) {
+                    throw new UnknownOutcomeException(map, "batch " + operation.label(), pausedRefusal());
+                }
+                throw pausedRefusal();
             }
             quorums.check(map, operation.isRead());
             Map<Member, List<Slice>> byPrimary = new LinkedHashMap<>();
@@ -1248,8 +1299,11 @@ public final class MapService implements Maps, LocalPartitions {
 
     private List<ScanResult> scanAll(Scan.Kind kind, String map) {
         Scan scan = new Scan(kind, map);
-        return askAll(
-                scan, () -> handleScan(scan), ScanResult.class, () -> quorums.check(map, kind != Scan.Kind.CLEAR));
+        return askAll(scan, () -> handleScan(scan), ScanResult.class, () -> {
+            // not asked again: its caller may have given up
+            if (kind == Scan.Kind.CLEAR && backFromPause()) throw pausedRefusal();
+            quorums.check(map, kind != Scan.Kind.CLEAR);
+        });
     }
 
     /**
@@ -1725,6 +1779,8 @@ public final class MapService implements Maps, LocalPartitions {
         if (!membership.joined() || !partitions.isPrimary(p)) {
             return MapResponse.NOT_PRIMARY;
         }
+        // Back from a long stop, its view may be stale: the caller asks again, its next primary by then.
+        if ((!operation.isRead() || external != null) && backFromPause()) return MapResponse.NOT_PRIMARY;
         boolean batched = deferred != null; // only a batch gathers the backups of its keys
         // Refused before waiting for the partition, as a batch, a page or a scan is: the refusal depends
         // on this member's view only, and a sync with a member just cut away can last as long as the
@@ -2396,6 +2452,7 @@ public final class MapService implements Maps, LocalPartitions {
         long[] count = {0};
         long now = clock.millis();
         if (scan.kind() == Scan.Kind.CLEAR) requireClientWrite(scan.map());
+        if (scan.kind() == Scan.Kind.CLEAR && backFromPause()) throw pausedRefusal(); // the caller asks again
         // nothing read nor cleared here: the caller starts over, and gives up once its own view lacks the members too
         quorums.check(scan.map(), scan.kind() != Scan.Kind.CLEAR);
         for (int p = 0; p < partitions.partitionCount(); p++) {
