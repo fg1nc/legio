@@ -372,10 +372,49 @@ Les appels locaux utilisent l’identité du membre local.
 Deux applications soumises depuis le même membre partagent donc la même règle,
 même si elles utilisent des archives Java distinctes.
 
-Une sous-tâche compte pour le membre qui a soumis la première tâche, quel que
-soit le membre qui la lance. C’est aussi le cas des lots, des agrégations et des
-datasets lancés depuis une tâche. Un job détaché compte pour le membre qui l’a
-soumis. Un job nommé, planifié ou de service compte pour le membre qui l’exécute.
+Une sous-tâche soumise depuis le fil qui exécute la tâche compte pour le membre
+qui a soumis la première tâche, quel que soit le membre qui la lance. C’est aussi
+le cas des lots, des agrégations et des datasets lancés depuis ce fil. Un job
+détaché compte pour le membre qui l’a soumis. Un job nommé, planifié ou de service
+compte pour le membre qui l’exécute.
+
+Le quota suit le fil de la tâche. Une sous-tâche soumise depuis
+`CompletableFuture.supplyAsync(...)`, depuis un pool de la tâche ou depuis un fil
+qu’elle démarre compte pour le membre qui exécute la tâche : le plafond de
+l’application du soumetteur ne s’applique plus. Pour garder le soumetteur, lisez
+`PaidCompute.payer()` sur le fil de la tâche, avant de changer de fil, puis
+passez-le à `PaidCompute.submit(...)`.
+
+```java
+import io.fginc.legio.Mandatum;
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.compute.protocol.PaidCompute;
+import io.fginc.legio.engine.Compute;
+import java.util.concurrent.CompletableFuture;
+
+Mandatum<String> tache = ctx -> {
+    var membre = MemberContext.of(ctx.legio());
+    var calcul = membre.engine(PaidCompute.class);
+    String payeur = calcul.payer(); // sur le fil de la tâche
+    Mandatum<String> sousTache = sous -> sous.member().uuid();
+    var envoi = CompletableFuture.supplyAsync(() -> calcul.submit(
+                    ctx.member(),
+                    MemberContext.encodeTask(sousTache),
+                    new Compute.Context(membre.newId(), "CALL", -1, 0),
+                    payeur))
+            .thenCompose(reponse -> reponse);
+    return (String) membre.serializer().fromBytes(calcul.await(envoi));
+};
+```
+
+`calcul.await(...)` rend le créneau de la tâche pendant l’attente, comme `get()`.
+Un membre antérieur à la 1.7.0, qui n’annonce pas `compute.payer@1`, compte la
+sous-tâche pour le membre qui la lui envoie.
+
+Les quotas répartissent les créneaux entre des applications qui se font
+confiance. Ils ne forment pas une barrière entre elles : un membre choisit son
+identifiant et peut déclarer n’importe quel soumetteur, donc puiser dans le quota
+d’une autre application.
 
 Une tâche qui attend une sous-tâche avec `get()` ou `join()` rend son créneau, puis
 en reprend un dans le même quota. L’attente peut donc dépasser le délai donné à
