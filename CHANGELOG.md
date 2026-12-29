@@ -30,6 +30,13 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 - **Calcul distribué.** Chaque exécution finie de `ClusterJobs` dispose d’un UUID stable pendant
   les reprises. Les extensions peuvent suivre la soumission et l’issue du calcul avec
   `ServerExtension.executionAudit()`. Voir le [guide du calcul](docs/guides/calcul.md).
+- **Détection des pannes.** Lorsqu’un serveur sollicité s’arrête brutalement et que sa
+  machine refuse les connexions, les autres membres peuvent détecter son arrêt en une
+  seconde environ. Une machine silencieuse reste soumise au délai de suspicion habituel.
+- **Banc de comparaison.** Après chaque essai, le banc libère le port des serveurs figés.
+  Le rapport présente la moyenne des durées observées sur plusieurs essais. Si le trafic
+  ne revient pas au seuil attendu, le temps retenu couvre toute la période d’observation
+  après la panne.
 
 ## 1.6.2
 
