@@ -3,7 +3,7 @@
 Les versions 1.0 à 1.6.0 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
 Leurs notes expliquent d’où viennent les formats, les API et les limites actuels.
 
-## 1.7.0 (en développement)
+## 1.7.0-RC2
 
 - **Partage du cluster.** Chaque membre répartit ses créneaux entre les jobs en attente.
   Les appels simples d’un même soumetteur partagent un tour. Avec `ComputeScheduling.POLICY`,
@@ -20,7 +20,8 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 - **Lots.** Une indication de placement permet de calculer les plages près de leurs données.
   Un membre libre peut reprendre des indices encore disponibles. Les résultats restent ordonnés.
   [`BatchCursor.estimatedRemaining()`](legio-batch/README.md) estime le temps de lecture restant,
-  hors pauses, d’après le débit des indices livrés, quelle que soit la taille des pages. Une `PhaseBarrier` attend tous les indices distincts et signale les échecs.
+  hors pauses, d’après le débit des indices livrés, quelle que soit la taille des pages.
+  Une `PhaseBarrier` attend tous les indices distincts et signale les échecs.
 - **Simulations.** `SimulationSeed` dérive les tirages de la graine globale et de l’indice absolu.
   `BatchReduction.fold` agrège dans l’ordre des indices. Pour additionner des valeurs finies
   de type `double` sans arrondi intermédiaire, utilisez `BatchReduction.sum`. Cette précision
