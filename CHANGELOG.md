@@ -33,6 +33,9 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 - **Détection des pannes.** Lorsqu’un serveur sollicité s’arrête brutalement et que sa
   machine refuse les connexions, les autres membres peuvent détecter son arrêt en une
   seconde environ. Une machine silencieuse reste soumise au délai de suspicion habituel.
+  Un membre qui continue d’écrire aux autres alors qu’ils ne peuvent pas le joindre (pare-feu
+  qui rejette dans un seul sens) n’est plus retiré en boucle : dès son premier message, il garde
+  le délai de suspicion et peut réfuter.
 - **Banc de comparaison.** Après chaque essai, le banc libère le port des serveurs figés.
   Le rapport présente la moyenne des durées observées sur plusieurs essais. Si le trafic
   ne revient pas au seuil attendu, le temps retenu couvre toute la période d’observation
