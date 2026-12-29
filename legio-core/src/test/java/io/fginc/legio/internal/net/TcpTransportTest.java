@@ -11,7 +11,6 @@ import io.fginc.legio.TcpStats;
 import io.fginc.legio.TestCertificates;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.spi.Address;
-import io.fginc.legio.spi.ConnectionRefusedException;
 import io.fginc.legio.spi.TransportFactory;
 import io.fginc.legio.spi.TransportSecurity;
 import java.io.ByteArrayInputStream;
@@ -224,7 +223,7 @@ class TcpTransportTest {
         assertInstanceOf(ConnectionRefusedException.class, refused.getCause());
 
         // Bound, but silent: the system accepts the connection, nobody answers.
-        try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket silent = new ServerSocket(TestPorts.free(1)[0], 1, InetAddress.getLoopbackAddress())) {
             Address to = new Address("127.0.0.1", silent.getLocalPort());
             ExecutionException late = assertThrows(
                     ExecutionException.class,

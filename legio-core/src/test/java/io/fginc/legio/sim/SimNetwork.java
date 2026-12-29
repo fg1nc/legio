@@ -1,7 +1,7 @@
 package io.fginc.legio.sim;
 
+import io.fginc.legio.internal.net.ConnectionRefusedException;
 import io.fginc.legio.spi.Address;
-import io.fginc.legio.spi.ConnectionRefusedException;
 import io.fginc.legio.spi.Discovery;
 import io.fginc.legio.spi.RequestHandler;
 import io.fginc.legio.spi.Transport;

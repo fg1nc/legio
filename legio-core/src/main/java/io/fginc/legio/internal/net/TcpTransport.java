@@ -3,7 +3,6 @@ package io.fginc.legio.internal.net;
 import io.fginc.legio.TcpLinkStats;
 import io.fginc.legio.TcpStats;
 import io.fginc.legio.spi.Address;
-import io.fginc.legio.spi.ConnectionRefusedException;
 import io.fginc.legio.spi.PeerDirectoryProvider;
 import io.fginc.legio.spi.RequestHandler;
 import io.fginc.legio.spi.Transport;
