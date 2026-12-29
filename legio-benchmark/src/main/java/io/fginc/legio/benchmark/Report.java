@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.openjdk.jmh.annotations.Mode;
@@ -102,17 +103,32 @@ final class Report {
             for (Result<?> one : result.getSecondaryResults().values()) {
                 String name = one.getLabel();
                 boolean percentile = name.startsWith("p0.") || name.equals("p1.00");
-                if (!percentile || PERCENTILES.contains(name)) add(product, benchmark, mode, name, one);
+                if (percentile && !PERCENTILES.contains(name)) continue;
+                double score = params.getMode() == Mode.SingleShotTime ? mean(result, name, one) : one.getScore();
+                add(product, benchmark, mode, name, one.getScoreUnit(), score);
             }
         }
     }
 
+    /** JMH adds up the counters of the iterations: a time or a rate only means something per iteration. */
+    private static double mean(RunResult run, String name, Result<?> total) {
+        return run.getBenchmarkResults().stream()
+                .flatMap(fork -> fork.getIterationResults().stream())
+                .map(iteration -> iteration.getSecondaryResults().get(name))
+                .filter(Objects::nonNull)
+                .mapToDouble(counter -> counter.getScore())
+                .average()
+                .orElse(total.getScore());
+    }
+
     private void add(Product product, CharSequence benchmark, String mode, String name, Result<?> result) {
-        values.computeIfAbsent(
-                        new Measure(benchmark.toString(), mode, name, result.getScoreUnit()),
-                        k -> new EnumMap<>(Product.class))
+        add(product, benchmark, mode, name, result.getScoreUnit(), result.getScore());
+    }
+
+    private void add(Product product, CharSequence benchmark, String mode, String name, String unit, double score) {
+        values.computeIfAbsent(new Measure(benchmark.toString(), mode, name, unit), k -> new EnumMap<>(Product.class))
                 .computeIfAbsent(product, k -> new ArrayList<>())
-                .add(result.getScore());
+                .add(score);
     }
 
     /** Rewrites both files with the rounds done so far. */
