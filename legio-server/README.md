@@ -485,3 +485,7 @@ et sa génération, puis les niveaux et durées restantes, ou la cause de l’é
 `unsupported` (sans API), `untrusted` (adresse non autorisée), `unavailable`
 (sans réponse) ou le statut HTTP. Vérifier les lignes avant de renouveler une demande.
 Les changements figurent dans `/cluster/audit` sur chaque serveur sollicité.
+
+### Vues facultatives dans Observatory
+
+La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.

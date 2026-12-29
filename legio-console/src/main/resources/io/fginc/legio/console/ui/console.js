@@ -776,3 +776,6 @@ refreshJobs();
 refreshBatches();
 connect();
 rolling.refresh();
+
+installedViews.discover(api);
+setInterval(() => { if (!document.hidden) installedViews.discover(api); }, 30000);

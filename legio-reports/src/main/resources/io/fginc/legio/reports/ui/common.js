@@ -870,3 +870,69 @@ function stageTable(job, members) {
         : s.doneBy.map(m => h("div", {}, memberRef(members, m.uuid), " ",
           h("span", { class: "muted" }, num(m.tasks))))))), "stage-table");
 }
+
+// A trusted module is shipped by the local host, never by a cluster peer or an external URL.
+const installedViews = (() => {
+  const base = "/api/observatory/views";
+  const loaded = new Map(), active = new Map();
+  let checking = false, revision = 0;
+
+  async function load(id, request) {
+    if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) return null;
+    const prefix = base + "/" + id + "/";
+    if (!loaded.has(id)) {
+      const module = await import(prefix + "view.js");
+      const scoped = (path, options) => request(prefix + path, options);
+      const item = module.create({ request: scoped, h, num, page });
+      if (!item || typeof item.title !== "string" || !item.title || typeof item.view !== "function" ||
+          !SECTIONS.some(([, tabs]) => tabs[0][0] === item.section)) return null;
+      loaded.set(id, item);
+    }
+    const item = loaded.get(id);
+    return !item.available || await item.available() ? item : null;
+  }
+
+  async function discover(request) {
+    if (checking) return;
+    checking = true;
+    try {
+      let ids = [];
+      try {
+        const manifest = await request(base);
+        if (manifest.version === 1 && Array.isArray(manifest.views)) ids = manifest.views;
+      } catch { /* Loss of access also removes installed tabs. */ }
+      const next = new Map();
+      const resolved = await Promise.all(ids.map(id => load(id, request).catch(() => null)));
+      resolved.forEach((item, i) => { if (item) next.set("view-" + ids[i], item); });
+      const previous = revision;
+      for (const [key, item] of active) {
+        if (next.has(key)) continue;
+        const tabs = sectionOf(key)[1];
+        tabs.splice(tabs.findIndex(([v]) => v === key), 1);
+        VIEWS.splice(VIEWS.indexOf(key), 1);
+        active.delete(key);
+        revision++;
+        try { item.dispose?.(); } catch { /* One extension cannot keep the others visible. */ }
+        if (location.hash.split("/")[0] === "#" + key) location.replace("#" + item.section);
+      }
+      for (const [key, item] of next) {
+        if (active.has(key)) continue;
+        active.set(key, item);
+        VIEWS.push(key);
+        sectionOf(item.section)[1].push([key, item.title]);
+        revision++;
+      }
+      if (revision !== previous) render();
+    } finally { checking = false; }
+  }
+
+  function view(key) {
+    try {
+      const element = active.get(key).view();
+      if (element instanceof Node) return element;
+    } catch { /* Keep the rest of the interface usable. */ }
+    return page(null, h("p", { class: "notice" }, "Vue indisponible."));
+  }
+
+  return { discover, view, has: key => active.has(key), revision: () => String(revision) };
+})();

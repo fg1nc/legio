@@ -378,6 +378,10 @@ const eventLog = (() => {
   function view(next, args) {
     context = next;
     ui.root ??= build();
+    if (ui.root.dataset.tabs !== installedViews.revision()) {
+      ui.root.querySelector(".head").replaceWith(pageHead([ui.export, observatory.archiveLink("diagnostic")]));
+      ui.root.dataset.tabs = installedViews.revision();
+    }
     const text = args || "";
     if (fragment !== text) {
       fragment = text;

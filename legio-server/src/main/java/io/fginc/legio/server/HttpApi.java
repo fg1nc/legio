@@ -31,6 +31,7 @@ import io.fginc.legio.reports.JvmReport;
 import io.fginc.legio.reports.MapReports;
 import io.fginc.legio.reports.NetworkProbe;
 import io.fginc.legio.reports.Observatory;
+import io.fginc.legio.reports.ObservatoryViews;
 import io.fginc.legio.reports.Reports;
 import io.fginc.legio.reports.SupportBundle;
 import io.fginc.legio.reports.TrafficReport;
@@ -440,6 +441,11 @@ public final class HttpApi implements AutoCloseable {
             });
         }
         if (observatory != null) {
+            var views = new ObservatoryViews();
+            guarded(server, security, guard, ObservatoryViews.PATH, ex -> {
+                if (ex.getPrincipal() == null) Http.sendError(ex, 403, "Operator authentication required");
+                else views.handle(ex);
+            });
             guarded(server, security, guard, ComputeReport.PATH, new ComputeReport(legio));
             guarded(server, security, guard, DurableReport.PATH, new DurableReport(legio));
             guarded(server, security, guard, JvmReport.PATH, new JvmReport(legio));

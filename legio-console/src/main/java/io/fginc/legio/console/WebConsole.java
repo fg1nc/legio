@@ -17,6 +17,7 @@ import io.fginc.legio.reports.JvmReport;
 import io.fginc.legio.reports.MapExplorer;
 import io.fginc.legio.reports.NetworkProbe;
 import io.fginc.legio.reports.Observatory;
+import io.fginc.legio.reports.ObservatoryViews;
 import io.fginc.legio.reports.SupportBundle;
 import io.fginc.legio.reports.TrafficReport;
 import io.fginc.legio.reports.WebAssets;
@@ -113,6 +114,7 @@ final class WebConsole implements AutoCloseable {
     private static final int MAX_FORM = 1 << 20;
 
     private final Observatory observatory = new Observatory();
+    private final ObservatoryViews views = new ObservatoryViews();
     private final IncidentHistory history = new IncidentHistory(observatory, true);
     private final SupportBundle diagnostic = new SupportBundle(history);
 
@@ -396,6 +398,10 @@ final class WebConsole implements AutoCloseable {
             }
             String path = ex.getRequestURI().getPath();
             String method = ex.getRequestMethod();
+            if (path.equals(ObservatoryViews.PATH) || path.startsWith(ObservatoryViews.PATH + "/")) {
+                views.handle(ex);
+                return;
+            }
             switch (path) {
                 case "/", "/index.html" -> page(ex, "index.html");
                 case "/api/trusted-nodes" -> {

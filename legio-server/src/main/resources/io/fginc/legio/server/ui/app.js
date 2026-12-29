@@ -273,3 +273,6 @@ window.addEventListener("hashchange", () => {
 
 render();
 setLive(true);
+
+installedViews.discover(getJson);
+setInterval(() => { if (!document.hidden) installedViews.discover(getJson); }, 30000);

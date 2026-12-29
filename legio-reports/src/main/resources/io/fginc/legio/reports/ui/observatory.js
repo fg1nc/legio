@@ -630,6 +630,7 @@ const observatory = (() => {
   }
 
   function extra(view, network) {
+    if (installedViews.has(view)) return installedViews.view(view);
     const info = state.info;
     if (!info) return loading(state.infoError);
     if (view === "members") return membersView(info, selected, choose);

@@ -752,3 +752,7 @@ par membre dans `legio-errors.log` et sa rotation, si `LEGIO_LOG_DIR` est config
 Pour remonter plus loin, choisir une date locale dans **Avant** ou passer `--before` en millisecondes
 depuis l’époque Unix (borne exclusive, implique l’historique). Les lignes de même milliseconde
 que la borne sont donc toutes exclues. Une rotation pendant la lecture peut laisser des trous.
+
+### Vues facultatives dans Observatory
+
+La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.
