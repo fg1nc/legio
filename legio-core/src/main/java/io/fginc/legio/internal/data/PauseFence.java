@@ -11,8 +11,9 @@ import java.time.Duration;
  * its partitions. The requests it reads right after waking up were sent before: their callers gave
  * up, and some wrote newer values through another member since. Served now, they would be dated
  * from now and win over those values. So from the moment the stop shows, until {@code callTimeout}
- * after it, the member serves no map operation: those requests are refused, and the requests
- * sent later are served again once the window is over.
+ * after it, the member writes nothing (writes, clears, reads that load from a store), neither for
+ * its own callers nor as a primary: those requests are refused, and the ones sent later are served
+ * again once the window is over.
  *
  * <p>The stop shows in two ways: {@link #tick} finds that its previous run is {@code callTimeout}
  * old or more, or {@link #fenced} is asked before {@link #tick} could run after the stop and finds

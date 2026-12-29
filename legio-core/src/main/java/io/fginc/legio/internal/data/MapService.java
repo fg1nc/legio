@@ -360,17 +360,23 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     /**
-     * Whether this member is back from a stop of {@code callTimeout} or more, and serves no map
-     * operation yet. A member alone in its view is not fenced: nobody else could have taken its
-     * partitions.
+     * Whether this member is back from a stop of {@code callTimeout} or more, and writes nothing yet:
+     * no write, no clear, no read that may load from the map's store. A member alone in its view is
+     * not fenced: nobody else could have taken its partitions. Plain reads go on (they may be stale
+     * until its view is refreshed, as before).
      */
     private boolean backFromPause() {
         return pauseFence.fenced() && membership.view().members().size() > 1;
     }
 
+    /** {@link #backFromPause} for {@code operation} on {@code map}: a read is fenced only when it may load. */
+    private boolean fenced(String map, MapOperation operation) {
+        return (!operation.isRead() || storeOf(map) != null) && backFromPause();
+    }
+
     private LegioException pausedRefusal() {
         return new LegioException("This member was stopped for callTimeout (" + config.callTimeout()
-                + ") or more: it serves no map operation until callTimeout after it");
+                + ") or more: it writes nothing until callTimeout after it");
     }
 
     /** Operations called after this fail fast. */
@@ -583,7 +589,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", lastError);
                 throw new LegioException("Legio node is stopped");
             }
-            if (backFromPause()) {
+            if (fenced(map, operation)) {
                 // possibly a request read only now, sent before the stop: its caller gave up
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", pausedRefusal());
                 throw pausedRefusal();
@@ -733,7 +739,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "batch Set", lastError);
                 throw new LegioException("Legio node is stopped");
             }
-            if (backFromPause()) {
+            if (fenced(map, operation)) {
                 if (!operation.isRead() && (resentSince != Long.MAX_VALUE || !results.isEmpty())) {
                     throw new UnknownOutcomeException(map, "batch " + operation.label(), pausedRefusal());
                 }
@@ -1286,7 +1292,8 @@ public final class MapService implements Maps, LocalPartitions {
     private List<ScanResult> scanAll(Scan.Kind kind, String map) {
         Scan scan = new Scan(kind, map);
         return askAll(scan, () -> handleScan(scan), ScanResult.class, () -> {
-            if (backFromPause()) throw pausedRefusal(); // not asked again: its caller may have given up
+            // not asked again: its caller may have given up
+            if (kind == Scan.Kind.CLEAR && backFromPause()) throw pausedRefusal();
             quorums.check(map, kind != Scan.Kind.CLEAR);
         });
     }
@@ -1765,7 +1772,7 @@ public final class MapService implements Maps, LocalPartitions {
             return MapResponse.NOT_PRIMARY;
         }
         // Back from a long stop, its view may be stale: the caller asks again, its next primary by then.
-        if (backFromPause()) return MapResponse.NOT_PRIMARY;
+        if ((!operation.isRead() || external != null) && backFromPause()) return MapResponse.NOT_PRIMARY;
         boolean batched = deferred != null; // only a batch gathers the backups of its keys
         // Refused before waiting for the partition, as a batch, a page or a scan is: the refusal depends
         // on this member's view only, and a sync with a member just cut away can last as long as the
