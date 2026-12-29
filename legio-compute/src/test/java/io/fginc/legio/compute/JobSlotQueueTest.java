@@ -16,7 +16,7 @@ class JobSlotQueueTest {
             waiting.add("batch", () -> grants.add(index));
         }
         waiting.add("closing", () -> grants.add(100));
-        waiting.add(null, () -> grants.add(101));
+        waiting.add("calls", () -> grants.add(101));
         waiting.poll().run();
         waiting.add("batch", () -> grants.add(102));
         waiting.poll().run();

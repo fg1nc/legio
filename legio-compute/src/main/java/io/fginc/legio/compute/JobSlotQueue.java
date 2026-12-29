@@ -3,25 +3,29 @@ package io.fginc.legio.compute;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 
-/// Round-robin across waiting jobs, FIFO within each job. Local calls, resumed tasks and
-/// legacy requests without a job share the null lane. Access under the member's slot lock.
+/// Round-robin across the lanes that wait, FIFO within each lane. A lane is a job, or all the plain
+/// calls of one member. Access under the member's slot lock.
 final class JobSlotQueue {
-    private final LinkedHashMap<String, ArrayDeque<Runnable>> jobs = new LinkedHashMap<>();
+    private final LinkedHashMap<String, ArrayDeque<Runnable>> lanes = new LinkedHashMap<>();
 
-    void add(String job, Runnable granted) {
-        jobs.computeIfAbsent(job, ignored -> new ArrayDeque<>()).addLast(granted);
+    void add(String lane, Runnable granted) {
+        lanes.computeIfAbsent(lane, ignored -> new ArrayDeque<>()).addLast(granted);
+    }
+
+    int size() {
+        return lanes.values().stream().mapToInt(ArrayDeque::size).sum();
     }
 
     boolean isEmpty() {
-        return jobs.isEmpty();
+        return lanes.isEmpty();
     }
 
     Runnable poll() {
-        var entry = jobs.pollFirstEntry();
+        var entry = lanes.pollFirstEntry();
         if (entry == null) return null;
         var queue = entry.getValue();
         Runnable next = queue.removeFirst();
-        if (!queue.isEmpty()) jobs.put(entry.getKey(), queue);
+        if (!queue.isEmpty()) lanes.put(entry.getKey(), queue);
         return next;
     }
 }

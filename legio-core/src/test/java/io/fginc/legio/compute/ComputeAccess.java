@@ -1,6 +1,7 @@
 package io.fginc.legio.compute;
 
 import io.fginc.legio.*;
+import io.fginc.legio.engine.Compute;
 import java.util.Set;
 
 /// White-box probes for the member tests. Never packaged with the engine.
@@ -31,6 +32,11 @@ public final class ComputeAccess {
 
     public static String attemptInProgress(ClusterJobs jobs, String id) {
         return ((Jobs) jobs).attemptInProgress(id);
+    }
+
+    /** Tasks that wait for a slot on the member of {@code compute}. */
+    public static int waitingTasks(Compute compute) {
+        return ((ComputeService) compute).waitingTasks();
     }
 
     public static void forget(ClusterJobs jobs, String id) {

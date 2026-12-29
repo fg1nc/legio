@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -272,6 +273,13 @@ public final class ComputeService
         }
     }
 
+    /** Tasks that wait for a slot, resumed ones included. */
+    int waitingTasks() {
+        synchronized (slots) {
+            return slots.pool.waitingTasks();
+        }
+    }
+
     /** Includes waiting tasks, services and results still due to their caller. */
     public boolean busy() {
         return (jobs != null && jobs.busy()) || !runs.isEmpty() || !inFlight.isEmpty() || !localCalls.isEmpty();
@@ -289,7 +297,8 @@ public final class ComputeService
             localCalls.remove(result);
             return CompletableFuture.failedFuture(new LegioException("Member unavailable"));
         }
-        slots.submit("local-compute", membership.self().uuid(), null, () -> {
+        String self = membership.self().uuid();
+        slots.submit("local-compute", self, lane(self, null), () -> {
             try {
                 if (!run.bind()) return;
                 try {
@@ -312,6 +321,16 @@ public final class ComputeService
     CompletableFuture<List<TaskActivity>> activity(Member member) {
         return monitor.read(member, membership, messenger);
     }
+
+    /// The queue a task waits in. The calls of [ClusterExecutor] each have their own context, although
+    /// an application can send thousands of them: those of one member share a lane, or every call
+    /// would count as much as a whole job. Other engines name jobs of many tasks, one lane each.
+    static String lane(String caller, Context context) {
+        return context == null || CALLS.contains(context.kind()) ? "calls:" + caller : context.job();
+    }
+
+    /// The kinds that [#calculation] gives.
+    private static final Set<String> CALLS = Set.of("CALL", "KEY_OWNER", "BROADCAST", "AGGREGATE");
 
     private Context calculation(String kind) {
         var job = membership.self().uuid() + "/" + selfGeneration() + "/" + calculations.incrementAndGet();
@@ -714,8 +733,8 @@ public final class ComputeService
             runs.remove(key, run);
             return TaskAnswer.refused("member in maintenance");
         }
-        String job = request.context() == null ? null : request.context().job();
-        slots.submit("task-" + request.id(), key.caller(), job, () -> execute(key, run, request, rt));
+        String lane = lane(key.caller(), request.context());
+        slots.submit("task-" + request.id(), key.caller(), lane, () -> execute(key, run, request, rt));
         return TaskAnswer.ACCEPTED;
     }
 
@@ -1148,11 +1167,12 @@ public final class ComputeService
     }
 
     /**
-     * At most {@code limit} tasks running at once; the others wait in a queue, without holding a
-     * thread. Each task starts on its own scheduler thread.
+     * At most {@code limit} tasks running at once; the others wait in the {@linkplain #lane lane} of
+     * their job or caller, without holding a thread. Each task starts on its own scheduler thread.
      */
     private final class Slots {
-        private record Owner(Thread thread, String caller) {}
+        /** The thread that holds a slot, who pays for it, and the lane it was granted to. */
+        private record Owner(Thread thread, String caller, String lane) {}
 
         private final ApplicationSlots pool;
         private final ScopedValue<Owner> owner = ScopedValue.newInstance();
@@ -1165,23 +1185,23 @@ public final class ComputeService
             return owner.isBound() && owner.get().thread() == Thread.currentThread();
         }
 
-        void submit(String name, String caller, String job, Runnable task) {
-            acquire(caller, job, () -> scheduler.executeCompute(name, () -> run(caller, task)));
+        void submit(String name, String caller, String lane, Runnable task) {
+            acquire(caller, lane, () -> scheduler.executeCompute(name, () -> run(caller, lane, task)));
         }
 
-        private void run(String caller, Runnable task) {
+        private void run(String caller, String lane, Runnable task) {
             try {
-                ScopedValue.where(owner, new Owner(Thread.currentThread(), caller))
+                ScopedValue.where(owner, new Owner(Thread.currentThread(), caller, lane))
                         .run(task);
             } finally {
                 release(caller);
             }
         }
 
-        private void acquire(String caller, String job, Runnable granted) {
+        private void acquire(String caller, String lane, Runnable granted) {
             Runnable next;
             synchronized (this) {
-                next = pool.acquire(caller, job, granted);
+                next = pool.acquire(caller, lane, granted);
             }
             if (next != null) next.run();
         }
@@ -1198,10 +1218,13 @@ public final class ComputeService
             if (next != null) next.run();
         }
 
-        /** Even a cancelled task must own its slot again before unwinding through submit's finally. */
+        /**
+         * Waits in the task's own lane. Even a cancelled task must own its slot again before unwinding
+         * through submit's finally.
+         */
         void reacquire() throws InterruptedException, ExecutionException {
             var resumed = new CompletableFuture<Void>();
-            acquire(owner.get().caller(), null, () -> resumed.complete(null));
+            acquire(owner.get().caller(), owner.get().lane(), () -> resumed.complete(null));
             boolean interrupted = false;
             while (!resumed.isDone()) {
                 try {
