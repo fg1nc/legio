@@ -5,8 +5,10 @@ import io.fginc.legio.Mandatum;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -14,15 +16,34 @@ import java.util.concurrent.TimeUnit;
 /// One bounded submission queue per application on the submitting node. Share the instance
 /// across producers. Only calls through this queue share its sliding window. Worker-side
 /// quotas still apply. The queue is in memory and does not survive a restart.
+///
+/// Submitting, selecting and cancelling cost O(log n) in the number of waiting tasks.
 public final class SubmissionQueue implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(SubmissionQueue.class.getName());
+
+    /// Highest score first, FIFO on ties. The score `priority + (selections - enqueued)` grows by
+    /// one for every waiting entry at each selection, so `priority - enqueued` orders them the same
+    /// way at any time and never needs updating.
+    private static final Comparator<Entry<?>> BY_SCORE = Comparator.<Entry<?>>comparingLong(
+                    entry -> entry.enqueued - entry.priority)
+            .thenComparingLong(entry -> entry.sequence);
+
+    private static final Comparator<Entry<?>> BY_DUE =
+            Comparator.<Entry<?>>comparingLong(entry -> entry.due).thenComparingLong(entry -> entry.sequence);
+
     private final ClusterExecutor executor;
     private final int capacity;
     private final int limit;
     private final long window;
-    private final List<Entry<?>> pending = new ArrayList<>();
+    /// Entries whose delay is over. Cancelled entries stay until they reach the top or a compaction.
+    private final PriorityQueue<Entry<?>> ready = new PriorityQueue<>(BY_SCORE);
+    /// Entries still in their delay, earliest due first.
+    private final PriorityQueue<Entry<?>> delayed = new PriorityQueue<>(BY_DUE);
     private final ArrayDeque<Long> admissions = new ArrayDeque<>();
+    /// Entries enqueued and neither selected nor completed: what the capacity counts.
+    private int waiting;
     private long selections;
+    private long sequence;
     private boolean running;
     private boolean closed;
 
@@ -48,20 +69,17 @@ public final class SubmissionQueue implements AutoCloseable {
         Objects.requireNonNull(task, "task");
         if (delay.isNegative()) throw new IllegalArgumentException("Negative delay");
         if (closed) throw new RejectedExecutionException("Queue closed");
-        pending.removeIf(entry -> entry.result.isDone());
-        if (pending.size() >= capacity) throw new RejectedExecutionException("Queue full");
+        if (waiting >= capacity) throw new RejectedExecutionException("Queue full");
         // Read on the enqueuing thread: inside a task, sub-tasks keep the quota of the first submitter.
         var deferred = executor instanceof DeferredSubmission member ? member : null;
         String payer = deferred == null ? null : deferred.payer();
         var settled = new CompletableFuture<T>();
         var result = deferred == null ? settled : deferred.follow(settled);
-        pending.add(
-                new Entry<>(task, payer, priority, selections, System.nanoTime() + delay.toNanos(), settled, result));
-        result.whenComplete((v, error) -> {
-            synchronized (this) {
-                notifyAll();
-            }
-        });
+        var entry = new Entry<>(
+                task, payer, priority, selections, sequence++, System.nanoTime() + delay.toNanos(), settled, result);
+        (delay.isZero() ? ready : delayed).add(entry);
+        waiting++;
+        result.whenComplete((v, error) -> abandon(entry));
         if (!running) {
             running = true;
             Thread.ofVirtual().name("legio-submission").start(this::dispatch);
@@ -69,6 +87,24 @@ public final class SubmissionQueue implements AutoCloseable {
             notifyAll();
         }
         return result;
+    }
+
+    /// Called whenever an entry's result completes. Takes the lock only while the entry still
+    /// waits, so that the completion of a task already sent costs nothing here.
+    private void abandon(Entry<?> entry) {
+        if (!entry.waiting) return;
+        synchronized (this) {
+            if (!entry.waiting) return;
+            entry.waiting = false;
+            waiting--;
+            // Cancelled entries leave the heaps lazily; compact them before they outnumber the others.
+            if (ready.size() + delayed.size() > 2 * waiting + 64) {
+                ready.removeIf(stale -> !stale.waiting);
+                delayed.removeIf(stale -> !stale.waiting);
+            }
+            // The dispatcher may be sleeping for this entry's delay: let it see that it is gone.
+            notifyAll();
+        }
     }
 
     private void dispatch() {
@@ -98,15 +134,16 @@ public final class SubmissionQueue implements AutoCloseable {
     private synchronized void replaceDispatcher() {
         LOG.log(System.Logger.Level.ERROR, "Submission dispatcher stopped unexpectedly, starting a new one");
         running = false;
-        if (closed || pending.isEmpty()) return;
+        if (closed || waiting == 0) return;
         running = true;
         Thread.ofVirtual().name("legio-submission").start(this::dispatch);
     }
 
     private synchronized Entry<?> take() throws InterruptedException {
         for (; ; ) {
-            pending.removeIf(entry -> entry.result.isDone());
-            if (pending.isEmpty()) {
+            if (waiting == 0) {
+                ready.clear();
+                delayed.clear();
                 running = false;
                 return null;
             }
@@ -116,30 +153,41 @@ public final class SubmissionQueue implements AutoCloseable {
                 TimeUnit.NANOSECONDS.timedWait(this, window - (now - admissions.getFirst()));
                 continue;
             }
-            long wait = Long.MAX_VALUE;
-            Entry<?> best = null;
-            for (var entry : pending) {
-                long delay = entry.due - now;
-                if (delay > 0) wait = Math.min(wait, delay);
-                else if (best == null || entry.score(selections) > best.score(selections)) best = entry;
+            while (!delayed.isEmpty() && delayed.peek().due - now <= 0) {
+                var due = delayed.poll();
+                if (due.waiting) ready.add(due);
             }
-            if (best != null) {
+            for (Entry<?> best; (best = ready.poll()) != null; ) {
+                if (!best.waiting) continue;
+                best.waiting = false;
+                waiting--;
+                // Completed while its callback waits for this lock: skip it as abandon() would.
+                if (best.result.isDone()) continue;
                 selections++;
-                pending.remove(best);
                 return best;
             }
-            TimeUnit.NANOSECONDS.timedWait(this, wait);
+            while (!delayed.isEmpty() && !delayed.peek().waiting) delayed.poll();
+            if (delayed.isEmpty()) continue;
+            TimeUnit.NANOSECONDS.timedWait(this, delayed.peek().due - now);
         }
     }
 
     /// Cancels pending entries. Already selected tasks keep their normal completion semantics.
     @Override
     public void close() {
-        List<Entry<?>> abandoned;
+        List<Entry<?>> abandoned = new ArrayList<>();
         synchronized (this) {
             closed = true;
-            abandoned = List.copyOf(pending);
-            pending.clear();
+            for (var queue : List.of(ready, delayed)) {
+                for (var entry : queue) {
+                    if (entry.waiting) {
+                        entry.waiting = false;
+                        abandoned.add(entry);
+                    }
+                }
+                queue.clear();
+            }
+            waiting = 0;
             notifyAll();
         }
         for (var entry : abandoned) entry.result.cancel(false);
@@ -147,16 +195,35 @@ public final class SubmissionQueue implements AutoCloseable {
 
     /// `settled` receives the outcome of the send; `result`, handed to the application, follows it.
     /// They are one future unless the executor is a [DeferredSubmission].
-    private record Entry<T>(
-            Mandatum<T> task,
-            String payer,
-            int priority,
-            long enqueued,
-            long due,
-            CompletableFuture<T> settled,
-            CompletableFuture<T> result) {
-        long score(long selections) {
-            return priority + (selections - enqueued);
+    private static final class Entry<T> {
+        final Mandatum<T> task;
+        final String payer;
+        final int priority;
+        final long enqueued;
+        final long sequence;
+        final long due;
+        final CompletableFuture<T> settled;
+        final CompletableFuture<T> result;
+        /// True from enqueueing until selection or completion. Written under the queue's lock.
+        volatile boolean waiting = true;
+
+        Entry(
+                Mandatum<T> task,
+                String payer,
+                int priority,
+                long enqueued,
+                long sequence,
+                long due,
+                CompletableFuture<T> settled,
+                CompletableFuture<T> result) {
+            this.task = task;
+            this.payer = payer;
+            this.priority = priority;
+            this.enqueued = enqueued;
+            this.sequence = sequence;
+            this.due = due;
+            this.settled = settled;
+            this.result = result;
         }
 
         void send(ClusterExecutor executor) {
