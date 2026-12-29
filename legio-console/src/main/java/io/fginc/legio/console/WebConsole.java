@@ -12,6 +12,7 @@ import io.fginc.legio.reports.FileDownload;
 import io.fginc.legio.reports.FileReports;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.IncidentHistory;
+import io.fginc.legio.reports.JournalSearch;
 import io.fginc.legio.reports.Json;
 import io.fginc.legio.reports.JvmReport;
 import io.fginc.legio.reports.MapExplorer;
@@ -113,6 +114,7 @@ final class WebConsole implements AutoCloseable {
     private static final int MAX_FORM = 1 << 20;
 
     private final Observatory observatory = new Observatory();
+    private final JournalSearch journalSearch = new JournalSearch();
     private final IncidentHistory history = new IncidentHistory(observatory, true);
     private final SupportBundle diagnostic = new SupportBundle(history);
 
@@ -408,6 +410,7 @@ final class WebConsole implements AutoCloseable {
                     }
                 }
                 case SupportBundle.PATH -> diagnostic.handle(ex);
+                case JournalSearch.CAPABILITIES, JournalSearch.EVENTS -> journalSearch.handle(ex);
                 case IncidentHistory.PATH, IncidentHistory.CP_PATH -> history.handle(ex);
                 case Observatory.PATH -> {
                     if (allow(ex, "GET")) sendJson(ex, 200, observatory.snapshot());

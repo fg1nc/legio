@@ -485,3 +485,8 @@ et sa génération, puis les niveaux et durées restantes, ou la cause de l’é
 `unsupported` (sans API), `untrusted` (adresse non autorisée), `unavailable`
 (sans réponse) ou le statut HTTP. Vérifier les lignes avant de renouveler une demande.
 Les changements figurent dans `/cluster/audit` sur chaque serveur sollicité.
+
+### Recherche dans le journal central
+
+La [recherche facultative dans Observatory](../docs/guides/journal-search.md) est réservée aux opérateurs
+authentifiés. Elle est désactivée par défaut. La route locale `/cluster/audit` reste indépendante.

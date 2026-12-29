@@ -26,6 +26,7 @@ import io.fginc.legio.reports.ComputeReport;
 import io.fginc.legio.reports.DurableReport;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.IncidentHistory;
+import io.fginc.legio.reports.JournalSearch;
 import io.fginc.legio.reports.Json;
 import io.fginc.legio.reports.JvmReport;
 import io.fginc.legio.reports.MapReports;
@@ -440,6 +441,13 @@ public final class HttpApi implements AutoCloseable {
             });
         }
         if (observatory != null) {
+            var search = new JournalSearch();
+            for (String path : java.util.List.of(JournalSearch.CAPABILITIES, JournalSearch.EVENTS)) {
+                guarded(server, security, guard, path, ex -> {
+                    if (ex.getPrincipal() == null) Http.sendError(ex, 403, "Operator authentication required");
+                    else search.handle(ex);
+                });
+            }
             guarded(server, security, guard, ComputeReport.PATH, new ComputeReport(legio));
             guarded(server, security, guard, DurableReport.PATH, new DurableReport(legio));
             guarded(server, security, guard, JvmReport.PATH, new JvmReport(legio));

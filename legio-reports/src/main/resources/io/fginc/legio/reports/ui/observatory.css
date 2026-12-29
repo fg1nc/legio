@@ -293,3 +293,7 @@ main:has(.event-log) { display: flex; flex-direction: column; padding-bottom: 8p
   .flow-copy[data-role=backup] { grid-template-columns: auto minmax(0, 1fr); }
   .flow-copy[data-role=backup] small { grid-column: 2; }
 }
+
+.audit-search { align-items: flex-end; }
+.audit-search label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.audit-search input[type=search] { width: 15ch; }

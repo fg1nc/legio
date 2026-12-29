@@ -752,3 +752,9 @@ par membre dans `legio-errors.log` et sa rotation, si `LEGIO_LOG_DIR` est config
 Pour remonter plus loin, choisir une date locale dans **Avant** ou passer `--before` en millisecondes
 depuis l’époque Unix (borne exclusive, implique l’historique). Les lignes de même milliseconde
 que la borne sont donc toutes exclues. Une rotation pendant la lecture peut laisser des trous.
+
+### Recherche dans le journal central
+
+La page existante de Legio Observatory propose **Journal → Audit** si un service local de recherche
+annonce la capacité `audit.search`. La [configuration et le contrat HTTP](../docs/guides/journal-search.md)
+sont communs à la console et au serveur. L’accès passe par la session locale de la console.

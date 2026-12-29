@@ -776,3 +776,6 @@ refreshJobs();
 refreshBatches();
 connect();
 rolling.refresh();
+
+auditSearch.discover(api);
+setInterval(() => { if (!document.hidden) auditSearch.discover(api); }, 30000);
