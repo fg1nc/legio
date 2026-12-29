@@ -5,9 +5,38 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 
 ## 1.7.0 (en développement)
 
+- **Partage du cluster.** Chaque membre répartit ses créneaux entre les jobs en attente.
+  Les appels simples d’un même soumetteur partagent un tour. Avec `ComputeScheduling.POLICY`,
+  on peut regrouper les membres soumetteurs par application, plafonner les créneaux sur
+  chaque exécutant et relever progressivement la priorité des applications en attente.
+  Les sous-tâches conservent le quota du soumetteur initial. Pour libérer le créneau pendant
+  l’attente, appelez `get()` ou `join()` sur chaque future. Avec `CompletableFuture.allOf`,
+  une tâche qui occupe le dernier créneau peut bloquer ses propres sous-tâches.
+  Côté soumission, [`SubmissionQueue`](legio-compute/README.md) accepte un délai minimal,
+  une priorité et une limite de débit par file. La file reste en mémoire.
+- **Lots.** Une indication de placement permet de calculer les plages près de leurs données.
+  Un membre libre peut reprendre des indices encore disponibles. Les résultats restent ordonnés.
+  [`BatchCursor.estimatedRemaining()`](legio-batch/README.md) estime le temps de lecture restant,
+  hors pauses. Une `PhaseBarrier` attend tous les indices distincts et signale les échecs.
+- **Simulations.** `SimulationSeed` dérive les tirages de la graine globale et de l’indice absolu.
+  `BatchReduction.fold` agrège dans l’ordre des indices. Pour additionner des valeurs finies
+  de type `double` sans arrondi intermédiaire, utilisez `BatchReduction.sum`. Cette précision
+  supplémentaire augmente le coût de calcul.
+- **Migration Dataset.** Les jobs existants ne déclenchent plus de copie spéculative par défaut.
+  Mettez les coordinateurs à niveau avant d’utiliser `Datasets.forPureFunctions()`. Réservez
+  cette déclaration aux traitements déterministes et sans effet externe, sources comprises.
+  Le plafond de copies simultanées par tour, `LEGIO_DATASET_MAX_SPECULATIVE_COPIES`, vaut
+  par défaut `LEGIO_TASK_CONCURRENCY`. La valeur zéro désactive les copies.
 - **Calcul distribué.** Chaque exécution finie de `ClusterJobs` dispose d’un UUID stable pendant
   les reprises. Les extensions peuvent suivre la soumission et l’issue du calcul avec
   `ServerExtension.executionAudit()`. Voir le [guide du calcul](docs/guides/calcul.md).
+- **Détection des pannes.** Lorsqu’un serveur sollicité s’arrête brutalement et que sa
+  machine refuse les connexions, les autres membres peuvent détecter son arrêt en une
+  seconde environ. Une machine silencieuse reste soumise au délai de suspicion habituel.
+- **Banc de comparaison.** Après chaque essai, le banc libère le port des serveurs figés.
+  Le rapport présente la moyenne des durées observées sur plusieurs essais. Si le trafic
+  ne revient pas au seuil attendu, le temps retenu couvre toute la période d’observation
+  après la panne.
 
 ## 1.6.2
 
