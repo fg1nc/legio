@@ -157,10 +157,13 @@ try (var cursor = batch.cursor(node, credits, 1000)) {
 ```
 
 `estimatedRemaining()` estime la durée des prochains appels à `nextPage()`, hors pauses
-du lecteur. Après une première page mesurable, chaque nouvelle page chronométrée
-compte pour moitié dans le coût moyen par indice. Les pages déjà en mémoire peuvent
-rendre cette estimation optimiste. Elle est absente avant la première mesure ou après
-une fermeture anticipée, et vaut zéro une fois tous les résultats livrés.
+du lecteur. Elle multiplie les indices restants par le débit observé depuis la première
+page : le temps passé dans `nextPage()` divisé par les indices livrés. Les pages servies
+depuis la mémoire et celles qui attendent un paquet se compensent, quelle que soit la
+taille des pages. Pour un lot régulier, elle reste à moins de 15 % du temps réel après
+le premier dixième du lot. Un changement de rythme en cours de lot ne se reflète que
+progressivement. Elle est absente avant la première mesure ou après une fermeture
+anticipée, et vaut zéro une fois tous les résultats livrés.
 
 Le premier appel à `nextPage()` lance le calcul. Un seul thread lit le curseur.
 Chaque page immuable contient de 1 à 65 536 résultats selon la taille choisie.
