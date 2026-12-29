@@ -39,7 +39,10 @@ a son propre budget, indépendant des quotas du worker. Les appels directs à
 `RejectedExecutionException`. Si l’envoi d’une tâche échoue, même sur une `Error` comme
 le `StackOverflowError` d’une tâche trop imbriquée pour être sérialisée, seul son résultat
 échoue et la file envoie les suivantes. Fermer la file annule les tâches encore en attente.
-La file reste en mémoire et ne survit pas à un redémarrage du soumetteur.
+La file reste en mémoire et ne survit pas à un redémarrage du soumetteur. Mettre en file,
+choisir la tâche suivante et annuler coûtent un temps logarithmique en nombre de tâches en
+attente : une capacité de plusieurs centaines de milliers reste utilisable, à environ
+190 octets par tâche en attente.
 
 Une tâche peut aussi envoyer ses sous-tâches par une file créée avec `task.legio().executor()`.
 La file relève le payeur au moment de `submit` : mises en file depuis le fil de la tâche, les
