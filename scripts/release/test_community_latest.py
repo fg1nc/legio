@@ -15,7 +15,9 @@ class LatestTest(unittest.TestCase):
     def test_numeric_order_even_if_old_version_republished_last(self):
         releases = [release("1.6.9"), release("1.6.10"), release("1.6.2"),
                     release("2.0.0", draft=True), release("2.1.0", prerelease=True),
-                    release("3.0.0-SNAPSHOT")]
+                    release("3.0.0-SNAPSHOT"), release("2.2.0-RC1", prerelease=True),
+                    # Even if the release were not marked as a pre-release.
+                    release("2.3.0-RC1")]
         self.assertEqual(stable_image(releases), ("1.6.10", "sha256:" + "a" * 64))
 
     def test_missing_digest_does_not_fall_back(self):

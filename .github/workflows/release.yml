@@ -1,8 +1,11 @@
 name: Release
 # Every job runs on a fresh GitHub-hosted machine, never on the persistent runners of the everyday CI.
+# A release candidate vX.Y.Z-RCn goes through the same jobs and publishes the same artifacts under its own
+# version. Only three things differ: its GitHub release is a pre-release, never the latest one; its notes say
+# how to try the Java modules; and community-latest only checks, without moving the Docker `latest` tag.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-RC[0-9]+']
   workflow_dispatch:
     inputs:
       recovery_run:
@@ -56,12 +59,12 @@ jobs:
           fi
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+            [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-RC[1-9][0-9]*)?$ ]] || exit 1
             version=${GITHUB_REF_NAME#v}
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             version=$(sed -n 's/^version=//p' gradle.properties)
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]] || exit 1
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT|-RC[1-9][0-9]*)?$ ]] || exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -306,6 +309,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
       - name: Publish the four CLIs, the packages, chart and checksums
         env:
+          RELEASE_CANDIDATE: ${{ contains(needs.prepare.outputs.version, '-RC') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -319,15 +323,46 @@ jobs:
           if ! grep -q '[^[:space:]]' notes.md; then
             gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
           fi
+          options=()
+          if [[ "$RELEASE_CANDIDATE" == true ]]; then
+            # Never the latest release: neither on GitHub nor, through community-latest, for Docker.
+            options=(--prerelease --latest=false)
+            # @VERSION@, @FINAL@, @PYTHON@ and @TAG@ are replaced below; the backquotes are Markdown.
+            cat >> notes.md <<'NOTES'
+
+          ## Essayer cette version candidate
+
+          Cette version candidate prépare la @FINAL@. Ce n’est pas une version stable : l’image Docker `latest`
+          reste sur la dernière version stable.
+
+          Les modules Java sont dans GitHub Packages, avec la même version. Déclarez le dépôt comme indiqué dans
+          [Dépendance Gradle et publication](https://github.com/fg1nc/legio/blob/@TAG@/README.md#dépendance-gradle-et-publication)
+          (un jeton personnel avec le seul droit `read:packages` suffit), puis :
+
+          ```kotlin
+          dependencies { implementation("io.fginc.legio:legio:@VERSION@") }
+          ```
+
+          Pour un client HTTP, prenez `io.fginc.legio:legio-nuntius:@VERSION@`. Le client Python joint ici s’appelle
+          `legio_client-@PYTHON@` (numérotation PEP 440). Signalez les problèmes dans les
+          [issues](https://github.com/fg1nc/legio/issues) en indiquant `@VERSION@`.
+          NOTES
+            sed -i -e "s/@VERSION@/$VERSION/g" -e "s/@FINAL@/${VERSION%-RC*}/g" -e "s/@PYTHON@/${VERSION/-RC/rc}/g" \
+              -e "s/@TAG@/$TAG/g" notes.md
+          fi
           echo >> notes.md
           echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio:$VERSION@$DIGEST" >> notes.md
           python_files=()
           if [[ -f clients/python/pyproject.toml ]]; then
-            python_files=("legio_client-$VERSION-py3-none-any.whl" "legio_client-$VERSION.tar.gz")
+            # PEP 440: 1.7.0-RC2 is 1.7.0rc2 (scripts/release/versions.py).
+            python_version=${VERSION/-RC/rc}
+            python_files=("legio_client-$python_version-py3-none-any.whl" "legio_client-$python_version.tar.gz")
           fi
+          # The native CLIs are bare executables: their licence and notice come beside them.
+          cp LICENSE NOTICE dist/
           (
             cd dist
-            files=("legio-$VERSION.tgz" "${python_files[@]}")
+            files=("legio-$VERSION.tgz" "${python_files[@]}" LICENSE NOTICE)
             for platform in linux-x64 linux-arm64 macos-arm64 windows-x64.exe; do
               files+=("legio-$VERSION-$platform")
             done
@@ -339,14 +374,18 @@ jobs:
             for file in "${files[@]}"; do test -s "$file"; done
             sha256sum "${files[@]}" > SHA256SUMS
           )
-          gh release create "$TAG" --verify-tag --title "Legio $VERSION" --notes-file notes.md \
+          gh release create "$TAG" --verify-tag "${options[@]}" --title "Legio $VERSION" --notes-file notes.md \
             "dist/legio-$VERSION.tgz" "dist/legio-$VERSION-"{linux-x64,linux-arm64,macos-arm64,windows-x64.exe} \
             "dist/legio-"{server,console}"-$VERSION-"{linux-x64.tar.gz,linux-arm64.tar.gz,macos-arm64.tar.gz,windows-x64.zip} \
-            "${python_files[@]/#/dist/}" dist/SHA256SUMS
+            "${python_files[@]/#/dist/}" dist/LICENSE dist/NOTICE dist/SHA256SUMS
 
+  # For a release candidate: the same job, as a dry run. It still resolves and checks the stable image,
+  # which a pre-release never is.
   community-latest:
-    needs: github-release
+    needs: [prepare, github-release]
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/community-latest.yml
+    with:
+      dry_run: ${{ contains(needs.prepare.outputs.version, '-RC') }}

@@ -1,4 +1,10 @@
-"""Tag the version ready on origin/main, then open the pull request of the next development version."""
+"""Tag the version ready on origin/main, then open the pull request of the next development version.
+
+Before running it, merge the preparation pull request: version in gradle.properties, its section
+'## <version>' in CHANGELOG.md, appVersion in charts/legio/Chart.yaml and info.version in
+clients/openapi.yaml. A release candidate (--rc) is prepared the same way with X.Y.Z-RCn, and tagged
+vX.Y.Z-RCn; main then goes back to X.Y.Z-SNAPSHOT, and the final renames '## X.Y.Z-RCn' to '## X.Y.Z'.
+"""
 import argparse
 import json
 import os
@@ -8,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from versions import PARTS, VERSION, current_version, format_version, plan, with_version
+from versions import CANDIDATE, PARTS, VERSION, current_version, format_version, plan, with_version
 
 # The checks the merge queue requires. They ran on this very commit before it reached main, where `build`
 # only compiled: release.yml runs the tests before it publishes.
@@ -40,7 +46,20 @@ def remote_state():
         for ref in heads
         if (match := re.fullmatch("refs/tags/v" + VERSION, ref))
     ]
-    return heads["refs/heads/main"], max(versions, default=BASELINE)
+    # Release candidates already tagged, per version: {(1, 7, 0): {1, 2}}.
+    candidates = {}
+    for ref in heads:
+        if match := re.fullmatch("refs/tags/v" + VERSION + CANDIDATE, ref):
+            *version, number = map(int, match.groups())
+            candidates.setdefault(tuple(version), set()).add(number)
+    return heads["refs/heads/main"], max(versions, default=BASELINE), candidates
+
+
+def published_version(text, pattern, path):
+    match = re.search(pattern, text)
+    if not match:
+        raise ValueError(f"No version found in {path}")
+    return match[1]
 
 
 def check_ready(revision, release):
@@ -51,6 +70,14 @@ def check_ready(revision, release):
     section = re.search(rf"(?ms)^## {re.escape(release)}\r?$(.*?)(?=^## |\Z)", content(revision, "CHANGELOG.md"))
     if not section or not section[1].strip():
         raise ValueError(f"CHANGELOG.md has no notes under '## {release}'")
+    # The chart's own version is set by helm package in release.yml.
+    for path, pattern in (
+        ("charts/legio/Chart.yaml", r'(?m)^appVersion:[ \t]*"?([^"\s]+)"?[ \t]*\r?$'),
+        ("clients/openapi.yaml", r'(?m)^info:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+version:[ \t]*"?([^"\s]+)"?[ \t]*\r?$'),
+    ):
+        found = published_version(content(revision, path), pattern, path)
+        if found != release:
+            raise ValueError(f"{path} is at {found}: the preparation must set {release}")
     endpoint = f"repos/{{owner}}/{{repo}}/commits/{revision}/check-runs?per_page=100"
     runs = json.loads(gh("api", endpoint))["check_runs"]
     for name in CHECKS:
@@ -109,10 +136,20 @@ def main():
     parser = argparse.ArgumentParser(prog="./release", description=__doc__)
     parser.add_argument("part", choices=PARTS, help="increment from the highest stable tag on origin")
     parser.add_argument("--next", choices=PARTS, help="SNAPSHOT increment (default: same as release)")
+    parser.add_argument(
+        "--rc", action="store_true",
+        help="tag the next release candidate X.Y.Z-RCn of that increment; main goes back to X.Y.Z-SNAPSHOT",
+    )
     parser.add_argument("--dry-run", action="store_true", help="check and preview without tag, push or pull request")
     args = parser.parse_args()
-    revision, previous = remote_state()
-    release, development = plan(previous, args.part, args.next)
+    if args.rc and args.next:
+        parser.error("--next does not apply to a release candidate: main goes back to the SNAPSHOT of its final")
+    revision, previous, candidates = remote_state()
+    number = None
+    if args.rc:
+        target = plan(previous, args.part, None)[0]
+        number = max(candidates.get(tuple(map(int, target.split("."))), {0})) + 1
+    release, development = plan(previous, args.part, args.next, number)
     print(f"origin/main {revision[:10]}: v{format_version(previous)} -> v{release} -> {development}", flush=True)
     git("fetch", "--quiet", "--no-tags", "origin", revision)
     check_ready(revision, release)

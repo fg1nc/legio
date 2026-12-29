@@ -45,7 +45,9 @@ class TagTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(self.remote))
         (self.root / "gradle.properties").write_bytes(b"version=1.11.0\r\nother=42\r\n")
         (self.root / "CHANGELOG.md").write_text("# Journal\n\n## 1.11.0\n\nNotes.\n\n## 1.10.3\n\nAnciennes.\n")
-        (self.root / "scripts/release").mkdir(parents=True)
+        for path in ("charts/legio", "clients", "scripts/release"):
+            (self.root / path).mkdir(parents=True)
+        self.published("1.11.0")
         for name in ("release", "scripts/release/tag.py", "scripts/release/versions.py"):
             (self.root / name).write_bytes((ROOT / name).read_bytes())
         self.git("add", ".")
@@ -56,6 +58,24 @@ class TagTest(unittest.TestCase):
         self.git("tag", "v9.0.0")  # Local tags are not releases.
         # GitHub refuses any direct push to main.
         self.hook('test "$1" != refs/heads/main')
+
+    def published(self, version, chart=None):
+        (self.root / "charts/legio/Chart.yaml").write_text(
+            f"apiVersion: v2\nname: legio\nversion: {chart or version}\nappVersion: \"{version}\"\n")
+        (self.root / "clients/openapi.yaml").write_text(
+            f"openapi: 3.1.0\ninfo:\n  title: Legio HTTP\n  version: {version}\n  description: |\n"
+            "    version: 0.0.0\npaths: {}\n")
+
+    def prepare(self, version, *notes):
+        """Merge the preparation of version to main, as its pull request would."""
+        self.hook("true")
+        (self.root / "gradle.properties").write_bytes(f"version={version}\r\nother=42\r\n".encode())
+        (self.root / "CHANGELOG.md").write_text("# Journal\n\n" + "".join(notes) + "## 1.10.3\n\nAnciennes.\n")
+        self.published(version)
+        self.git("commit", "-am", "Prepare " + version)
+        self.git("push", "origin", "main")
+        self.hook('test "$1" != refs/heads/main')
+        return self.git("rev-parse", "HEAD")
 
     def hook(self, condition):
         hook = self.remote / "hooks/update"
@@ -179,11 +199,73 @@ class TagTest(unittest.TestCase):
         self.assertIn(NEXT, run.stderr)
         self.assertIn("refs/tags/v1.11.0", self.git("ls-remote", "--tags", "origin"))
 
+    def test_main_must_hold_the_version_in_the_chart_and_the_api(self):
+        self.hook("true")
+        for path, text in (("charts/legio/Chart.yaml", "appVersion: \"1.10.3\"\n"),
+                           ("clients/openapi.yaml", "info:\n  title: Legio HTTP\n  version: 1.11.0-RC1\n")):
+            self.published("1.11.0")
+            (self.root / path).write_text(text)
+            self.git("commit", "-am", "Forgotten")
+            self.git("push", "origin", "main")
+            with self.subTest(path=path):
+                self.refused(f"{path} is at ", "minor", "--dry-run")
+        (self.root / "clients/openapi.yaml").unlink()
+        self.git("commit", "-am", "Missing")
+        self.git("push", "origin", "main")
+        self.assertNotEqual(0, self.release("minor", "--dry-run").returncode)
+
+    def test_a_candidate_preview_changes_nothing(self):
+        self.prepare("1.11.0-RC2", "## 1.11.0-RC2\n\nNotes.\n\n")
+        self.git("push", "origin", "HEAD:refs/tags/v1.11.0-RC1")
+        before = self.git("ls-remote", "origin")
+        run = self.release("minor", "--rc", "--dry-run")
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertIn("v1.10.3 -> v1.11.0-RC2 -> 1.11.0-SNAPSHOT", run.stdout)
+        self.assertEqual(before, self.git("ls-remote", "origin"))
+        self.assertNotIn("v1.11.0-RC2", self.git("tag"))
+        self.assertFalse((self.gh / "pr").exists())
+
+    def test_a_candidate_is_tagged_and_main_goes_back_to_the_snapshot_of_its_final(self):
+        base = self.prepare("1.11.0-RC1", "## 1.11.0-RC1\n\nNotes.\n\n")
+        run = self.release("minor", "--rc")
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertIn("v1.10.3 -> v1.11.0-RC1 -> 1.11.0-SNAPSHOT", run.stdout)
+        self.assertEqual("tag", self.git("cat-file", "-t", "v1.11.0-RC1"))
+        self.assertEqual("Legio 1.11.0-RC1", self.git("tag", "-l", "--format=%(contents:subject)", "v1.11.0-RC1"))
+        refs = {ref: sha for sha, ref in map(str.split, self.git("ls-remote", "origin").splitlines())}
+        self.assertEqual(base, refs["refs/tags/v1.11.0-RC1^{}"])
+        self.assertNotIn("refs/tags/v1.11.0", refs)
+        head = refs["refs/heads/release/prepare-1.11.0-SNAPSHOT"]
+        self.assertEqual("gradle.properties", self.git("diff", "--name-only", base, head))
+        properties = subprocess.check_output(["git", "show", head + ":gradle.properties"], cwd=self.root)
+        self.assertEqual(b"version=1.11.0-SNAPSHOT\r\nother=42\r\n", properties)
+        self.assertIn("--head\nrelease/prepare-1.11.0-SNAPSHOT\n", (self.gh / "pr").read_text())
+
+    def test_the_final_follows_its_candidates(self):
+        self.git("push", "origin", "HEAD:refs/tags/v1.11.0-RC1")
+        run = self.release("minor", "--dry-run")
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertIn("v1.10.3 -> v1.11.0 -> 1.12.0-SNAPSHOT", run.stdout)
+
+    def test_a_candidate_needs_its_own_preparation(self):
+        self.git("push", "origin", "HEAD:refs/tags/v1.11.0-RC1")
+        self.refused("origin/main is at 1.11.0: merge the pull request that sets version=1.11.0-RC2 first",
+                     "minor", "--rc", "--dry-run")
+        self.prepare("1.11.0-RC2", "## 1.11.0\n\nNotes.\n\n")
+        self.refused("no notes under '## 1.11.0-RC2'", "minor", "--rc")
+        self.refused("--next does not apply to a release candidate", "minor", "--rc", "--next", "patch")
+
 
 class BaselineTest(unittest.TestCase):
     def test_without_any_tag_the_versions_follow_the_last_one_published_elsewhere(self):
         with patch.object(tag, "git", return_value="abc refs/heads/main"):
-            self.assertEqual(("abc", tag.BASELINE), tag.remote_state())
+            self.assertEqual(("abc", tag.BASELINE, {}), tag.remote_state())
         with patch.object(tag, "git", return_value="abc refs/heads/main\ndef refs/tags/v1.7.0"):
-            self.assertEqual(("abc", (1, 7, 0)), tag.remote_state())
+            self.assertEqual(("abc", (1, 7, 0), {}), tag.remote_state())
+
+    def test_release_candidates_are_counted_per_version_and_never_released(self):
+        refs = ["abc refs/heads/main", "1 refs/tags/v1.6.2", "2 refs/tags/v1.7.0-RC1", "3 refs/tags/v1.7.0-RC2",
+                "4 refs/tags/v1.8.0-RC1", "5 refs/tags/v1.7.0-rc3", "6 refs/tags/v1.7.0-RC0"]
+        with patch.object(tag, "git", return_value="\n".join(refs)):
+            self.assertEqual(("abc", (1, 6, 2), {(1, 7, 0): {1, 2}, (1, 8, 0): {1}}), tag.remote_state())
 

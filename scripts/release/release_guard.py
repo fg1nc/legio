@@ -28,7 +28,9 @@ def recovery(run_id, actor):
             and run["status"] == "completed" and run["conclusion"] == "failure",
             "Expected a failed Release push in this repository")
     tag, sha = run["head_branch"], run["head_sha"]
-    require(re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag), "Not a stable tag")
+    # A final vX.Y.Z or a release candidate vX.Y.Z-RCn, as release.yml accepts them.
+    require(re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-RC[1-9][0-9]*)?", tag),
+            "Not a release tag")
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid release SHA")
     for user in {actor, run["actor"]["login"]}:
         require(api(f"{repo}/collaborators/{user}/permission")["permission"] == "admin",

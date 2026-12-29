@@ -58,6 +58,7 @@ public final class CheckPackages {
         Path packages = Path.of(args[0]).toAbsolutePath();
         Path core = Path.of(args[1]).toAbsolutePath();
         String version = args[2];
+        for (String program : List.of("legio-server", "legio-console")) legalFiles(packages, program);
         var check = new CheckPackages(Files.createTempDirectory("legio-packages"));
         try {
             check.run(launcher(packages, "legio-server"), launcher(packages, "legio-console"), core, version);
@@ -193,6 +194,14 @@ public final class CheckPackages {
             if (Files.isRegularFile(packages.resolve(path))) return packages.resolve(path).toString();
         }
         throw new IllegalStateException("no " + name + " under " + packages);
+    }
+
+    /** LICENSE and NOTICE in the directory of the program, or beside its {@code .app} on macOS. */
+    private static void legalFiles(Path packages, String name) {
+        Path directory = Files.isDirectory(packages.resolve(name + ".app")) ? packages : packages.resolve(name);
+        for (String file : List.of("LICENSE", "NOTICE")) {
+            require(Files.isRegularFile(directory.resolve(file)), "no " + file + " in the package of " + name);
+        }
     }
 
     private static int[] freePorts(int count) throws IOException {

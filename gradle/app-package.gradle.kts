@@ -1,6 +1,7 @@
 // A program with its own Java, for the machine it is built on: `./gradlew :legio-server:packageArchive`.
-// jpackage cannot build for another system. The archive holds one directory (a `.app` on macOS) to
-// extract anywhere; no installer. Not GraalVM: a member loads deployed classes while it runs.
+// jpackage cannot build for another system. The archive holds one directory to extract anywhere, with
+// LICENSE and NOTICE in it; on macOS, a `.app` with LICENSE and NOTICE beside it, since a file at the root
+// of a bundle breaks its signature. No installer. Not GraalVM: a member loads deployed classes while it runs.
 import java.lang.module.ModuleFinder
 import org.gradle.kotlin.dsl.support.serviceOf
 
@@ -19,6 +20,7 @@ val arch = when (val name = System.getProperty("os.arch")) {
     else -> name
 }
 val image = layout.buildDirectory.dir("package/image")
+val legalFiles = listOf(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
 
 // Every module of the JDK: a deployed application may use any of them, and would otherwise fail on this
 // member only. Not the two that build runtimes: jlink refuses them when the JDK comes without jmods.
@@ -51,6 +53,7 @@ val packageImage = tasks.register<Exec>("packageImage") {
     inputs.dir(install.map { it.destinationDir.resolve("lib") })
     inputs.property("modules", modules)
     inputs.property("java", System.getProperty("java.runtime.version"))
+    inputs.files(legalFiles)
     outputs.dir(image)
     executable = javaHome.resolve("bin/jpackage").path
     argumentProviders.add(CommandLineArgumentProvider {
@@ -75,8 +78,11 @@ val packageImage = tasks.register<Exec>("packageImage") {
         else -> "$program/lib/app"
     }) }
     val bundle = image.map { it.dir("$program.app") }
+    val legal = image.map { if (os == "macos") it else it.dir(program) }
     val exec = serviceOf<ExecOperations>()
+    val files = serviceOf<FileSystemOperations>()
     doLast {
+        files.copy { from(legalFiles); into(legal) }
         val settings = application.get().file("$program.cfg").asFile
         val lines = settings.readLines()
         val last = lines.indexOfLast { it.startsWith("app.classpath=") }
@@ -100,8 +106,8 @@ tasks.register<Exec>("packageArchive") {
     // the one of Git, often first on the path, does not.
     executable = if (os == "windows") System.getenv("SystemRoot") + "\\System32\\tar.exe" else "tar"
     argumentProviders.add(CommandLineArgumentProvider {
-        val directory = if (os == "macos") "$program.app" else program
+        val entries = if (os == "macos") listOf("$program.app", "LICENSE", "NOTICE") else listOf(program)
         val format = if (os == "windows") listOf("-a", "-c", "-f") else listOf("-czf")
-        format + listOf(file.get().asFile.path, "-C", image.get().asFile.path, directory)
+        format + listOf(file.get().asFile.path, "-C", image.get().asFile.path) + entries
     })
 }
