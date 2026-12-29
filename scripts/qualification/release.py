@@ -5,9 +5,13 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tarfile
 import xml.etree.ElementTree as ET
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
+from versions import CANDIDATE, VERSION
 
 
 # Take the expected inventory from the source tree, independently of Gradle's staging output.
@@ -34,8 +38,7 @@ def digest(path):
     return sha.hexdigest()
 
 
-def maven(version):
-    root = Path("build/staging/io/fginc/legio")
+def maven(version, root=Path("build/staging/io/fginc/legio")):
     present = {p.name for p in root.iterdir() if (p / version).is_dir()}
     require(present == MODULES, f"Unexpected or missing modules: {present ^ MODULES}")
     for name in sorted(present):
@@ -54,8 +57,8 @@ def maven(version):
                     require("org.springframework" not in metadata, f"Spring in the core: {path}")
         pom = ET.parse(str(prefix) + ".pom")
         for key, value in (("groupId", "io.fginc.legio"), ("artifactId", name), ("version", version),
-                           ("licenses/license/name", "All rights reserved"),
-                           ("licenses/license/distribution", "manual")):
+                           ("licenses/license/name", "Apache-2.0"),
+                           ("licenses/license/url", "https://www.apache.org/licenses/LICENSE-2.0.txt")):
             require(pom.findtext("{*}" + key.replace("/", "/{*}")) == value,
                     f"Unexpected {key}: {prefix}.pom")
 
@@ -84,7 +87,8 @@ def main():
     parser.add_argument("chart", type=Path)
     parser.add_argument("cli", type=Path)
     args = parser.parse_args()
-    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version), "Expected X.Y.Z")
+    require(re.fullmatch(rf"{VERSION}(?:{CANDIDATE})?", args.version, re.ASCII),
+            "Expected X.Y.Z or X.Y.Z-RCn")
     maven(args.version)
     server(args.version, args.chart)
     digest(args.cli)
