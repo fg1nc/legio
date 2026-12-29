@@ -45,7 +45,9 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
   le délai de suspicion et peut réfuter.
 - **Membre figé puis réveillé.** Une écriture restée en attente sur un primaire figé, déclaré mort
   entre-temps, ne remplace plus à son réveil une écriture plus récente confirmée par le nouveau
-  primaire, et n’apparaît plus après coup quand son appelant a reçu une erreur.
+  primaire, et n’apparaît plus après coup quand son appelant a reçu une erreur. Cela vaut aussi
+  pour une écriture ou un `clear` reçus par le membre figé lui-même : un membre arrêté au moins
+  `callTimeout` refuse les écritures pendant `callTimeout` après son réveil.
 - **Banc de comparaison.** Après chaque essai, le banc libère le port des serveurs figés.
   Le rapport présente la moyenne des durées observées sur plusieurs essais. Si le trafic
   ne revient pas au seuil attendu, le temps retenu couvre toute la période d’observation

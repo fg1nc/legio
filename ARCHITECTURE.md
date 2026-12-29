@@ -937,8 +937,20 @@ application ──put(k,v)──► nœud local
   écrire ; une réponse `STALE` lance aussi sa resynchronisation. C'est ce qui empêche un membre
   déclaré mort puis réveillé d'appliquer les requêtes restées dans ses connexions : datées de son
   horloge du moment, elles l'emporteraient à la fusion par horodatage sur les écritures confirmées
-  entre-temps. Sans copie de secours, rien ne protège de ce cas. À elle seule, la date d'une valeur ne prouve pas qu'une écriture
-  a eu lieu. Deux émetteurs ont des compteurs logiques indépendants.
+  entre-temps. À elle seule, la date d'une valeur ne prouve pas qu'une écriture
+  a eu lieu.
+- **Réveil après un arrêt** (`PauseFence`). Les requêtes qu'un membre reçoit lui-même (son API,
+  une requête HTTP) ne portent pas de date d'arrivée : lues au réveil d'un arrêt, elles seraient
+  datées du réveil, comme un `clear` ou un chargement depuis le store, et l'emporteraient sur les
+  écritures confirmées entre-temps. Une minuterie relève l'horloge monotone tous les quarts de
+  `callTimeout` (entre 10 et 250 ms). Si son relevé précédent a `callTimeout` ou plus, ou si une
+  opération constate un tel écart avant qu'elle ne repasse, le membre n'écrit rien jusqu'à
+  `callTimeout` après : `MapService.route` et `batch` refusent les écritures et les lectures d'une
+  map à store (`LegioException`), `clear` est refusé sans nouvel essai, et comme primaire il
+  répond `NOT_PRIMARY` à ces opérations et refuse un `Scan` de `clear`. Les lectures simples
+  continuent. Ce mécanisme couvre aussi `backupCount` à 0. Un membre seul dans sa vue n'est pas
+  concerné. Coût sur le chemin normal : une lecture d'horloge et deux comparaisons par écriture.
+  Tests : `PauseFenceTest`, `MapRetrySimulationTest`. Deux émetteurs ont des compteurs logiques indépendants.
 - **Reçus d'écriture.** Un `set` distant sans niveau (et chaque clé d'un `putAll`) porte son
   émetteur (`Writer` : UUID et génération SWIM du processus) et la date HLC de sa tentative ;
   une relance porte aussi la date de la tentative restée sans réponse (`resentSince`). L'émetteur
