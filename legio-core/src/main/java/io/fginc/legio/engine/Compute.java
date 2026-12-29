@@ -14,7 +14,10 @@ public interface Compute extends EngineHost.Engine {
     io.fginc.legio.spi.ServiceDirectory.Capability RESULTS =
             new io.fginc.legio.spi.ServiceDirectory.Capability("compute-results", 1);
 
-    /** Metadata only, never used in placement or execution decisions. */
+    /**
+     * What a task belongs to. Never used in placement. When a worker has no free slot, its waiting
+     * jobs take turns: all the tasks of one job carry the same {@code job}.
+     */
     record Context(String job, String kind, int stage, long attempt) {
         public Context {
             if (job.length() > 320) job = job.substring(0, 319) + "…";

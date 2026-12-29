@@ -29,6 +29,10 @@ final class ApplicationSlots {
         return active < limit;
     }
 
+    int waitingTasks() {
+        return waiting.stream().mapToInt(lane -> lane.jobs.size()).sum();
+    }
+
     Runnable acquire(String caller, String job, Runnable granted) {
         Lane lane = callers.getOrDefault(caller, fallback);
         // Any existing waiter must be quota-blocked if the member has spare capacity.

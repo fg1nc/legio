@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.compute.ComputeAccess;
+import io.fginc.legio.engine.Compute;
 import io.fginc.legio.internal.partition.PartitionTable;
 import java.io.Serializable;
 import java.time.Duration;
@@ -25,6 +26,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +54,11 @@ class ClusterExecutorTest {
     private static final Map<String, AtomicInteger> PROGRESS = new ConcurrentHashMap<>();
     /** Keys whose partition the watched member is primary for, per run id. */
     private static final Map<String, Set<Integer>> WATCHED_KEYS = new ConcurrentHashMap<>();
+
+    /** What holds the tasks of a run back, per run id. */
+    private static final Map<String, CountDownLatch> GATES = new ConcurrentHashMap<>();
+
+    private static final Map<String, CompletableFuture<Void>> PAUSES = new ConcurrentHashMap<>();
 
     private static final Map<String, AtomicInteger> RUNNING = new ConcurrentHashMap<>();
     private static final Map<String, AtomicInteger> MAX_RUNNING = new ConcurrentHashMap<>();
@@ -313,6 +320,86 @@ class ClusterExecutorTest {
         assertTrue(task.cancel(true));
         await("mapper stopped", () -> INTERRUPTED.contains(id));
         assertEquals(42, a.executor().submit(ctx -> 42).get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void plainCallsShareOneTurnAgainstAJobQueuedBeforeThem() throws Exception {
+        LegioNode a = start(baseConfig(TestPorts.free(1)[0]).taskConcurrency(1));
+        awaitMembers(1, a);
+        var compute = MemberContext.of(a).engine(Compute.class);
+        String id = run;
+        GATES.put(id, new CountDownLatch(1));
+        var first = a.executor().submit(ctx -> {
+            PROGRESS.computeIfAbsent(id, k -> new AtomicInteger()).incrementAndGet();
+            return GATES.get(id).await(30, TimeUnit.SECONDS);
+        });
+        await("the only slot is taken", () -> progress(id) > 0);
+
+        var tasks = new ArrayList<CompletableFuture<?>>();
+        var context = new Compute.Context("job-" + id, "DATASET", 0, 1);
+        for (int i = 0; i < 3; i++) tasks.add(compute.submit(a.localMember(), traced(id, "job"), context));
+        await("the job waits", () -> ComputeAccess.waitingTasks(compute) == 3);
+        for (int i = 0; i < 20; i++) tasks.add(a.executor().submit(ctx -> trace(id, "call")));
+        await("the calls wait", () -> ComputeAccess.waitingTasks(compute) == 23);
+        GATES.get(id).countDown();
+
+        assertTrue(first.get(30, TimeUnit.SECONDS));
+        for (var task : tasks) task.get(30, TimeUnit.SECONDS);
+        assertEquals(
+                List.of("job", "call", "job", "call", "job", "call", "call"),
+                EXECUTIONS.get(id).subList(0, 7));
+    }
+
+    @Test
+    void resumedTasksTakeTheTurnOfTheirOwnJob() throws Exception {
+        LegioNode a = start(baseConfig(TestPorts.free(1)[0]).taskConcurrency(1));
+        awaitMembers(1, a);
+        var compute = MemberContext.of(a).engine(Compute.class);
+        String id = run;
+        var pause = new CompletableFuture<Void>();
+        PAUSES.put(id, pause);
+        GATES.put(id, new CountDownLatch(1));
+        var tasks = new ArrayList<CompletableFuture<?>>();
+        for (String job : List.of("first", "second", "third")) {
+            MemberContext.BinaryTask task = member -> {
+                PROGRESS.computeIfAbsent(id, k -> new AtomicInteger()).incrementAndGet();
+                MemberContext.of(member).engine(Compute.class).await(PAUSES.get(id));
+                trace(id, job);
+                return new byte[0];
+            };
+            var context = new Compute.Context(job + id, "BATCH", -1, 1);
+            tasks.add(compute.submit(a.localMember(), MemberContext.encodeTask(task), context));
+        }
+        await("three tasks gave their slot back", () -> progress(id) == 3);
+        tasks.add(a.executor().submit(ctx -> {
+            PROGRESS.get(id).incrementAndGet();
+            return GATES.get(id).await(30, TimeUnit.SECONDS);
+        }));
+        await("the only slot is taken", () -> progress(id) == 4);
+        for (int i = 0; i < 20; i++) tasks.add(a.executor().submit(ctx -> trace(id, "call")));
+        await("the calls wait", () -> ComputeAccess.waitingTasks(compute) == 20);
+        pause.complete(null);
+        // Each resumed task asks for its slot on its own thread.
+        await("everything waits", () -> ComputeAccess.waitingTasks(compute) == 23);
+        GATES.get(id).countDown();
+
+        for (var task : tasks) task.get(30, TimeUnit.SECONDS);
+        assertEquals(
+                Set.of("first", "second", "third"),
+                Set.copyOf(EXECUTIONS.get(id).subList(1, 4)),
+                EXECUTIONS.get(id)::toString);
+    }
+
+    private static byte[] traced(String id, String name) {
+        MemberContext.BinaryTask task = member -> {
+            trace(id, name);
+            return new byte[0];
+        };
+        return MemberContext.encodeTask(task);
+    }
+
+    private static boolean trace(String id, String name) {
+        return EXECUTIONS.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>()).add(name);
     }
 
     @Test
