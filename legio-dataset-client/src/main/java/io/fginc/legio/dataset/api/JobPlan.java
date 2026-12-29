@@ -24,8 +24,13 @@ import java.util.Set;
  *
  * @param stages in an order where a stage comes after the stages it reads from
  * @param explanations planner descriptions in stage order, empty if unavailable
+ * @param pureFunctions true only when the caller declares the job safe for speculative execution
  */
-public record JobPlan(List<Stage> stages, List<String> explanations) {
+public record JobPlan(List<Stage> stages, List<String> explanations, boolean pureFunctions) {
+    public JobPlan(List<Stage> stages, List<String> explanations) {
+        this(stages, explanations, false);
+    }
+
     public JobPlan(List<Stage> stages) {
         this(stages, List.of());
     }
@@ -260,7 +265,9 @@ public record JobPlan(List<Stage> stages, List<String> explanations) {
     // --- encoding -------------------------------------------------------------------------------
     // --- encoding -------------------------------------------------------------------------------
 
+    // Retain byte identity for existing recovery keys. Only opted-in plans need the new header.
     private static final int VERSION = 2;
+    private static final int VERSION_WITH_PURITY = 3;
 
     public byte[] encode() {
         return Codec.encode(this::write);
@@ -271,7 +278,8 @@ public record JobPlan(List<Stage> stages, List<String> explanations) {
     }
 
     public void write(DataOutput out) throws IOException {
-        out.writeByte(VERSION);
+        out.writeByte(pureFunctions ? VERSION_WITH_PURITY : VERSION);
+        if (pureFunctions) out.writeBoolean(true);
         out.writeInt(stages.size());
         for (Stage stage : stages) {
             writeStage(out, stage);
@@ -284,9 +292,10 @@ public record JobPlan(List<Stage> stages, List<String> explanations) {
 
     public static JobPlan read(DataInput in) throws IOException {
         int version = in.readByte();
-        if (version != VERSION) {
+        if (version != VERSION && version != VERSION_WITH_PURITY) {
             throw new IOException("Unknown job plan version " + version);
         }
+        boolean pure = version == VERSION_WITH_PURITY && in.readBoolean();
         int count = BoundedInput.count(in, 1);
         List<Stage> stages = new ArrayList<>(count);
         for (int s = 0; s < count; s++) {
@@ -300,7 +309,7 @@ public record JobPlan(List<Stage> stages, List<String> explanations) {
                     return descriptions;
                 },
                 List.of());
-        return new JobPlan(stages, lines);
+        return new JobPlan(stages, lines, pure);
     }
 
     public static void writeStage(DataOutput out, Stage stage) throws IOException {

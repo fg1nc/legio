@@ -110,13 +110,16 @@ public final class DatasetAdaptiveDemo {
         String run = UUID.randomUUID().toString();
         STALLED.put(run, new AtomicBoolean());
         Accumulator<Long> seen = Datasets.on(node).counter();
-        Dataset<Long> numbers = Datasets.on(node).range(0, 1_200, 6).map(n -> {
-            seen.add(1L);
-            if (n == 0 && STALLED.get(run).compareAndSet(false, true)) {
-                stall();
-            }
-            return n;
-        });
+        Dataset<Long> numbers = Datasets.on(node)
+                .forPureFunctions()
+                .range(0, 1_200, 6)
+                .map(n -> {
+                    seen.add(1L);
+                    if (n == 0 && STALLED.get(run).compareAndSet(false, true)) {
+                        stall();
+                    }
+                    return n;
+                });
         long start = System.nanoTime();
         long count = numbers.count();
         long millis = (System.nanoTime() - start) / 1_000_000;

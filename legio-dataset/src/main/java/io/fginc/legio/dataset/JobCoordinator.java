@@ -509,7 +509,8 @@ final class JobCoordinator {
 
         /** Whether late tasks of this round may be copied. */
         boolean speculating() {
-            return service.adaptiveExecution().speculation()
+            return plan.pureFunctions()
+                    && service.adaptiveExecution().speculation()
                     && !stage.readsMaps()
                     && service.maxSpeculativeCopies() > 0;
         }

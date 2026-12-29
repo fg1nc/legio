@@ -40,9 +40,9 @@ public final class Datasets {
     /// Returns the local service on an executing member.
     public static Datasets on(LegioNode member) {
         return member.service(Datasets.class)
-                .orElseThrow(
-                        () -> new io.fginc.legio.api.LegioException(
-                                "Service dataset is disabled on this member. Enable legio-dataset with service(Datasets.SERVICE)"));
+                .orElseThrow(() -> new io.fginc.legio.api.LegioException(
+                        "Service dataset is disabled on this member. Enable legio-dataset with"
+                                + " service(Datasets.SERVICE)"));
     }
 
     /// Enables the local dataset engine through
@@ -65,6 +65,7 @@ public final class Datasets {
     private final DatasetPublications publications;
     private final DatasetJob.Access access;
     private final Set<Capability> requirements;
+    private final boolean pureFunctions;
 
     /// Creates a planning facade bound to a submission client. Does not activate a local service.
     ///
@@ -89,10 +90,12 @@ public final class Datasets {
         this.publications = new DatasetPublications(node);
         this.access = null;
         this.requirements = Set.of();
+        this.pureFunctions = false;
         this.caches = new DatasetCache(node.maps(SERVICE), node::partitionCount, legio::nextId);
     }
 
-    private Datasets(Datasets source, DatasetJob.Access access, Set<Capability> requirements) {
+    private Datasets(Datasets source, DatasetJob.Access access, Set<Capability> requirements, boolean pureFunctions) {
+        this.pureFunctions = pureFunctions;
         this.requirements = requirements;
         this.remote = source.remote;
         this.legio = source.legio;
@@ -105,6 +108,16 @@ public final class Datasets {
         this.access = access;
     }
 
+    /// Declares that every job built from this view uses deterministic, side-effect-free functions.
+    /// Include source reads, all branches of joins, and action functions in this promise. Never use
+    /// this view for external effects. A coordinator may run slow tasks twice on different members.
+    /// The original view is unchanged. Normal failure recovery can still retry either kind of job.
+    ///
+    /// @return a view allowing speculative copies when the coordinator also permits them
+    public Datasets forPureFunctions() {
+        return new Datasets(this, access, requirements, true);
+    }
+
     /// Restricts all stages to executors with the given runtime, in addition to the connectors
     /// specific to each stage. Use the same view to build both sides of a join.
     ///
@@ -113,7 +126,7 @@ public final class Datasets {
     public Datasets requiring(Capability capability) {
         Set<Capability> required = new HashSet<>(requirements);
         required.add(capability);
-        return new Datasets(this, access, Set.copyOf(required));
+        return new Datasets(this, access, Set.copyOf(required), pureFunctions);
     }
 
     /// Checks the caller before a connector inspects data during planning.
@@ -138,7 +151,7 @@ public final class Datasets {
     /// @param access retention period and members allowed to read or cancel the action
     /// @return a new view that publishes outcomes of actions created through it
     public Datasets publishing(DatasetJob.Access access) {
-        return new Datasets(this, Objects.requireNonNull(access, "access"), requirements);
+        return new Datasets(this, Objects.requireNonNull(access, "access"), requirements, pureFunctions);
     }
 
     /// Reads a published action from any authorized member. Empty for unknown, unpublished or forgotten
@@ -328,13 +341,24 @@ public final class Datasets {
         return track(action, id -> run(id, plan, action, null, finish), null, false);
     }
 
+    private JobPlan declarePurity(JobPlan job, StagePipeline.Sink action) {
+        // Even a pure transformation may end in an effectful action. Default new actions to off.
+        if (!pureFunctions) return job;
+        return switch (action) {
+            case StagePipeline.Collect _, StagePipeline.Count _, StagePipeline.Fold _, StagePipeline.TakeOrdered _ ->
+                new JobPlan(job.stages(), job.explanations(), true);
+            default -> job;
+        };
+    }
+
     <R> DatasetJob.Handle<R> recoverable(
             String key, DatasetPlan plan, StagePipeline.Sink action, Function<JobResult, R> finish) {
         if (access != null) throw new IllegalStateException("Recoverable jobs cannot publish through the local caller");
         if (!key.matches("[A-Za-z0-9._-]{1,128}")) throw new IllegalArgumentException("Invalid recovery key");
         String id = "resume." + key;
         // A retry must reproduce the plan even after all local caches have disappeared.
-        var job = StagePlanner.plan(plan, action, ignored -> DatasetCache.Use.NONE, false, requirements);
+        var job = declarePurity(
+                StagePlanner.plan(plan, action, ignored -> DatasetCache.Use.NONE, false, requirements), action);
         CompletableFuture<JobResult> result;
         if (remote == null) result = node.engine(DatasetEngine.class).recoverable(id, job);
         else {
@@ -624,6 +648,7 @@ public final class Datasets {
             uses = cacheUses(plan, restore);
             JobPlan job = StagePlanner.plan(
                     plan, action, id -> uses.getOrDefault(id, DatasetCache.Use.NONE), fallback, requirements);
+            if (!uses.containsValue(DatasetCache.Use.STORE)) job = declarePurity(job, action);
             if (action instanceof StagePipeline.Write write && restore.isEmpty() && !fallback) {
                 // Refuse an impossible placement before prepare can overwrite a destination.
                 requireLocal(write.sink().localRequirements());

@@ -577,7 +577,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_DATASET_ADAPTIVE` | `true` | Adapte les étapes d'un job Dataset à la taille de leurs shuffles |
 | `LEGIO_DATASET_TARGET_PARTITION_BYTES` | `64m` | Octets de petites partitions regroupées dans une tâche |
 | `LEGIO_DATASET_SKEW_FACTOR`, `LEGIO_DATASET_SKEW_MIN_BYTES` | `5`, `64m` | Une partition est découpée au-delà de ce multiple de la taille médiane et de cette taille |
-| `LEGIO_DATASET_SPECULATION` | `true` | Lance une seconde copie des tâches en retard |
+| `LEGIO_DATASET_SPECULATION` | `true` | Autorise une seconde copie des tâches en retard si le job déclare ses fonctions pures |
 | `LEGIO_DATASET_MAX_SPECULATIVE_COPIES` | `1` | Nombre maximal de copies spéculatives simultanées par tour d’exécution d’un job. La valeur `0` désactive les copies. |
 | `LEGIO_DATASET_SPECULATION_MULTIPLIER`, `LEGIO_DATASET_SPECULATION_QUANTILE`, `LEGIO_DATASET_SPECULATION_MIN_DELAY_MS` | `1.5`, `0.75`, `1000` | Une tâche est en retard au-delà de ce multiple de la durée médiane, une fois cette part de l'étape finie, et jamais avant ce délai |
 | `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS` | `0` | Temps entre deux checkpoints d'un flux, `0` pour aucun |
@@ -2755,7 +2755,14 @@ Map<String, Double> parClient = grosses                    // relit les partitio
 grosses.unpersist();
 ```
 
-- **Exécution spéculative.** Quand 75 % des partitions d'un étage sont faites, une tâche qui tourne
+- **Exécution spéculative.** Par défaut, un job ne lance aucune copie spéculative.
+  Utiliser `Datasets.on(legio).forPureFunctions()` uniquement si toutes les fonctions du job,
+  sources et branches de jointure comprises, sont déterministes et sans effet externe.
+  Cette déclaration vaut pour les jobs construits depuis cette vue. Les lectures de maps,
+  les actions d’écriture, `foreach` et le remplissage du cache restent exclus de la spéculation.
+  Un ancien plan reste sans déclaration. Mettre à niveau les coordinateurs avant d’envoyer
+  des plans déclarés purs. Les reprises après panne restent possibles dans les deux cas.
+  Quand 75 % des partitions d'un étage sont faites, une tâche qui tourne
   depuis plus de 1,5 fois la durée médiane des autres (et au moins 1 s) est relancée sur un autre
   membre. La première réponse d'une partition compte, l'autre copie est annulée et sa sortie n'est
   jamais lue ; les accumulateurs comptent la partition une fois. Une tâche qui lit une map en mémoire

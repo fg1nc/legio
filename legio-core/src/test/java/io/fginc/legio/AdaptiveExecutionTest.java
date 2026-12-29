@@ -126,6 +126,31 @@ class AdaptiveExecutionTest {
     }
 
     @Test
+    void undeclaredFunctionsAndEffectfulActionsAreNeverCopied() {
+        var datasets = Datasets.on(a);
+        var pure = datasets.forPureFunctions();
+        AdaptiveStats before = datasets.adaptiveStats();
+        assertEquals(
+                1200,
+                datasets.range(0, 1200, 6)
+                        .map(AdaptiveExecutionTest::stallFirst)
+                        .count());
+        pure.range(0, 1200, 6).foreach(AdaptiveExecutionTest::stallFirst);
+        assertEquals(0, datasets.adaptiveStats().minus(before).speculativeTasks());
+    }
+
+    private static long stallFirst(long n) {
+        if (n == 0) {
+            try {
+                Thread.sleep(800);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return n;
+    }
+
+    @Test
     void aLateTaskIsCopiedElsewhereAndItsAccumulatorCountsOnce() {
         String run = UUID.randomUUID().toString();
         SLEPT.put(run, new AtomicBoolean());
@@ -134,6 +159,7 @@ class AdaptiveExecutionTest {
         long start = System.nanoTime();
 
         long count = Datasets.on(a)
+                .forPureFunctions()
                 .range(0, 1_200, 6)
                 .map(n -> {
                     seen.add(1L);
