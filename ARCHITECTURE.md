@@ -927,7 +927,8 @@ application ──put(k,v)──► nœud local
   recommence jusqu'à `operationTimeout` si rien n'est appliqué ou si l'opération est un `Set` : un
   nœud tombé quitte la table, et les copies restantes suffisent alors.
 - À niveau explicite, une écriture conserve l'horodatage HLC de son départ pendant les
-  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`).
+  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`),
+  de même que chaque requête groupée d'écriture (`BatchRequest.issuedAt`), `set` ou non.
   Une requête reçue après `callTimeout` en présence d'une version plus récente est écartée
   sous verrou (`Superseded`). Avant de la servir, le primaire envoie un `Probe` à ses copies de
   secours, à son époque, et fusionne les versions qu'elles donnent : sa propre copie ne connaît
