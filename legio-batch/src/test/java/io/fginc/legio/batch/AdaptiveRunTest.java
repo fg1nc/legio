@@ -154,7 +154,7 @@ class AdaptiveRunTest {
     }
 
     @Test
-    void idleWorkerStealsOnlyTheUnsubmittedSuffixAndHonorsTheNextBoundary() throws Exception {
+    void idleWorkerTakesItsOwnRangeBeforeStealingAndHonorsTheBoundary() throws Exception {
         var engine = new Script();
         var starts = new ArrayList<Long>();
         var run = new AdaptiveRun<Long>(
@@ -170,8 +170,81 @@ class AdaptiveRunTest {
         assertEquals(List.of(37L, 49L), starts);
         assertEquals(List.of(SLOW, FAST, FAST), engine.beforeFirstDelivery);
         assertEquals(List.of(8), engine.slowSizes);
-        assertEquals(List.of(4, 8), engine.fastSizes);
+        assertEquals(List.of(8, 4), engine.fastSizes);
         assertEquals(LongStream.range(37, 57).boxed().toList(), engine.delivered);
+    }
+
+    @Test
+    void eachWorkerComputesItsOwnRangesWhenTheyAlternate() throws Exception {
+        for (var credits : List.of(new Batch.Credits(3, 1000000, 100000), new Batch.Credits(8, 310000, 100000))) {
+            var engine = new Script();
+            var run = new AdaptiveRun<Long>(
+                    engine, MemberContext.of(node), () -> engine.now, List.of(FAST, SLOW), engine::capacity);
+            run.placement(index -> new Batch.Placement(index / 8 % 2 == 0 ? SLOW : FAST, (index / 8 + 1) * 8));
+            run.run(new Batch<>(0, 320, i -> i), credits, result -> engine.delivered.add(result.index()));
+            assertEquals(LongStream.range(0, 320).boxed().toList(), engine.delivered);
+            // Only the first packet of the slow worker is held back. The other one takes over once credits run out.
+            long local = engine.submitted.stream()
+                    .filter(packet -> packet.member.equals(packet.index / 8 % 2 == 0 ? SLOW : FAST))
+                    .count();
+            assertTrue(local * 10 >= engine.submitted.size() * 9L, local + " of " + engine.submitted.size());
+        }
+    }
+
+    @Test
+    void packetsComputedAheadNeverTakeTheCreditsOfTheFirstOne() throws Exception {
+        // The owner of the first range refuses every packet, the other worker only owns later ones.
+        for (var credits : List.of(
+                new Batch.Credits(1, 1000000, 100000),
+                new Batch.Credits(2, 1000000, 100000),
+                new Batch.Credits(10, 150000, 100000),
+                new Batch.Credits(10, 250000, 100000))) {
+            var engine = new Script();
+            var run = new AdaptiveRun<Long>(
+                    engine,
+                    MemberContext.of(node),
+                    () -> engine.now,
+                    List.of(SLOW, FAST),
+                    member -> CompletableFuture.completedFuture(member.equals(FAST)));
+            run.placement(index -> index < 100 ? new Batch.Placement(SLOW, 100) : new Batch.Placement(FAST, 200));
+            run.run(new Batch<>(0, 200, i -> i), credits, result -> engine.delivered.add(result.index()));
+            assertEquals(LongStream.range(0, 200).boxed().toList(), engine.delivered);
+        }
+    }
+
+    @Test
+    void aRangeTooFarAheadForTheCreditsDoesNotHoldBackTheFirstOne() throws Exception {
+        var engine = new Script();
+        var run = new AdaptiveRun<Long>(
+                engine, MemberContext.of(node), () -> engine.now, List.of(SLOW, FAST), engine::capacity);
+        run.placement(index -> index < 1000 ? new Batch.Placement(SLOW, 1000) : new Batch.Placement(FAST, 2000));
+        run.run(
+                new Batch<>(0, 2000, i -> i),
+                new Batch.Credits(4, 1000000, 100000),
+                result -> engine.delivered.add(result.index()));
+        assertEquals(LongStream.range(0, 2000).boxed().toList(), engine.delivered);
+        // The free worker helps with the first range, the only one that can be delivered soon.
+        assertEquals(new Sent(FAST, 8), engine.submitted.get(1));
+    }
+
+    @Test
+    void placementIsReadOncePerRangeAndOnlyAsFarAsTheCreditsReach() throws Exception {
+        var engine = new Script();
+        var starts = new ArrayList<Long>();
+        var ahead = new ArrayList<Long>();
+        var run = new AdaptiveRun<Long>(
+                engine, MemberContext.of(node), () -> engine.now, List.of(FAST), engine::capacity);
+        run.placement(index -> {
+            starts.add(index);
+            ahead.add(index - engine.delivered.size());
+            return new Batch.Placement(SLOW, index + 4);
+        });
+        run.run(
+                new Batch<>(0, 80, i -> i),
+                new Batch.Credits(3, 1000000, 100000),
+                result -> engine.delivered.add(result.index()));
+        assertEquals(LongStream.range(0, 20).map(i -> i * 4).boxed().toList(), starts);
+        assertTrue(ahead.stream().allMatch(distance -> distance <= 5 * 4), ahead::toString);
     }
 
     @Test
@@ -261,6 +334,8 @@ class AdaptiveRunTest {
         }
     }
 
+    private record Sent(Member member, long index) {}
+
     // Complete every later packet before the first. Advance time only at controlled points.
     private static final class Script implements Compute {
         final List<Member> beforeFirstDelivery = new ArrayList<>();
@@ -268,6 +343,7 @@ class AdaptiveRunTest {
         final List<Integer> slowSizes = new ArrayList<>();
         final CompletableFuture<byte[]> first = new CompletableFuture<>();
         final List<Long> delivered = new ArrayList<>();
+        final List<Sent> submitted = new ArrayList<>();
         byte[] withheld;
         long now;
         long packetNanos = 1000000;
@@ -296,7 +372,9 @@ class AdaptiveRunTest {
             try {
                 var local = MemberContext.of(node);
                 byte[] bytes = ((MemberContext.BinaryTask) local.decodeTask(task)).call(node);
-                int count = ((List<?>) local.serializer().fromBytes(bytes)).size();
+                var results = (List<?>) local.serializer().fromBytes(bytes);
+                int count = results.size();
+                submitted.add(new Sent(member, ((Batch.Result<?>) results.getFirst()).index()));
                 (member.equals(SLOW) ? slowSizes : fastSizes).add(count);
                 if (member.equals(SLOW) && withheld == null) {
                     withheld = bytes;

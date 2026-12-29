@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -24,7 +25,7 @@ import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /// Only the caller mutates the dispatch queues. Execution slots return on completion,
-/// but the ordered window holds both payload and packet credits until delivery.
+/// but the window holds both payload and packet credits until delivery, in index order.
 final class AdaptiveRun<T> implements AutoCloseable {
     private final Compute compute;
     private final Serializer serializer;
@@ -34,7 +35,8 @@ final class AdaptiveRun<T> implements AutoCloseable {
     private final LinkedHashSet<Flight> running = new LinkedHashSet<>();
     private final Function<Member, CompletableFuture<Boolean>> capacity;
     private final ServiceScheduler scheduler;
-    private final ArrayDeque<Flight> window = new ArrayDeque<>();
+    /// Packets not delivered yet, by first index. A worker can compute its own ranges ahead of others.
+    private final TreeMap<Long, Flight> window = new TreeMap<>();
 
     private LegioNode coordinator;
 
@@ -78,37 +80,68 @@ final class AdaptiveRun<T> implements AutoCloseable {
         for (Member member : workers) available.add(new Worker(member));
     }
 
+    /// Most ranges to look at for a free worker.
+    private static final int LOOK_AHEAD = 256;
+
     private LongFunction<Batch.Placement> placement;
-    private Batch.Placement range;
+    /// What has not been submitted of the ranges read so far, in index order. Others start at `planned`.
+    private final ArrayList<Range> ranges = new ArrayList<>();
+    private long planned;
 
     AdaptiveRun<T> placement(LongFunction<Batch.Placement> placement) {
         this.placement = Objects.requireNonNull(placement, "placement");
         return this;
     }
 
-    // Only the unsubmitted suffix can be stolen. A packet never crosses an ownership boundary.
-    // The tail of the queue holds saturated workers already probed in this pass.
-    private long preferOwner(int candidates, long limit) {
-        if (placement == null) return limit;
-        if (range == null || next == range.toExclusive()) {
-            range = Objects.requireNonNull(placement.apply(next), "placement result");
-            if (range.toExclusive() <= next) throw new IllegalArgumentException("Placement must advance the index");
-        }
-        Member owner = range.owner();
-        Worker preferred = null;
-        for (Worker worker : available) {
-            if (candidates-- == 0) break;
-            if (worker.member.uuid().equals(owner.uuid())) {
-                preferred = worker;
-                break;
+    /// Reads ranges up to the given position. False when the batch has fewer left.
+    private boolean known(int position, Batch<T> batch) {
+        while (ranges.size() <= position && planned < batch.toExclusive()) {
+            Member owner = null;
+            long end = batch.toExclusive();
+            if (placement != null) {
+                var range = Objects.requireNonNull(placement.apply(planned), "placement result");
+                if (range.toExclusive() <= planned) {
+                    throw new IllegalArgumentException("Placement must advance the index");
+                }
+                owner = range.owner();
+                end = Math.min(end, range.toExclusive());
             }
-            if (preferred == null && worker.member.host().equals(owner.host())) preferred = worker;
+            ranges.add(new Range(owner, planned, end));
+            planned = end;
         }
-        if (preferred != null && preferred != available.getFirst()) {
-            available.remove(preferred);
-            available.addFirst(preferred);
+        return position < ranges.size();
+    }
+
+    /// The first range that a free worker owns, then the first one on the host of a free worker, then
+    /// the first range for any of them. The end of `available` holds the workers already refused in
+    /// this pass, `candidates` excludes them.
+    ///
+    /// Delivery follows the indices, so a packet computed ahead keeps its credits until everything
+    /// before it is delivered. A range is eligible only if `packets`, the credits left, also cover what
+    /// has not been submitted before it. Otherwise packets of remote ranges would leave no credits to
+    /// compute the first one on several workers, or at all.
+    private Choice choose(Batch<T> batch, int candidates, long packets) {
+        var free = available.stream().limit(candidates).toList();
+        Choice sameHost = null;
+        if (placement != null) {
+            var before = new long[free.size()];
+            boolean eligible = true;
+            for (int i = 0; eligible && i < LOOK_AHEAD && known(i, batch); i++) {
+                var range = ranges.get(i);
+                eligible = false;
+                for (int w = 0; w < before.length; w++) {
+                    if (before[w] >= packets) continue;
+                    eligible = true;
+                    Worker worker = free.get(w);
+                    if (worker.member.uuid().equals(range.owner.uuid())) return new Choice(worker, range);
+                    if (sameHost == null && worker.member.host().equals(range.owner.host())) {
+                        sameHost = new Choice(worker, range);
+                    }
+                    before[w] += Math.ceilDiv(range.end - range.next, worker.size);
+                }
+            }
         }
-        return Math.min(limit, range.toExclusive());
+        return sameHost != null ? sameHost : new Choice(free.getFirst(), ranges.getFirst());
     }
 
     long nowNanos() {
@@ -128,11 +161,15 @@ final class AdaptiveRun<T> implements AutoCloseable {
         }
     }
 
-    private long next;
+    /// First index of the packet being delivered, or of the next one.
+    private long position;
+
     private long remaining;
+    private long lastCost = 1;
     private long answered;
     private boolean started;
     private java.util.Iterator<Batch.Result<T>> current;
+    private long currentEnd;
 
     /// Indices computed so far, delivered to the consumer or not.
     long answered() {
@@ -142,39 +179,56 @@ final class AdaptiveRun<T> implements AutoCloseable {
     boolean advance(Batch<T> batch, Batch.Credits credits, Consumer<? super Batch.Result<T>> consumer)
             throws InterruptedException, ExecutionException {
         if (!started) {
-            next = batch.fromInclusive();
+            position = planned = batch.fromInclusive();
             remaining = credits.maxBytes();
             started = true;
         }
         if (current == null) {
-            if (next == batch.toExclusive() && window.isEmpty()) return false;
+            if (position == batch.toExclusive()) return false;
             fill(batch, credits);
-            if (current == null)
-                current = decode(window.getFirst().reply.resultNow().bytes).iterator();
+            if (current == null) {
+                var flight = window.get(position);
+                deliver(flight.reply.resultNow().bytes, position + flight.count);
+            }
         }
         Batch.checkInterrupted();
         consumer.accept(current.next());
         if (!current.hasNext()) {
             current = null;
-            if (!window.isEmpty()) remaining += window.removeFirst().cost;
+            var flight = window.remove(position);
+            if (flight != null) remaining += flight.cost;
+            position = currentEnd;
         }
         return true;
     }
 
+    private void deliver(byte[] bytes, long end) {
+        current = decode(bytes).iterator();
+        currentEnd = end;
+    }
+
+    /// Returns once the packet at `position` can be delivered.
     private void fill(Batch<T> batch, Batch.Credits credits) throws InterruptedException, ExecutionException {
-        while (window.isEmpty() || running.contains(window.getFirst())) {
+        while (!window.containsKey(position) || running.contains(window.get(position))) {
             Batch.checkInterrupted();
             boolean saturated = false;
             int candidates = available.size();
-            while (next < batch.toExclusive() && candidates > 0 && window.size() < credits.maxPackets()) {
+            while (candidates > 0 && window.size() < credits.maxPackets() && known(0, batch)) {
                 Batch.checkInterrupted();
-                long limit = preferOwner(candidates--, batch.toExclusive());
-                Worker worker = available.getFirst();
-                long end = next + Math.min(worker.size, limit - next);
-                var packet = new Batch.Packet<>(next, end, batch.function());
-                var work = new Request<>(context.job(), packet, credits.maxReplyBytes());
-                byte[] request = MemberContext.encodeTask(work);
-                long cost = (long) request.length + credits.maxReplyBytes();
+                long packets = Math.min(credits.maxPackets() - window.size(), remaining / lastCost);
+                var choice = choose(batch, candidates, packets);
+                byte[] request = encode(batch, credits, choice);
+                // The cost was that of the previous request. This one must still leave room for the first range.
+                if (choice.range != ranges.getFirst() && 2 * cost(request, credits) > remaining) {
+                    choice = choose(batch, candidates, 1);
+                    request = encode(batch, credits, choice);
+                }
+                candidates--;
+                Worker worker = choice.worker;
+                Range range = choice.range;
+                long end = choice.end();
+                long cost = cost(request, credits);
+                lastCost = cost;
                 if (cost > credits.maxBytes()) throw new IllegalArgumentException("Packet exceeds byte credits");
                 if (cost > remaining) break;
                 if (!compute.await(capacity.apply(worker.member))) {
@@ -182,38 +236,41 @@ final class AdaptiveRun<T> implements AutoCloseable {
                     // are held by coordinators, waiting for another one would deadlock.
                     if (coordinator != null && window.isEmpty() && candidates == 0) {
                         Batch.checkInterrupted();
-                        var reply = work.call(coordinator);
-                        current = decode(reply).iterator();
-                        answered += end - next;
-                        next = end;
+                        deliver(work(batch, credits, choice).call(coordinator), end);
+                        answered += end - range.next;
+                        submitted(range, end);
                         return;
                     }
                     saturated = true;
-                    available.addLast(available.removeFirst());
+                    available.remove(worker);
+                    available.addLast(worker);
                     continue;
                 }
                 Batch.checkInterrupted();
                 remaining -= cost;
-                available.removeFirst();
+                available.remove(worker);
                 long started = nanos.getAsLong();
                 var task = compute.submit(worker.member, request, context);
                 var flight = new Flight(
                         worker,
-                        (int) (end - next),
+                        (int) (end - range.next),
                         cost,
                         task,
                         task.thenApply(bytes -> new Reply(bytes, nanos.getAsLong() - started)));
-                window.add(flight);
+                window.put(range.next, flight);
                 running.add(flight);
-                next = end;
+                submitted(range, end);
             }
 
             // A slow packet must not prevent a previously saturated member from rejoining.
             boolean retry = saturated
-                    && next < batch.toExclusive()
+                    && known(0, batch)
                     && window.size() < credits.maxPackets()
                     && remaining > credits.maxReplyBytes();
-            if (window.isEmpty() || !window.getFirst().reply.isDone()) awaitProgress(retry);
+            // Only a request that grows from one packet to the next can use up the credits kept above.
+            if (running.isEmpty() && !retry) throw new IllegalArgumentException("Packet exceeds byte credits");
+            var first = window.get(position);
+            if (first == null || !first.reply.isDone()) awaitProgress(retry);
             for (var iterator = running.iterator(); iterator.hasNext(); ) {
                 var flight = iterator.next();
                 if (!flight.reply.isDone()) continue;
@@ -224,6 +281,24 @@ final class AdaptiveRun<T> implements AutoCloseable {
                 iterator.remove();
             }
         }
+    }
+
+    private Request<T> work(Batch<T> batch, Batch.Credits credits, Choice choice) {
+        var packet = new Batch.Packet<>(choice.range.next, choice.end(), batch.function());
+        return new Request<>(context.job(), packet, credits.maxReplyBytes());
+    }
+
+    private byte[] encode(Batch<T> batch, Batch.Credits credits, Choice choice) {
+        return MemberContext.encodeTask(work(batch, credits, choice));
+    }
+
+    private static long cost(byte[] request, Batch.Credits credits) {
+        return (long) request.length + credits.maxReplyBytes();
+    }
+
+    private void submitted(Range range, long end) {
+        range.next = end;
+        if (end == range.end) ranges.remove(range);
     }
 
     @Override
@@ -274,6 +349,25 @@ final class AdaptiveRun<T> implements AutoCloseable {
     }
 
     private record Reply(byte[] bytes, long nanos) {}
+
+    /// Indices close to one owner. A packet never crosses the end of a range.
+    private static final class Range {
+        private final Member owner;
+        private final long end;
+        private long next;
+
+        Range(Member owner, long next, long end) {
+            this.owner = owner;
+            this.next = next;
+            this.end = end;
+        }
+    }
+
+    private record Choice(Worker worker, Range range) {
+        long end() {
+            return range.next + Math.min(worker.size, range.end - range.next);
+        }
+    }
 
     private record Flight(
             Worker worker, int count, long cost, CompletableFuture<byte[]> task, CompletableFuture<Reply> reply) {}

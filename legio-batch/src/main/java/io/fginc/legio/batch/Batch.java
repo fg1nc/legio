@@ -151,9 +151,11 @@ public record Batch<T>(long fromInclusive, long toExclusive, Function<T> functio
         }
     }
 
-    /// Runs with locality hints evaluated on the caller, once per successive range.
-    /// Prefer the owner, then a worker on the same advertised host, then any available worker.
-    /// Results remain ordered. The function must be able to run on every worker.
+    /// Runs with locality hints evaluated on the caller, once per successive range, ahead of the results.
+    /// A free worker takes the next range it owns, then one owned on the same advertised host, then
+    /// steals from the first range left. Results remain ordered, so it looks no further ahead than the
+    /// credits allow: keep each range within a few packets, and `maxPackets` above the number of workers.
+    /// The function must be able to run on every worker.
     ///
     /// @param node submitting member with compute enabled
     /// @param credits outstanding packet and byte limits
