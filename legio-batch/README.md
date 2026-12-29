@@ -39,7 +39,9 @@ batch.run(node.executor(), result -> {
 La plage contient ici les 100 indices de 10 à 109. Les bornes doivent vérifier
 `0 <= début < fin`. Le membre reçoit une copie de la fonction par paquet de
 64 indices au plus. Les captures doivent être sérialisables. Utilisez des données
-immuables et une graine dérivée de l’indice pour retrouver le résultat séquentiel.
+immuables et une graine dérivée de l’indice pour retrouver le résultat séquentiel :
+`new SplittableRandom(graine.forIndex(indice))`, où `graine` est un `SimulationSeed`.
+Deux simulations de graines voisines, 1 et 2 par exemple, donnent des tirages sans rapport.
 Un départ de membre peut provoquer un rejeu du paquet. Évitez les effets de bord.
 
 La surcharge avec `node.executor()` est bloquante. Elle remet les résultats au consommateur dans l’ordre des indices

@@ -143,7 +143,7 @@ class AdaptiveRunTest {
                     engine, local, () -> engine.now, workers, member -> CompletableFuture.completedFuture(true));
             run.run(batch, credits, result -> {
                 long index = batch.fromInclusive() + engine.delivered.size();
-                long expected = new SplittableRandom(2026 + index).nextLong();
+                long expected = new SplittableRandom(seed.forIndex(index)).nextLong();
                 assertEquals(new Batch.Value<>(index, expected), result);
                 engine.delivered.add(result.index());
             });
