@@ -94,6 +94,35 @@ compte du volume de la réponse précédente. Elle peut au plus doubler à chaqu
 erreur de communication interrompt ce mode ciblé et entraîne une demande
 d’annulation des autres paquets. Les résultats déjà consommés restent acquis.
 
+### Placer les paquets près des données
+
+Si les données sont réparties en plages, indiquez le membre préféré pour
+chacune. Ici, les 500 000 premiers indices sont proches de `first` et les
+autres de `second`, deux objets `Member` connus de l’application.
+
+```java
+java.util.function.LongFunction<Batch.Placement> placement = index ->
+        index < 500_000
+                ? new Batch.Placement(first, 500_000)
+                : new Batch.Placement(second, 1_000_000);
+batch.run(node, credits, placement, result -> {
+    // Consommer les résultats dans l’ordre des indices.
+});
+```
+
+Le coordinateur appelle la fonction de placement une fois au début de chaque
+plage. Elle reste sur l’appelant et peut consulter un catalogue local. La borne
+exclusive doit dépasser l’indice demandé. Le dernier paquet s’arrête au plus
+tard à la fin du lot. Pour lire par pages, utilisez
+`batch.cursor(node, credits, 1000, placement)`.
+
+Le coordinateur cherche un créneau libre sur le membre indiqué, puis sur un
+membre ayant le même nom d’hôte annoncé, puis sur les autres exécuteurs.
+Si le membre préféré travaille encore, un autre peut prendre les indices
+restants de sa plage. Aucun paquet en vol n’est dupliqué. Tous les exécuteurs
+doivent donc pouvoir accéder aux données. Sans indication de placement,
+l’ordre habituel des exécuteurs disponibles est conservé.
+
 ## Lire les résultats par pages
 
 ```java

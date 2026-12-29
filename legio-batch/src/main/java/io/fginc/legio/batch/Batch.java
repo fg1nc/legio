@@ -5,6 +5,7 @@ import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.JobDefinition;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.Mandatum;
+import io.fginc.legio.Member;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.batch.internal.BatchProvider;
 import io.fginc.legio.compute.protocol.BatchRange;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.LongFunction;
 
 /// A computation over a non-empty range of non-negative indices.
 /// Each packet carries one copy of the function. Captures must be serializable.
@@ -138,6 +140,36 @@ public record Batch<T>(long fromInclusive, long toExclusive, Function<T> functio
         AdaptiveRun.<T>open(node).run(this, credits, consumer);
     }
 
+    /// Preferred data owner for a contiguous range starting at the requested index.
+    /// Other workers may steal any part of the range that has not been submitted.
+    ///
+    /// @param owner member closest to the data
+    /// @param toExclusive first index outside this range
+    public record Placement(Member owner, long toExclusive) {
+        public Placement {
+            Objects.requireNonNull(owner, "owner");
+        }
+    }
+
+    /// Runs with locality hints evaluated on the caller, once per successive range.
+    /// Prefer the owner, then a worker on the same advertised host, then any available worker.
+    /// Results remain ordered. The function must be able to run on every worker.
+    ///
+    /// @param node submitting member with compute enabled
+    /// @param credits outstanding packet and byte limits
+    /// @param placement maps the next unassigned index to its preferred range
+    /// @param consumer receives each outcome on the calling thread
+    /// @throws InterruptedException if interrupted, cancelling outstanding work
+    /// @throws ExecutionException if a worker fails
+    /// @throws IllegalArgumentException if a range does not advance or a packet exceeds credits
+    public void run(
+            LegioNode node, Credits credits, LongFunction<Placement> placement, Consumer<? super Result<T>> consumer)
+            throws InterruptedException, ExecutionException {
+        Objects.requireNonNull(credits, "credits");
+        Objects.requireNonNull(consumer, "consumer");
+        AdaptiveRun.<T>open(node).placement(placement).run(this, credits, consumer);
+    }
+
     /// Builds a detached job for [ClusterJobs#submitDetached]. The job runs the adaptive
     /// scheduler on a cluster member and returns a [ClusterJobs.MapOutput]. Each absolute
     /// index (Long) maps to a [Result]. Only read the rows after successful publication.
@@ -194,6 +226,20 @@ public record Batch<T>(long fromInclusive, long toExclusive, Function<T> functio
         Objects.requireNonNull(credits, "credits");
         if (pageSize < 1 || pageSize > 65536) throw new IllegalArgumentException("Invalid page size");
         return new BatchCursor<>(this, credits, pageSize, AdaptiveRun.open(node));
+    }
+
+    /// Opens an ordered cursor with the same locality and stealing rules as the adaptive run.
+    ///
+    /// @param node submitting member with compute enabled
+    /// @param credits outstanding packet and byte limits
+    /// @param pageSize maximum results per page, between 1 and 65,536
+    /// @param placement maps the next unassigned index to its preferred range
+    /// @return an ordered session-bound cursor
+    public BatchCursor<T> cursor(LegioNode node, Credits credits, int pageSize, LongFunction<Placement> placement) {
+        Objects.requireNonNull(credits, "credits");
+        if (pageSize < 1 || pageSize > 65536) throw new IllegalArgumentException("Invalid page size");
+        return new BatchCursor<>(
+                this, credits, pageSize, AdaptiveRun.<T>open(node).placement(placement));
     }
 
     static void checkInterrupted() throws InterruptedException {
