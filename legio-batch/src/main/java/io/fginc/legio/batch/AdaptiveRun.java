@@ -111,6 +111,10 @@ final class AdaptiveRun<T> implements AutoCloseable {
         return Math.min(limit, range.toExclusive());
     }
 
+    long nowNanos() {
+        return nanos.getAsLong();
+    }
+
     String jobId() {
         return context.job();
     }

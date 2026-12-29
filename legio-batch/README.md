@@ -133,6 +133,7 @@ var credits = new Batch.Credits(4, 3L * 1024 * 1024, 512 * 1024);
 try (var cursor = batch.cursor(node, credits, 1000)) {
     System.out.println(cursor.jobId());
     for (var page = cursor.nextPage(); !page.isEmpty(); page = cursor.nextPage()) {
+        cursor.estimatedRemaining().ifPresent(d -> System.out.println("Temps de lecture restant ≈ " + d));
         for (var result : page) {
             // Traiter chaque valeur ou erreur avant de passer à la suite.
         }
@@ -140,6 +141,12 @@ try (var cursor = batch.cursor(node, credits, 1000)) {
     System.out.printf("%d indices livrés, %d erreurs%n", cursor.delivered(), cursor.errors());
 }
 ```
+
+`estimatedRemaining()` estime la durée des prochains appels à `nextPage()`, hors pauses
+du lecteur. Après une première page mesurable, chaque nouvelle page chronométrée
+compte pour moitié dans le coût moyen par indice. Les pages déjà en mémoire peuvent
+rendre cette estimation optimiste. Elle est absente avant la première mesure ou après
+une fermeture anticipée, et vaut zéro une fois tous les résultats livrés.
 
 Le premier appel à `nextPage()` lance le calcul. Un seul thread lit le curseur.
 Chaque page immuable contient de 1 à 65 536 résultats selon la taille choisie.

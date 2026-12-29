@@ -10,6 +10,7 @@ import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.compute.protocol.WorkerCapacity;
 import io.fginc.legio.engine.Compute;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -235,6 +236,31 @@ class AdaptiveRunTest {
         assertTrue(engine.first.isCancelled());
     }
 
+    @Test
+    void estimateTracksRedistributionAndExcludesReaderPauses() throws Exception {
+        var engine = new Script();
+        var run = new AdaptiveRun<Long>(
+                engine, MemberContext.of(node), () -> engine.now, List.of(FAST), engine::capacity);
+        var batch = new Batch<Long>(17, 49, i -> i);
+        run.placement(i -> new Batch.Placement(SLOW, i + 8));
+        var credits = new Batch.Credits(1, 200000, 100000);
+        try (var cursor = new BatchCursor<>(batch, credits, 8, run)) {
+            assertTrue(cursor.estimatedRemaining().isEmpty());
+            cursor.nextPage();
+            assertEquals(Duration.ofMillis(3), cursor.estimatedRemaining().orElseThrow());
+            engine.now += 5000000000L;
+            engine.packetNanos = 3000000;
+            cursor.nextPage();
+            assertEquals(Duration.ofMillis(4), cursor.estimatedRemaining().orElseThrow());
+            long start = engine.now;
+            cursor.nextPage();
+            assertEquals(Duration.ofNanos(2500000), cursor.estimatedRemaining().orElseThrow());
+            cursor.nextPage();
+            assertEquals(6000000L, engine.now - start);
+            assertEquals(Duration.ZERO, cursor.estimatedRemaining().orElseThrow());
+        }
+    }
+
     // Complete every later packet before the first. Advance time only at controlled points.
     private static final class Script implements Compute {
         final List<Member> beforeFirstDelivery = new ArrayList<>();
@@ -244,6 +270,7 @@ class AdaptiveRunTest {
         final List<Long> delivered = new ArrayList<>();
         byte[] withheld;
         long now;
+        long packetNanos = 1000000;
         boolean skipFirst;
         boolean failFastMember;
 
@@ -276,7 +303,7 @@ class AdaptiveRunTest {
                     return first;
                 }
                 if (failFastMember) return CompletableFuture.failedFuture(new IllegalStateException("worker stopped"));
-                now += 1000000;
+                now += packetNanos;
                 return CompletableFuture.completedFuture(bytes);
             } catch (Exception e) {
                 throw new AssertionError(e);
