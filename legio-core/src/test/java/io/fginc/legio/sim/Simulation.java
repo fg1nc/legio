@@ -134,6 +134,13 @@ public final class Simulation implements AutoCloseable {
         return started;
     }
 
+    /** Starts a node on a new host with the identity of {@code host}, as a data directory moved to another machine. */
+    public SimNode startElsewhere(String host) {
+        String elsewhere = nextHost();
+        identities.put(elsewhere, identities.get(host));
+        return start(elsewhere);
+    }
+
     /** Starts a node on {@code host} with a new identity, as a process whose data directory was wiped. */
     public SimNode startAnew(String host) {
         identities.remove(host);

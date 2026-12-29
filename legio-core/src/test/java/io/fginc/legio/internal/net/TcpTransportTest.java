@@ -19,6 +19,7 @@ import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.net.ConnectException;
 import java.net.InetAddress;
+import java.net.NoRouteToHostException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
@@ -231,6 +232,20 @@ class TcpTransportTest {
                             .get(10, TimeUnit.SECONDS));
             assertFalse(late.getCause() instanceof ConnectionRefusedException, () -> "" + late.getCause());
         }
+    }
+
+    /** The system words the message in its own language. */
+    @Test
+    void aRefusalIsRecognizedInAnyLanguage() {
+        Duration soon = Duration.ofMillis(20);
+        Duration late = Duration.ofSeconds(20);
+        assertTrue(TcpTransport.refused(new ConnectException("Connection refused"), soon));
+        assertTrue(TcpTransport.refused(new ConnectException("Connection refused"), late));
+        assertTrue(TcpTransport.refused(new ConnectException("Connexion refusée"), soon));
+        assertFalse(TcpTransport.refused(new ConnectException("Connexion terminée par expiration du délai"), late));
+        assertFalse(TcpTransport.refused(new ConnectException("Connection timed out"), late));
+        assertFalse(TcpTransport.refused(new NoRouteToHostException("No route to host"), soon));
+        assertFalse(TcpTransport.refused(new SocketTimeoutException("Connect timed out"), soon));
     }
 
     /** The requests of the leaving member itself get their answers too. */

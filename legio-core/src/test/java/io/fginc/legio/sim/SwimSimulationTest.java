@@ -204,6 +204,44 @@ class SwimSimulationTest {
         });
     }
 
+    /** The old address goes on refusing connections: that says nothing about the process at the new one. */
+    @Test
+    void aMemberRestartedAtAnotherAddressIsNotTakenForTheDeadOne() {
+        Seeds.check(sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            a.run("traffic", () -> {
+                for (int i = 0; ; i++) {
+                    try {
+                        a.map("m").set("k" + i % 100, i);
+                    } catch (RuntimeException expected) {
+                        // its owner has just crashed
+                    }
+                    a.sleep(Duration.ofMillis(10));
+                }
+            });
+            sim.runFor(Duration.ofSeconds(1));
+            List<MemberRecord> heard = listen(a, b);
+
+            c.crash();
+            sim.runFor(Duration.ofMillis(sim.seed() % 1000));
+            SimNode moved = sim.startElsewhere(c.host());
+            sim.runFor(Duration.ofSeconds(20));
+
+            sim.awaitMembers(3, a, b, moved);
+            String uuid = moved.member().uuid();
+            long generation = moved.membership().generation(uuid);
+            assertTrue(
+                    heard.stream()
+                            .noneMatch(r -> r.uuid().equals(uuid)
+                                    && r.generation() >= generation
+                                    && !r.state().counted()),
+                    "the new process was never removed: " + heard);
+        });
+    }
+
     @Test
     void aProcessRestartedAtOnceIsNotTakenForTheDeadOne() {
         Seeds.check(sim -> {

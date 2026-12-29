@@ -749,7 +749,9 @@ public final class SwimMembership implements Membership {
         PingReq request;
         synchronized (lock) {
             MemberRecord known = table.get(target.uuid()).orElse(null);
-            if (!running || known == null || !known.state().counted()) {
+            // A member that restarted at another address: the old one says nothing about it.
+            boolean moved = known != null && !known.member().address().equals(target.address());
+            if (!running || known == null || !known.state().counted() || moved) {
                 check.over = true;
                 return;
             }
