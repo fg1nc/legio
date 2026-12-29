@@ -1,7 +1,7 @@
 plugins { `java-library` }
 
-val storage by configurations.creating
-val voters by configurations.creating
+val storage = configurations.create("storage")
+val voters = configurations.create("voters")
 
 dependencies {
     implementation(project(":legio-operations-api"))

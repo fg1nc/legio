@@ -25,9 +25,9 @@ tasks.check { dependsOn(moduleSmoke) }
 // Keep the test runtime and the echo provider off each engine's module path.
 fun engineSmoke(name: String, program: String, vararg engines: String) {
     val runtime = configurations.create("${name}Modules") { isCanBeConsumed = false }
-    for (engine in engines) dependencies.add(runtime.name, project(":legio-$engine"))
+    for (engine in engines) dependencies.add(runtime.name, dependencies.project(":legio-$engine"))
     // Only the stream-to-topic scenario uses distributed collections.
-    if (name == "stream") dependencies.add(runtime.name, project(":legio-collections"))
+    if (name == "stream") dependencies.add(runtime.name, dependencies.project(":legio-collections"))
     val smoke = tasks.register<JavaExec>("${name}Smoke") {
         val source = file("src/smoke/$program.java")
         inputs.files(runtime, source)
@@ -46,8 +46,8 @@ engineSmoke("stream", "StreamSmoke", "stream")
 engineSmoke("interop", "EngineInterop", "files", "stream")
 
 // A caller that actually lacks every worker JAR. Keep the two module paths disjoint.
-val clients by configurations.creating { isCanBeConsumed = false }
-val workers by configurations.creating { isCanBeConsumed = false }
+val clients = configurations.create("clients") { isCanBeConsumed = false }
+val workers = configurations.create("workers") { isCanBeConsumed = false }
 dependencies {
     for (name in listOf("dataset", "stream")) {
         add(clients.name, project(":legio-$name-client"))
