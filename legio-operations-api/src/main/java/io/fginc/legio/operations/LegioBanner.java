@@ -3,6 +3,7 @@ package io.fginc.legio.operations;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -18,20 +19,21 @@ public final class LegioBanner {
     private LegioBanner() {}
 
     /** A legionary with his scutum and pilum, then the name and the motto. Columns before {@link #FIGURE_WIDTH}: the figure. */
-    private static final String LOGO = """
-                    _,|||||||,_      ^
-                   /===========\\     |
-                   |_|  o o  |_|     |         _      _____   ____  ___   ___
-                     \\   =   /       |        | |    | ____| / ___||_ _| / _ \\
-                .-----\\_____/-----.  |        | |    |  _|  | |  _  | | | | | |
-                | .-------------. |--+        | |___ | |___ | |_| | | | | |_| |
-                | |   S P Q R   | |  |        |_____||_____| \\____||___| \\___/
-                | |   --<O>--   | |  |    ==========================================
-                | |    /   \\    | |  |                 Divide et impera
-                | '-------------' |  |    distributed map & compute grid for the JVM
-                '-----------------'  |
-                     |_|   |_|       |
-            """;
+    private static final List<String> LOGO = loadLogo();
+
+    private static List<String> loadLogo() {
+        try (InputStream in = LegioBanner.class.getResourceAsStream("banner.txt")) {
+            if (in != null) {
+                var lines = new String(in.readAllBytes(), StandardCharsets.US_ASCII)
+                        .lines()
+                        .toList();
+                if (!lines.isEmpty()) return lines;
+            }
+        } catch (IOException ignored) {
+            // A missing or unreadable logo must not prevent a member from starting.
+        }
+        return List.of("   LEGIO");
+    }
 
     /** Width of the legionary in {@link #LOGO}; the name starts after it. */
     private static final int FIGURE_WIDTH = 26;
@@ -68,16 +70,15 @@ public final class LegioBanner {
     /// @param color whether to add ANSI colors
     /// @return the lines, without a final line break
     public static String render(Map<String, String> fields, boolean color) {
-        List<String> logo = LOGO.lines().toList();
         int inner = MIN_INNER_WIDTH;
-        for (String line : logo) inner = Math.max(inner, line.length() + 2);
+        for (String line : LOGO) inner = Math.max(inner, line.length() + 2);
         for (var field : fields.entrySet())
             inner = Math.max(inner, field(field, false).length() + 2);
 
         StringBuilder text = new StringBuilder();
         border(text, color, '.', '=', inner);
         framed(text, color, inner, 0, "");
-        for (String line : logo) framed(text, color, inner, line.length(), logoLine(color, line));
+        for (String line : LOGO) framed(text, color, inner, line.length(), logoLine(color, line));
         framed(text, color, inner, 0, "");
         border(text, color, '+', '-', inner);
         for (var field : fields.entrySet())
