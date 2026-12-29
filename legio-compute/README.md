@@ -41,6 +41,10 @@ le `StackOverflowError` d’une tâche trop imbriquée pour être sérialisée, 
 échoue et la file envoie les suivantes. Fermer la file annule les tâches encore en attente.
 La file reste en mémoire et ne survit pas à un redémarrage du soumetteur.
 
+Une tâche peut aussi envoyer ses sous-tâches par une file créée avec `task.legio().executor()` :
+comme avec `executor().submit`, elles comptent pour le soumetteur initial, et attendre leur
+résultat avec `get()` ou `join()` rend le créneau de la tâche pendant l’attente.
+
 ## Installation et activation
 
 Avec le JAR installé, `node.compute().query(...)` analyse les filtres et projections

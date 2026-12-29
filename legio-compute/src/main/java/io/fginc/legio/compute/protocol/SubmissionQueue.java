@@ -41,14 +41,22 @@ public final class SubmissionQueue implements AutoCloseable {
     /// tasks, FIFO on ties. Waiting entries gain one priority point per selection, even during a delay.
     /// A full or closed queue throws RejectedExecutionException.
     /// Cancellation before selection prevents submission. After selection it is best effort.
+    /// With a member's executor, the task counts for whoever pays for the calling thread, as with
+    /// [ClusterExecutor#submit], and a task waiting for the returned future with `get` or `join`
+    /// gives its slot back meanwhile.
     public synchronized <T> CompletableFuture<T> submit(Mandatum<T> task, int priority, Duration delay) {
         Objects.requireNonNull(task, "task");
         if (delay.isNegative()) throw new IllegalArgumentException("Negative delay");
         if (closed) throw new RejectedExecutionException("Queue closed");
         pending.removeIf(entry -> entry.result.isDone());
         if (pending.size() >= capacity) throw new RejectedExecutionException("Queue full");
-        var result = new CompletableFuture<T>();
-        pending.add(new Entry<>(task, priority, selections, System.nanoTime() + delay.toNanos(), result));
+        // Read on the enqueuing thread: inside a task, sub-tasks keep the quota of the first submitter.
+        var deferred = executor instanceof DeferredSubmission member ? member : null;
+        String payer = deferred == null ? null : deferred.payer();
+        var settled = new CompletableFuture<T>();
+        var result = deferred == null ? settled : deferred.follow(settled);
+        pending.add(
+                new Entry<>(task, payer, priority, selections, System.nanoTime() + delay.toNanos(), settled, result));
         result.whenComplete((v, error) -> {
             synchronized (this) {
                 notifyAll();
@@ -137,7 +145,16 @@ public final class SubmissionQueue implements AutoCloseable {
         for (var entry : abandoned) entry.result.cancel(false);
     }
 
-    private record Entry<T>(Mandatum<T> task, int priority, long enqueued, long due, CompletableFuture<T> result) {
+    /// `settled` receives the outcome of the send; `result`, handed to the application, follows it.
+    /// They are one future unless the executor is a [DeferredSubmission].
+    private record Entry<T>(
+            Mandatum<T> task,
+            String payer,
+            int priority,
+            long enqueued,
+            long due,
+            CompletableFuture<T> settled,
+            CompletableFuture<T> result) {
         long score(long selections) {
             return priority + (selections - enqueued);
         }
@@ -145,24 +162,24 @@ public final class SubmissionQueue implements AutoCloseable {
         void send(ClusterExecutor executor) {
             if (result.isDone()) return;
             try {
-                var sent = executor.submit(task);
+                var sent = payer == null ? executor.submit(task) : ((DeferredSubmission) executor).submit(task, payer);
                 result.whenComplete((v, error) -> {
                     if (!sent.isDone()) sent.cancel(true);
                 });
                 // Do not run client continuations on the dispatcher when submit returns a completed future.
                 sent.whenCompleteAsync(
                         (value, error) -> {
-                            if (error == null) result.complete(value);
-                            else result.completeExceptionally(error);
+                            if (error == null) settled.complete(value);
+                            else settled.completeExceptionally(error);
                         },
                         Thread::startVirtualThread);
             } catch (Throwable failure) {
                 // An Error too, such as StackOverflowError on a task nested too deep to serialize:
                 // it fails this task only, and the dispatcher goes on with the next one.
                 try {
-                    Thread.startVirtualThread(() -> result.completeExceptionally(failure));
+                    Thread.startVirtualThread(() -> settled.completeExceptionally(failure));
                 } catch (Throwable noThread) {
-                    result.completeExceptionally(failure);
+                    settled.completeExceptionally(failure);
                 }
             }
         }
