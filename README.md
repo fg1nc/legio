@@ -682,7 +682,8 @@ fait refuser de même. Si aucune ne confirme qu’il est toujours le primaire de
 il ne l’applique pas et l’appelant qui attend encore réessaie. Un membre figé puis déclaré mort
 n’applique donc pas, à son réveil, les écritures que d’autres membres lui ont envoyées et qui
 attendaient dans ses connexions, groupées ou non.
-Un membre arrêté au moins `callTimeout` (`SIGSTOP`, pause du processus, minuteries bloquées)
+Un membre arrêté au moins `callTimeout` (`SIGSTOP`, pause du processus, minuteries bloquées,
+tâches de calcul qui occupent tous les fils porteurs sans rendre la main)
 n’écrit rien pendant `callTimeout` après son réveil. Comme point d’entrée ou comme primaire, il
 refuse les écritures, `clear` et les lectures qui chargent depuis le store de la map
 (`LegioException`, HTTP 503). Les requêtes reçues avant l’arrêt, que leurs appelants ont

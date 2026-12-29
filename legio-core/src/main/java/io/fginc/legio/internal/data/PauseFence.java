@@ -19,7 +19,7 @@ import java.time.Duration;
  * old or more, or {@link #fenced} is asked before {@link #tick} could run after the stop and finds
  * the last tick that old. A pause shorter than {@code callTimeout} (a garbage collection) changes
  * nothing. Call {@link #tick} at {@link #period} at most; before its first run, nothing is fenced.
- * Thread-safe; {@link #fenced} costs a clock read and two comparisons.
+ * Thread-safe; {@link #fenced(long)} costs three volatile reads and two comparisons.
  */
 final class PauseFence {
 
@@ -55,8 +55,11 @@ final class PauseFence {
 
     /** Whether this member is back from a stop of {@code callTimeout} or more, less than {@code callTimeout} ago. */
     boolean fenced() {
-        if (!ticking) return false;
-        long now = clock.nanos();
-        return now - lastTick >= limit || (woke && now - fencedUntil < 0);
+        return fenced(clock.nanos());
+    }
+
+    /** {@link #fenced()} at {@code now}, a reading of this fence's clock the caller has just taken. */
+    boolean fenced(long now) {
+        return ticking && (now - lastTick >= limit || (woke && now - fencedUntil < 0));
     }
 }

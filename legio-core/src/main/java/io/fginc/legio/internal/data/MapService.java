@@ -366,12 +366,17 @@ public final class MapService implements Maps, LocalPartitions {
      * until its view is refreshed, as before).
      */
     private boolean backFromPause() {
-        return pauseFence.fenced() && membership.view().members().size() > 1;
+        return membership.view().members().size() > 1 && pauseFence.fenced();
     }
 
-    /** {@link #backFromPause} for {@code operation} on {@code map}: a read is fenced only when it may load. */
-    private boolean fenced(String map, MapOperation operation) {
-        return (!operation.isRead() || storeOf(map) != null) && backFromPause();
+    /**
+     * {@link #backFromPause} for {@code operation} on {@code map} at {@code now}, a reading of
+     * {@link #clock} just taken: a read is fenced only when it may load. Cheapest test first.
+     */
+    private boolean fenced(String map, MapOperation operation, long now) {
+        return pauseFence.fenced(now)
+                && (!operation.isRead() || storeOf(map) != null)
+                && membership.view().members().size() > 1;
     }
 
     private LegioException pausedRefusal() {
@@ -574,7 +579,8 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     private Result route(Consistency level, String map, byte[] key, MapOperation operation, boolean retryOnFailure) {
-        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        long now = clock.nanos();
+        long deadline = now + config.operationTimeout().toNanos();
         // With a level, keep the original issue time across redirects. A TCP request can arrive long
         // after its caller timed out and successfully submitted a newer value to another primary.
         // Without one, each attempt carries its own date and, sent again after a lost answer, the date
@@ -589,7 +595,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", lastError);
                 throw new LegioException("Legio node is stopped");
             }
-            if (fenced(map, operation)) {
+            if (fenced(map, operation, now)) {
                 // possibly a request read only now, sent before the stop: its caller gave up
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", pausedRefusal());
                 throw pausedRefusal();
@@ -640,6 +646,7 @@ public final class MapService implements Maps, LocalPartitions {
                         if (!again || clock.nanos() > deadline) throw missing;
                         issuedAt = hybridClock.now(); // a new try, answered: nothing of the last one is on its way
                         sleep(50);
+                        now = clock.nanos();
                         continue;
                     }
                     MapResponse response = (MapResponse) answer;
@@ -675,6 +682,7 @@ public final class MapService implements Maps, LocalPartitions {
                         lastError);
             }
             sleep(50);
+            now = clock.nanos();
         }
     }
 
@@ -739,7 +747,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "batch Set", lastError);
                 throw new LegioException("Legio node is stopped");
             }
-            if (fenced(map, operation)) {
+            if (fenced(map, operation, clock.nanos())) {
                 if (!operation.isRead() && (resentSince != Long.MAX_VALUE || !results.isEmpty())) {
                     throw new UnknownOutcomeException(map, "batch " + operation.label(), pausedRefusal());
                 }

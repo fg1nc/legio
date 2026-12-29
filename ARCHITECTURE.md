@@ -949,7 +949,12 @@ application ──put(k,v)──► nœud local
   map à store (`LegioException`), `clear` est refusé sans nouvel essai, et comme primaire il
   répond `NOT_PRIMARY` à ces opérations et refuse un `Scan` de `clear`. Les lectures simples
   continuent. Ce mécanisme couvre aussi `backupCount` à 0. Un membre seul dans sa vue n'est pas
-  concerné. Coût sur le chemin normal : une lecture d'horloge et deux comparaisons par écriture.
+  concerné. La minuterie tourne sur un fil virtuel, comme les requêtes : des tâches de calcul qui
+  occupent tous les fils porteurs la retardent autant que les requêtes restées en attente, que le
+  membre applique ensuite ; SWIM, retardé de même, le déclare d'ailleurs mort. Un fil de plateforme
+  ne verrait pas ce retard. Coût sur le chemin normal : au point d'entrée, trois lectures volatiles et
+  deux comparaisons, sur la lecture d'horloge que l'opération fait déjà ; comme primaire d'une
+  écriture, une lecture d'horloge quand le membre n'est pas seul dans sa vue.
   Tests : `PauseFenceTest`, `MapRetrySimulationTest`. Deux émetteurs ont des compteurs logiques indépendants.
 - **Reçus d'écriture.** Un `set` distant sans niveau (et chaque clé d'un `putAll`) porte son
   émetteur (`Writer` : UUID et génération SWIM du processus) et la date HLC de sa tentative ;
