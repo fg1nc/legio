@@ -21,6 +21,7 @@ public final class SubmissionQueue implements AutoCloseable {
     private final long window;
     private final List<Entry<?>> pending = new ArrayList<>();
     private final ArrayDeque<Long> admissions = new ArrayDeque<>();
+    private long selections;
     private boolean running;
     private boolean closed;
 
@@ -36,7 +37,8 @@ public final class SubmissionQueue implements AutoCloseable {
     }
 
     /// Enqueues a task without reserving a worker. Higher priorities go first among eligible
-    /// tasks, FIFO on ties. A full or closed queue throws RejectedExecutionException.
+    /// tasks, FIFO on ties. Waiting entries gain one priority point per selection, even during a delay.
+    /// A full or closed queue throws RejectedExecutionException.
     /// Cancellation before selection prevents submission. After selection it is best effort.
     public synchronized <T> CompletableFuture<T> submit(Mandatum<T> task, int priority, Duration delay) {
         Objects.requireNonNull(task, "task");
@@ -45,7 +47,7 @@ public final class SubmissionQueue implements AutoCloseable {
         pending.removeIf(entry -> entry.result.isDone());
         if (pending.size() >= capacity) throw new RejectedExecutionException("Queue full");
         var result = new CompletableFuture<T>();
-        pending.add(new Entry<>(task, priority, System.nanoTime() + delay.toNanos(), result));
+        pending.add(new Entry<>(task, priority, selections, System.nanoTime() + delay.toNanos(), result));
         result.whenComplete((v, error) -> {
             synchronized (this) {
                 notifyAll();
@@ -93,9 +95,10 @@ public final class SubmissionQueue implements AutoCloseable {
             for (var entry : pending) {
                 long delay = entry.due - now;
                 if (delay > 0) wait = Math.min(wait, delay);
-                else if (best == null || entry.priority > best.priority) best = entry;
+                else if (best == null || entry.score(selections) > best.score(selections)) best = entry;
             }
             if (best != null) {
+                selections++;
                 pending.remove(best);
                 return best;
             }
@@ -116,7 +119,11 @@ public final class SubmissionQueue implements AutoCloseable {
         for (var entry : abandoned) entry.result.cancel(false);
     }
 
-    private record Entry<T>(Mandatum<T> task, int priority, long due, CompletableFuture<T> result) {
+    private record Entry<T>(Mandatum<T> task, int priority, long enqueued, long due, CompletableFuture<T> result) {
+        long score(long selections) {
+            return priority + (selections - enqueued);
+        }
+
         void send(ClusterExecutor executor) {
             if (result.isDone()) return;
             try {

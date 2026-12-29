@@ -57,6 +57,33 @@ class SubmissionQueueTest {
     }
 
     @Test
+    void olderTaskCatchesUpWithFreshUrgentSubmissions() throws Exception {
+        var permits = new java.util.concurrent.Semaphore(0);
+        var started = new java.util.concurrent.LinkedBlockingQueue<Long>();
+        var order = new java.util.concurrent.atomic.AtomicLong();
+        var executor = executor(() -> {
+            long id = order.incrementAndGet();
+            started.add(id);
+            permits.acquireUninterruptibly();
+            return CompletableFuture.completedFuture(id);
+        });
+        try (var queue = new SubmissionQueue(executor, 5, 10, Duration.ofSeconds(1))) {
+            queue.submit(TASK, 0, Duration.ZERO);
+            started.take();
+            var background = queue.submit(TASK, 0, Duration.ZERO);
+            for (int i = 0; i < 3; i++) {
+                queue.submit(TASK, 2, Duration.ZERO);
+                permits.release();
+                started.take();
+            }
+            permits.release(2);
+            assertEquals(4L, background.get());
+        } finally {
+            permits.release(5);
+        }
+    }
+
+    @Test
     void noEarlyDispatchAndNoExtraAdmissionInAnyWindow() throws Exception {
         var window = Duration.ofMillis(40);
         var executor = executor(() -> CompletableFuture.completedFuture(System.nanoTime()));

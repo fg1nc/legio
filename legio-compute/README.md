@@ -28,8 +28,9 @@ try (var queue = new SubmissionQueue(node.executor(), 500, 20, Duration.ofSecond
 ```
 
 La plus grande priorité passe en premier parmi les tâches prêtes. À priorité égale,
-l’ordre de soumission prévaut. La file ne préempte pas un appel déjà envoyé. Un flux
-continu de tâches prioritaires peut retarder les autres. Le délai minimal court
+l’ordre de soumission prévaut. La file ne préempte pas un appel déjà envoyé. Chaque sélection ajoute
+un point aux tâches encore en file, y compris les tâches différées. Une tâche de fond
+peut ainsi rattraper les nouvelles tâches prioritaires. Le délai minimal court
 dès la mise en file et ne réserve aucun créneau sur les membres de calcul.
 
 La limite compte les tentatives de soumission, y compris les refus. Chaque instance
