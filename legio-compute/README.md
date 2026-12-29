@@ -13,6 +13,32 @@ try (var node = LegioNode.start(config)) {
 }
 ```
 
+## Priorités, délais et débit de soumission
+
+Partagez une instance de `io.fginc.legio.compute.protocol.SubmissionQueue` entre les
+producteurs d’une même application sur le membre soumetteur. Par exemple, pour garder
+au plus 500 tâches en attente et envoyer au plus 20 tâches par seconde glissante :
+
+```java
+try (var queue = new SubmissionQueue(node.executor(), 500, 20, Duration.ofSeconds(1))) {
+    var later = queue.submit(TaskContext::member, 1, Duration.ofMillis(200));
+    var urgent = queue.submit(TaskContext::member, 10, Duration.ZERO);
+    CompletableFuture.allOf(later, urgent).join();
+}
+```
+
+La plus grande priorité passe en premier parmi les tâches prêtes. À priorité égale,
+l’ordre de soumission prévaut. La file ne préempte pas un appel déjà envoyé. Chaque sélection ajoute
+un point aux tâches encore en file, y compris les tâches différées. Une tâche de fond
+peut ainsi rattraper les nouvelles tâches prioritaires. Le délai minimal court
+dès la mise en file et ne réserve aucun créneau sur les membres de calcul.
+
+La limite compte les tentatives de soumission, y compris les refus. Chaque instance
+a son propre budget, indépendant des quotas du worker. Les appels directs à
+`node.executor()` ne consomment pas ce budget. Une file pleine ou fermée lève
+`RejectedExecutionException`. Fermer la file annule les tâches encore en attente.
+La file reste en mémoire et ne survit pas à un redémarrage du soumetteur.
+
 ## Installation et activation
 
 Avec le JAR installé, `node.compute().query(...)` analyse les filtres et projections
