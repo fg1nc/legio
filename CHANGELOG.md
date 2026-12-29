@@ -3,6 +3,16 @@
 Les versions 1.0 à 1.6.0 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
 Leurs notes expliquent d’où viennent les formats, les API et les limites actuels.
 
+## 1.6.2
+
+- **Serveur.** Les extensions peuvent recevoir les décisions HTTP sur les accès aux données et les
+  calculs via `ServerExtension.operationAudit()`. Ce point d’extension facultatif est désactivé par
+  défaut. Le journal d’administration existant ne reçoit aucun trafic supplémentaire. Pour un calcul,
+  la décision décrit la réponse HTTP à la demande, sans garantir la fin du traitement distribué.
+- **Observatory.** La console et le serveur peuvent charger des vues locales de confiance avec
+  `LEGIO_OBSERVATORY_VIEWS`. Aucune vue supplémentaire n’est activée par défaut.
+  Consultez le [guide des vues locales](https://github.com/fg1nc/legio/blob/v1.6.2/docs/guides/observatory-views.md).
+
 ## 1.6.1
 
 Première version publiée sous licence [Apache 2.0](LICENSE). Ses fonctions sont celles de la 1.6.0, avec un
