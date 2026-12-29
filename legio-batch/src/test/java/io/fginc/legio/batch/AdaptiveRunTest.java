@@ -12,6 +12,7 @@ import io.fginc.legio.compute.protocol.WorkerCapacity;
 import io.fginc.legio.engine.Compute;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -122,6 +123,33 @@ class AdaptiveRunTest {
         assertThrows(IllegalArgumentException.class, () -> new Batch.Credits(0, 100, 1));
         assertThrows(IllegalArgumentException.class, () -> new Batch.Credits(1, 100, 0));
         assertThrows(IllegalArgumentException.class, () -> new Batch.Credits(1, 100, 100));
+    }
+
+    @Test
+    void seededDrawsStayInIndexOrderWhenTheFirstPacketFinishesLast() throws Exception {
+        var seed = new SimulationSeed(2026);
+        var batch = new Batch<>(37, 3054, index -> new SplittableRandom(seed.forIndex(index)).nextLong());
+        var credits = new Batch.Credits(6, 1000000, 100000);
+        var local = MemberContext.of(node);
+        var workers = new ArrayList<Member>();
+        workers.add(SLOW);
+        for (int count : new int[] {1, 3, 5}) {
+            while (workers.size() < count) {
+                int i = workers.size();
+                workers.add(new Member("worker-" + i, "127.0.0.1", 5001 + i, false));
+            }
+            var engine = new Script();
+            var run = new AdaptiveRun<Long>(
+                    engine, local, () -> engine.now, workers, member -> CompletableFuture.completedFuture(true));
+            run.run(batch, credits, result -> {
+                long index = batch.fromInclusive() + engine.delivered.size();
+                long expected = new SplittableRandom(2026 + index).nextLong();
+                assertEquals(new Batch.Value<>(index, expected), result);
+                engine.delivered.add(result.index());
+            });
+            assertEquals(batch.toExclusive() - batch.fromInclusive(), engine.delivered.size());
+            assertTrue(engine.beforeFirstDelivery.containsAll(workers));
+        }
     }
 
     @Test
