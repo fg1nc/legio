@@ -153,6 +153,56 @@ class AdaptiveRunTest {
     }
 
     @Test
+    void idleWorkerStealsOnlyTheUnsubmittedSuffixAndHonorsTheNextBoundary() throws Exception {
+        var engine = new Script();
+        var starts = new ArrayList<Long>();
+        var run = new AdaptiveRun<Long>(
+                engine, MemberContext.of(node), () -> engine.now, List.of(FAST, SLOW), engine::capacity);
+        run.placement(index -> {
+            starts.add(index);
+            return index < 49 ? new Batch.Placement(SLOW, 49) : new Batch.Placement(FAST, Long.MAX_VALUE);
+        });
+        run.run(new Batch<>(37, 57, i -> i), new Batch.Credits(3, 1000000, 100000), result -> {
+            assertEquals(new Batch.Value<>(result.index(), result.index()), result);
+            engine.delivered.add(result.index());
+        });
+        assertEquals(List.of(37L, 49L), starts);
+        assertEquals(List.of(SLOW, FAST, FAST), engine.beforeFirstDelivery);
+        assertEquals(List.of(8), engine.slowSizes);
+        assertEquals(List.of(4, 8), engine.fastSizes);
+        assertEquals(LongStream.range(37, 57).boxed().toList(), engine.delivered);
+    }
+
+    @Test
+    void saturatedOwnerYieldsToItsHostBeforeRemoteWorkers() throws Exception {
+        var remote = new Member("remote", "other", 5003, false);
+        var engine = new Script();
+        engine.skipFirst = true;
+        var run = new AdaptiveRun<Long>(
+                engine, MemberContext.of(node), () -> engine.now, List.of(remote, FAST, SLOW), engine::capacity);
+        run.placement(index -> new Batch.Placement(SLOW, Long.MAX_VALUE));
+        run.run(
+                new Batch<>(Long.MAX_VALUE - 3, Long.MAX_VALUE, i -> i),
+                new Batch.Credits(1, 1000000, 100000),
+                result -> engine.delivered.add(result.index()));
+        assertEquals(List.of(SLOW, FAST), engine.probes);
+        assertEquals(List.of(FAST), engine.beforeFirstDelivery);
+        assertEquals(3, engine.delivered.size());
+    }
+
+    @Test
+    void invalidPlacementCancelsTheOutstandingPacket() {
+        var engine = new Script();
+        var run = new AdaptiveRun<Long>(
+                engine, MemberContext.of(node), () -> engine.now, List.of(SLOW, FAST), engine::capacity);
+        run.placement(index -> new Batch.Placement(SLOW, 8));
+        var batch = new Batch<>(0, 16, i -> i);
+        var credits = new Batch.Credits(2, 1000000, 100000);
+        assertThrows(IllegalArgumentException.class, () -> run.run(batch, credits, result -> fail()));
+        assertTrue(engine.first.isCancelled());
+    }
+
+    @Test
     void fastMemberCanContinueButBufferedPacketsStillConsumeCredit() throws Exception {
         var engine = new Script();
         engine.run(new Batch.Credits(3, 1000000, 100000));
@@ -197,13 +247,18 @@ class AdaptiveRunTest {
         boolean skipFirst;
         boolean failFastMember;
 
+        final List<Member> probes = new ArrayList<>();
+
+        CompletableFuture<Boolean> capacity(Member member) {
+            probes.add(member);
+            boolean accept = !skipFirst;
+            skipFirst = false;
+            return CompletableFuture.completedFuture(accept);
+        }
+
         void run(Batch.Credits credits) throws Exception {
             var local = MemberContext.of(node);
-            var run = new AdaptiveRun<Long>(this, local, () -> now, List.of(SLOW, FAST), member -> {
-                boolean accept = !skipFirst;
-                skipFirst = false;
-                return CompletableFuture.completedFuture(accept);
-            });
+            var run = new AdaptiveRun<Long>(this, local, () -> now, List.of(SLOW, FAST), this::capacity);
             run.run(new Batch<>(0, 150, i -> i), credits, result -> delivered.add(result.index()));
             assertEquals(LongStream.range(0, 150).boxed().toList(), delivered);
         }

@@ -14,10 +14,12 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
@@ -76,6 +78,39 @@ final class AdaptiveRun<T> implements AutoCloseable {
         for (Member member : workers) available.add(new Worker(member));
     }
 
+    private LongFunction<Batch.Placement> placement;
+    private Batch.Placement range;
+
+    AdaptiveRun<T> placement(LongFunction<Batch.Placement> placement) {
+        this.placement = Objects.requireNonNull(placement, "placement");
+        return this;
+    }
+
+    // Only the unsubmitted suffix can be stolen. A packet never crosses an ownership boundary.
+    // The tail of the queue holds saturated workers already probed in this pass.
+    private long preferOwner(int candidates, long limit) {
+        if (placement == null) return limit;
+        if (range == null || next == range.toExclusive()) {
+            range = Objects.requireNonNull(placement.apply(next), "placement result");
+            if (range.toExclusive() <= next) throw new IllegalArgumentException("Placement must advance the index");
+        }
+        Member owner = range.owner();
+        Worker preferred = null;
+        for (Worker worker : available) {
+            if (candidates-- == 0) break;
+            if (worker.member.uuid().equals(owner.uuid())) {
+                preferred = worker;
+                break;
+            }
+            if (preferred == null && worker.member.host().equals(owner.host())) preferred = worker;
+        }
+        if (preferred != null && preferred != available.getFirst()) {
+            available.remove(preferred);
+            available.addFirst(preferred);
+        }
+        return Math.min(limit, range.toExclusive());
+    }
+
     String jobId() {
         return context.job();
     }
@@ -127,10 +162,11 @@ final class AdaptiveRun<T> implements AutoCloseable {
             Batch.checkInterrupted();
             boolean saturated = false;
             int candidates = available.size();
-            while (next < batch.toExclusive() && candidates-- > 0 && window.size() < credits.maxPackets()) {
+            while (next < batch.toExclusive() && candidates > 0 && window.size() < credits.maxPackets()) {
                 Batch.checkInterrupted();
+                long limit = preferOwner(candidates--, batch.toExclusive());
                 Worker worker = available.getFirst();
-                long end = next + Math.min(worker.size, batch.toExclusive() - next);
+                long end = next + Math.min(worker.size, limit - next);
                 var packet = new Batch.Packet<>(next, end, batch.function());
                 var work = new Request<>(context.job(), packet, credits.maxReplyBytes());
                 byte[] request = MemberContext.encodeTask(work);

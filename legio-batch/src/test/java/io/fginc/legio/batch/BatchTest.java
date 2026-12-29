@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.fginc.legio.ClusterExecutor;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.Member;
 import io.fginc.legio.TestPorts;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +43,27 @@ class BatchTest {
     @AfterAll
     static void stop() {
         node.close();
+    }
+
+    @Test
+    void absentOwnerFallsBackToAvailableWorkerForBothRunAndCursor() throws Exception {
+        var absent = new Member("absent", "other", 5001, false);
+        var batch = new Batch<>(13, 30, i -> i);
+        var credits = new Batch.Credits(1, 200000, 100000);
+        var expected = new ArrayList<Batch.Result<Long>>();
+        batch.run(node, credits, index -> new Batch.Placement(absent, index + 4), expected::add);
+        assertEquals(17, expected.size());
+        var starts = new ArrayList<Long>();
+        var actual = new ArrayList<Batch.Result<Long>>();
+        try (var cursor = batch.cursor(node, credits, 5, index -> {
+            starts.add(index);
+            return new Batch.Placement(absent, index + 7);
+        })) {
+            assertTrue(starts.isEmpty());
+            for (var page = cursor.nextPage(); !page.isEmpty(); page = cursor.nextPage()) actual.addAll(page);
+        }
+        assertEquals(List.of(13L, 20L, 27L), starts);
+        assertEquals(expected, actual);
     }
 
     @Test
