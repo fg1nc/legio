@@ -762,7 +762,7 @@ La page accepte des [modules locaux de confiance](../docs/guides/observatory-vie
 Depuis la racine du dépôt, avec Java 25 et Docker, construisez les deux images Community.
 
 ```sh
-./gradlew :legio-server:jibDockerBuild :legio-console:jibDockerBuild
+./gradlew jibDockerBuild
 docker run --rm -it -p 127.0.0.1:18080:18080 legio-console:latest
 ```
 

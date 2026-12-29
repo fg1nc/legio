@@ -317,12 +317,13 @@ subprojects {
 subprojects {
     pluginManager.withPlugin("com.google.cloud.tools.jib") {
         val githubRelease = providers.gradleProperty("githubRelease").orNull == "true"
+        val publishing = githubRelease || gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "jib" }
 
         extensions.configure<com.google.cloud.tools.jib.gradle.JibExtension> {
             val server = project.name == "legio-server"
             val repository = if (server) "legio" else "legio-console"
             from {
-                if (githubRelease) {
+                if (publishing) {
                     platforms {
                         platform {
                             architecture = "amd64"
@@ -339,13 +340,13 @@ subprojects {
                 image = "eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a"
             }
             to {
-                image = if (githubRelease) {
+                image = if (publishing) {
                     "ghcr.io/fg1nc/$repository:${project.version}"
                 } else project.name
-                if (!githubRelease) tags = setOf(project.version.toString(), "latest")
+                if (!publishing) tags = setOf(project.version.toString(), "latest")
             }
             container {
-                if (githubRelease) {
+                if (publishing) {
                     labels = mapOf(
                         "org.opencontainers.image.source" to "https://github.com/fg1nc/legio",
                         "org.opencontainers.image.title" to (if (server) "Legio Server" else "Legio Console"),

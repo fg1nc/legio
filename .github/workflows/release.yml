@@ -102,7 +102,7 @@ jobs:
         run: |
           task=build
           if [[ -n "$QUALIFIED_RUN" ]]; then task=assemble; fi
-          ./gradlew --no-daemon -Pversion="$VERSION" "$task" publishAllPublicationsToStagingRepository :legio-server:jibBuildTar :legio-console:jibBuildTar
+          ./gradlew --no-daemon -Pversion="$VERSION" "$task" publishAllPublicationsToStagingRepository jibBuildTar
       - run: |
           helm lint charts/legio
           helm package charts/legio --version "${{ needs.prepare.outputs.version }}" --app-version "${{ needs.prepare.outputs.version }}" --destination build
@@ -184,7 +184,7 @@ jobs:
         run: |
           [[ "$(git rev-parse HEAD)" == "$REVISION" ]] || exit 1
           # Jib reads GITHUB_SHA for the OCI revision label.
-          GITHUB_SHA="$REVISION" ./gradlew --no-daemon --no-build-cache -Djib.serialize=true -Pversion="$VERSION" -PgithubRelease=true :legio-server:jib :legio-console:jib
+          GITHUB_SHA="$REVISION" ./gradlew --no-daemon --no-build-cache -Djib.serialize=true -Pversion="$VERSION" -PgithubRelease=true jib
           for module in legio-server legio-console; do
             name=legio key=digest
             if [[ "$module" == legio-console ]]; then name=legio-console key=console_digest; fi
