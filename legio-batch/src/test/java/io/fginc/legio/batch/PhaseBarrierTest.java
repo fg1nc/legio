@@ -27,7 +27,8 @@ class PhaseBarrierTest {
     void failureAndCancellationPreventContinuation() {
         for (boolean cancel : new boolean[] {true, false}) {
             var barrier = new PhaseBarrier(0, 1);
-            var next = barrier.completion().thenRun(() -> fail("unexpected start")).toCompletableFuture();
+            var next =
+                    barrier.completion().thenRun(() -> fail("unexpected start")).toCompletableFuture();
             var cause = new IllegalStateException();
             assertTrue(cancel ? barrier.cancel() : barrier.fail(cause));
             assertFalse(barrier.arrive(0));
