@@ -44,6 +44,7 @@ io.fginc.legio.EntryProcessor$Entry
 io.fginc.legio.EventsLost
 io.fginc.legio.FencedLock
 io.fginc.legio.JobDefinition
+io.fginc.legio.JobFailedException
 io.fginc.legio.JobReceipt
 io.fginc.legio.JobRefusedException
 io.fginc.legio.JobRefusedException$Reason
@@ -1043,6 +1044,7 @@ io.fginc.legio.spi.ServiceDirectory$Target.generation(): long
 io.fginc.legio.spi.ServiceDirectory$Target.hashCode(): int
 io.fginc.legio.spi.ServiceDirectory$Target.toString(): java.lang.String
 io.fginc.legio.spi.ServiceDirectory$Target.uuid(): java.lang.String
+io.fginc.legio.spi.ServiceDirectory.eligible(io.fginc.legio.spi.ServiceDirectory$Target, java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>): boolean
 io.fginc.legio.spi.ServiceDirectory.request(io.fginc.legio.spi.ServiceDirectory$Target, java.lang.String, [B): java.util.concurrent.CompletableFuture<byte[]>
 io.fginc.legio.spi.ServiceDirectory.targets(io.fginc.legio.spi.ServiceDirectory$Capability): java.util.List<io.fginc.legio.spi.ServiceDirectory$Target>
 io.fginc.legio.spi.ServiceDirectory.targets(io.fginc.legio.spi.ServiceDirectory$Capability, java.util.Set<io.fginc.legio.spi.ServiceDirectory$Capability>): java.util.List<io.fginc.legio.spi.ServiceDirectory$Target>
