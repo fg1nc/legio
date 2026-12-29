@@ -366,7 +366,7 @@ class CliTest {
         Run version = legio(null, "", Map.of(), "--version");
         assertEquals(ExitCode.OK, version.code());
         String first = version.out().lines().findFirst().orElseThrow();
-        assertTrue(first.matches("legio \\d+\\.\\d+\\.\\d+(-SNAPSHOT)?"), version.out());
+        assertTrue(first.matches("legio \\d+\\.\\d+\\.\\d+(-SNAPSHOT|-RC[1-9]\\d*)?"), version.out());
         assertTrue(version.out().contains("S P Q R"), version.out());
         assertTrue(version.out().contains("\n|   built    20"), version.out());
         assertTrue(version.out().contains("\n|   runtime  JVM, Java "), version.out());

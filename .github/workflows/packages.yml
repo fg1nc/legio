@@ -56,7 +56,7 @@ jobs:
           REQUESTED: ${{ inputs.version }}
         run: |
           version=${REQUESTED:-$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')}
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]] || exit 1
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT|-RC[1-9][0-9]*)?$ ]] || exit 1
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # npm succeeds without an optional package it could not fetch, and Vite then finds no native binding.
       - name: Install the npm packages of the console

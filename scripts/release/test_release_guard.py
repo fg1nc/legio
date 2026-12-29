@@ -38,6 +38,11 @@ class RecoveryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             guard.recovery("123", "admin")
 
+    def test_a_release_candidate_is_recovered_like_a_final(self):
+        self.tag = self.run["head_branch"] = "v1.0.1-RC2"
+        self.responses["commits/refs/tags/" + self.tag] = dict(sha=self.sha)
+        self.assertEqual((self.tag, self.sha, True), guard.recovery("123", "admin"))
+
     def test_failed_verification_forces_a_complete_build(self):
         self.verify["conclusion"] = "failure"
         self.publish["conclusion"] = "skipped"
@@ -57,6 +62,7 @@ class RecoveryTest(unittest.TestCase):
     def test_invalid_source_fails_closed(self):
         for change in (dict(path="other.yml"), dict(event="workflow_dispatch"), dict(status="in_progress"),
                        dict(conclusion="success"), dict(head_branch="v1.0.1-rc1"),
+                       dict(head_branch="v1.0.1-RC0"), dict(head_branch="v1.0.1-RC1-x"),
                        dict(head_repository=dict(full_name="other/legio")), dict(head_sha="invalid")):
             with self.subTest(change=change), patch.dict(self.run, change), self.assertRaises(ValueError):
                 guard.recovery("123", "admin")

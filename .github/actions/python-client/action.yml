@@ -23,7 +23,9 @@ runs:
         EXPECTED: ${{ inputs.version }}
       run: |
         version=${EXPECTED:-$(sed -n 's/^version=//p' gradle.properties)}
+        # PEP 440, as scripts/release/versions.py: 1.7.0-SNAPSHOT is 1.7.0.dev0, 1.7.0-RC2 is 1.7.0rc2.
         version=${version/-SNAPSHOT/.dev0}
+        version=${version/-RC/rc}
         test -s "build/python-dist/legio_client-$version.tar.gz"
         uv venv --python 3.13 build/python-client
         py=build/python-client/bin/python

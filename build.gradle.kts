@@ -165,6 +165,17 @@ subprojects {
     }
 }
 
+// LICENSE and NOTICE at the root of every application distribution (installDist, distZip, distTar). The
+// packages with their own Java add them in gradle/app-package.gradle.kts.
+val legalFiles = listOf(layout.projectDirectory.file("LICENSE"), layout.projectDirectory.file("NOTICE"))
+subprojects {
+    plugins.withType<ApplicationPlugin> {
+        extensions.configure<DistributionContainer> {
+            named("main") { contents { from(legalFiles) } }
+        }
+    }
+}
+
 subprojects {
     group = "io.fginc.legio"
     version = rootProject.version

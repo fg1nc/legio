@@ -2,6 +2,12 @@ name: Community Docker latest
 
 on:
   workflow_call:
+    inputs:
+      dry_run:
+        description: Resolve and check the stable image without moving `latest`.
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
   # Bootstrap existing releases when this workflow lands on main.
   push:
@@ -38,4 +44,11 @@ jobs:
       - name: Promote the highest stable Community release without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/release/community_latest.py --publish
+          # Empty outside workflow_call: publish.
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [[ "$DRY_RUN" == true ]]; then
+            python3 -B scripts/release/community_latest.py
+          else
+            python3 -B scripts/release/community_latest.py --publish
+          fi
