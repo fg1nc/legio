@@ -26,7 +26,9 @@ public final class DatasetOptions implements LegioConfig.ServiceEnvironment {
                 env, "LEGIO_SHUFFLE_MEMORY", v -> builder.option(SHUFFLE_MEMORY, LegioConfig.Builder.bytesOf(v)));
         LegioConfig.Builder.ifSet(env, "LEGIO_SHUFFLE_DIR", v -> builder.option(SHUFFLE_DIR, Path.of(v)));
         LegioConfig.Builder.ifSet(
-                env, "LEGIO_DATASET_MAX_SPECULATIVE_COPIES", v -> builder.option(MAX_SPECULATIVE_COPIES, Integer.parseInt(v)));
+                env,
+                "LEGIO_DATASET_MAX_SPECULATIVE_COPIES",
+                v -> builder.option(MAX_SPECULATIVE_COPIES, Integer.parseInt(v)));
         builder.option(ADAPTIVE, builder.option(ADAPTIVE).withEnvironment(env));
     }
 }

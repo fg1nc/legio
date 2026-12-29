@@ -578,6 +578,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_DATASET_TARGET_PARTITION_BYTES` | `64m` | Octets de petites partitions regroupées dans une tâche |
 | `LEGIO_DATASET_SKEW_FACTOR`, `LEGIO_DATASET_SKEW_MIN_BYTES` | `5`, `64m` | Une partition est découpée au-delà de ce multiple de la taille médiane et de cette taille |
 | `LEGIO_DATASET_SPECULATION` | `true` | Lance une seconde copie des tâches en retard |
+| `LEGIO_DATASET_MAX_SPECULATIVE_COPIES` | `1` | Nombre maximal de copies spéculatives simultanées par tour d’exécution d’un job. La valeur `0` désactive les copies. |
 | `LEGIO_DATASET_SPECULATION_MULTIPLIER`, `LEGIO_DATASET_SPECULATION_QUANTILE`, `LEGIO_DATASET_SPECULATION_MIN_DELAY_MS` | `1.5`, `0.75`, `1000` | Une tâche est en retard au-delà de ce multiple de la durée médiane, une fois cette part de l'étape finie, et jamais avant ce délai |
 | `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS` | `0` | Temps entre deux checkpoints d'un flux, `0` pour aucun |
 | `LEGIO_STREAM_CHECKPOINT_TIMEOUT_MS` | `60000` | Durée au plus d'un checkpoint |
@@ -2773,6 +2774,7 @@ grosses.unpersist();
 
 ```java
 LegioConfig config = LegioConfig.builder()
+        .option(DatasetOptions.MAX_SPECULATIVE_COPIES, 1)            // une copie simultanée par tour
         .option(DatasetOptions.ADAPTIVE, AdaptiveExecution.DEFAULT
                 .withSpeculation(1.5, 0.75, Duration.ofSeconds(1))   // multiple, part faite, délai minimal
                 .withTargetPartitionBytes(64L << 20)                 // taille visée d'une tâche regroupée
@@ -2782,6 +2784,7 @@ LegioConfig config = LegioConfig.builder()
 
 Variables : `LEGIO_DATASET_SPECULATION`, `LEGIO_DATASET_SPECULATION_MULTIPLIER`,
 `LEGIO_DATASET_SPECULATION_QUANTILE`, `LEGIO_DATASET_SPECULATION_MIN_DELAY_MS`,
+`LEGIO_DATASET_MAX_SPECULATIVE_COPIES`,
 `LEGIO_DATASET_ADAPTIVE`, `LEGIO_DATASET_TARGET_PARTITION_BYTES`, `LEGIO_DATASET_SKEW_FACTOR`,
 `LEGIO_DATASET_SKEW_MIN_BYTES`. Seul le membre qui coordonne un job lit ces réglages.
 

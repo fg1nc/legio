@@ -509,7 +509,9 @@ final class JobCoordinator {
 
         /** Whether late tasks of this round may be copied. */
         boolean speculating() {
-            return service.adaptiveExecution().speculation() && !stage.readsMaps() && service.maxSpeculativeCopies() > 0;
+            return service.adaptiveExecution().speculation()
+                    && !stage.readsMaps()
+                    && service.maxSpeculativeCopies() > 0;
         }
 
         /** Completes with the next answer of a task still running. */
@@ -597,7 +599,7 @@ final class JobCoordinator {
             return false;
         }
 
-        /** Copies late tasks within the round budget, for its partitions not done yet, on another member. */
+        /** Copies unfinished partitions to another member while the round has spare copy slots. */
         void speculate() {
             if (future.isDone() || !speculating()) {
                 return;
