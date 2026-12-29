@@ -5,6 +5,12 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 
 ## 1.7.0-RC2
 
+- **Migration depuis la RC1.** Les messages de calcul de la 1.7.0-RC1 sont incompatibles
+  avec ceux de la RC2. Terminez les calculs et les lots durables avant la mise à jour.
+  Sauvegardez les données à conserver, car un arrêt complet perd les données en mémoire.
+  Arrêtez tous les membres RC1 avant de démarrer ceux de la RC2. Si vous passez directement
+  de la 1.6.2 à la RC2, les requêtes de calcul ordinaires restent compatibles. Attendez la mise à niveau de tous
+  les exécutants avant de compter sur les [quotas par application](legio-compute/README.md).
 - **Partage du cluster.** Chaque membre répartit ses créneaux entre les jobs en attente.
   Les appels simples d’un même soumetteur partagent un tour. Avec `ComputeScheduling.POLICY`,
   on peut regrouper les membres soumetteurs par application, plafonner les créneaux sur

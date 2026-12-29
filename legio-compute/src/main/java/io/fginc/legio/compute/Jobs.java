@@ -843,7 +843,7 @@ final class Jobs implements ClusterJobs {
             }
             case EXPIRED -> throw new JobResultExpiredException(id);
             case CANCELLED -> throw new CancellationException("Job was cancelled: " + id);
-            case FAILED -> throw new LegioException(entry.status().error());
+            case FAILED -> throw new JobFailedException(entry.status().error());
             default -> {
                 String suspended = visible(entry).status().state() == State.SUSPENDED
                         ? " (" + node.side().suspended() + ")"

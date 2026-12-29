@@ -237,6 +237,10 @@ public interface ClusterJobs {
     /// @throws SecurityException if the job is detached and this member may not read it
     Status status(String id);
 
+    /// Returns the recorded result of this job.
+    ///
+    /// @throws JobFailedException if the job finished in the FAILED state
+    /// @throws JobResultExpiredException if the result expired
     Object result(String id);
 
     /// Forget a result or cancel a registration. Running work is interrupted best effort. The identifier is

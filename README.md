@@ -461,11 +461,25 @@ legio-server --cluster-name=maison --cluster-secret-file=cluster.secret
 
 - **Pare-feu** : ouvrez TCP 5701, et UDP 54327 pour la découverte par multicast, entre ces machines. Sans
   multicast, ajoutez `--seeds=<adresse>,<adresse>`.
-- **Premier lancement** : les paquets ne sont pas signés. macOS et Windows peuvent demander une confirmation
-  ou bloquer un fichier téléchargé par un navigateur. Comparez son empreinte à `SHA256SUMS` avant de l'autoriser.
+- **Premier lancement.** Les paquets n’ont pas de signature d’éditeur reconnue par macOS ou Windows.
+  Ces systèmes peuvent demander une confirmation ou bloquer un téléchargement. Vérifiez la provenance
+  et l’empreinte de l’archive avant de l’autoriser.
 - **Réglages de Java** (`-Xmx`…) : fichier `legio-server.cfg` du paquet, section `[JavaOptions]`, ou variable
   `JAVA_TOOL_OPTIONS`.
 - **Mises à jour de Java** : elles arrivent avec les versions de Legio.
+
+Les publications qui incluent le fichier `SOURCE` disposent d’une attestation GitHub pour les fichiers
+joints par le [workflow de publication](.github/workflows/release.yml), y compris `SHA256SUMS`.
+Avec une version récente de GitHub CLI, vérifiez directement l’archive téléchargée en adaptant son nom.
+
+```bash
+gh attestation verify 'legio-server-<version>-linux-x64.tar.gz' \
+  --repo fg1nc/legio --signer-workflow fg1nc/legio/.github/workflows/release.yml
+```
+
+Le fichier `SOURCE` indique le tag et le commit utilisés, y compris si le workflow a été relancé depuis
+`main` après un échec. Vérifiez-le avec la même commande et comparez ces deux valeurs à la version visée.
+Pour les publications antérieures, comparez l’empreinte de votre archive à celle de `SHA256SUMS`.
 
 `./gradlew :legio-server:packageArchive :legio-console:packageArchive` construit les archives du système
 courant dans `build/package`. Le JDK qui lance Gradle est celui du paquet, avec tous ses modules sauf `jdk.jlink`
@@ -682,14 +696,16 @@ fait refuser de même. Si aucune ne confirme qu’il est toujours le primaire de
 il ne l’applique pas et l’appelant qui attend encore réessaie. Un membre figé puis déclaré mort
 n’applique donc pas, à son réveil, les écritures que d’autres membres lui ont envoyées et qui
 attendaient dans ses connexions, groupées ou non.
+Le délai `callTimeout` vaut 5 s par défaut et doit atteindre au moins 1 ms. Le membre contrôle
+ses minuteries tous les quarts de ce délai, avec un intervalle plafonné à 250 ms.
 Un membre arrêté au moins `callTimeout` (`SIGSTOP`, pause du processus, minuteries bloquées,
 tâches de calcul qui occupent tous les fils porteurs sans rendre la main)
 n’écrit rien pendant `callTimeout` après son réveil. Comme point d’entrée ou comme primaire, il
 refuse les écritures, `clear` et les lectures qui chargent depuis le store de la map
 (`LegioException`, HTTP 503). Les requêtes reçues avant l’arrêt, que leurs appelants ont
 abandonnées, ne sont donc pas appliquées avec une date du réveil. Les lectures simples restent
-servies, éventuellement périmées jusqu’à la mise à jour de sa vue. Une pause plus courte que
-`callTimeout` ne change rien. Un membre seul dans sa vue n’est pas concerné.
+servies, éventuellement périmées jusqu’à la mise à jour de sa vue. Le délai se mesure depuis
+le dernier contrôle. Un membre seul dans sa vue n’est pas concerné.
 Sans copie de secours (`backupCount` à 0), le primaire ne peut interroger que sa propre copie. Sans version plus
 récente et avec une copie de secours qui répond, le décalage seul ne déclenche pas ce refus.
 Synchronisez les horloges bien en deçà de `callTimeout`.

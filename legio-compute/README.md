@@ -39,10 +39,19 @@ a son propre budget, indépendant des quotas du worker. Les appels directs à
 `RejectedExecutionException`. Si l’envoi d’une tâche échoue, même sur une `Error` comme
 le `StackOverflowError` d’une tâche trop imbriquée pour être sérialisée, seul son résultat
 échoue et la file envoie les suivantes. Fermer la file annule les tâches encore en attente.
-La file reste en mémoire et ne survit pas à un redémarrage du soumetteur. Mettre en file,
-choisir la tâche suivante et annuler coûtent un temps logarithmique en nombre de tâches en
-attente : une capacité de plusieurs centaines de milliers reste utilisable, à environ
-190 octets par tâche en attente.
+La file reste en mémoire et ne survit pas à un redémarrage du soumetteur.
+
+Avec l’exécuteur du membre, ajouter, sélectionner ou retirer une tâche coûte un temps
+logarithmique en nombre de tâches en attente. Si plusieurs délais expirent ensemble,
+la sélection déplace d’abord toutes les tâches devenues prêtes, au même coût par tâche.
+Annuler une tâche en attente libère immédiatement sa place et la file cesse de retenir
+les données qu’elle capture. Une continuation de l’annulation peut réutiliser cette place.
+
+Pour dimensionner la file, un essai sur 200 000 tâches différées sans capture avec
+`node.executor()` a donné environ 280 octets par tâche en attente, soit 53 Mio au total
+(JDK 25, Serial GC, tas de 512 Mio, mesure après collecte). Ajoutez la mémoire des
+données capturées et des continuations de l’application. La consommation dépend de la JVM
+et de l’exécuteur.
 
 Une tâche peut aussi envoyer ses sous-tâches par une file créée avec `task.legio().executor()`.
 La file relève le payeur au moment de `submit` : mises en file depuis le fil de la tâche, les

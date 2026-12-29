@@ -30,6 +30,7 @@ import io.fginc.legio.engine.EngineHost.Membership;
 import io.fginc.legio.engine.EngineHost.PartitionService;
 import io.fginc.legio.engine.TaskFailure;
 import io.fginc.legio.spi.Clock;
+import io.fginc.legio.spi.ServiceDirectory;
 import io.fginc.legio.spi.ServiceScheduler;
 import java.io.IOException;
 import java.time.Duration;
@@ -587,7 +588,7 @@ public final class ComputeService
                 job.current = attempt;
                 inFlight.put(attempt.id(), attempt);
                 TaskAnswer answer =
-                        request(target, job.request(attempt.id(), attempt.generation(), membership.self()), job.payer);
+                        request(attempt, job.request(attempt.id(), attempt.generation(), membership.self()), job.payer);
                 if (answer.accepted()) {
                     attempt.heard(clock.nanos());
                     // The member may have left, or the caller cancelled, while the request was on its way.
@@ -609,13 +610,16 @@ public final class ComputeService
         }
     }
 
-    private TaskAnswer request(Member target, TaskRequest request, String payer) {
-        if (isSelf(target)) {
+    private TaskAnswer request(Attempt attempt, TaskRequest request, String payer) {
+        if (isSelf(attempt.executor())) {
             return handleRequest(request, payer);
         }
         try {
-            boolean delegated = !payer.equals(request.caller().uuid())
-                    && membership.workers(Set.of(PayerCapability.PAYER)).contains(target);
+            // Negotiate and send to the same process, even if the worker restarts between calls.
+            var target = new ServiceDirectory.Target(
+                    attempt.executor().uuid(), attempt.executorGeneration(), Compute.WORKER);
+            boolean delegated =
+                    !payer.equals(request.caller().uuid()) && messenger.eligible(target, Set.of(PayerCapability.PAYER));
             Message answer = messenger.call(target, delegated ? new PaidTask(payer, request) : request);
             return answer instanceof TaskAnswer a ? a : TaskAnswer.refused("unexpected answer " + answer);
         } catch (IOException e) {

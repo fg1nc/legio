@@ -51,6 +51,12 @@ public interface ServiceDirectory {
     /// (service or connector) in the same process generation. A connector is not an RPC target.
     List<Target> targets(Capability capability, Set<Capability> requirements);
 
+    /// Whether this exact target generation is currently eligible and advertises the requirements.
+    /// Like discovery, this is a hint. The receiver checks the target again.
+    default boolean eligible(Target target, Set<Capability> requirements) {
+        return targets(target.capability(), requirements).contains(target);
+    }
+
     /// Sends one operation with the member's call timeout. No automatic retries.
     /// A [Refused] failure means the service was not invoked. Other failures may have
     /// an unknown outcome, including a lost reply. Payloads are opaque bytes.

@@ -89,6 +89,10 @@ class ServiceRegistryTest {
             var directory = member.serviceDirectory();
             var reader = new Capability("test.echo.reader", 2);
             var target = directory.targets(echo, Set.of(reader)).getFirst();
+            assertTrue(directory.eligible(target, Set.of(reader)));
+            assertFalse(directory.eligible(target, Set.of(reader, A)));
+            assertFalse(directory.eligible(new Target(target.uuid(), target.generation() - 1, echo), Set.of(reader)));
+            assertFalse(directory.eligible(new Target("unknown", target.generation(), echo), Set.of()));
             assertTrue(directory.targets(reader).isEmpty());
             assertTrue(directory.targets(echo, Set.of(reader, A)).isEmpty());
             assertTrue(directory
@@ -101,9 +105,11 @@ class ServiceRegistryTest {
                     "Unsupported");
             var swim = (SwimMembership) node.membership();
             swim.maintenanceRequested(true);
+            assertFalse(directory.eligible(target, Set.of(reader)));
             assertRefused(node, target, "unavailable");
             assertTrue(directory.targets(echo, Set.of(reader)).isEmpty());
             swim.maintenanceRequested(false);
+            assertTrue(directory.eligible(target, Set.of(reader)));
             assertEquals(1, directory.request(target, "count", new byte[0]).join()[0]);
         }
     }

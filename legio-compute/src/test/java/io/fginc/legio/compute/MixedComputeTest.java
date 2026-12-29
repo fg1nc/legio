@@ -45,6 +45,35 @@ class MixedComputeTest {
     }
 
     @Test
+    void probingEachWorkerDoesNotListTheClusterAgain() {
+        var directory = new ServiceDirectory() {
+            public List<Target> targets(Capability capability) {
+                return fail("listing workers for a known target");
+            }
+
+            public List<Target> targets(Capability capability, Set<Capability> requirements) {
+                return fail("listing workers for a known target");
+            }
+
+            public boolean eligible(Target target, Set<Capability> requirements) {
+                assertEquals(Set.of(PayerCapability.PAYER), requirements);
+                return target.generation() == 2;
+            }
+
+            public CompletableFuture<byte[]> request(Target target, String operation, byte[] payload) {
+                assertEquals(target.generation() == 2 ? "available-slot-v2" : "available-slot-v1", operation);
+                return CompletableFuture.completedFuture(new byte[] {1});
+            }
+        };
+        for (long generation : new long[] {1, 2}) {
+            for (int i = 0; i < 128; i++) {
+                var worker = new ServiceDirectory.Target("worker-" + i, generation, Compute.WORKER);
+                assertTrue(WorkerCapacity.available(directory, worker, "payer").join());
+            }
+        }
+    }
+
+    @Test
     void capacityProbesUseTheContractOfTheAdvertisedGeneration() {
         var old = new ServiceDirectory.Target("node", 1, Compute.WORKER);
         var upgraded = new ServiceDirectory.Target("node", 2, Compute.WORKER);

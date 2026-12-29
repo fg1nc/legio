@@ -118,7 +118,7 @@ class SubmissionQueueStressTest {
         }
     }
 
-    /// Cancelled entries leave the queue lazily: many of them neither hold capacity nor delay the others.
+    /// Even frequent cancellations neither hold capacity nor delay other tasks.
     @Test
     void manyCancelledEntriesNeitherFillTheQueueNorHoldBackTheOthers() throws Exception {
         ClusterExecutor executor = (ClusterExecutor) Proxy.newProxyInstance(

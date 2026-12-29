@@ -287,6 +287,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -314,6 +316,43 @@ jobs:
           helm package charts/legio --version "$VERSION" --app-version "$VERSION" --destination dist
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+      - name: Collect only the expected release files and record their source
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$REVISION" && "$TAG" == "v$VERSION" ]] || exit 1
+          mkdir release-assets
+          files=("legio-$VERSION.tgz")
+          if [[ -f clients/python/pyproject.toml ]]; then
+            # PEP 440: 1.7.0-RC2 is 1.7.0rc2 (scripts/release/versions.py).
+            python_version=${VERSION/-RC/rc}
+            files+=("legio_client-$python_version-py3-none-any.whl" "legio_client-$python_version.tar.gz")
+          fi
+          for platform in linux-x64 linux-arm64 macos-arm64 windows-x64.exe; do
+            files+=("legio-$VERSION-$platform")
+          done
+          for program in legio-server legio-console; do
+            for platform in linux-x64.tar.gz linux-arm64.tar.gz macos-arm64.tar.gz windows-x64.zip; do
+              files+=("$program-$VERSION-$platform")
+            done
+          done
+          for file in "${files[@]}"; do
+            test -s "dist/$file"
+            mv "dist/$file" release-assets/
+          done
+          # The native CLIs are bare executables: their licence and notice come beside them.
+          cp LICENSE NOTICE release-assets/
+          # A recovery runs the workflow from main. Bind the actual checkout to the same attestation.
+          printf 'tag=%s\ncommit=%s\n' "$TAG" "$REVISION" > release-assets/SOURCE
+          (cd release-assets && sha256sum "${files[@]}" LICENSE NOTICE SOURCE > SHA256SUMS)
+      - name: Attest the GitHub release files including the checksum manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: release-assets/*
+          create-storage-record: false
       - name: Publish the four CLIs, the packages, chart and checksums
         env:
           RELEASE_CANDIDATE: ${{ contains(needs.prepare.outputs.version, '-RC') }}
@@ -362,32 +401,8 @@ jobs:
           echo >> notes.md
           echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio:$VERSION@$DIGEST" >> notes.md
           echo "Console Linux amd64 et arm64 · ghcr.io/fg1nc/legio-console:$VERSION@$CONSOLE_DIGEST" >> notes.md
-          python_files=()
-          if [[ -f clients/python/pyproject.toml ]]; then
-            # PEP 440: 1.7.0-RC2 is 1.7.0rc2 (scripts/release/versions.py).
-            python_version=${VERSION/-RC/rc}
-            python_files=("legio_client-$python_version-py3-none-any.whl" "legio_client-$python_version.tar.gz")
-          fi
-          # The native CLIs are bare executables: their licence and notice come beside them.
-          cp LICENSE NOTICE dist/
-          (
-            cd dist
-            files=("legio-$VERSION.tgz" "${python_files[@]}" LICENSE NOTICE)
-            for platform in linux-x64 linux-arm64 macos-arm64 windows-x64.exe; do
-              files+=("legio-$VERSION-$platform")
-            done
-            for program in legio-server legio-console; do
-              for platform in linux-x64.tar.gz linux-arm64.tar.gz macos-arm64.tar.gz windows-x64.zip; do
-                files+=("$program-$VERSION-$platform")
-              done
-            done
-            for file in "${files[@]}"; do test -s "$file"; done
-            sha256sum "${files[@]}" > SHA256SUMS
-          )
-          gh release create "$TAG" --verify-tag "${options[@]}" --title "Legio $VERSION" --notes-file notes.md \
-            "dist/legio-$VERSION.tgz" "dist/legio-$VERSION-"{linux-x64,linux-arm64,macos-arm64,windows-x64.exe} \
-            "dist/legio-"{server,console}"-$VERSION-"{linux-x64.tar.gz,linux-arm64.tar.gz,macos-arm64.tar.gz,windows-x64.zip} \
-            "${python_files[@]/#/dist/}" dist/LICENSE dist/NOTICE dist/SHA256SUMS
+          (cd release-assets && sha256sum --check SHA256SUMS)
+          gh release create "$TAG" --verify-tag "${options[@]}" --title "Legio $VERSION" --notes-file notes.md release-assets/*
 
   # For a release candidate: the same job, as a dry run. It still resolves and checks the stable image,
   # which a pre-release never is.

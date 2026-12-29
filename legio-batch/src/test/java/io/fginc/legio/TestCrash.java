@@ -4,6 +4,10 @@ package io.fginc.legio;
 public final class TestCrash {
     private TestCrash() {}
 
+    public static LegioNode restart(LegioConfig config, java.util.function.Consumer<LegioNode> beforeJoin) {
+        return LegioNode.start(new io.fginc.legio.internal.node.Node(config, QuerySupport.provider()), beforeJoin);
+    }
+
     public static void crash(LegioNode node) {
         node.node().crash();
     }

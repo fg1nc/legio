@@ -84,6 +84,13 @@ class DurableBatchTest {
     }
 
     private LegioNode start(String name, UnaryOperator<LegioConfig.Builder> settings) {
+        return start(name, settings, member -> {});
+    }
+
+    private LegioNode start(
+            String name,
+            UnaryOperator<LegioConfig.Builder> settings,
+            java.util.function.Consumer<LegioNode> beforeJoin) {
         var config = LegioConfig.builder()
                 .service(Batch.COORDINATION)
                 .clusterName(cluster)
@@ -103,7 +110,7 @@ class DurableBatchTest {
                 .persistentMaps("objects*", "results*")
                 .persistenceSync(PersistenceSync.ALWAYS);
         for (int port : ports) config.seeds("127.0.0.1:" + port);
-        var node = LegioNode.start(settings.apply(config).build());
+        var node = TestCrash.restart(settings.apply(config).build(), beforeJoin);
         nodes.add(node);
         return node;
     }
@@ -533,8 +540,13 @@ class DurableBatchTest {
 
         nodes.forEach(TestCrash::crash);
         nodes.clear();
+        assertEquals(List.of(execution + " SUBMITTED"), List.copyOf(events));
+        events.clear();
         for (String name : VOTERS) {
-            start(name, config -> config).jobs().onExecution((resumed, event) -> events.add(resumed + " " + event));
+            start(
+                    name,
+                    config -> config,
+                    member -> member.jobs().onExecution((resumed, event) -> events.add(resumed + " " + event)));
         }
         awaitCopies();
         node = nodes.getFirst();
@@ -544,10 +556,8 @@ class DurableBatchTest {
                 execution, node.jobs().executionId("job").orElseThrow(), "the resumed batch is the same execution");
         assertEquals(ClusterJobs.State.SUCCEEDED, finished(node, "job").state());
         await("outcome", () -> events.contains(execution + " SUCCEEDED"));
-        assertEquals(
-                List.of(execution + " SUBMITTED", execution + " SUCCEEDED"),
-                events.stream().distinct().toList(),
-                "one execution, announced once, with one outcome");
+        // Several members can report the outcome. None should announce another submission.
+        assertTrue(events.stream().allMatch(event -> event.equals(execution + " SUCCEEDED")), events::toString);
 
         // Sent again once the job is removed, the batch only publishes its results again: a new execution.
         assertTrue(node.jobs().remove("job"));

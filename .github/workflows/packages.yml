@@ -91,6 +91,13 @@ jobs:
           for program in legio-server legio-console; do
             archive="$program-$VERSION-$SUFFIX"
             cp "$program/build/package/$archive" dist/
+            # On macOS both apps put these files at the archive root. Check each before extraction
+            # into the shared directory, where one archive could supply the other's missing files.
+            if [[ "$SUFFIX" == macos-* ]]; then
+              for file in LICENSE NOTICE; do
+                tar -xzOf "dist/$archive" "$file" | cmp "$file" -
+              done
+            fi
             if [[ "$SUFFIX" == *.zip ]]; then
               powershell -NoProfile -Command "Expand-Archive 'dist/$archive' -DestinationPath extracted"
             else tar -xzf "dist/$archive" -C extracted; fi

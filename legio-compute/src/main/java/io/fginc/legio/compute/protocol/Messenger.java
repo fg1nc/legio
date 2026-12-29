@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
@@ -88,11 +89,14 @@ public final class Messenger {
     }
 
     public CompletableFuture<Message> request(Member member, Message message) {
-        return request(member, message, capability);
+        return request(new Target(member.uuid(), host.membership().generation(member.uuid()), capability), message);
     }
 
-    private CompletableFuture<Message> request(Member member, Message message, Capability endpoint) {
-        var target = new Target(member.uuid(), host.membership().generation(member.uuid()), endpoint);
+    public boolean eligible(Target target, Set<Capability> requirements) {
+        return host.directory().eligible(target, requirements);
+    }
+
+    private CompletableFuture<Message> request(Target target, Message message) {
         try {
             return host.directory()
                     .request(target, Integer.toString(ids.get(message.getClass())), encode(message, false))
@@ -107,8 +111,12 @@ public final class Messenger {
     }
 
     public Message call(Member member, Message message, Capability endpoint) throws IOException {
+        return call(new Target(member.uuid(), host.membership().generation(member.uuid()), endpoint), message);
+    }
+
+    public Message call(Target target, Message message) throws IOException {
         try {
-            Message result = host.scheduler().await(request(member, message, endpoint));
+            Message result = host.scheduler().await(request(target, message));
             if (result instanceof Failure failure) throw new IOException(failure.message());
             return result;
         } catch (InterruptedException e) {

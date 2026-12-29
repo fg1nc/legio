@@ -115,6 +115,41 @@ class SubmissionQueueTest {
     }
 
     @Test
+    void aCancelledTaskDoesNotStayBehindAnEarlierDelay() {
+        try (var queue = new SubmissionQueue(executor(() -> fail("early dispatch")), 2, 1, Duration.ofSeconds(1))) {
+            var first = queue.submit(TASK, 0, Duration.ofDays(1));
+            for (int i = 0; i < 64; i++) {
+                assertTrue(queue.submit(TASK, 0, Duration.ofDays(2)).cancel(false));
+                // Count the entries still held by the queue, independently of garbage collection.
+                assertEquals(1, queue.waiting());
+            }
+            assertFalse(first.isDone());
+        }
+    }
+
+    @Test
+    void aCancellationCallbackCanImmediatelySubmitAReplacement() throws Exception {
+        var executor = executor(() -> CompletableFuture.completedFuture(42L));
+        try (var queue = new SubmissionQueue(executor, 1, 1, Duration.ofSeconds(1))) {
+            var first = queue.submit(TASK, 0, Duration.ofDays(1));
+            var replacement = first.handle((value, error) -> queue.submit(TASK, 0, Duration.ZERO));
+            assertTrue(first.cancel(false));
+            assertEquals(42L, replacement.get().get(5, SECONDS));
+        }
+    }
+
+    @Test
+    void theLongestDelayCannotHideAShorterOneAcrossSignedOverflow() throws Exception {
+        var executor = executor(() -> CompletableFuture.completedFuture(42L));
+        try (var queue = new SubmissionQueue(executor, 2, 1, Duration.ofSeconds(1))) {
+            var distant = queue.submit(TASK, 0, Duration.ofNanos(Long.MAX_VALUE));
+            var soon = queue.submit(TASK, 0, Duration.ofMillis(1));
+            assertEquals(42L, soon.get(5, SECONDS));
+            assertFalse(distant.isDone());
+        }
+    }
+
+    @Test
     void aTaskWhoseSubmissionThrowsAnErrorFailsAndTheQueueGoesOn() throws Exception {
         var calls = new java.util.concurrent.atomic.AtomicInteger();
         var executor = executor(() -> {

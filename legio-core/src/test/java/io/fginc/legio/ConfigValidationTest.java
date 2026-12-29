@@ -57,6 +57,12 @@ class ConfigValidationTest {
                         "callTimeout",
                         () -> LegioConfig.builder().callTimeout(Duration.ZERO).build()),
                 refused(
+                        "callTimeout below one millisecond",
+                        "callTimeout",
+                        () -> LegioConfig.builder()
+                                .callTimeout(Duration.ofNanos(999_999))
+                                .build()),
+                refused(
                         "callTimeout -1s",
                         "callTimeout",
                         () -> LegioConfig.builder()
