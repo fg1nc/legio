@@ -46,7 +46,7 @@ tasks.test {
 // The annotation tests are left out: they test an interceptor of @CacheResult & co. (CDI, Spring,
 // Guice), which a provider does not supply; the TCK's own build leaves them out the same way.
 val tck = sourceSets.create("tck")
-val tckSuite by configurations.creating
+val tckSuite = configurations.create("tckSuite")
 dependencies {
     tckSuite(variantOf(libs.jcache.tck) { classifier("tests") }) { isTransitive = false }
     add(tck.implementationConfigurationName, project(":legio-testing"))
