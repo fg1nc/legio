@@ -25,9 +25,9 @@ export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"
 docker compose -f docker/compose.yaml up -d           # trois nœuds, avec ce secret
 ```
 
-Pour télécharger la dernière version stable publiée de Legio Community, utilisez
-`docker pull ghcr.io/fg1nc/legio:latest`. Le tag suit la version stable la plus élevée pour Linux amd64
-et arm64. Pour un déploiement reproductible, épinglez le digest indiqué dans les
+Pour télécharger le serveur de la bêta publique, utilisez
+`docker pull ghcr.io/fg1nc/legio:0.9.0`. L’image fonctionne sous Linux amd64 et arm64.
+Pour un déploiement reproductible, épinglez le digest indiqué dans les
 [notes de version](https://github.com/fg1nc/legio/releases).
 
 L'image tourne en uid/gid 1000, jamais en root : un volume monté doit être inscriptible par cet
@@ -339,7 +339,7 @@ Le résultat décrit la réponse HTTP du membre contacté. Un code 2xx indique u
 un refus (y compris 404 et 409). Une soumission acceptée ne garantit pas la réussite du calcul.
 Les appels Java internes et les étapes exécutées par les autres membres ne produisent pas de ligne HTTP supplémentaire.
 
-**Exécutions des tâches finies.** Depuis la 1.7.0, une extension peut fournir séparément
+**Exécutions des tâches finies.** Une extension peut fournir séparément
 `ServerExtension.executionAudit()`. Ce rappel facultatif est vide par défaut. Un membre sans service de calcul
 conserve les autres fonctions de l’extension. Sur chaque membre qui confirme une transition de `ClusterJobs`,
 le rappel reçoit un `AdminAction` et un UUID d’exécution opaque. Une reprise conserve cet UUID. Réutiliser

@@ -10,6 +10,10 @@ Legio est une grille de données et de calcul distribuée pour la JVM. Le cœur 
 un JDK 25 sans dépendance externe. Les connecteurs et intégrations sont des [modules](#modules) séparés.
 Legio est publié sous licence [Apache 2.0](LICENSE). Copyright Vincent Wiencek.
 
+**Bêta publique 0.9.0.** Les API et les formats peuvent encore évoluer. Pour essayer
+cette version, indiquez explicitement `0.9.0` pour les modules Java, le serveur et la console.
+Le [journal des versions](CHANGELOG.md) présente les fonctionnalités et les fichiers à télécharger.
+
 Pour accéder aux données en Java, choisissez comment votre application se connecte au cluster.
 
 | Usage | Point d’entrée | Java | Dépendance Gradle |

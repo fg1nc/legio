@@ -106,6 +106,23 @@ class TagTest(unittest.TestCase):
         self.assertEqual(tags, self.git("tag"))
         self.assertFalse((self.gh / "pr").exists())
 
+    def test_first_public_version_and_its_patch(self):
+        self.git("push", "origin", ":refs/tags/v1.9.9", ":refs/tags/v1.10.3")
+        base = self.prepare("0.9.0", "## 0.9.0\n\nPremière bêta.\n")
+        self.refused("No previous release tag", "patch")
+        preview = self.release("minor", "--dry-run")
+        self.assertEqual(0, preview.returncode, preview.stderr)
+        self.assertIn("v0.9.0 -> 0.9.1-SNAPSHOT", preview.stdout)
+        self.assertNotIn("v0.9.0", self.git("ls-remote", "--tags", "origin"))
+        run = self.release("minor")
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertEqual(base, self.git("rev-parse", "v0.9.0^{}"))
+        self.assertIn("release/prepare-0.9.1-SNAPSHOT", (self.gh / "pr").read_text())
+        self.prepare("0.9.1", "## 0.9.1\n\nCorrectif.\n")
+        patch = self.release("patch", "--dry-run")
+        self.assertEqual(0, patch.returncode, patch.stderr)
+        self.assertIn("v0.9.0 -> v0.9.1 -> 0.9.2-SNAPSHOT", patch.stdout)
+
     def test_preview_changes_nothing(self):
         before = self.git("ls-remote", "origin")
         run = self.release("minor", "--dry-run")
@@ -257,9 +274,9 @@ class TagTest(unittest.TestCase):
 
 
 class BaselineTest(unittest.TestCase):
-    def test_without_any_tag_the_versions_follow_the_last_one_published_elsewhere(self):
+    def test_without_any_tag_there_is_no_previous_release(self):
         with patch.object(tag, "git", return_value="abc refs/heads/main"):
-            self.assertEqual(("abc", tag.BASELINE, {}), tag.remote_state())
+            self.assertEqual(("abc", None, {}), tag.remote_state())
         with patch.object(tag, "git", return_value="abc refs/heads/main\ndef refs/tags/v1.7.0"):
             self.assertEqual(("abc", (1, 7, 0), {}), tag.remote_state())
 

@@ -164,7 +164,7 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 - **Résultat.** Le membre qui termine le calcul vérifie la relecture du résultat avant de publier `SUCCEEDED`. Un échec du stockage ou de la validation donne `FAILED`. Les lecteurs doivent disposer des classes et des sérialiseurs du résultat.
 - **Limites.** L’arrêt de tous les membres perd le job. Une action Dataset ou `aggregate` lancée hors d’un job reste liée à son appelant.
 
-### Suivre une exécution par UUID (1.7.0)
+### Suivre une exécution par UUID
 
 Un nom peut servir à nouveau après suppression. Pour distinguer deux exécutions, utilisez
 `legio.jobs().executionId(nom)` avec les mêmes droits que pour `status`. Une nouvelle tentative
@@ -410,7 +410,7 @@ Mandatum<String> tache = ctx -> {
 ```
 
 `calcul.await(...)` rend le créneau de la tâche pendant l’attente, comme `get()`.
-Un membre antérieur à la 1.7.0, qui n’annonce pas `compute.payer@1`, compte la
+Un membre qui n’annonce pas `compute.payer@1` compte la
 sous-tâche pour le membre qui la lui envoie.
 
 Les quotas répartissent les créneaux entre des applications qui se font
