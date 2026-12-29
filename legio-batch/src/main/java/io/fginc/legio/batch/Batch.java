@@ -242,6 +242,16 @@ public record Batch<T>(long fromInclusive, long toExclusive, Function<T> functio
                 this, credits, pageSize, AdaptiveRun.<T>open(node).placement(placement));
     }
 
+    /// The value of an index, or an IllegalStateException that names the index and its error.
+    static <T> Value<T> computed(Result<T> result) {
+        return switch (result) {
+            case Value<T> value -> value;
+            case Failure<T> failure ->
+                throw new IllegalStateException(
+                        "Batch index " + failure.index() + " failed: " + failure.type() + ": " + failure.message());
+        };
+    }
+
     static void checkInterrupted() throws InterruptedException {
         if (Thread.interrupted()) throw new InterruptedException();
     }

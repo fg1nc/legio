@@ -22,11 +22,7 @@ public final class BatchReduction {
             A value = initial;
 
             void accept(Batch.Result<T> result) {
-                if (result instanceof Batch.Failure<T> failure) {
-                    throw new IllegalStateException(
-                            "Batch index " + failure.index() + " failed: " + failure.type() + ": " + failure.message());
-                }
-                value = step.apply(value, ((Batch.Value<T>) result).value());
+                value = step.apply(value, Batch.computed(result).value());
             }
         }
         var state = new State();

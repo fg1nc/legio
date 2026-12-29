@@ -195,6 +195,30 @@ vers `double`. Ce calcul coûte plus cher qu’une addition directe. Il refuse l
 nulles ou non finies et signale tout dépassement final par une `ArithmeticException`.
 L’application choisit la tolérance de comparaison avec sa référence.
 
+## Enchaîner deux phases
+
+`PhaseBarrier` lance la phase suivante une seule fois, quand toutes les valeurs de la phase en cours
+sont enregistrées. Branchez la suite, puis lancez le lot avec `run`.
+
+```java
+import io.fginc.legio.batch.PhaseBarrier;
+
+var carres = new java.util.HashMap<Long, Long>();
+var phase = new PhaseBarrier(0, 100_000);
+var suite = phase.completion().thenRunAsync(() -> agreger(carres), executor);
+phase.run(new Batch<>(0, 100_000, new example.Square()), node, credits,
+        valeur -> carres.put(valeur.index(), valeur.value()));
+```
+
+`run` est bloquant et enregistre les valeurs dans l’ordre des indices. Un indice en échec, un membre
+perdu, une interruption ou une exception de l’enregistrement termine la phase en erreur : la suite ne
+démarre pas et `suite` reçoit la cause. Une phase peut réunir plusieurs lots lancés en parallèle,
+chacun sur ses indices. Si l’un échoue, les autres s’arrêtent à leur prochain résultat.
+
+Avec un curseur, passez chaque résultat enregistré à `phase.accept(résultat)`, qui reconnaît les
+erreurs, et appelez `phase.fail(erreur)` si la lecture lève une exception. La barrière vit dans la
+mémoire du coordinateur : elle ne survit pas à son arrêt.
+
 ## Détacher un lot
 
 Sur un membre qui dispose du service de calcul, préparez un identifiant et une
