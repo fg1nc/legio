@@ -185,8 +185,35 @@ final class VagrantMachines implements Machines {
 
     @Override
     public void crash(int machine) throws Exception {
-        // Power off, no shutdown: VirtualBox poweroff, Hyper-V turn off, Parallels kill.
-        vagrant(machine, Duration.ofMinutes(5), "halt", "--force", "vm" + machine);
+        if (!hyperv(System.getenv("VAGRANT_DEFAULT_PROVIDER"), System.getProperty("os.name"))) {
+            // Power off, no shutdown: VirtualBox poweroff, Parallels kill.
+            vagrant(machine, Duration.ofMinutes(5), "halt", "--force", "vm" + machine);
+            return;
+        }
+        locks[machine].lockInterruptibly();
+        try {
+            run(Duration.ofMinutes(5), turnOff(machine).toArray(String[]::new));
+        } finally {
+            locks[machine].unlock();
+        }
+    }
+
+    /** Whether the machines run on Hyper-V: the choice of the Vagrantfile, which takes it by default on Windows. */
+    static boolean hyperv(String provider, String os) {
+        return provider == null || provider.isBlank() ? os.startsWith("Windows") : provider.equals("hyperv");
+    }
+
+    /**
+     * Cuts the power of a Hyper-V machine. {@code vagrant halt --force} shuts its system down there: the
+     * servers would hand their data over before they stop.
+     */
+    static List<String> turnOff(int machine) {
+        return List.of(
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Stop-VM -Name legio-stress-vm" + machine + " -TurnOff -Force -ErrorAction Stop");
     }
 
     @Override

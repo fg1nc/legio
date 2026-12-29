@@ -55,4 +55,13 @@ class MeasuresTest {
         assertFalse(VagrantMachines.locked("The VM is powered off."));
         assertFalse(VagrantMachines.locked(null));
     }
+
+    @Test
+    void aCrashOnHyperVCutsThePower() {
+        assertTrue(VagrantMachines.hyperv(null, "Windows 11"));
+        assertTrue(VagrantMachines.hyperv("hyperv", "Windows 11"));
+        assertFalse(VagrantMachines.hyperv("virtualbox", "Windows 11"));
+        assertFalse(VagrantMachines.hyperv(null, "Mac OS X"));
+        assertTrue(VagrantMachines.turnOff(2).getLast().startsWith("Stop-VM -Name legio-stress-vm2 -TurnOff "));
+    }
 }
