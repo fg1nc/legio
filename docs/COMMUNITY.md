@@ -71,6 +71,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-render`](../legio-render) | Affichage en texte | ✓ |
 | [`legio-examples`](../legio-examples) | Exemples et démonstrations | ✓ |
 | [`legio-bench`](../legio-bench) | Mesures | — |
+| [`legio-benchmark`](../legio-benchmark) | Comparaison avec Hazelcast et Caffeine | — |
 | [`legio-chaos`](../legio-chaos) | Banc de pannes | — |
 | [`legio-stress`](../legio-stress) | Essai de charge | — |
 | [`legio-testing`](../legio-testing) | Outils des tests | — |

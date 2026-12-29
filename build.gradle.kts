@@ -250,7 +250,7 @@ subprojects {
 
 subprojects {
     plugins.withType<JavaPlugin> {
-        if (name in setOf("legio-chaos", "legio-bench", "legio-stress", "legio-testing", "legio-service-test")) return@withType
+        if (name in setOf("legio-chaos", "legio-bench", "legio-benchmark", "legio-stress", "legio-testing", "legio-service-test")) return@withType
         apply(plugin = "maven-publish")
         extensions.configure<JavaPluginExtension> {
             withSourcesJar()

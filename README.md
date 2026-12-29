@@ -154,6 +154,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-jcache`](legio-jcache/README.md) | Fournisseur JCache (JSR-107, `javax.cache`) : caches partagés par le cluster, conforme au TCK |
 | [`legio-cli`](legio-cli/README.md) | Commande `legio` pour terminal et scripts, sur Nuntius, en binaire natif GraalVM (voir [Ligne de commande](#ligne-de-commande)) |
 | [`legio-bench`](legio-bench/README.md) | Mesures JMH des maps, de la sérialisation, des fichiers et du calcul |
+| [`legio-benchmark`](legio-benchmark/README.md) | Comparaison avec Hazelcast et Caffeine, fonction par fonction |
 | [`legio-chaos`](legio-chaos/README.md) | Banc de pannes réelles sous Docker Compose (voir [Banc de pannes réelles](#banc-de-pannes-réelles)) |
 | [`legio-stress`](legio-stress/README.md) | Banc en charge des versions candidates : VM Vagrant, pannes, rapport comparé |
 | [`charts/legio`](charts/legio/README.md) | Chart Helm : un cluster `legio-server` dans Kubernetes |
@@ -3469,6 +3470,7 @@ for (MemberInfo m : legio.clusterInfo().get().members()) {     // par membre
 Lancez `./gradlew :legio-bench:jmh` pour mesurer les opérations sur les maps, la
 sérialisation, les fichiers et le calcul. Les [mesures de référence](legio-bench/README.md)
 précisent la machine et les paramètres. Le build normal ne lance aucune mesure.
+[`legio-benchmark`](legio-benchmark/README.md) compare Legio à Hazelcast et à Caffeine sur votre machine.
 
 ## Contribuer
 
