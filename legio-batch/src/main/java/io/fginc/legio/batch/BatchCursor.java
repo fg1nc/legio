@@ -16,16 +16,21 @@ public final class BatchCursor<T> implements AutoCloseable {
     private boolean closed;
     private long delivered;
     private long errors;
-    private double nanosPerIndex;
+    /// Time spent inside `nextPage()` so far: the reader's pauses are not in it.
+    private long activeNanos;
 
     /// Estimated active reading time for the remaining indices, excluding pauses between pages.
+    /// The remaining indices times the reading time per index delivered so far: the time spent
+    /// in `nextPage()` since the first page, divided by the indices it returned. Pages served
+    /// from buffered results and pages that wait for a packet average out, whatever the page size.
+    /// A change of pace (slower workers, a member leaving) shows only gradually.
     /// Empty before a measurable page or after early closure. Zero after the last result.
-    /// Each new timed page accounts for half of the estimate. Buffered results can make
-    /// individual pages faster. Estimates beyond Duration’s nanosecond conversion saturate.
+    /// Estimates beyond Duration’s nanosecond conversion saturate.
     public Optional<Duration> estimatedRemaining() {
         long left = batch.toExclusive() - batch.fromInclusive() - delivered;
         if (left == 0) return Optional.of(Duration.ZERO);
-        if (closed || nanosPerIndex == 0) return Optional.empty();
+        if (closed || activeNanos == 0) return Optional.empty();
+        double nanosPerIndex = (double) activeNanos / delivered;
         return Optional.of(Duration.ofNanos((long) Math.ceil(left * nanosPerIndex)));
     }
 
@@ -55,11 +60,7 @@ public final class BatchCursor<T> implements AutoCloseable {
             }
             var results = List.copyOf(page);
             for (var result : results) if (result instanceof Batch.Failure<?>) errors++;
-            long elapsed = run.nowNanos() - start;
-            if (elapsed > 0) {
-                double sample = (double) elapsed / count;
-                nanosPerIndex = nanosPerIndex == 0 ? sample : (sample + nanosPerIndex) / 2;
-            }
+            activeNanos += Math.max(0, run.nowNanos() - start);
             delivered += count;
             return results;
         } catch (InterruptedException | ExecutionException | RuntimeException | Error failure) {

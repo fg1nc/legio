@@ -373,7 +373,8 @@ class AdaptiveRunTest {
             assertEquals(Duration.ofMillis(4), cursor.estimatedRemaining().orElseThrow());
             long start = engine.now;
             cursor.nextPage();
-            assertEquals(Duration.ofNanos(2500000), cursor.estimatedRemaining().orElseThrow());
+            // 7 ms of reading for 24 indices, 8 left
+            assertEquals(Duration.ofNanos(2333334), cursor.estimatedRemaining().orElseThrow());
             cursor.nextPage();
             assertEquals(6000000L, engine.now - start);
             assertEquals(Duration.ZERO, cursor.estimatedRemaining().orElseThrow());
