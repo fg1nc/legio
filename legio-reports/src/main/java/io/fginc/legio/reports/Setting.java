@@ -196,6 +196,11 @@ public record Setting(
             text("DATASET_SKEW_MIN_BYTES", "<size>", DATASETS, "Smaller partitions are never split (default: 64m)"),
             bool("DATASET_SPECULATION", DATASETS, "Run a second copy of late tasks (default: true)"),
             text(
+                    "DATASET_MAX_SPECULATIVE_COPIES",
+                    "<count>",
+                    DATASETS,
+                    "Maximum concurrent speculative copies per round (default: 1, zero disables copies)"),
+            text(
                     "DATASET_SPECULATION_MULTIPLIER",
                     "<x>",
                     DATASETS,
