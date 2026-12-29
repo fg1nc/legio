@@ -11,6 +11,8 @@ module io.fginc.legio.compute {
     opens io.fginc.legio.compute to
             io.fginc.legio;
 
+    provides io.fginc.legio.spi.Connector with
+            io.fginc.legio.compute.PayerCapability;
     provides io.fginc.legio.spi.MemberService with
             io.fginc.legio.compute.ComputeProvider;
     provides io.fginc.legio.MemberContext.Operations with

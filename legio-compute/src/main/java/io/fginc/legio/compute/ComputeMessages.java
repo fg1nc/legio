@@ -33,8 +33,7 @@ public final class ComputeMessages {
      * Asks a member to run a task and send a {@link TaskResult} back to {@code caller}. The member
      * answers at once with a {@link TaskAnswer}; the task runs afterwards. {@code id} is unique per
      * attempt within the caller's process, which {@code generation} names: a restarted caller counts
-     * its ids from 1 again, under a higher generation. The task counts for the quota of {@code payer},
-     * a member id: the caller, or the one behind the task that sent this one.
+     * its ids from 1 again, under a higher generation.
      */
     public record TaskRequest(
             long id,
@@ -45,7 +44,6 @@ public final class ComputeMessages {
             byte[] key,
             int[] partitions,
             byte[] payload,
-            String payer,
             Compute.Context context)
             implements Message {
         public TaskRequest(
@@ -57,7 +55,7 @@ public final class ComputeMessages {
                 byte[] key,
                 int[] partitions,
                 byte[] payload) {
-            this(id, generation, caller, kind, map, key, partitions, payload, caller.uuid(), null);
+            this(id, generation, caller, kind, map, key, partitions, payload, null);
         }
 
         public static final MessageType<TaskRequest> TYPE = new MessageType<>(70, TaskRequest.class, in -> {
@@ -80,7 +78,6 @@ public final class ComputeMessages {
                     key,
                     partitions,
                     Fields.readBytes(in),
-                    in.readUTF(),
                     Fields.appended(
                             in,
                             body -> new Compute.Context(
@@ -104,13 +101,27 @@ public final class ComputeMessages {
                 out.writeInt(p);
             }
             Fields.writeBytes(out, payload);
-            out.writeUTF(payer);
             if (context != null) {
                 out.writeUTF(context.job());
                 out.writeUTF(context.kind());
                 out.writeInt(context.stage());
                 out.writeLong(context.attempt());
             }
+        }
+    }
+
+    /// Keep operation 70 byte-compatible with 1.6.2, including its optional context.
+    /// Only workers advertising compute.payer receive this envelope.
+    record PaidTask(String payer, TaskRequest task) implements Message {
+        static final MessageType<PaidTask> TYPE = new MessageType<>(
+                84,
+                PaidTask.class,
+                in -> new PaidTask(in.readUTF(), TaskRequest.TYPE.reader().read(in)));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(payer);
+            task.write(out);
         }
     }
 

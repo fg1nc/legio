@@ -54,6 +54,10 @@ public final class ComputeProvider implements EngineHost.Provider {
             if (request.payload().length != 0) throw new IllegalArgumentException("Expected empty batch request");
             return engine.batches().snapshot();
         }
+        if (WorkerCapacity.LEGACY_OPERATION.equals(request.operation())) {
+            if (request.payload().length != 0) throw new IllegalArgumentException("Expected empty capacity request");
+            return new byte[] {(byte) (engine.hasFreeSlot(null) ? 1 : 0)};
+        }
         if (WorkerCapacity.OPERATION.equals(request.operation())) {
             String payer = Codec.decodeExact(request.payload(), DataInput::readUTF);
             return new byte[] {(byte) (engine.hasFreeSlot(payer) ? 1 : 0)};

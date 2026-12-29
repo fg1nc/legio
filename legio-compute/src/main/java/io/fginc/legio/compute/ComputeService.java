@@ -6,6 +6,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.compute.ComputeMessages.JobClaim;
 import io.fginc.legio.compute.ComputeMessages.Kind;
+import io.fginc.legio.compute.ComputeMessages.PaidTask;
 import io.fginc.legio.compute.ComputeMessages.TaskAnswer;
 import io.fginc.legio.compute.ComputeMessages.TaskCancel;
 import io.fginc.legio.compute.ComputeMessages.TaskRequest;
@@ -228,7 +229,9 @@ public final class ComputeService
     public void registerHandlers() {
         monitor.register(membership, messenger);
         messenger.register(TaskAnswer.TYPE);
-        messenger.register(TaskRequest.TYPE, this::handleRequest);
+        messenger.register(
+                TaskRequest.TYPE, task -> handleRequest(task, task.caller().uuid()));
+        messenger.register(PaidTask.TYPE, paid -> handleRequest(paid.task(), paid.payer()));
         messenger.register(TaskResult.TYPE, this::handleResult);
         messenger.register(TaskCancel.TYPE, this::handleCancel);
         messenger.register(TaskStates.TYPE);
@@ -578,7 +581,8 @@ public final class ComputeService
                         ids.incrementAndGet(), selfGeneration(), job, target, membership.generation(target.uuid()));
                 job.current = attempt;
                 inFlight.put(attempt.id(), attempt);
-                TaskAnswer answer = request(target, job.request(attempt.id(), attempt.generation(), membership.self()));
+                TaskAnswer answer =
+                        request(target, job.request(attempt.id(), attempt.generation(), membership.self()), job.payer);
                 if (answer.accepted()) {
                     attempt.heard(clock.nanos());
                     // The member may have left, or the caller cancelled, while the request was on its way.
@@ -600,12 +604,14 @@ public final class ComputeService
         }
     }
 
-    private TaskAnswer request(Member target, TaskRequest request) {
+    private TaskAnswer request(Member target, TaskRequest request, String payer) {
         if (isSelf(target)) {
-            return handleRequest(request);
+            return handleRequest(request, payer);
         }
         try {
-            Message answer = messenger.call(target, request);
+            boolean delegated = !payer.equals(request.caller().uuid())
+                    && membership.workers(Set.of(PayerCapability.PAYER)).contains(target);
+            Message answer = messenger.call(target, delegated ? new PaidTask(payer, request) : request);
             return answer instanceof TaskAnswer a ? a : TaskAnswer.refused("unexpected answer " + answer);
         } catch (IOException e) {
             return TaskAnswer.refused(String.valueOf(e.getMessage()));
@@ -748,7 +754,7 @@ public final class ComputeService
         return new Service(done, run::cancel);
     }
 
-    private TaskAnswer handleRequest(TaskRequest request) {
+    private TaskAnswer handleRequest(TaskRequest request, String payer) {
         TaskRuntime rt = runtime;
         if (!running || rt == null) {
             return TaskAnswer.refused("node stopped");
@@ -777,7 +783,6 @@ public final class ComputeService
             return TaskAnswer.refused("member in maintenance");
         }
         // Like the caller, the payer is what the request says: see fromMember.
-        String payer = request.payer();
         slots.submit(
                 "task-" + request.id(), payer, lane(payer, request.context()), () -> execute(key, run, request, rt));
         return TaskAnswer.ACCEPTED;
@@ -1153,7 +1158,7 @@ public final class ComputeService
             Context placement = context.attempt() != 0 || context.kind().equals("DATASET")
                     ? context
                     : new Context(context.job(), context.kind(), context.stage(), placements.incrementAndGet());
-            return new TaskRequest(id, generation, caller, kind, map, key, partitions, payload, payer, placement);
+            return new TaskRequest(id, generation, caller, kind, map, key, partitions, payload, placement);
         }
 
         void complete(TaskResult result) {
