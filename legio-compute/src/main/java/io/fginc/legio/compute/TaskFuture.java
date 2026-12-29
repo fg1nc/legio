@@ -9,10 +9,10 @@ import java.util.concurrent.TimeoutException;
 /// meanwhile, so it never holds the slot that its own sub-tasks need. So do futures derived with
 /// `thenApply` and the like, but not those of [CompletableFuture#allOf] and [CompletableFuture#anyOf].
 /// The wait can outlast its timeout by the time the task needs to get a slot again.
-final class TaskFuture<T> extends CompletableFuture<T> {
+class TaskFuture<T> extends CompletableFuture<T> {
     private final ComputeService compute;
 
-    private TaskFuture(ComputeService compute) {
+    TaskFuture(ComputeService compute) {
         this.compute = compute;
     }
 
@@ -31,12 +31,12 @@ final class TaskFuture<T> extends CompletableFuture<T> {
 
     @Override
     public <U> CompletableFuture<U> newIncompleteFuture() {
-        return new TaskFuture<>(compute);
+        return compute == null ? super.newIncompleteFuture() : new TaskFuture<>(compute);
     }
 
     @Override
     public T get() throws InterruptedException, ExecutionException {
-        if (isDone()) return super.get();
+        if (compute == null || isDone()) return super.get();
         try (var _ = compute.yieldSlot()) {
             return super.get();
         }
@@ -44,7 +44,7 @@ final class TaskFuture<T> extends CompletableFuture<T> {
 
     @Override
     public T get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
-        if (isDone()) return super.get(timeout, unit);
+        if (compute == null || isDone()) return super.get(timeout, unit);
         try (var _ = compute.yieldSlot()) {
             return super.get(timeout, unit);
         }
@@ -52,7 +52,7 @@ final class TaskFuture<T> extends CompletableFuture<T> {
 
     @Override
     public T join() {
-        if (isDone()) return super.join();
+        if (compute == null || isDone()) return super.join();
         try (var _ = compute.yieldSlot()) {
             return super.join();
         }

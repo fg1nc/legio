@@ -90,6 +90,10 @@ final class TaskExecutor implements ClusterExecutor, DeferredSubmission {
         return total;
     }
 
+    ComputeService compute() {
+        return compute;
+    }
+
     @Override
     public String payer() {
         return compute.payer();
