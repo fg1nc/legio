@@ -20,6 +20,9 @@ public final class Cluster implements AutoCloseable {
     private static volatile Cluster current;
 
     private final List<Child> children = new ArrayList<>();
+    /** Frozen members: they keep their ports until they are killed. */
+    private final List<Process> frozen = new ArrayList<>();
+
     final Grid grid;
 
     Cluster(Product product) throws IOException {
@@ -105,7 +108,7 @@ public final class Cluster implements AutoCloseable {
             return;
         }
         try {
-            // Killed by the shutdown hook when this JVM ends.
+            frozen.add(process);
             new ProcessBuilder("kill", "-STOP", Long.toString(process.pid()))
                     .start()
                     .waitFor();
@@ -120,6 +123,10 @@ public final class Cluster implements AutoCloseable {
         grid.close();
         for (Child child : children) {
             child.stop();
+        }
+        for (Process process : frozen) {
+            process.destroyForcibly();
+            process.onExit().join();
         }
     }
 
