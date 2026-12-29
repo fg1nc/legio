@@ -15,8 +15,10 @@ public final class DatasetOptions implements LegioConfig.ServiceEnvironment {
     public static final Option<Path> SHUFFLE_DIR = new Option<>(null, v -> {});
     public static final Option<AdaptiveExecution> ADAPTIVE = new Option<>(AdaptiveExecution.DEFAULT, v -> {});
 
-    /// Maximum concurrent speculative copies per dataset round. Zero disables copies.
-    public static final Option<Integer> MAX_SPECULATIVE_COPIES = new Option<>(1, v -> {
+    /// Maximum concurrent speculative copies per dataset round. Zero disables copies. Unset (`null`), it is
+    /// the coordinator's [LegioConfig#taskConcurrency()]: enough to copy at once every task that a
+    /// stalled member was running.
+    public static final Option<Integer> MAX_SPECULATIVE_COPIES = new Option<>(null, v -> {
         if (v < 0) throw new IllegalArgumentException("maxSpeculativeCopies must not be negative");
     });
 

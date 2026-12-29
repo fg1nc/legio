@@ -12,12 +12,15 @@ import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.KeyedDataset;
 import io.fginc.legio.dataset.api.Partitioning;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
@@ -30,6 +33,9 @@ class AdaptiveExecutionTest {
 
     /** Whether the slow task of a test run already slept: its copy does not. */
     private static final Map<String, AtomicBoolean> SLEPT = new ConcurrentHashMap<>();
+
+    /** Counts the copies that run at the same time, per run id. */
+    private static final Map<String, CountDownLatch> COPIES = new ConcurrentHashMap<>();
 
     private static final AdaptiveExecution SETTINGS = AdaptiveExecution.DEFAULT
             .withTargetPartitionBytes(4 << 10)
@@ -184,6 +190,53 @@ class AdaptiveExecutionTest {
         assertTrue(Datasets.on(b).jobDiagnostics().getFirst().stages().get(0).retries() >= 1);
     }
 
+    /** Copies wait for one another: the job only ends if all the late tasks of the member run again at once. */
+    @Test
+    void everyTaskOfAStalledMemberIsCopiedAtOnceByDefault() {
+        int[] ports = TestPorts.free(5);
+        var nodes = new ArrayList<LegioNode>();
+        for (int port : ports)
+            nodes.add(start(settings("stalled-" + cluster, port, ports).taskConcurrency(4)));
+        await(
+                "5 workers",
+                () -> nodes.stream()
+                        .allMatch(n ->
+                                n.serviceDirectory().targets(Datasets.SERVICE).size() == 5
+                                        && n.serviceDirectory()
+                                                        .targets(ClusterExecutor.SERVICE)
+                                                        .size()
+                                                == 5));
+        String run = UUID.randomUUID().toString();
+        COPIES.put(run, new CountDownLatch(4));
+
+        long count = Datasets.on(nodes.getFirst())
+                .forPureFunctions()
+                .range(0, 20, 20)
+                .map(n -> {
+                    // One partition per element and four per member: those of one member stall.
+                    if (n % 5 == 0) {
+                        boolean copy = !SLEPT.computeIfAbsent(run + n, k -> new AtomicBoolean())
+                                .compareAndSet(false, true);
+                        try {
+                            if (copy) {
+                                COPIES.get(run).countDown();
+                                COPIES.get(run).await(20, TimeUnit.SECONDS);
+                            } else {
+                                Thread.sleep(60_000);
+                            }
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    return n;
+                })
+                .count();
+
+        assertEquals(20, count);
+        assertEquals(0, COPIES.get(run).getCount(), "copies running at once");
+        assertEquals(4, Datasets.on(nodes.getFirst()).adaptiveStats().speculativeTasks());
+    }
+
     /** Three hot keys of 10,000 values each, then 2,000 keys of 5 values. */
     private static long skewedKey(long n) {
         return n < 30_000 ? 100_000 + n % 3 : n % 2_000;
@@ -196,6 +249,16 @@ class AdaptiveExecutionTest {
     }
 
     private LegioNode start(int port, int... seedPorts) {
+        return start(settings(cluster, port, seedPorts));
+    }
+
+    private LegioNode start(LegioConfig.Builder builder) {
+        LegioNode legio = LegioNode.start(builder.build());
+        started.add(legio);
+        return legio;
+    }
+
+    private static LegioConfig.Builder settings(String cluster, int port, int... seedPorts) {
         LegioConfig.Builder builder = LegioConfig.builder()
                 .service(io.fginc.legio.dataset.api.Datasets.SERVICE)
                 .clusterName(cluster)
@@ -216,9 +279,7 @@ class AdaptiveExecutionTest {
         for (int seed : seedPorts) {
             builder.seeds("127.0.0.1:" + seed);
         }
-        LegioNode legio = LegioNode.start(builder.build());
-        started.add(legio);
-        return legio;
+        return builder;
     }
 
     private static void await(String what, BooleanSupplier condition) {

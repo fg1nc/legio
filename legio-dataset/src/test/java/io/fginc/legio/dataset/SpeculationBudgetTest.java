@@ -1,6 +1,7 @@
 package io.fginc.legio.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.fginc.legio.LegioConfig;
@@ -11,12 +12,14 @@ import org.junit.jupiter.api.Test;
 
 class SpeculationBudgetTest {
     @Test
-    void theDefaultAllowsOneCopyAndTheEnvironmentCanDisableOrRaiseTheLimit() {
+    void theLimitIsUnsetByDefaultAndTheEnvironmentCanDisableOrSetIt() {
         var builder = LegioConfig.builder();
         var key = DatasetOptions.MAX_SPECULATIVE_COPIES;
         var options = new DatasetOptions();
         String name = "LEGIO_DATASET_MAX_SPECULATIVE_COPIES";
-        assertEquals(1, builder.option(key));
+        assertNull(builder.option(key));
+        options.configure(builder, Map.of());
+        assertNull(builder.option(key));
         options.configure(builder, Map.of(name, "0"));
         assertEquals(0, builder.option(key));
         options.configure(builder, Map.of(name, "3"));
