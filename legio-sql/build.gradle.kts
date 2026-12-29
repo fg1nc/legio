@@ -8,6 +8,15 @@ dependencies {
     implementation(project(":legio-dataset-jdbc"))
     api(project(":legio-dataset-parquet"))
     implementation(libs.calcite.core)
+    // Raise what Calcite pulls in at older releases. These floors reach every module that ships legio-sql;
+    // Calcite still decides which of these libraries are present.
+    implementation(platform(libs.jackson.bom))
+    constraints {
+        implementation(libs.guava)
+        implementation(libs.httpclient5)
+        implementation(libs.httpcore5)
+        implementation(libs.httpcore5.h2)
+    }
     // Calcite asks for the 1.7 API; the providers of the other modules need the 2.0 one.
     runtimeOnly(libs.slf4j.api)
 
