@@ -11,6 +11,7 @@ import io.fginc.legio.jcache.internal.PrimaryInvoke;
 import java.io.Closeable;
 import java.io.InvalidClassException;
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -97,6 +99,9 @@ public final class LegioCache<K, V> implements Cache<K, V> {
 
     private static final Logger LOG = LoggerFactory.getLogger(LegioCache.class);
 
+    /** How long {@link #close} waits for a loader call of a background {@link #loadAll} to answer. */
+    private static final Duration LOAD_STOP_TIMEOUT = Duration.ofSeconds(10);
+
     /** Writes of the same key in a row before an operation gives up. */
     private static final int ATTEMPTS = 100;
 
@@ -111,6 +116,9 @@ public final class LegioCache<K, V> implements Cache<K, V> {
     private final Management management = new Management(this);
     private final Listeners<K, V> listeners;
     private final AtomicBoolean warnedLocalInvoke = new AtomicBoolean();
+    /** The background {@link #loadAll} still running; {@link #close} waits for them before it closes the loader. */
+    private final Set<Thread> loads = ConcurrentHashMap.newKeySet();
+
     private volatile boolean closed;
 
     LegioCache(LegioCacheManager manager, String name, LegioMap<K, CachedValue<V>> map, Configuration<K, V> given) {
@@ -222,24 +230,36 @@ public final class LegioCache<K, V> implements Cache<K, V> {
             return;
         }
         List<K> wanted = List.copyOf(keys);
-        Thread.ofVirtual().name("legio-jcache-load-" + name).start(() -> {
+        Thread load = Thread.ofVirtual().name("legio-jcache-load-" + name).unstarted(() -> {
             try {
+                // a close stops the load at its next step: the closed loader is not called, nothing more is written
                 List<K> toLoad = new ArrayList<>();
                 long now = now();
                 for (K key : wanted) {
+                    checkOpen();
                     if (replaceExistingValues || !live(read(key), now)) toLoad.add(key);
                 }
                 if (!toLoad.isEmpty()) {
+                    checkOpen();
                     loadAll(toLoad).forEach((key, value) -> {
+                        checkOpen();
                         if (key != null && value != null) upsert(key, value, replaceExistingValues);
                     });
                 }
                 if (completionListener != null) completionListener.onCompletion();
             } catch (Exception e) {
                 if (completionListener != null) completionListener.onException(e);
+                else if (closed) LOG.debug("Cache {}: loadAll stopped, the cache is closed", name, e);
                 else LOG.warn("Cache {}: loadAll failed", name, e);
+            } finally {
+                loads.remove(Thread.currentThread());
             }
         });
+        synchronized (this) {
+            checkOpen();
+            loads.add(load);
+            load.start();
+        }
     }
 
     // ---- writes
@@ -875,7 +895,12 @@ public final class LegioCache<K, V> implements Cache<K, V> {
         throw new IllegalArgumentException("A Legio cache does not unwrap to " + type.getName());
     }
 
-    /** Closes this cache object; its entries stay in the cluster ({@link CacheManager#destroyCache} drops them). */
+    /**
+     * Closes this cache object; its entries stay in the cluster ({@link CacheManager#destroyCache} drops them).
+     * A background {@link #loadAll} still running stops at its next step, and the close waits for it, up to
+     * 10 seconds, before it closes the loader: a loader is never called once closed, and is closed during a
+     * call only when that call outlasts the wait.
+     */
     @Override
     public void close() {
         if (closed) return;
@@ -884,6 +909,7 @@ public final class LegioCache<K, V> implements Cache<K, V> {
             closed = true;
         }
         manager.released(this);
+        awaitLoads();
         listeners.close();
         closeQuietly(loader);
         closeQuietly(writer);
@@ -1082,6 +1108,26 @@ public final class LegioCache<K, V> implements Cache<K, V> {
             throw e;
         } catch (Exception e) {
             throw new CacheWriterException("Exception in CacheWriter", e);
+        }
+    }
+
+    private void awaitLoads() {
+        long deadline = System.nanoTime() + LOAD_STOP_TIMEOUT.toNanos();
+        for (Thread load : loads) {
+            // a loader or a completion listener may close the cache from the load itself
+            if (load == Thread.currentThread()) continue;
+            try {
+                if (!load.join(Duration.ofNanos(Math.max(1, deadline - System.nanoTime())))) {
+                    LOG.warn(
+                            "Cache {}: a loadAll still runs {} s after the close; its loader is closed under it",
+                            name,
+                            LOAD_STOP_TIMEOUT.toSeconds());
+                    return;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
     }
 
