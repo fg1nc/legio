@@ -15,11 +15,18 @@ public final class DatasetOptions implements LegioConfig.ServiceEnvironment {
     public static final Option<Path> SHUFFLE_DIR = new Option<>(null, v -> {});
     public static final Option<AdaptiveExecution> ADAPTIVE = new Option<>(AdaptiveExecution.DEFAULT, v -> {});
 
+    /// Maximum concurrent speculative copies per dataset round. Zero disables copies.
+    public static final Option<Integer> MAX_SPECULATIVE_COPIES = new Option<>(1, v -> {
+        if (v < 0) throw new IllegalArgumentException("maxSpeculativeCopies must not be negative");
+    });
+
     @Override
     public void configure(LegioConfig.Builder builder, Map<String, String> env) {
         LegioConfig.Builder.ifSet(
                 env, "LEGIO_SHUFFLE_MEMORY", v -> builder.option(SHUFFLE_MEMORY, LegioConfig.Builder.bytesOf(v)));
         LegioConfig.Builder.ifSet(env, "LEGIO_SHUFFLE_DIR", v -> builder.option(SHUFFLE_DIR, Path.of(v)));
+        LegioConfig.Builder.ifSet(
+                env, "LEGIO_DATASET_MAX_SPECULATIVE_COPIES", v -> builder.option(MAX_SPECULATIVE_COPIES, Integer.parseInt(v)));
         builder.option(ADAPTIVE, builder.option(ADAPTIVE).withEnvironment(env));
     }
 }

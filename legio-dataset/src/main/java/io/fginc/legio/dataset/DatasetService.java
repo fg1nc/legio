@@ -1251,6 +1251,10 @@ public final class DatasetService implements DatasetEngine {
         return config.options().get(DatasetOptions.ADAPTIVE);
     }
 
+    int maxSpeculativeCopies() {
+        return config.options().get(DatasetOptions.MAX_SPECULATIVE_COPIES);
+    }
+
     /** How many tasks a member runs at once, as placements assume. */
     int parallelism() {
         return config.taskConcurrency();

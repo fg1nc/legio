@@ -509,7 +509,7 @@ final class JobCoordinator {
 
         /** Whether late tasks of this round may be copied. */
         boolean speculating() {
-            return service.adaptiveExecution().speculation() && !stage.readsMaps();
+            return service.adaptiveExecution().speculation() && !stage.readsMaps() && service.maxSpeculativeCopies() > 0;
         }
 
         /** Completes with the next answer of a task still running. */
@@ -597,7 +597,7 @@ final class JobCoordinator {
             return false;
         }
 
-        /** Starts a copy of each late task, for its partitions not done yet, on another member. */
+        /** Copies late tasks within the round budget, for its partitions not done yet, on another member. */
         void speculate() {
             if (future.isDone() || !speculating()) {
                 return;
@@ -610,6 +610,8 @@ final class JobCoordinator {
             List<Speculation.Task> tasks = considered.stream()
                     .map(s -> new Speculation.Task(s.started, s.finished, s.copy, s.copied))
                     .toList();
+            int available = Speculation.availableCopies(tasks, service.maxSpeculativeCopies());
+            if (available == 0) return;
             long now = service.clock().millis();
             for (int i : Speculation.late(tasks, unitsDone, wanted.size(), now, service.adaptiveExecution())) {
                 Sent late = considered.get(i);
@@ -627,6 +629,7 @@ final class JobCoordinator {
                         System.Logger.Level.DEBUG,
                         () -> "Dataset job " + id + ": stage " + stage.id() + " task on " + late.member
                                 + " is late after " + (now - late.started) + " ms, copied to " + other);
+                if (--available == 0) break;
             }
         }
 
