@@ -1,7 +1,6 @@
 package io.fginc.legio.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +11,7 @@ import io.fginc.legio.Redundancy;
 import io.fginc.legio.api.LegioException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -28,8 +28,8 @@ class LostPartitionsSimulationTest {
     private static final int ENTRIES = 100;
     private static final Duration PAST_TIMEOUT = Duration.ofSeconds(25);
 
-    /** The hosts of the three members, all stopped. */
-    private record Stopped(Simulation sim, String a, String b, String c) {
+    /** The three hosts, all stopped, and the keys whose only copies were on b and c. */
+    private record Stopped(Simulation sim, String a, String b, String c, Set<Integer> lost) {
         SimNode[] start(String... hosts) {
             SimNode[] nodes = new SimNode[hosts.length];
             for (int i = 0; i < hosts.length; i++) {
@@ -40,23 +40,62 @@ class LostPartitionsSimulationTest {
         }
     }
 
+    private static Simulation.Builder persistent(Simulation.Builder builder) {
+        return builder.nodes(c -> c.persistentMaps(MAP)
+                .persistenceSync(LegioConfig.PersistenceSync.ALWAYS)
+                .persistenceRecoveryTimeout(Duration.ofSeconds(20))
+                .backupCount(1)
+                .partitionCount(17));
+    }
+
     private static void check(Consumer<Stopped> scenario) {
-        Seeds.check(
-                b -> b.nodes(c -> c.persistentMaps(MAP)
-                        .persistenceSync(LegioConfig.PersistenceSync.ALWAYS)
-                        .persistenceRecoveryTimeout(Duration.ofSeconds(20))
-                        .partitionCount(17)),
-                sim -> {
-                    SimNode a = sim.start();
-                    SimNode b = sim.start();
-                    SimNode c = sim.start();
-                    sim.awaitMembers(3, a, b, c);
-                    SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
-                    LegioMap<Integer, Integer> map = a.map(MAP);
-                    for (int i = 0; i < ENTRIES; i++) map.set(i, i);
-                    crash(sim, a, b, c);
-                    scenario.accept(new Stopped(sim, a.host(), b.host(), c.host()));
-                });
+        Seeds.check(LostPartitionsSimulationTest::persistent, sim -> {
+            SimNode[] nodes = {sim.start(), sim.start(), sim.start()};
+            sim.awaitMembers(3, nodes);
+            var info = SimulatedClusterTest.awaitRedundancy(sim, nodes[0], Redundancy.SAFE);
+            LegioMap<Integer, Integer> map = nodes[0].map(MAP);
+            // The first member can hold every partition. Keep the disk with neither copy of key 0.
+            var holders = info.partitions().get(map.partitionOf(0)).replicas();
+            assertEquals(2, holders.size());
+            var survivor = Arrays.stream(nodes)
+                    .map(SimNode::member)
+                    .filter(member -> !holders.contains(member))
+                    .findFirst()
+                    .orElseThrow();
+            Set<Integer> lost = new HashSet<>();
+            for (int i = 0; i < ENTRIES; i++) {
+                map.set(i, i);
+                if (!info.partitions().get(map.partitionOf(i)).replicas().contains(survivor)) lost.add(i);
+            }
+            assertTrue(lost.contains(0));
+            crash(sim, nodes);
+            scenario.accept(new Stopped(
+                    sim,
+                    survivor.host(),
+                    holders.getFirst().host(),
+                    holders.getLast().host(),
+                    Set.copyOf(lost)));
+        });
+    }
+
+    @Test
+    void aMemberThatHeldEveryPartitionCanServeEveryKeyAlone() {
+        Seeds.runOne(20261229129L, LostPartitionsSimulationTest::persistent, sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            var info = SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            assertTrue(info.partitions().stream().allMatch(p -> p.replicas().contains(a.member())));
+            LegioMap<Integer, Integer> map = a.map(MAP);
+            for (int i = 0; i < ENTRIES; i++) map.set(i, i);
+            crash(sim, a, b, c);
+
+            SimNode alone = sim.start(a.host());
+            sim.runFor(PAST_TIMEOUT);
+            assertEquals(Set.of(), refused(alone));
+            assertEquals(List.of(), alone.persistence().lostPartitions());
+        });
     }
 
     private static void crash(Simulation sim, SimNode... nodes) {
@@ -105,7 +144,7 @@ class LostPartitionsSimulationTest {
                 s.sim.replaceDisk(s.b);
                 SimNode[] two = blankFirst ? s.start(s.b, s.a) : s.start(s.a, s.b);
                 s.sim.runFor(PAST_TIMEOUT);
-                assertFalse(refused(two).isEmpty());
+                assertEquals(s.lost, refused(two));
                 // The one that kept them comes back, while both are asked to write what they do not find.
                 List<Integer> overwritten = new ArrayList<>();
                 boolean[] stop = {false};
@@ -141,7 +180,7 @@ class LostPartitionsSimulationTest {
         check(s -> {
             SimNode alone = s.start(s.a)[0];
             s.sim.runFor(PAST_TIMEOUT);
-            assertFalse(refused(alone).isEmpty());
+            assertEquals(s.lost, refused(alone));
             SimNode[] back = s.start(s.b, s.c);
             allRight(s.sim, alone, back[0], back[1]);
         });
@@ -157,7 +196,7 @@ class LostPartitionsSimulationTest {
             SimNode other = s.sim.start();
             s.sim.awaitMembers(3, alone, blank, other);
             SimulatedClusterTest.awaitRedundancy(s.sim, alone, Redundancy.SAFE);
-            assertFalse(refused(alone, blank, other).isEmpty());
+            assertEquals(s.lost, refused(alone, blank, other));
         });
     }
 
@@ -168,7 +207,7 @@ class LostPartitionsSimulationTest {
             SimNode[] two = s.start(s.a, s.b);
             s.sim.runFor(PAST_TIMEOUT);
             Set<Integer> lost = refused(two);
-            assertFalse(lost.isEmpty());
+            assertEquals(s.lost, lost);
 
             // One, then the other.
             for (int i = 0; i < 2; i++) {
@@ -199,7 +238,7 @@ class LostPartitionsSimulationTest {
             SimNode[] two = s.start(s.a, s.b);
             s.sim.runFor(PAST_TIMEOUT);
             Set<Integer> lost = refused(two);
-            assertFalse(lost.isEmpty());
+            assertEquals(s.lost, lost);
             two[1].acceptDataLoss();
             s.sim.runFor(Duration.ofSeconds(5));
             for (SimNode node : two) {
@@ -229,7 +268,7 @@ class LostPartitionsSimulationTest {
             SimNode[] all = s.start(s.b, s.a, s.c);
             s.sim.runFor(PAST_TIMEOUT);
             Set<Integer> lost = refused(all);
-            assertFalse(lost.isEmpty());
+            assertEquals(s.lost, lost);
             all[2].acceptDataLoss();
             s.sim.runFor(Duration.ofSeconds(5));
             for (int i : lost) all[0].map(MAP).set(i, i);
