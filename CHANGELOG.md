@@ -30,6 +30,9 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
 - **Calcul distribué.** Chaque exécution finie de `ClusterJobs` dispose d’un UUID stable pendant
   les reprises. Les extensions peuvent suivre la soumission et l’issue du calcul avec
   `ServerExtension.executionAudit()`. Voir le [guide du calcul](docs/guides/calcul.md).
+- **Résultat d’un calcul en échec.** La route HTTP `result` répond 409 avec l’erreur du calcul
+  au lieu de 503. `legio job result` écrit cette erreur et sort avec le nouveau code 6, aussi
+  pour un calcul annulé, au lieu du code 3 réservé aux pannes du serveur.
 - **Détection des pannes.** Lorsqu’un serveur sollicité s’arrête brutalement et que sa
   machine refuse les connexions, les autres membres peuvent détecter son arrêt en une
   seconde environ. Une machine silencieuse reste soumise au délai de suspicion habituel.

@@ -273,6 +273,7 @@ legio get cities FR                       # Lyon
 | `3` | serveur injoignable, erreur du serveur ou diagnostic incomplet hors refus du jeton |
 | `4` | jeton refusé : absent ou inconnu (401), ou sans le droit (403) |
 | `5` | `doctor` a terminé ses contrôles et détecté au moins une anomalie |
+| `6` | `job result` : le calcul a échoué ou a été annulé et n’a pas de résultat ; son erreur va sur la sortie d’erreur |
 
 ## Configuration
 
@@ -444,6 +445,7 @@ legio --server "$LEGIO_MORNING_URL" job result cloture-42 --json
 Le reçu confirme que le client peut quitter. `read` et `control` acceptent les
 identifiants de membres séparés par des virgules. Les trois options sont facultatives.
 Consulter le résultat après `SUCCEEDED`. Il peut expirer entre deux lectures.
+Pour un calcul `FAILED` ou `CANCELLED`, `job result` écrit son erreur et sort avec le code 6.
 En cas de réponse perdue, répéter la commande `detach` à l’identique.
 `job cancel <id>` tente d’arrêter le calcul et réserve son identifiant.
 `job remove <id>` le libère et autorise une nouvelle exécution.

@@ -3212,8 +3212,8 @@ La [démo Arrow](legio-examples/README.md#cpython-et-arrow) requiert un environn
 La commande `legio-console` offre la même session en rejoignant le cluster comme membre.
 
 En ponctuel, seul le résultat va sur la sortie standard. Le code de sortie vaut 0 en cas de succès,
-1 pour une clé ou une application absente, 2 pour une erreur d'usage, 3 pour une erreur serveur et
-4 pour un jeton refusé.
+1 pour une clé ou une application absente, 2 pour une erreur d'usage, 3 pour une erreur serveur,
+4 pour un jeton refusé et 6 quand `job result` vise un calcul en échec ou annulé.
 
 ```bash
 export LEGIO_SERVER=http://localhost:8080   # défaut ; --server pour un appel, LEGIO_TOKEN ou --token pour le jeton

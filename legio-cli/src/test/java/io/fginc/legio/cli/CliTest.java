@@ -107,6 +107,49 @@ class CliTest {
         assertEquals(ExitCode.SERVER, legio("restore", "nightly").code());
     }
 
+    /// A server that answers `result` as legio-server does for a failed, a cancelled and an unfinished job.
+    private static com.sun.net.httpserver.HttpServer jobResults() throws IOException {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/portable/compute/result", ex -> {
+            String id = io.fginc.legio.api.protocol.ServiceWire.parse(
+                            new String(ex.getRequestBody().readAllBytes(), StandardCharsets.US_ASCII))
+                    .getFirst();
+            String error = id.equals("boom")
+                    ? "Job failed: java.lang.IllegalStateException: boom"
+                    : id.equals("stopped") ? "Job cancelled" : "Operation refused";
+            byte[] body = ("{\"error\":\"" + error + "\"}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(409, body.length);
+            try (var out = ex.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    @Test
+    void jobResultOfAFailedOrCancelledJobSaysTheJobFailedNotTheServer() throws IOException {
+        var server = jobResults();
+        try {
+            var env = Map.of(
+                    "LEGIO_SERVER", "http://127.0.0.1:" + server.getAddress().getPort());
+            Run failed = legio(null, "", env, "job", "result", "boom");
+            assertEquals(ExitCode.JOB_FAILED, failed.code(), failed.toString());
+            assertEquals(6, failed.code().code());
+            assertEquals("", failed.out());
+            assertEquals("legio: Job failed: java.lang.IllegalStateException: boom\n", failed.err());
+            assertEquals(
+                    ExitCode.JOB_FAILED,
+                    legio(null, "", env, "job", "result", "boom", "--json").code());
+            Run cancelled = legio(null, "", env, "job", "result", "stopped");
+            assertEquals(new Run(ExitCode.JOB_FAILED, "", "legio: Job cancelled\n"), cancelled);
+            Run running = legio(null, "", env, "job", "result", "running");
+            assertEquals(ExitCode.SERVER, running.code(), running.toString());
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void putGetDelPrintOnlyTheValue() {
         assertEquals(new Run(ExitCode.OK, "", ""), legio("put", "cities", "FR", "Paris"));
