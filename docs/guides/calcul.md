@@ -333,8 +333,6 @@ La première soumet un calcul depuis un membre léger. La deuxième suit un job 
 
 Une tâche peut être réexécutée après une panne. Évitez les effets externes non idempotents dans les transformations. Une reprise avec validation unique des sorties dépend du protocole de la destination. La démo utilise une destination transactionnelle. Le [connecteur Kafka](../../legio-stream-kafka/README.md) peut livrer un même message plusieurs fois en sortie.
 
-[Calcul distribué](../../README.md#calcul-distribué) · [Datasets](../../README.md#datasets) · [Streaming](../../README.md#streaming) · [Suite — persistance](persistance.md)
-
 ## Partager les créneaux entre applications
 
 Sur chaque membre de calcul, associez les identifiants stables des membres
@@ -343,6 +341,7 @@ le même quota. Ici, les deux émetteurs de clôture utilisent ensemble au plus
 trois des quatre créneaux de chaque membre de calcul.
 
 ```java
+import io.fginc.legio.ClusterExecutor;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.compute.protocol.ComputeScheduling;
 import java.util.Map;
@@ -353,6 +352,7 @@ var policy = new ComputeScheduling(
                "simulation", new ComputeScheduling.Limit(0, 4)),
         2);
 var config = LegioConfig.builder()
+        .service(ClusterExecutor.SERVICE)
         .taskConcurrency(4)
         .option(ComputeScheduling.POLICY, policy)
         .build();
@@ -385,3 +385,5 @@ le créneau, et la tâche attend sans fin si ses sous-tâches en ont besoin.
 Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.md#distribution-adaptative)
 vérifie qu’un créneau est libre et que le quota de son application n’est pas atteint.
 Sinon, il s’adresse à un autre membre.
+
+[Calcul distribué](../../README.md#calcul-distribué) · [Datasets](../../README.md#datasets) · [Streaming](../../README.md#streaming) · [Suite — persistance](persistance.md)
