@@ -3,13 +3,40 @@
 Les versions 1.0 à 1.6.0 datent d’avant l’ouverture de ce dépôt. Elles n’y sont pas téléchargeables.
 Leurs notes expliquent d’où viennent les formats, les API et les limites actuels.
 
-## 1.7.0-RC2
+## 1.7.0-RC3
+
+### Changements depuis la RC2
+
+- **Migration depuis la RC2.** Vérifiez les configurations qui fixent `callTimeout` à moins
+  de 1 ms. Le démarrage refuse désormais ces valeurs. La valeur par défaut reste de 5 s.
+  Entre 1 et 10 ms, la surveillance des pauses adapte sa fréquence pour éviter de bloquer
+  les écritures en continu. Après une pause, le membre vérifie de nouveau qu’il peut écrire
+  ou exécuter un `clear` une fois le verrou de partition acquis.
+- **JCache.** Pendant `destroyCache`, le gestionnaire réserve le nom du cache. Un `loadAll`
+  tardif ne peut plus remplir le cache recréé. Si une écriture du chargement reste en cours
+  à la fin du délai de fermeture, `destroyCache` lève une `CacheException` sans vider la map.
+  Attendez la fin de l’écriture puis relancez `destroyCache` avant de réutiliser le nom.
+- **Calcul.** `SubmissionQueue` libère la place d’une tâche annulée avant d’appeler ses
+  continuations. Un délai extrême ne bloque plus les tâches à échéance proche. Pour vérifier
+  les capacités d’un exécutant précis, le membre consulte directement sa génération dans
+  l’annuaire du cluster.
+- **Résultat d’un calcul.** Pour un job en échec, `ClusterJobs.result` lève désormais
+  `JobFailedException`, une sous-classe de `LegioException`. La réponse HTTP 409 conserve
+  l’erreur de cette exécution même si un autre job reprend son nom.
+- **Banc d’essai en charge.** Le banc limite les relectures finales à 32 requêtes simultanées,
+  reconnaît les réponses 200 et 201 de `map.set` et demande une coupure brutale à Hyper-V
+  pour le scénario `vm-crash`.
+- **Livraison.** Les images du serveur et de la console ciblent Linux amd64 et arm64.
+  Le fichier `SOURCE` indique le tag et le commit. L’attestation GitHub couvre les fichiers
+  joints à la version, y compris `SOURCE` et le manifeste `SHA256SUMS`.
+
+### Autres changements de la 1.7.0
 
 - **Migration depuis la RC1.** Les messages de calcul de la 1.7.0-RC1 sont incompatibles
-  avec ceux de la RC2. Terminez les calculs et les lots durables avant la mise à jour.
+  avec ceux des RC2 et RC3. Terminez les calculs et les lots durables avant la mise à jour.
   Sauvegardez les données à conserver, car un arrêt complet perd les données en mémoire.
-  Arrêtez tous les membres RC1 avant de démarrer ceux de la RC2. Si vous passez directement
-  de la 1.6.2 à la RC2, les requêtes de calcul ordinaires restent compatibles. Attendez la mise à niveau de tous
+  Arrêtez tous les membres RC1 avant de démarrer ceux de la RC3. Si vous passez directement
+  de la 1.6.2 à la RC3, les requêtes de calcul ordinaires restent compatibles. Attendez la mise à niveau de tous
   les exécutants avant de compter sur les [quotas par application](legio-compute/README.md).
 - **Partage du cluster.** Chaque membre répartit ses créneaux entre les jobs en attente.
   Les appels simples d’un même soumetteur partagent un tour. Avec `ComputeScheduling.POLICY`,

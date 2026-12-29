@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legio HTTP
-  version: 1.7.0-RC2
+  version: 1.7.0-RC3
   description: |
     Entrées de maps de chaînes UTF-8. Les codecs Java et Python convertissent les types en texte chez le client. Encoder chaque segment séparément.
     Les services portables utilisent la même version côté serveur et client.
