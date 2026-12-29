@@ -1,5 +1,6 @@
 package io.fginc.legio.compute.protocol;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.fginc.legio.ClusterExecutor;
@@ -111,6 +112,23 @@ class SubmissionQueueTest {
         queue.close();
         assertTrue(b.isCancelled());
         assertThrows(RejectedExecutionException.class, () -> queue.submit(TASK, 1, Duration.ZERO));
+    }
+
+    @Test
+    void aTaskWhoseSubmissionThrowsAnErrorFailsAndTheQueueGoesOn() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var executor = executor(() -> {
+            // The first send fails as a task too deep to serialize does.
+            if (calls.incrementAndGet() == 1) throw new StackOverflowError("too deep");
+            return CompletableFuture.completedFuture((long) calls.get());
+        });
+        try (var queue = new SubmissionQueue(executor, 1, 10, Duration.ofSeconds(1))) {
+            var bad = queue.submit(TASK, 0, Duration.ZERO);
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class, () -> bad.get(5, SECONDS));
+            assertInstanceOf(StackOverflowError.class, failure.getCause());
+            // Capacity 1: this submission is accepted only once the failed entry left the queue.
+            assertEquals(2L, queue.submit(TASK, 0, Duration.ZERO).get(5, SECONDS));
+        }
     }
 
     @Test

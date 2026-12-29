@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 /// across producers. Only calls through this queue share its sliding window. Worker-side
 /// quotas still apply. The queue is in memory and does not survive a restart.
 public final class SubmissionQueue implements AutoCloseable {
+    private static final System.Logger LOG = System.getLogger(SubmissionQueue.class.getName());
     private final ClusterExecutor executor;
     private final int capacity;
     private final int limit;
@@ -63,18 +64,35 @@ public final class SubmissionQueue implements AutoCloseable {
     }
 
     private void dispatch() {
+        boolean idle = false;
         try {
             for (; ; ) {
                 var entry = take();
-                if (entry == null) return;
+                if (entry == null) {
+                    idle = true;
+                    return;
+                }
                 entry.send(executor);
                 // Only this dispatcher uses admissions. Count even rejected attempts.
                 admissions.addLast(System.nanoTime());
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            idle = true;
             close();
+        } finally {
+            if (!idle) replaceDispatcher();
         }
+    }
+
+    /// The dispatcher stopped on an unexpected throwable: start another one so that waiting
+    /// tasks still go out, and so that `running` never stays true without a dispatcher.
+    private synchronized void replaceDispatcher() {
+        LOG.log(System.Logger.Level.ERROR, "Submission dispatcher stopped unexpectedly, starting a new one");
+        running = false;
+        if (closed || pending.isEmpty()) return;
+        running = true;
+        Thread.ofVirtual().name("legio-submission").start(this::dispatch);
     }
 
     private synchronized Entry<?> take() throws InterruptedException {
@@ -138,8 +156,14 @@ public final class SubmissionQueue implements AutoCloseable {
                             else result.completeExceptionally(error);
                         },
                         Thread::startVirtualThread);
-            } catch (RuntimeException failure) {
-                Thread.startVirtualThread(() -> result.completeExceptionally(failure));
+            } catch (Throwable failure) {
+                // An Error too, such as StackOverflowError on a task nested too deep to serialize:
+                // it fails this task only, and the dispatcher goes on with the next one.
+                try {
+                    Thread.startVirtualThread(() -> result.completeExceptionally(failure));
+                } catch (Throwable noThread) {
+                    result.completeExceptionally(failure);
+                }
             }
         }
     }
