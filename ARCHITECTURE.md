@@ -571,12 +571,24 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
   pinge hors tour (une vérification par membre et par `probeInterval` au plus). Au premier refus, le
   membre devient `SUSPECT` et d'autres membres essaient à leur tour ; au second, `probeTimeout` plus
   tard, il est `DEAD` sans attendre `suspicionTimeout`, sauf si lui-même ou un autre membre l'a montré
-  vivant entre-temps. Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
+  vivant entre-temps. Le verdict exige aussi que le membre n'ait rien envoyé au nœud (ping, ping
+  indirect, `Sync`) depuis `probeInterval` + `probeTimeout`/10 (1,05 s par défaut) : sinon le nœud le
+  pinge de nouveau quand ce délai est écoulé, et un message reçu d'ici là laisse le membre au délai de
+  suspicion. Un processus tué a envoyé son dernier message avant sa mort : il sort au plus tard
+  environ 1,05 s après, au lieu de 0,5 s quand il venait de parler. Un processus qui a parlé au nœud
+  après lui avoir refusé une connexion (même `generation`) n'est plus jamais déclaré mort sur des
+  refus : seuls `suspicionTimeout` et sa réfutation décident, jusqu'à ce qu'il réponde de nouveau à un
+  ping direct. Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
   Un membre en pause GC ou coupé du réseau ne refuse rien : il garde tout son délai. Une machine éteinte
   ou un conteneur dont l'adresse disparaît ne refuse rien non plus, et prend le délai entier. Un
-  pare-feu qui rejette les connexions au lieu de les ignorer ressemble à une mort si aucun autre membre
-  ne passe : chaque côté conclut plus vite, comme pour une coupure. Un processus tué puis relancé en
-  quelques secondes sort donc de la vue et y revient ; `baselineDelay` lui garde ses partitions.
+  pare-feu qui rejette les connexions vers un membre dans les deux sens ressemble à une mort si aucun
+  autre membre ne passe : chaque côté conclut plus vite, comme pour une coupure. S'il ne rejette que
+  dans un sens (traduction d'adresse à sens unique, adresse publique fausse) et que le membre continue
+  de pinger le nœud, le membre est soupçonné, réfute et reste dans la vue. Il peut en sortir
+  seulement avant son premier message au nœud après un refus, quand il ne le pinge qu'une fois par
+  tour (trois membres ou plus) : en simulation, deux retraits au plus dans les premières secondes,
+  puis plus aucun. Un processus tué puis relancé en quelques secondes sort donc de la vue et y
+  revient ; `baselineDelay` lui garde ses partitions.
 - **Diffusion.** Les changements d'état voyagent en pièces jointes des pings et des réponses
   (*piggyback*, 16 au plus par message), chacun λ·⌈log₂(n+1)⌉ fois avec λ = 4, les moins envoyés
   d'abord (`Dissemination`) : chaque nouvelle atteint tout le cluster en O(log n) périodes, sans
