@@ -109,6 +109,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
 
     /** Starts an assembled node; the simulation testkit builds its nodes on simulated machines. */
     static LegioNode start(Node node) {
+        return start(node, member -> {});
+    }
+
+    /** Installs test observers once all local services exist, before joining or resuming any job. */
+    static LegioNode start(Node node, java.util.function.Consumer<LegioNode> beforeJoin) {
         LegioNode legio = new LegioNode(node);
         node.runProcessorsWith(new JavaEntryProcessors(legio::applications, node.serializer(), node.serialFilter()));
         node.runStoresWith(new JavaMapStores(node.config(), node.serializer()));
@@ -125,6 +130,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
                 if (engine instanceof MemberContext.Attachment extension)
                     legio.localViews.addAll(extension.attach(legio));
             }
+            beforeJoin.accept(legio);
             node.start();
             for (var engine : node.engines()) {
                 if (engine instanceof MemberContext.Attachment extension) extension.joined();
