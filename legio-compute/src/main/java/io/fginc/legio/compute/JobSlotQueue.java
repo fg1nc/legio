@@ -12,6 +12,10 @@ final class JobSlotQueue {
         jobs.computeIfAbsent(job, ignored -> new ArrayDeque<>()).addLast(granted);
     }
 
+    boolean isEmpty() {
+        return jobs.isEmpty();
+    }
+
     Runnable poll() {
         var entry = jobs.pollFirstEntry();
         if (entry == null) return null;
