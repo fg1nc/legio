@@ -9,6 +9,9 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
   Les appels simples d’un même soumetteur partagent un tour. Avec `ComputeScheduling.POLICY`,
   on peut regrouper les membres soumetteurs par application, plafonner les créneaux sur
   chaque exécutant et relever progressivement la priorité des applications en attente.
+  Les sous-tâches conservent le quota du soumetteur initial. Pour libérer le créneau pendant
+  l’attente, appelez `get()` ou `join()` sur chaque future. Avec `CompletableFuture.allOf`,
+  une tâche qui occupe le dernier créneau peut bloquer ses propres sous-tâches.
   Côté soumission, [`SubmissionQueue`](legio-compute/README.md) accepte un délai minimal,
   une priorité et une limite de débit par file. La file reste en mémoire.
 - **Lots.** Une indication de placement permet de calculer les plages près de leurs données.
