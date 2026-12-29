@@ -11,6 +11,7 @@ io.fginc.legio.ClusterInfo$Renderer.banner(java.lang.String, io.fginc.legio.Memb
 io.fginc.legio.ClusterInfo$Renderer.cluster(io.fginc.legio.ClusterInfo): java.lang.String
 io.fginc.legio.ClusterInfo$Renderer.find(): java.util.Optional<io.fginc.legio.ClusterInfo$Renderer>
 io.fginc.legio.ClusterJobs
+io.fginc.legio.ClusterJobs$ExecutionEvent
 io.fginc.legio.ClusterJobs$Kind
 io.fginc.legio.ClusterJobs$MapOutput
 io.fginc.legio.ClusterJobs$Registration
