@@ -12,6 +12,14 @@ def release(version, **options):
 
 
 class LatestTest(unittest.TestCase):
+    def test_first_public_release_provides_both_images(self):
+        item = release("0.9.0")
+        console = IMAGE + "-console"
+        digest = "sha256:" + "b" * 64
+        item["body"] += f"\nConsole · {console}:0.9.0@{digest}"
+        self.assertEqual(stable_image([item]), ("0.9.0", "sha256:" + "a" * 64))
+        self.assertEqual(stable_image([item], console), ("0.9.0", digest))
+
     def test_numeric_order_even_if_old_version_republished_last(self):
         releases = [release("1.6.9"), release("1.6.10"), release("1.6.2"),
                     release("2.0.0", draft=True), release("2.1.0", prerelease=True),

@@ -3,9 +3,9 @@ name: legio
 description: Cluster Legio (grille de données en mémoire pour la JVM) dans Kubernetes, à partir de l'image legio-server.
 type: application
 # Chart version, independent of the application. Bump it on every chart change.
-version: 1.7.0-RC3
+version: 0.9.0
 # Default image tag (image.tag overrides it): the version legio-server is built with.
-appVersion: "1.7.0-RC3"
+appVersion: "0.9.0"
 kubeVersion: ">=1.25.0-0"
 keywords:
   - legio

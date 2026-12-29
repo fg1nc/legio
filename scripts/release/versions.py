@@ -50,7 +50,13 @@ def plan(previous, part, next_part, candidate=None):
 
     With a candidate number, the tag is X.Y.Z-RCn and main goes back to X.Y.Z-SNAPSHOT: the final is still to come.
     """
-    released = bump(previous, part)
+    if previous is None:
+        if part != "minor":
+            raise ValueError("No previous release tag: use './release minor' to prepare 0.9.0")
+        released = (0, 9, 0)
+        next_part = next_part or "patch"
+    else:
+        released = bump(previous, part)
     if candidate:
         return f"{format_version(released)}-RC{candidate}", format_version(released) + "-SNAPSHOT"
     return format_version(released), format_version(bump(released, next_part or part)) + "-SNAPSHOT"

@@ -1,5 +1,6 @@
 """Tag the version ready on origin/main, then open the pull request of the next development version.
 
+With no published version tag, "./release minor" starts at 0.9.0 and prepares 0.9.1-SNAPSHOT.
 Before running it, merge the preparation pull request: version in gradle.properties, its section
 '## <version>' in CHANGELOG.md, appVersion in charts/legio/Chart.yaml and info.version in
 clients/openapi.yaml. A release candidate (--rc) is prepared the same way with X.Y.Z-RCn, and tagged
@@ -19,9 +20,6 @@ from versions import CANDIDATE, PARTS, VERSION, current_version, format_version,
 # The checks the merge queue requires. They ran on this very commit before it reached main, where `build`
 # only compiled: release.yml runs the tests before it publishes.
 CHECKS = ("build", "modularity-review")
-
-# The last version published before this repository, which has no tag for it.
-BASELINE = (1, 6, 0)
 
 
 def git(*args, **options):
@@ -52,7 +50,7 @@ def remote_state():
         if match := re.fullmatch("refs/tags/v" + VERSION + CANDIDATE, ref):
             *version, number = map(int, match.groups())
             candidates.setdefault(tuple(version), set()).add(number)
-    return heads["refs/heads/main"], max(versions, default=BASELINE), candidates
+    return heads["refs/heads/main"], max(versions, default=None), candidates
 
 
 def published_version(text, pattern, path):
@@ -134,7 +132,7 @@ def publish(revision, release, development):
 
 def main():
     parser = argparse.ArgumentParser(prog="./release", description=__doc__)
-    parser.add_argument("part", choices=PARTS, help="increment from the highest stable tag on origin")
+    parser.add_argument("part", choices=PARTS, help="increment from the highest release tag on origin, or minor to start at 0.9.0")
     parser.add_argument("--next", choices=PARTS, help="SNAPSHOT increment (default: same as release)")
     parser.add_argument(
         "--rc", action="store_true",
@@ -150,7 +148,8 @@ def main():
         target = plan(previous, args.part, None)[0]
         number = max(candidates.get(tuple(map(int, target.split("."))), {0})) + 1
     release, development = plan(previous, args.part, args.next, number)
-    print(f"origin/main {revision[:10]}: v{format_version(previous)} -> v{release} -> {development}", flush=True)
+    start = f"v{format_version(previous)} -> " if previous else ""
+    print(f"origin/main {revision[:10]}: {start}v{release} -> {development}", flush=True)
     git("fetch", "--quiet", "--no-tags", "origin", revision)
     check_ready(revision, release)
     if not args.dry_run:
