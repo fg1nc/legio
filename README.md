@@ -559,7 +559,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_JAVA_SERIALIZATION_ALLOW` | aucune | Classes acceptées par la désérialisation Java en plus du JDK (`java.base`), de Legio, des applications déployées et des types enregistrés, séparées par des virgules : `com.acme.Order`, `com.acme.*` (le paquet), `com.acme.**` (et ses sous-paquets), `com.acme.Order*`. La même liste sur tous les nœuds (voir [Sécurité](#sécurité)) |
 | `preStopTimeoutSeconds` (Helm) | 30 | Attente de SAFE avant SIGTERM, de 1 à 300 s, inférieure au délai de terminaison. La disponibilité reste refusée tant que les copies manquent. |
 | `LEGIO_PROTOCOL_VERSION` | 2 | Version TCP maximale. 2 négocie avec 1 ou 2. 1 force le format précédent. Les transports SPI personnalisés gèrent leur propre format. |
-| `LEGIO_BASELINE_DELAY_MS` | 0 | Durée de réservation après départ ou panne. Utiliser le même délai et une identité stable par nœud. Les UUID absents figurent dans `info().reservedMembers()`, `/info` et la console. |
+| `LEGIO_BASELINE_DELAY_MS` | 0 | Durée de réservation après départ ou panne. Évite de déplacer les données d’un nœud tué que son superviseur relance aussitôt. Utiliser le même délai et une identité stable par nœud. Les UUID absents figurent dans `info().reservedMembers()`, `/info` et la console. |
 | `LEGIO_HTTP_TOKEN` (état) | selon configuration HTTP | Opérateur pour `GET /cluster/state` et `PUT /cluster/state?value=FROZEN`. Sans authentification configurée, `GET` est ouvert et `PUT` ne répond qu'à la boucle locale. |
 | `LEGIO_DATA_DIR` | `~/.legio/<cluster>/node-<n>` | Dossier où le nœud garde son identité (`node.id`), verrouillé tant qu'il tourne. Par défaut, le premier `node-<n>` libre : plusieurs nœuds d'une machine ont chacun le leur |
 | `LEGIO_NODE_ID` | aucun | Identifiant fixe du nœud, par exemple un nom de pod de StatefulSet. De 1 à 253 caractères parmi les lettres ASCII, les chiffres et `.`, `_`, `-`. Rien n’est écrit sur disque. Deux nœuds ne doivent jamais partager un identifiant |
@@ -1833,9 +1833,10 @@ try {
 
 - **Ce que voit un membre** : les membres de données de sa propre liste (les membres lite ne
   comptent pas), vivants ou suspects, lui compris : ceux où la table des partitions place les
-  copies. Un membre en sort une fois déclaré mort, `suspicionTimeout` (5 s) après avoir cessé de
-  répondre, et y revient dès qu'on l'entend de nouveau. Aucun autre délai : la suspicion évite déjà
-  de compter absent un membre en pause GC.
+  copies. Un membre en sort une fois déclaré mort, et y revient dès qu'on l'entend de nouveau.
+  S'il cesse de répondre, il est déclaré mort après `suspicionTimeout` (5 s) : ce délai évite déjà de
+  compter absent un membre en pause GC. Si son processus est tué, sa machine refuse les connexions :
+  il est déclaré mort en une seconde environ quand des requêtes lui sont destinées.
 - **Choisir N** : la majorité stricte des membres de données (3 sur 5, 2 sur 3) : deux côtés d'une
   coupure ne peuvent pas l'avoir à la fois. La map refuse aussi tant que N membres n'ont pas rejoint
   le cluster au démarrage, et dès que les membres arrêtés font descendre le compte sous N.
@@ -3427,8 +3428,8 @@ chaque fichier avait au moins deux copies.
 
 - **Copie de secours pleine** : refus immédiat, avec la raison.
 - **Nœud qui tombe pendant l'envoi** : l'écriture attend qu'il soit retiré du cluster
-  (`suspicionTimeout`), puis se contente des copies restantes ; au-delà de `operationTimeout`,
-  elle échoue.
+  (`suspicionTimeout`, ou une seconde environ si son processus est tué), puis se contente des copies
+  restantes ; au-delà de `operationTimeout`, elle échoue.
 - **Au moins N copies** : `LEGIO_FILES_MIN_COPIES=N` (`.fileMinCopies(N)`) fixe un nombre ferme. Un
   cluster de moins de N membres de données refuse alors les envois. Avec `1`, un envoi passe même si sa
   copie de secours échoue ; elle est réessayée ensuite.

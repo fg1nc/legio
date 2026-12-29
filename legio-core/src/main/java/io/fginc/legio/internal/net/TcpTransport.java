@@ -99,6 +99,9 @@ public final class TcpTransport implements Transport {
     /** How long {@link #close()} lets the frames already handed over leave. */
     private static final Duration DRAIN_TIMEOUT = Duration.ofSeconds(1);
 
+    /** No system gives up on a silent host sooner: it sends its first packet again after a second. */
+    private static final Duration SYSTEM_TIMEOUT = Duration.ofSeconds(1);
+
     /** How long {@link #drain} serves a link that its peer does not {@linkplain #release release}. */
     static final Duration GRACE = Duration.ofMillis(500);
 
@@ -449,11 +452,14 @@ public final class TcpTransport implements Transport {
     private Connection openConnection(Address to, boolean renewal) throws IOException {
         long dialed = System.nanoTime();
         Socket socket = new Socket();
+        InetSocketAddress address = new InetSocketAddress(to.host(), to.port());
+        long connecting = System.nanoTime();
         try {
-            socket.connect(new InetSocketAddress(to.host(), to.port()), (int) connectTimeout.toMillis());
+            socket.connect(address, (int) connectTimeout.toMillis());
         } catch (IOException e) {
+            Duration took = Duration.ofNanos(System.nanoTime() - connecting);
             socket.close();
-            throw e;
+            throw refused(e, took) ? new ConnectionRefusedException(to) : e;
         }
         PeerHandshake.Session secured;
         try {
@@ -484,6 +490,19 @@ public final class TcpTransport implements Transport {
             outbound.remove(to, c);
         }
         return c;
+    }
+
+    /**
+     * Whether the peer's host refused the connection. The JDK also throws a {@link ConnectException}
+     * when the system gives up on a silent host, which takes it {@link #SYSTEM_TIMEOUT} at least. The
+     * message tells them apart after that, when the system writes it in English.
+     *
+     * @param took from the start of the connection to its failure
+     */
+    static boolean refused(IOException e, Duration took) {
+        return e instanceof ConnectException
+                && (took.compareTo(SYSTEM_TIMEOUT) < 0
+                        || e.getMessage() != null && e.getMessage().contains("refused"));
     }
 
     private void acceptLoop() {

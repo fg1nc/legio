@@ -427,8 +427,9 @@ public final class MapConfig {
         /// What a member sees is its own member list: the data members (lite members do not count)
         /// it holds alive or suspected, itself included. A member drops out of it only once declared
         /// dead, {@link LegioConfig.Builder#suspicionTimeout suspicionTimeout} after it stopped
-        /// answering: during that delay, both sides of a fresh split still count each other and
-        /// accept writes. The protection counts again as soon as the members are seen back.
+        /// answering, or sooner when its process was killed: during that delay, both sides of a
+        /// fresh split still count each other and accept writes. The protection counts again as
+        /// soon as the members are seen back.
         ///
         /// Use a strict majority of the data members (`3` of 5): two sides of a split can
         /// then never both have it. A map also refuses until `n` data members have joined, at

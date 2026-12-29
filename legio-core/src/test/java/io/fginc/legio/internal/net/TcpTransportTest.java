@@ -19,6 +19,7 @@ import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.net.ConnectException;
 import java.net.InetAddress;
+import java.net.NoRouteToHostException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
@@ -209,6 +210,42 @@ class TcpTransportTest {
         assertArrayEquals(new byte[] {7}, answer.get(10, TimeUnit.SECONDS));
         left.get(10, TimeUnit.SECONDS);
         assertEquals(0, leaver.openConnections());
+    }
+
+    @Test
+    void onlyAPortNobodyListensOnIsReportedAsRefused() throws Exception {
+        TcpTransport caller = open();
+        TcpTransport gone = open();
+        Address nobody = new Address("127.0.0.1", gone.port());
+        gone.close();
+        ExecutionException refused = assertThrows(
+                ExecutionException.class,
+                () -> caller.request(nobody, new byte[] {1}, TIMEOUT).get(10, TimeUnit.SECONDS));
+        assertInstanceOf(ConnectionRefusedException.class, refused.getCause());
+
+        // Bound, but silent: the system accepts the connection, nobody answers.
+        try (ServerSocket silent = new ServerSocket(TestPorts.free(1)[0], 1, InetAddress.getLoopbackAddress())) {
+            Address to = new Address("127.0.0.1", silent.getLocalPort());
+            ExecutionException late = assertThrows(
+                    ExecutionException.class,
+                    () -> caller.request(to, new byte[] {1}, Duration.ofMillis(300))
+                            .get(10, TimeUnit.SECONDS));
+            assertFalse(late.getCause() instanceof ConnectionRefusedException, () -> "" + late.getCause());
+        }
+    }
+
+    /** The system words the message in its own language. */
+    @Test
+    void aRefusalIsRecognizedInAnyLanguage() {
+        Duration soon = Duration.ofMillis(20);
+        Duration late = Duration.ofSeconds(20);
+        assertTrue(TcpTransport.refused(new ConnectException("Connection refused"), soon));
+        assertTrue(TcpTransport.refused(new ConnectException("Connection refused"), late));
+        assertTrue(TcpTransport.refused(new ConnectException("Connexion refusée"), soon));
+        assertFalse(TcpTransport.refused(new ConnectException("Connexion terminée par expiration du délai"), late));
+        assertFalse(TcpTransport.refused(new ConnectException("Connection timed out"), late));
+        assertFalse(TcpTransport.refused(new NoRouteToHostException("No route to host"), soon));
+        assertFalse(TcpTransport.refused(new SocketTimeoutException("Connect timed out"), soon));
     }
 
     /** The requests of the leaving member itself get their answers too. */

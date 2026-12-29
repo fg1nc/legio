@@ -11,6 +11,7 @@ import io.fginc.legio.internal.cluster.ClusterMessages.PingReq;
 import io.fginc.legio.internal.cluster.ClusterMessages.Sync;
 import io.fginc.legio.internal.cluster.ClusterMessages.SyncResponse;
 import io.fginc.legio.internal.net.Ack;
+import io.fginc.legio.internal.net.ConnectionRefusedException;
 import io.fginc.legio.internal.net.Failure;
 import io.fginc.legio.internal.net.Messenger;
 import io.fginc.legio.internal.time.Scheduler;
@@ -20,6 +21,7 @@ import io.fginc.legio.spi.Discovery;
 import io.fginc.legio.spi.Message;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,8 +29,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
@@ -46,6 +51,11 @@ import java.util.stream.Collectors;
  *   <li><b>Suspicion.</b> A suspect that hears of it takes a higher incarnation, which clears it.
  *       A suspicion that lasts {@code suspicionTimeout} on a node makes that node declare the member
  *       {@link MemberState#DEAD}.</li>
+ *   <li><b>Refused connection.</b> When a request to a member breaks, or another member suspects it,
+ *       this node pings it at once, out of turn. If its host refuses the connection, the process is
+ *       gone: it is suspected, other members try too, and a second refusal {@code probeTimeout}
+ *       later makes it {@link MemberState#DEAD} without the suspicion timeout. A member that is
+ *       paused, or cut off by the network, does not refuse: it keeps the whole timeout.</li>
  *   <li><b>Dissemination.</b> Each change rides on the next pings and acks, about 4·⌈log₂(n+1)⌉
  *       times, which reaches every member in O(log n) periods with high probability.</li>
  *   <li><b>Push-pull.</b> {@link Sync} exchanges whole member lists: to join (any member answers, no
@@ -82,6 +92,31 @@ public final class SwimMembership implements Membership {
     /** The probe of the current period; {@code number} matches the indirect acks to it. */
     private record Probe(Member target, long number) {}
 
+    /** Pings of one {@link Check}, the confirmation included, when the link keeps breaking. */
+    private static final int CHECK_ATTEMPTS = 4;
+
+    /**
+     * A member pinged out of turn, see {@link #check}; {@code number} matches the indirect acks to it.
+     * Guarded by lock.
+     */
+    private static final class Check {
+        final Member target;
+        final long number;
+        final long since;
+        /** The suspicion the last refusal raised; null before the first one. */
+        MemberRecord suspicion;
+        /** Since the first refusal, the member spoke or another member reached it. */
+        boolean reached;
+
+        boolean over;
+
+        Check(Member target, long number, long since) {
+            this.target = target;
+            this.number = number;
+            this.since = since;
+        }
+    }
+
     private final LegioConfig config;
     private final Member self;
     private final Clock clock;
@@ -100,8 +135,14 @@ public final class SwimMembership implements Membership {
     private Probe probe;
     private boolean probeAcked;
     private long probeCount;
+    /** The last check of each member, by uuid; forgotten a probe interval after it started, once over. */
+    private final Map<String, Check> checks = new HashMap<>();
+
     private boolean leaving;
     private List<Scheduler.Cancellable> timers = List.of();
+
+    /** Addresses whose broken link is about to be looked at: a burst of failures starts one check. */
+    private final Set<Address> broken = ConcurrentHashMap.newKeySet();
 
     private volatile ClusterView view = ClusterView.EMPTY;
     // Separate from the published view. Close admission before the first preflight RPC.
@@ -157,6 +198,7 @@ public final class SwimMembership implements Membership {
         messenger.register(PingReq.TYPE, this::handlePingReq);
         messenger.register(IndirectAck.TYPE, this::handleIndirectAck);
         messenger.register(Sync.TYPE, this::handleSync);
+        messenger.onLinkFailure(this::linkBroken);
     }
 
     @Override
@@ -556,6 +598,7 @@ public final class SwimMembership implements Membership {
                     table.suspectsOlderThan(now, config.suspicionTimeout().toNanos())) {
                 changed(table.put(suspect.with(MemberState.DEAD), now));
             }
+            checks.values().removeIf(c -> c.over && !recent(c, now));
             table.purge(now, config.suspicionTimeout().toNanos() * TOMBSTONE_SUSPICION_TIMEOUTS);
             updateView();
             Member target = nextTarget();
@@ -616,6 +659,133 @@ public final class SwimMembership implements Membership {
         }
     }
 
+    // --- checking a member whose process may be gone --------------------------------------------
+
+    /** A request to {@code peer} broke. Takes no lock: the caller may hold any. */
+    private void linkBroken(Address peer) {
+        if (!running || !joined || !broken.add(peer)) {
+            return;
+        }
+        scheduler.execute("check-" + peer, () -> {
+            broken.remove(peer);
+            String uuid;
+            synchronized (lock) {
+                uuid = table.all().stream()
+                        .filter(r -> r.state().counted() && r.member().address().equals(peer))
+                        .map(MemberRecord::uuid)
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (uuid != null) {
+                check(uuid);
+            }
+        });
+    }
+
+    private boolean recent(Check check, long now) {
+        return now - check.since < config.probeInterval().toNanos();
+    }
+
+    /** Pings a counted member at once, unless it was checked less than a probe interval ago. */
+    private void check(String uuid) {
+        Check check;
+        synchronized (lock) {
+            MemberRecord target = table.get(uuid).orElse(null);
+            if (!running || !joined || target == null || !target.state().counted() || uuid.equals(self.uuid())) {
+                return;
+            }
+            long now = clock.nanos();
+            Check last = checks.get(uuid);
+            if (last != null && (!last.over || recent(last, now))) {
+                return;
+            }
+            check = new Check(target.member(), ++probeCount, now);
+            checks.put(uuid, check);
+        }
+        ping(check, 1);
+    }
+
+    private void ping(Check check, int attempt) {
+        Member target = check.target;
+        Ping ping;
+        synchronized (lock) {
+            if (!running) {
+                return;
+            }
+            ping = new Ping(table.self(), target.uuid(), gossipFor(target));
+        }
+        messenger
+                .request(target.address(), ping, config.probeTimeout())
+                .whenComplete((response, error) -> onCheckAnswer(check, attempt, response, error));
+    }
+
+    private void onCheckAnswer(Check check, int attempt, Message response, Throwable error) {
+        Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
+        if (cause instanceof ConnectionRefusedException) {
+            onRefusal(check, attempt);
+            return;
+        }
+        if (cause != null && !(cause instanceof TimeoutException) && attempt < CHECK_ATTEMPTS) {
+            // A process that dies closes its links and its port one after the other: try again shortly.
+            scheduler.schedule(config.probeTimeout().dividedBy(10), () -> ping(check, attempt + 1));
+            return;
+        }
+        synchronized (lock) {
+            check.over = true;
+            if (response instanceof PingAck ack) {
+                mergeLocked(ack.gossip());
+            }
+        }
+    }
+
+    /**
+     * The first refusal makes the member a suspect, so that it can refute, and asks other members to
+     * try; the second one, {@code probeTimeout} later, is the verdict unless anything showed it alive.
+     * A record newer than the suspicion takes one more round: it may be a refutation, or older news.
+     */
+    private void onRefusal(Check check, int attempt) {
+        Member target = check.target;
+        List<Member> helpers;
+        PingReq request;
+        synchronized (lock) {
+            MemberRecord known = table.get(target.uuid()).orElse(null);
+            // A member that restarted at another address: the old one says nothing about it.
+            boolean moved = known != null && !known.member().address().equals(target.address());
+            if (!running || known == null || !known.state().counted() || moved) {
+                check.over = true;
+                return;
+            }
+            long now = clock.nanos();
+            boolean confirmed = known.equals(check.suspicion);
+            if (check.reached || confirmed || attempt >= CHECK_ATTEMPTS) {
+                check.over = true;
+                if (confirmed && !check.reached) {
+                    changed(table.put(known.with(MemberState.DEAD), now));
+                    updateView();
+                }
+                return;
+            }
+            // First refusal, or a newer record came since: the last news of a dead member still travel.
+            check.suspicion = known.with(MemberState.SUSPECT);
+            if (known.state() == MemberState.ALIVE) {
+                changed(table.put(check.suspicion, now));
+            }
+            List<Member> candidates = table.others(MemberState.ALIVE).stream()
+                    .map(MemberRecord::member)
+                    .collect(Collectors.toCollection(ArrayList::new));
+            helpers = pick(candidates, config.indirectProbes());
+            request =
+                    new PingReq(table.self(), target, check.number, dissemination.take(MAX_PIGGYBACK, table.counted()));
+        }
+        LOG.log(
+                System.Logger.Level.DEBUG,
+                () -> target + " refuses connections; asking " + helpers.size() + " members");
+        for (Member helper : helpers) {
+            messenger.request(helper.address(), request).thenAccept(this::mergeAck);
+        }
+        scheduler.schedule(config.probeTimeout(), () -> ping(check, attempt + 1));
+    }
+
     private Message handlePing(Ping ping) {
         synchronized (lock) {
             mergeLocked(ping.from(), ping.gossip());
@@ -656,6 +826,11 @@ public final class SwimMembership implements Membership {
             mergeLocked(ack.gossip());
             if (probe != null && probe.number() == ack.probe()) {
                 probeAcked = true;
+            }
+            for (Check check : checks.values()) {
+                if (check.number == ack.probe()) {
+                    check.reached = true;
+                }
             }
         }
         return new Ack();
@@ -830,6 +1005,10 @@ public final class SwimMembership implements Membership {
      */
     private void mergeLocked(MemberRecord from, Collection<MemberRecord> heard) {
         long now = clock.nanos();
+        Check check = checks.get(from.uuid());
+        if (check != null && check.suspicion != null) {
+            check.reached = true;
+        }
         table.claimAddress(from, now).forEach(this::changed);
         mergeOne(from, now);
         mergeLocked(heard);
@@ -853,7 +1032,10 @@ public final class SwimMembership implements Membership {
                         () -> isSelf
                                 ? "Refuted a suspicion about this node: incarnation " + record.incarnation()
                                 : record.member() + " is alive, incarnation " + record.incarnation());
-            case SUSPECT -> LOG.log(System.Logger.Level.INFO, () -> record.member() + " is suspected");
+            case SUSPECT -> {
+                LOG.log(System.Logger.Level.INFO, () -> record.member() + " is suspected");
+                scheduler.execute("check-" + record.member().address(), () -> check(record.uuid()));
+            }
             case DEAD -> LOG.log(System.Logger.Level.WARNING, () -> record.member() + " is declared dead");
             case LEFT -> LOG.log(System.Logger.Level.INFO, () -> record.member() + " left");
         }

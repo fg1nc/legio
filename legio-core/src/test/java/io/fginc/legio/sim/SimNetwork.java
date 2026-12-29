@@ -1,5 +1,6 @@
 package io.fginc.legio.sim;
 
+import io.fginc.legio.internal.net.ConnectionRefusedException;
 import io.fginc.legio.spi.Address;
 import io.fginc.legio.spi.Discovery;
 import io.fginc.legio.spi.RequestHandler;
@@ -7,7 +8,6 @@ import io.fginc.legio.spi.Transport;
 import io.fginc.legio.spi.TransportFactory;
 import java.io.IOException;
 import java.net.BindException;
-import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,7 +32,8 @@ import java.util.random.RandomGenerator;
  * <p>Faults are the test's to decide: {@link #partition}, {@link #isolate}, {@link #heal},
  * {@link #lossRate}, {@link #latency}. A message is checked when it arrives, so a cut also drops
  * what was in flight. A request that gets no answer fails with a {@link TimeoutException} after its
- * timeout; a request to an address nobody listens on fails at once with a {@link ConnectException},
+ * timeout; a request to an address nobody listens on fails at once with a {@link
+ * ConnectionRefusedException},
  * as a refused TCP connection would.
  */
 public final class SimNetwork {
@@ -77,6 +78,7 @@ public final class SimNetwork {
     private final Map<Address, Endpoint> listening = new LinkedHashMap<>();
     private final Set<Link> cut = new HashSet<>();
     private final Set<String> isolated = new HashSet<>();
+    private final Set<String> refused = new HashSet<>();
     private long minLatency = Duration.ofMillis(1).dividedBy(10).toNanos();
     private long maxLatency = Duration.ofMillis(2).toNanos();
     private double lossRate;
@@ -147,10 +149,16 @@ public final class SimNetwork {
         isolated.add(host);
     }
 
-    /** Restores every link cut by {@link #partition} and {@link #isolate}. */
+    /** Requests from {@code from} to {@code to} are refused, as by a firewall that rejects them; the other way passes. */
+    public void refuse(String from, String to) {
+        refused.add(from + ">" + to);
+    }
+
+    /** Restores every link cut by {@link #partition} and {@link #isolate}, or closed by {@link #refuse}. */
     public void heal() {
         cut.clear();
         isolated.clear();
+        refused.clear();
     }
 
     /** True when messages pass between the two hosts. */
@@ -207,12 +215,12 @@ public final class SimNetwork {
                 return;
             }
             Endpoint target = listening.get(to);
-            if (target == null) {
+            if (target == null || refused.contains(from.address.host() + ">" + to.host())) {
                 scheduler.at(
                         from.group,
                         latency(),
                         "refused " + what,
-                        () -> response.completeExceptionally(new ConnectException("nobody listens on " + to)));
+                        () -> response.completeExceptionally(new ConnectionRefusedException(to)));
                 return;
             }
             target.serve("serve " + what, payload, answer -> {
