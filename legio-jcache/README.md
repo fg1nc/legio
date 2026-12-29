@@ -122,7 +122,8 @@ Dans la JVM qui appelle. La politique d'expiration, le chargeur, l'écrivain, le
   ceux de ce gestionnaire.
 - **`destroyCache` et `close`.** `destroyCache` vide la map pour tout le cluster et ferme le cache
   local. Les objets cache des autres membres restent ouverts sur une map vide. `close` ne supprime
-  aucune entrée.
+  aucune entrée. Les deux arrêtent les `loadAll` en cours et attendent jusqu'à 10 s la réponse d'un
+  chargeur déjà appelé avant de le fermer.
 - **Pas de `storeByReference`.**
 - **Aucune option facultative de la spécification.** `isSupported` répond `false` partout.
 - **Pas de transactions ni d'annotations.** `@CacheResult` & co. relèvent du conteneur (Spring,

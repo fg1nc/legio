@@ -249,6 +249,67 @@ class LegioCacheClusterTest {
     }
 
     @Test
+    void closingACacheWaitsForTheLoaderCallOfARunningLoadAll() throws Exception {
+        List<LegioNode> members = start(1);
+        List<String> steps = new CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch loading = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        MutableConfiguration<String, String> config = new MutableConfiguration<String, String>()
+                .setTypes(String.class, String.class)
+                .setCacheLoaderFactory(FactoryBuilder.factoryOf(new ClosingLoader(steps, loading, answer)));
+        Cache<String, String> cache = manager(members.getFirst(), "a").createCache("closing", config);
+
+        cache.loadAll(java.util.Set.of("k"), true, null);
+        assertTrue(loading.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        CompletableFuture<Void> closing = CompletableFuture.runAsync(cache::close);
+        await("the cache to refuse calls", cache::isClosed);
+        assertThrows(
+                java.util.concurrent.TimeoutException.class,
+                () -> closing.get(300, java.util.concurrent.TimeUnit.MILLISECONDS),
+                "close waits while the loader answers");
+        assertEquals(List.of("load starts"), steps, "the loader is still open while it answers");
+
+        answer.countDown();
+        closing.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(List.of("load starts", "load ends", "closed"), steps);
+    }
+
+    @Test
+    void aLoadAllStillReadingWhenTheCacheIsDestroyedNeverCallsTheClosedLoader() throws Exception {
+        List<LegioNode> members = start(1);
+        List<String> steps = new CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(0);
+        MutableConfiguration<String, String> config = new MutableConfiguration<String, String>()
+                .setTypes(String.class, String.class)
+                .setCacheLoaderFactory(FactoryBuilder.factoryOf(
+                        new ClosingLoader(steps, new java.util.concurrent.CountDownLatch(1), answer)));
+        CacheManager manager = manager(members.getFirst(), "a");
+        Cache<String, String> cache = manager.createCache("destroyed", config);
+        // the load first reads every key, which leaves the time to destroy the cache under it
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (int i = 0; i < 50_000; i++) keys.add("k" + i);
+        CompletableFuture<Void> load = new CompletableFuture<>();
+        cache.loadAll(keys, false, new javax.cache.integration.CompletionListener() {
+            @Override
+            public void onCompletion() {
+                load.complete(null);
+            }
+
+            @Override
+            public void onException(Exception e) {
+                load.completeExceptionally(e);
+            }
+        });
+
+        manager.destroyCache("destroyed");
+
+        assertTrue(load.isDone(), "destroyCache returns once the load has stopped");
+        assertEquals(List.of("closed"), steps, "the loader is closed and was not called");
+        assertInstanceOf(IllegalStateException.class, load.exceptionNow(), "the load says the cache is closed");
+        assertEquals(0, members.getFirst().memberMap("jcache:destroyed").size(), "nothing is left in the cluster");
+    }
+
+    @Test
     void aPutIfAbsentThatLosesWritesNothingToTheStore() {
         List<LegioNode> members = start(1);
         List<String> stored = new CopyOnWriteArrayList<>();
@@ -416,6 +477,36 @@ class LegioCacheClusterTest {
         @Override
         public void deleteAll(Collection<?> keys) {
             keys.clear();
+        }
+    }
+
+    /** Records its calls and its close; a load says it started, then waits before answering. */
+    record ClosingLoader(
+            List<String> steps, java.util.concurrent.CountDownLatch loading, java.util.concurrent.CountDownLatch answer)
+            implements CacheLoader<String, String>, java.io.Closeable, Serializable {
+        @Override
+        public String load(String key) {
+            return "loaded " + key;
+        }
+
+        @Override
+        public Map<String, String> loadAll(Iterable<? extends String> keys) {
+            steps.add("load starts");
+            loading.countDown();
+            try {
+                answer.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            Map<String, String> loaded = new java.util.HashMap<>();
+            keys.forEach(k -> loaded.put(k, load(k)));
+            steps.add("load ends");
+            return loaded;
+        }
+
+        @Override
+        public void close() {
+            steps.add("closed");
         }
     }
 

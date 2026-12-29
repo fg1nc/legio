@@ -37,6 +37,9 @@ Leurs notes expliquent d’où viennent les formats, les API et les limites actu
   Le rapport présente la moyenne des durées observées sur plusieurs essais. Si le trafic
   ne revient pas au seuil attendu, le temps retenu couvre toute la période d’observation
   après la panne.
+- **JCache.** `close` et `destroyCache` arrêtent les `loadAll` encore en cours. Avant de fermer
+  le chargeur, ils attendent jusqu’à dix secondes la réponse d’un appel déjà commencé. Un chargeur
+  fermé n’est plus rappelé, et un cache détruit ne reçoit plus d’entrées d’un chargement en retard.
 
 ## 1.6.2
 

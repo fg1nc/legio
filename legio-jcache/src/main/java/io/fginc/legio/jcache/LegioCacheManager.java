@@ -208,8 +208,9 @@ public final class LegioCacheManager implements CacheManager {
         }
         try {
             if (cache != null) {
-                cache.map().clear();
+                // closed first: its background loads have stopped and write nothing after the clear
                 cache.close();
+                cache.map().clear();
             } else if (shared != null || running()) {
                 legio().memberMap(MAP_PREFIX + name).clear();
             }
