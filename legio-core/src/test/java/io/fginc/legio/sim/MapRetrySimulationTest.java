@@ -719,4 +719,67 @@ class MapRetrySimulationTest {
             assertEquals("A", map.get("rest"), "the second piece was sent only after B");
         });
     }
+
+    /**
+     * put(k, A) waits in the queue of a frozen primary; its caller gives up, the primary is declared
+     * dead, and put(k, B) is acknowledged by the backup turned primary. The frozen member then wakes
+     * and reads put(k, A), long after its caller gave up: it must not overwrite B, on any member.
+     */
+    @Test
+    void aWriteLeftWaitingOnAFrozenPrimaryDoesNotOverwriteANewerOneAfterItWakes() {
+        Seeds.check(ONE_PARTITION, sim -> {
+            var c = new Cluster(sim);
+            LegioMap<String, String> map = c.client.map("m");
+            c.primary.pause();
+            AtomicReference<Object> first = new AtomicReference<>();
+            c.client.run("write to the frozen primary", () -> {
+                try {
+                    first.set(map.put("k", "A"));
+                } catch (LegioException e) {
+                    first.set(e);
+                }
+            });
+            sim.await("the first write gave up", () -> first.get() != null, Duration.ofSeconds(30));
+            assertTrue(first.get() instanceof LegioException, "the frozen primary answered " + first.get());
+            sim.awaitMembers(2, c.client, c.backup);
+            map.put("k", "B");
+            assertEquals("B", map.get("k"));
+            c.primary.resume();
+            sim.awaitMembers(3, c.client, c.backup, c.primary);
+            sim.runFor(Duration.ofSeconds(15));
+            for (SimNode node : c.nodes) {
+                assertEquals("B", node.<String, String>map("m").get("k"), "read on " + node);
+            }
+        });
+    }
+
+    /**
+     * The same frozen primary, without a second write: the late put(k, A), reported to its caller as
+     * failed, never shows up once the primary wakes.
+     */
+    @Test
+    void aWriteLeftWaitingOnAFrozenPrimaryDoesNotAppearAfterItWakes() {
+        Seeds.check(ONE_PARTITION, sim -> {
+            var c = new Cluster(sim);
+            LegioMap<String, String> map = c.client.map("m");
+            c.primary.pause();
+            AtomicReference<Object> first = new AtomicReference<>();
+            c.client.run("write to the frozen primary", () -> {
+                try {
+                    first.set(map.put("k", "A"));
+                } catch (LegioException e) {
+                    first.set(e);
+                }
+            });
+            sim.await("the first write gave up", () -> first.get() != null, Duration.ofSeconds(30));
+            sim.awaitMembers(2, c.client, c.backup);
+            assertNull(map.get("k"));
+            c.primary.resume();
+            sim.awaitMembers(3, c.client, c.backup, c.primary);
+            sim.runFor(Duration.ofSeconds(15));
+            for (SimNode node : c.nodes) {
+                assertNull(node.<String, String>map("m").get("k"), "read on " + node);
+            }
+        });
+    }
 }

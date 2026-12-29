@@ -1574,7 +1574,9 @@ public final class MapService implements Maps, LocalPartitions {
      * when memory has no live value for it (read-through).
      *
      * @param issuedAt    when the caller sent the write ({@link Long#MAX_VALUE}: no date): one that
-     *                    arrives {@code callTimeout} late, after a newer version, is {@link Superseded}
+     *                    arrives {@code callTimeout} late, after a newer version on any copy, is
+     *                    {@link Superseded}; late with no backup confirming this primary's epoch, it
+     *                    is not served
      * @param attempt     the attempt of a set without a level that its copies record ({@link
      *                    WriteReceipts}), {@code null} for none
      * @param prepared    the code of an entry processor, {@code null} for the other operations
@@ -1746,11 +1748,24 @@ public final class MapService implements Maps, LocalPartitions {
             return new MapResponse(true, prepared.error(), false); // a null error: no runtime installed here
         }
         long observedEpoch = partitions.epoch(p);
+        // A write that arrives callTimeout late may come from a queue this member read only after a
+        // pause, while the others declared it dead and a backup, now primary, took newer writes. Its
+        // own copy cannot tell: it first asks its backups, which answer only at its epoch, and give
+        // their version. No backup confirming the epoch: the attempt is not served, and a caller
+        // still waiting (clocks apart by callTimeout) asks again; a newer version on a backup: it is
+        // merged below, and the attempt is superseded. One round trip, for late writes only.
+        boolean late = !operation.isRead()
+                && issuedAt != Long.MAX_VALUE
+                && replicas.size() > 1
+                && clock.millis() - HybridClock.physicalMillis(issuedAt)
+                        >= config.callTimeout().toMillis();
         // Reconcile before evaluating predicates and previous values. Blind sets only need W.
-        boolean reconcile = required > 1 && !(operation instanceof MapOperation.Set);
-        List<Observed> replies =
-                reconcile ? replication.read(replicas, new Probe(p, observedEpoch, map, key), required) : List.of();
+        boolean reconcile = late || (required > 1 && !(operation instanceof MapOperation.Set));
+        List<Observed> replies = reconcile
+                ? replication.read(replicas, new Probe(p, observedEpoch, map, key), Math.max(required, 2))
+                : List.of();
         if (reconcile && replies.size() + 1 < required) return new Unavailable(required, replies.size() + 1, false, "");
+        if (late && replies.isEmpty()) return MapResponse.NOT_PRIMARY;
         /*
          * repair: a version to copy to the backups without waiting (reconciled, or loaded);
          * queued: the write-behind entry to copy with the write; refusal: why the store refused.
