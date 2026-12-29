@@ -801,6 +801,117 @@ class MapRetrySimulationTest {
     }
 
     /**
+     * put(k, A) reaches the frozen primary itself (its own API, or an HTTP request it serves) and
+     * waits there; the member is declared dead and put(k, B) is acknowledged by the backup turned
+     * primary. Once the frozen member wakes and runs put(k, A) with its stale view, B stays on
+     * every member.
+     */
+    @Test
+    void aWriteReceivedByAFrozenPrimaryDoesNotOverwriteANewerOneAfterItWakes() {
+        Seeds.check(ONE_PARTITION, sim -> {
+            var c = new Cluster(sim);
+            LegioMap<String, String> map = c.client.map("m");
+            LegioMap<String, String> onPrimary = c.primary.map("m");
+            map.put("k", "0");
+            c.primary.pause();
+            AtomicReference<Object> late = new AtomicReference<>();
+            c.primary.run("a write received by the frozen member", () -> {
+                try {
+                    late.set(String.valueOf(onPrimary.put("k", "A")));
+                } catch (LegioException e) {
+                    late.set(e);
+                }
+            });
+            sim.awaitMembers(2, c.client, c.backup);
+            map.put("k", "B");
+            assertEquals("B", map.get("k"));
+            c.primary.resume();
+            sim.await("the late write answered", () -> late.get() != null, Duration.ofSeconds(60));
+            sim.awaitMembers(3, c.client, c.backup, c.primary);
+            sim.runFor(Duration.ofSeconds(15));
+            for (SimNode node : c.nodes) {
+                assertEquals(
+                        "B", node.<String, String>map("m").get("k"), "read on " + node + ", late write: " + late.get());
+            }
+        });
+    }
+
+    private static final UnaryOperator<Simulation.Builder> ONE_PERSISTENT_PARTITION =
+            b -> b.nodes(n -> n.partitionCount(1)
+                    .backupCount(1)
+                    .persistentMaps("m")
+                    .persistenceSync(io.fginc.legio.LegioConfig.PersistenceSync.ALWAYS));
+
+    /**
+     * clear() of a persistent map, called on the frozen primary itself, waits there; a newer value
+     * is acknowledged by the backup turned primary. The clear, run once the member wakes, does not
+     * remove it.
+     */
+    @Test
+    void aClearReceivedByAFrozenPrimaryDoesNotRemoveANewerValueAfterItWakes() {
+        Seeds.check(ONE_PERSISTENT_PARTITION, sim -> {
+            var c = new Cluster(sim);
+            LegioMap<String, String> map = c.client.map("m");
+            LegioMap<String, String> onPrimary = c.primary.map("m");
+            map.put("k", "0");
+            c.primary.pause();
+            AtomicReference<Object> late = new AtomicReference<>();
+            c.primary.run("a clear received by the frozen member", () -> {
+                try {
+                    onPrimary.clear();
+                    late.set("cleared");
+                } catch (LegioException e) {
+                    late.set(e);
+                }
+            });
+            sim.awaitMembers(2, c.client, c.backup);
+            map.put("k", "B");
+            c.primary.resume();
+            sim.await("the late clear answered", () -> late.get() != null, Duration.ofSeconds(60));
+            sim.awaitMembers(3, c.client, c.backup, c.primary);
+            sim.runFor(Duration.ofSeconds(15));
+            for (SimNode node : c.nodes) {
+                assertEquals(
+                        "B", node.<String, String>map("m").get("k"), "read on " + node + ", late clear: " + late.get());
+            }
+        });
+    }
+
+    /**
+     * clear() of a persistent map, called on another member: the frozen primary does not answer, the
+     * clear goes on without it once it is declared dead, and a newer value is acknowledged. The
+     * request that waited on the frozen member, run once it wakes, does not remove that value.
+     */
+    @Test
+    void aClearLeftWaitingOnAFrozenPrimaryDoesNotRemoveANewerValueAfterItWakes() {
+        Seeds.check(ONE_PERSISTENT_PARTITION, sim -> {
+            var c = new Cluster(sim);
+            LegioMap<String, String> map = c.client.map("m");
+            map.put("k", "0");
+            c.primary.pause();
+            AtomicReference<Object> cleared = new AtomicReference<>();
+            c.client.run("clear while the primary is frozen", () -> {
+                try {
+                    map.clear();
+                    cleared.set("cleared");
+                } catch (LegioException e) {
+                    cleared.set(e);
+                }
+            });
+            sim.await("the clear answered", () -> cleared.get() != null, Duration.ofSeconds(60));
+            sim.awaitMembers(2, c.client, c.backup);
+            map.put("k", "B");
+            c.primary.resume();
+            sim.awaitMembers(3, c.client, c.backup, c.primary);
+            sim.runFor(Duration.ofSeconds(15));
+            for (SimNode node : c.nodes) {
+                assertEquals(
+                        "B", node.<String, String>map("m").get("k"), "read on " + node + ", clear: " + cleared.get());
+            }
+        });
+    }
+
+    /**
      * The same frozen primary, without a second write: the late put(k, A), reported to its caller as
      * failed, never shows up once the primary wakes.
      */
