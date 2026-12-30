@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.api.ItemEvent;
+import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapEvent;
 import io.fginc.legio.api.MapListener;
@@ -32,7 +34,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** Map listeners over HTTP: what goes through the connection, its loss and the rights of the caller. */
+/** Listeners over HTTP: what goes through the connection, its loss and the rights of the caller. */
 @Timeout(90)
 class MapListenerTest {
     private static LegioNode near;
@@ -287,6 +289,98 @@ class MapListenerTest {
                         403,
                         assertInstanceOf(HttpStatusException.class, refused.getCause())
                                 .statusCode());
+            }
+        }
+    }
+
+    private static final class Items implements ItemListener<String> {
+        final List<String> events = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onEvent(ItemEvent<String> event) {
+            events.add(event.type() + " " + event.value());
+        }
+
+        @Override
+        public void onLost(long count) {
+            events.add("LOST " + count);
+        }
+    }
+
+    @Test
+    void theListenersOfTheOtherStructuresSurviveARestartOfTheServer() throws Exception {
+        String name = "restart-" + UUID.randomUUID();
+        var api = HttpApi.local(near);
+        int port = api.port();
+        try (var client = Nuntius.connect(uri(api))) {
+            var replica = new Recorder();
+            var queued = new Items();
+            var held = new Items();
+            client.replicatedMap(name).addEntryListener(replica, true);
+            client.queue(name, 4).addItemListener(queued, true);
+            client.crdtSet(name).addItemListener(held, true);
+            api.close();
+            far.queue(name, 4).offer("nobody listens");
+            Thread.sleep(500);
+            api = HttpApi.start(near, port, false, false);
+            await(() -> replica.lost.size() == 1 && queued.events.size() == 1 && held.events.size() == 1);
+            far.replicatedMap(name).put("k", "v");
+            far.queue(name, 4).poll();
+            far.crdtSet(name).add("x");
+            await(() -> replica.events.size() == 1 && queued.events.size() == 2 && held.events.size() == 2);
+            assertEquals(List.of(-1L), replica.lost);
+            assertEquals(new MapEvent<>(MapEvent.Type.ADDED, "k", null, "v"), replica.events.getFirst());
+            assertEquals(List.of("LOST -1", "REMOVED nobody listens"), queued.events);
+            assertEquals(List.of("LOST -1", "ADDED x"), held.events);
+        } finally {
+            api.close();
+        }
+    }
+
+    @Test
+    void theListenersOfTheOtherStructuresNeedTheRightToReadTheirName() throws Exception {
+        String operatorToken = "operator-token-0123456789", readerToken = "reader-token-0123456789";
+        var security = HttpSecurity.fromEnvironment(Map.of(
+                "LEGIO_HTTP_TOKEN", operatorToken, "LEGIO_HTTP_CLIENTS", "reader:" + readerToken + ":read=docs"));
+        try (var api = HttpApi.local(near, security, false);
+                var http = HttpClient.newHttpClient()) {
+            for (String kind : List.of("replicated", "queues", "sets")) {
+                for (String token : new String[] {null, readerToken}) {
+                    var request = HttpRequest.newBuilder(uri(api).resolve("/events/" + kind + "/secrets"));
+                    if (token != null) request.header("Authorization", "Bearer " + token);
+                    var refused = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                    assertEquals(token == null ? 401 : 403, refused.statusCode(), kind);
+                }
+                var allowed = http.send(
+                        HttpRequest.newBuilder(uri(api).resolve("/events/" + kind + "/docs"))
+                                .header("Authorization", "Bearer " + readerToken)
+                                .build(),
+                        HttpResponse.BodyHandlers.ofInputStream());
+                assertEquals(200, allowed.statusCode(), kind);
+                allowed.body().close();
+            }
+        }
+    }
+
+    @Test
+    void anInvalidStreamOfTheOtherStructuresIsRefused() throws Exception {
+        try (var api = HttpApi.local(near);
+                var http = HttpClient.newHttpClient()) {
+            for (String invalid : List.of(
+                    "replicated/m?key=k&where=*",
+                    "replicated/m?key=",
+                    "replicated/m?capacity=4",
+                    "replicated/m?values=maybe",
+                    "queues/q?key=k",
+                    "queues/q?capacity=4",
+                    "queues/q?values=maybe",
+                    "sets/s?key=k",
+                    "sets/__legio.reserved")) {
+                var refused = http.send(
+                        HttpRequest.newBuilder(uri(api).resolve("/events/" + invalid))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(400, refused.statusCode(), invalid);
             }
         }
     }

@@ -2749,11 +2749,21 @@ après `hiddenUntil` et sa propre échéance, et reste pour toujours si une vale
 Ce délai est une constante et non `tombstoneTtl`, car les membres doivent compter les mêmes marques.
 
 Une purge par seconde, lancée par la première échéance écrite ou reçue, prend les entrées échues dans un index trié par
-date, 1 000 par prise du verrou. Chaque expiration y passe une seule fois par membre, avec la dernière valeur
-visible (`Registers.Expirations`) : c'est le point de branchement d'un futur écouteur, sans API publique aujourd'hui.
+date, 1 000 par prise du verrou. Chaque expiration y passe une seule fois par membre, avec la dernière valeur visible.
 Les empreintes échangées ne distinguent pas une valeur échue de sa marque. Elles excluent les marques périmées à
 l'heure de l'émetteur, transmise avec elles, et chaque membre garde ces marques une minute de plus : des horloges ou des
 purges décalées ne provoquent aucun renvoi.
+
+**Écouteurs** (`Registers.Changes`, `LocalListener`). Une écriture, une fusion et une expiration comparent ce que la clé
+montre avant et après, sous le verrou de la structure, et n'annoncent que les différences d'octets. Une valeur échue et
+pas encore purgée est d'abord annoncée expirée. Chaque écouteur a une file de 10 000 changements et 64 Mio, remplie sous le verrou
+donc dans l'ordre de la copie, et une tâche qui la vide. Le décodage et le prédicat tournent dans cette tâche. File pleine, il
+compte ce qui est écarté jusqu'à l'avoir vidée, puis reçoit `lost` : la perte est toujours à sa place dans la suite. Aucun message n'est ajouté.
+
+Une file est une entrée de map : son écouteur (`QueueEvents`) s'abonne à cette clé dans le [flux des événements de map](#événements-de-map-écouteurs)
+par `ServiceMaps.listenData` et compare les séquences des éléments avant et après. `EntryCommand.change` réduit
+ce que le primaire envoie aux seuls éléments concernés. Un primaire de la génération précédente envoie la file entière,
+que l'abonné compare de la même façon.
 
 Chaque structure nommée a son propre verrou et son index (clé, puis incarnation) : une
 opération coûte ce que contient sa structure, jamais ce que contiennent les autres. Chaque

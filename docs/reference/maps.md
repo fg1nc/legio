@@ -388,6 +388,7 @@ rates.putChecked("EUR/GBP", other, Rate.class, Duration.ofMinutes(5));
 - **Expiration and concurrent rewrite.** An expiration is not a write: it never erases a later write, on
   whichever side of a network cut that write was made. An expired value never comes back, even from a
   member cut off for a long time or stopped with old data.
+- **Notification.** A [listener](#listen-to-a-replicated-map) receives `EXPIRED` on each member, once.
 - **Memory.** An expired entry is invisible at once to every read. Within about a second, a sweep that only looks at the
   due entries frees its value. A small marker stays for 11 minutes, then nothing is left of the key. If the
   key once held a value without a TTL, the marker stays, as after a removal: a member still cut off could otherwise bring that value back.
@@ -1045,7 +1046,7 @@ on a member and with Nuntius:
 
 ```java
 LegioMap<String, String> cities = legio.map("cities");           // a member, or Nuntius.connect(uri, token)
-MapRegistration paris = cities.addEntryListener(new MapPredicate("this = 'Paris'"), new MapListener<>() {
+Registration paris = cities.addEntryListener(new MapPredicate("this = 'Paris'"), new MapListener<>() {
     @Override
     public void onEvent(MapEvent<String, String> e) {
         show(e.type(), e.key(), e.newValue());
@@ -1073,6 +1074,49 @@ paris.close();
   catch up on what it missed can use a topic, which keeps its last messages.
 
 `watch(map, key)` uses the same filter: only the changes of that key reach the server and the client.
+
+### Listen to a replicated map
+
+A [replicated map](../../REFERENCE.md#distributed-structures) has the same three forms, on a member and in the common
+contract. The predicate is a Java function on a member, a `MapPredicate` in the common contract.
+
+```java
+ReplicatedMap<String, Rate> rates = legio.memberReplicatedMap("rates");
+ListenerRegistration all = rates.addEntryListener(e -> show(e.type(), e.key(), e.newValue()), true);
+rates.addEntryListener("EUR/USD", e -> recompute(), false);                      // one key, present or not
+rates.addEntryListener((pair, rate) -> rate.late(), e -> alert(e.key()), false); // the late rates
+all.close();
+```
+
+**The events are those of the local copy.** They say what the reads of this member show, not what the other members do.
+With Nuntius, the copy is the one of the server that holds the stream.
+
+| Event | When |
+|---|---|
+| `ADDED`, `UPDATED`, `REMOVED` | The copy shows another value than before, after a write made here or received from another member |
+| `EXPIRED` | The [deadline](#time-to-live-in-a-replicated-map) has passed: within about a second, or just before the event of a write that comes first |
+| None | A change that shows nothing new: same bytes written again, older write received late, message received twice, repair between copies |
+
+- **Order.** One order for the whole copy: the one in which it applied the changes. Two members can receive different
+  sequences: two writes made one after the other on one member can arrive in the other order on another. They end on the
+  same content once the copies have converged.
+- **Values replaced on the way.** If a key changes twice before the first change reaches this member, only the second one is
+  told. It is not a loss: the copy never showed the first value.
+- **Merge after a cut.** The member tells the difference between what it showed and what won. A write made during the cut
+  can therefore be told as `ADDED` here, then as `UPDATED` or `REMOVED` if the other side wins.
+- **Expiration.** Each member tells it once, on its own clock, even if it is cut off from the others, with the
+  last value it showed. A member that joins tells nothing of the entries that expired before.
+- **Late member.** The listener receives the changes that follow its registration, including the entries that a new
+  member is still receiving. To follow the content, register first, then read the map.
+- **Slow listener.** Each one has its own queue and its own task. It delays neither the writes nor the other listeners.
+  With 10,000 events or 64 MiB waiting, the next events are dropped until it has caught up. It then receives `onLost`
+  with their number, and the events that follow. The partition is always -1.
+- **Predicate.** It runs in the task of the listener. If it throws, `onLost` reports the change. The count of the events
+  dropped by a full queue includes those that the predicate would not have selected.
+- **`clear`.** One `REMOVED` per entry, unlike a partitioned map.
+- **From a client.** Capability `replicated-entry-listener/1`. The rules of [the previous section](#listen-from-a-client)
+  apply. After a reconnection to another server, the events continue from another copy, which can be a little behind:
+  read the map again.
 
 ## Near cache
 

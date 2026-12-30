@@ -50,10 +50,10 @@ public interface LegioTopic<E> {
      * retained message. Returns once the listener is registered. The position lives in this process: store
      * {@link TopicMessage#cursor()} after your processing to resume there after a restart.
      */
-    TopicRegistration addMessageListener(long next, TopicListener<E> listener) throws IOException, InterruptedException;
+    Registration addMessageListener(long next, TopicListener<E> listener) throws IOException, InterruptedException;
 
     /** Starts at the oldest retained message. */
-    default TopicRegistration addMessageListener(TopicListener<E> listener) throws IOException, InterruptedException {
+    default Registration addMessageListener(TopicListener<E> listener) throws IOException, InterruptedException {
         return addMessageListener(-1, listener);
     }
 }

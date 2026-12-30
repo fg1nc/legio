@@ -15,6 +15,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -25,6 +26,8 @@ import java.util.concurrent.TimeUnit;
  */
 final class EventsApi {
     static final String PATH = "/events/";
+
+    private static final Set<String> KINDS = Set.of("maps", "entries", "topics", "replicated", "queues", "sets");
 
     /** Streams one identity may hold open at once. */
     static final int MAX_STREAMS_PER_CALLER = 8;
@@ -68,9 +71,7 @@ final class EventsApi {
             return;
         }
         String[] parts = ex.getRequestURI().getRawPath().split("/", -1);
-        if (parts.length != 4
-                || !parts[1].equals("events")
-                || !(parts[2].equals("maps") || parts[2].equals("entries") || parts[2].equals("topics"))) {
+        if (parts.length != 4 || !parts[1].equals("events") || !KINDS.contains(parts[2])) {
             Http.sendError(ex, 404, "Unknown event stream");
             return;
         }
@@ -110,17 +111,34 @@ final class EventsApi {
                 // where it would ignore a parameter it does not know and send every change.
                 if (bound != null || "".equals(key)) throw new IllegalArgumentException();
                 String where = Http.queryParameter(ex, "where");
-                boolean values = switch (Http.queryParameter(ex, "values")) {
-                    case null -> true;
-                    case "true" -> true;
-                    case "false" -> false;
-                    default -> throw new IllegalArgumentException();
-                };
                 source = LocalEvents.watch(
-                        node.memberMap(name), key, where == null ? null : new MapPredicate(where), values, ids != null);
+                        node.memberMap(name),
+                        key,
+                        where == null ? null : new MapPredicate(where),
+                        values(ex),
+                        ids != null);
             } else if (parts[2].equals("maps")) {
                 if (bound != null || "".equals(key)) throw new IllegalArgumentException();
                 source = LocalEvents.watch(node.memberMap(name), key, ids != null);
+            } else if (parts[2].equals("replicated")) {
+                // What the copy of this server shows, as the reads of /replicated/.
+                if (bound != null || "".equals(key)) throw new IllegalArgumentException();
+                String where = Http.queryParameter(ex, "where");
+                source = LocalEvents.watch(
+                        node.<String, String>memberReplicatedMap(name),
+                        key,
+                        where == null ? null : new MapPredicate(where),
+                        values(ex),
+                        ids != null);
+            } else if (parts[2].equals("queues") || parts[2].equals("sets")) {
+                // No capacity: listening neither creates the queue nor compares with it.
+                if (bound != null || key != null) throw new IllegalArgumentException();
+                boolean queue = parts[2].equals("queues"), values = values(ex);
+                source = LocalEvents.items(
+                        listener -> queue
+                                ? node.addQueueListener(name, listener, values)
+                                : node.addSetListener(name, listener, values),
+                        ids != null);
             } else {
                 if (key != null) throw new IllegalArgumentException();
                 // Reading creates nothing: the capacity only has to match the topic's, if it exists.
@@ -161,6 +179,15 @@ final class EventsApi {
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private static boolean values(HttpExchange ex) {
+        return switch (Http.queryParameter(ex, "values")) {
+            case null -> true;
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException();
+        };
     }
 
     private static void write(OutputStream out, String frame) throws IOException {

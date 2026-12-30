@@ -1,8 +1,6 @@
 package io.fginc.legio;
 
-/** A registered {@link EntryListener}; closing it stops its events. Closing twice does nothing. */
-public interface ListenerRegistration extends AutoCloseable {
+import io.fginc.legio.api.Registration;
 
-    @Override
-    void close();
-}
+/** The {@link Registration} of an {@link EntryListener}. */
+public interface ListenerRegistration extends Registration {}

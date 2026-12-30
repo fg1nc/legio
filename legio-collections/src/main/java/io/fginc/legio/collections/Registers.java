@@ -1,5 +1,6 @@
 package io.fginc.legio.collections;
 
+import io.fginc.legio.EntryEvent.Type;
 import io.fginc.legio.collections.Replicas.Change;
 import io.fginc.legio.collections.Replicas.Slot;
 import io.fginc.legio.spi.Versioned;
@@ -45,11 +46,19 @@ final class Registers {
     /** How long a marker no longer counted in the hashes stays, for the members whose clock is behind. */
     static final long DROP_DELAY_MILLIS = Duration.ofMinutes(1).toMillis();
 
-    /** Told once of every value that expires on this member, under the monitor: must neither wait nor write. */
+    /**
+     * Told of every change of what this member shows, under the monitor: must neither wait nor write. A
+     * version that shows the same bytes as before, or that was never visible here, changes nothing.
+     */
     @FunctionalInterface
-    interface Expirations {
-        /** @param value the last value this member showed for {@code key} */
-        void expired(String name, ByteBuffer key, byte[] value);
+    interface Changes {
+        /**
+         * @param type   {@code ADDED}, {@code UPDATED}, {@code REMOVED}, or {@code EXPIRED} when the value ended by
+         *               a deadline: its own, noticed here, or that of a later value that expired on its way
+         * @param before the value shown until now, or null
+         * @param after  the value shown from now on, or null
+         */
+        void changed(ByteBuffer key, Type type, byte[] before, byte[] after);
     }
 
     /** The hash and the number of versions of each part. */
@@ -101,16 +110,16 @@ final class Registers {
     }
 
     final String name;
-    private final Expirations expirations;
+    private final Changes listeners;
     private final Map<ByteBuffer, Cell> keys = new LinkedHashMap<>();
     private final long[] hashes = new long[Replicas.BUCKETS];
     private final int[] counts = new int[Replicas.BUCKETS];
     /** The lifetimes with something left to do, by date. */
     private final TreeSet<Lifetime> due = new TreeSet<>();
 
-    Registers(String name, Expirations expirations) {
+    Registers(String name, Changes listeners) {
         this.name = name;
-        this.expirations = expirations;
+        this.listeners = listeners;
     }
 
     /** The version held, visible or not, or null. */
@@ -166,6 +175,7 @@ final class Registers {
     Change write(ByteBuffer key, String owner, Versioned version, long now) {
         Cell cell = keys.get(key);
         Versioned old = cell == null ? null : cell.get(owner);
+        byte[] before = shown(cell, now);
         long hiddenUntil;
         if (old == null) {
             // A removal of an unknown key may target a value this member has not received yet.
@@ -175,11 +185,43 @@ final class Registers {
             hiddenUntil = Math.max(cell.hiddenUntil(), deadline(old));
         }
         put(key, owner, version, hiddenUntil);
+        tell(key, before, now);
         return change(key, owner, version, keys.get(key));
+    }
+
+    private static byte[] shown(Cell cell, long now) {
+        Versioned live = cell == null ? null : cell.live(now);
+        return live == null ? null : live.value();
+    }
+
+    /** Reports the change of what this member shows for {@code key}, if any, since it showed {@code before}. */
+    private void tell(ByteBuffer key, byte[] before, long now) {
+        Cell cell = keys.get(key);
+        byte[] after = shown(cell, now);
+        if (Arrays.equals(before, after)) return;
+        Type type;
+        if (before == null) {
+            type = Type.ADDED;
+        } else if (after != null) {
+            type = Type.UPDATED;
+        } else {
+            Versioned winner = cell.get("");
+            type = winner == null || winner.expiry().none() ? Type.REMOVED : Type.EXPIRED;
+        }
+        listeners.changed(key, type, before, after);
     }
 
     /** Keeps whichever of the held and the received version wins, whatever the order of arrival. */
     void merge(Change change, long now) {
+        ByteBuffer key = change.slot().key();
+        Cell cell = keys.get(key);
+        if (cell != null) expire(cell, now);
+        byte[] before = shown(cell, now);
+        settle(change, now);
+        tell(key, before, now);
+    }
+
+    private void settle(Change change, long now) {
         ByteBuffer key = change.slot().key();
         String owner = change.slot().owner();
         Versioned next = change.version();
@@ -192,12 +234,9 @@ final class Registers {
                 put(key, owner, past ? marker(next) : next, change.hiddenUntil());
             return;
         }
-        expire(cell, now);
-        old = cell.get(owner);
         long held = cell.hiddenUntil();
         if (next.supersedes(old)) {
             put(key, owner, past ? marker(next) : next, Math.max(change.hiddenUntil(), Math.max(held, deadline(old))));
-            if (past && !old.removed()) expirations.expired(name, key, old.value());
         } else if (old.supersedes(next)) {
             hide(key, owner, old, held, Math.max(change.hiddenUntil(), deadline(next)));
         } else if (next.removed() && next.expiry().none()) {
@@ -233,7 +272,7 @@ final class Registers {
         if (v.removed() || !v.expiry().ttlExpired(now)) return false;
         ByteBuffer key = cell.lifetime.key;
         put(key, "", marker(v), cell.lifetime.hiddenUntil);
-        expirations.expired(name, key, v.value());
+        listeners.changed(key, Type.EXPIRED, v.value(), null);
         return true;
     }
 

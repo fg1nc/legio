@@ -2,7 +2,8 @@ package io.fginc.legio;
 
 /**
  * Receives the changes of a {@link LegioMap}: {@link LegioMap#addEntryListener} for the whole map,
- * {@link LegioMap#addLocalEntryListener} for the keys this member is primary for.
+ * {@link LegioMap#addLocalEntryListener} for the keys this member is primary for. Also receives those of a
+ * {@link ReplicatedMap}, whose {@link ReplicatedMap#addEntryListener} has other rules.
  *
  * <pre>{@code
  * try (ListenerRegistration r = orders.addEntryListener(e -> log.info("{} {}", e.type(), e.key()), true)) {

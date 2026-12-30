@@ -62,6 +62,38 @@ public final class ServiceMaps {
         return new io.fginc.legio.spi.EntryCommand.Reply(result.value(), result.flag());
     }
 
+    /// Follows one entry of the service's data. Calls come one at a time, in the order of the changes, on a
+    /// thread of their own.
+    public interface DataListener {
+        /// Each value is null when the entry is absent, or is what [io.fginc.legio.spi.EntryCommand#change] kept.
+        ///
+        /// @param before the value before
+        /// @param after the value after
+        void changed(byte[] before, byte[] after);
+
+        /// @param count changes that will not come, -1 when unknown
+        void lost(long count);
+    }
+
+    /// Listens to the changes that the primaries make to this entry, from any member. Returns once every data
+    /// member knows the listener.
+    /// @throws io.fginc.legio.api.LegioException when one of them did not answer within `operationTimeout`
+    public ListenerRegistration listenData(String name, byte[] key, DataListener listener) {
+        var filter = new Maps.EventFilter.Key(key);
+        var subscription = maps.subscribe(dataPrefix + name, filter, true, new Maps.EventSink() {
+            @Override
+            public void event(Maps.Event event) {
+                listener.changed(event.oldValue(), event.newValue());
+            }
+
+            @Override
+            public void lost(int partition, long count) {
+                listener.lost(count);
+            }
+        });
+        return subscription::close;
+    }
+
     /// The primary's answer to an atomic change, including the previous value for a conflicting insert.
     public record Change(boolean applied, byte[] previous) {}
 

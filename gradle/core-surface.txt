@@ -70,6 +70,8 @@ io.fginc.legio.LegioConfig$StoragePolicy.encrypted(): boolean
 io.fginc.legio.LegioMap
 io.fginc.legio.LegioNode
 io.fginc.legio.LegioNode.acceptDataLoss(): void
+io.fginc.legio.LegioNode.addQueueListener(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
+io.fginc.legio.LegioNode.addSetListener(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
 io.fginc.legio.LegioNode.admin(): io.fginc.legio.api.Administration
 io.fginc.legio.LegioNode.applications(): io.fginc.legio.Applications
 io.fginc.legio.LegioNode.atomicReference(java.lang.String): io.fginc.legio.api.LegioReference<java.lang.String>
@@ -261,6 +263,8 @@ io.fginc.legio.MemberMap
 io.fginc.legio.MemberStructures
 io.fginc.legio.MemberStructures.bind(io.fginc.legio.MemberContext, io.fginc.legio.engine.PeerReplication$Channel): io.fginc.legio.engine.PeerReplication
 io.fginc.legio.MemberStructures.counter(java.lang.String): io.fginc.legio.CrdtCounter
+io.fginc.legio.MemberStructures.listenQueue(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
+io.fginc.legio.MemberStructures.listenSet(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
 io.fginc.legio.MemberStructures.multiMap(java.lang.String): io.fginc.legio.api.LegioMultiMap<java.lang.String, java.lang.String>
 io.fginc.legio.MemberStructures.queue(java.lang.String, int, java.lang.Class<E>): java.util.concurrent.BlockingQueue<E>
 io.fginc.legio.MemberStructures.replicatedMap(java.lang.String): io.fginc.legio.ReplicatedMap<K, V>
@@ -290,6 +294,7 @@ io.fginc.legio.ReplicatedMap
 io.fginc.legio.RestoreMode
 io.fginc.legio.ServiceMaps
 io.fginc.legio.ServiceMaps$Change
+io.fginc.legio.ServiceMaps$DataListener
 io.fginc.legio.ServiceMaps$Failure
 io.fginc.legio.ServiceMaps.classify(io.fginc.legio.api.LegioException): io.fginc.legio.ServiceMaps$Failure
 io.fginc.legio.ServiceMaps.clear(java.lang.String): void
@@ -301,6 +306,7 @@ io.fginc.legio.ServiceMaps.deleteAll(java.lang.String, java.util.List<byte[]>): 
 io.fginc.legio.ServiceMaps.exchange(io.fginc.legio.api.Consistency, java.lang.String, [B, [B, [B): io.fginc.legio.ServiceMaps$Change
 io.fginc.legio.ServiceMaps.execute(java.lang.String, [B, io.fginc.legio.spi.EntryCommand): io.fginc.legio.spi.EntryCommand$Reply
 io.fginc.legio.ServiceMaps.get(java.lang.String, [B): [B
+io.fginc.legio.ServiceMaps.listenData(java.lang.String, [B, io.fginc.legio.ServiceMaps$DataListener): io.fginc.legio.ListenerRegistration
 io.fginc.legio.ServiceMaps.partitionOf(java.lang.String, [B): int
 io.fginc.legio.ServiceMaps.primary(java.lang.String, [B): [B
 io.fginc.legio.ServiceMaps.readData(java.lang.String, [B): [B
@@ -357,6 +363,9 @@ io.fginc.legio.api.Coordination$Update
 io.fginc.legio.api.CounterSession
 io.fginc.legio.api.CounterSession$Copy
 io.fginc.legio.api.CounterSession$Reading
+io.fginc.legio.api.ItemEvent
+io.fginc.legio.api.ItemEvent$Type
+io.fginc.legio.api.ItemListener
 io.fginc.legio.api.Legio
 io.fginc.legio.api.Legio.atomicReference(java.lang.String): io.fginc.legio.api.LegioReference<java.lang.String>
 io.fginc.legio.api.Legio.atomicReference(java.lang.String, io.fginc.legio.api.Codec<T>): io.fginc.legio.api.LegioReference<T>
@@ -395,7 +404,6 @@ io.fginc.legio.api.MapEvent$Type
 io.fginc.legio.api.MapListener
 io.fginc.legio.api.MapPage
 io.fginc.legio.api.MapPredicate
-io.fginc.legio.api.MapRegistration
 io.fginc.legio.api.Observation
 io.fginc.legio.api.Observation$Catalog
 io.fginc.legio.api.Observation$Columns
@@ -416,6 +424,7 @@ io.fginc.legio.api.Observation$Route
 io.fginc.legio.api.Observation$Snapshot
 io.fginc.legio.api.Observation$Storage
 io.fginc.legio.api.Observation$Target
+io.fginc.legio.api.Registration
 io.fginc.legio.api.Schedule
 io.fginc.legio.api.Schedule$Mode
 io.fginc.legio.api.SequenceGoneException
@@ -446,7 +455,6 @@ io.fginc.legio.api.StaleReplicaException
 io.fginc.legio.api.TextEntries
 io.fginc.legio.api.TopicListener
 io.fginc.legio.api.TopicMessage
-io.fginc.legio.api.TopicRegistration
 io.fginc.legio.api.UnknownOutcomeException
 io.fginc.legio.api.UnsupportedCapabilityException
 io.fginc.legio.api.protocol.MapWire
@@ -786,6 +794,12 @@ io.fginc.legio.spi.EntryAccess.hits(): long
 io.fginc.legio.spi.EntryAccess.lastAccessMillis(): long
 io.fginc.legio.spi.EntryAccess.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand
+io.fginc.legio.spi.EntryCommand$Change
+io.fginc.legio.spi.EntryCommand$Change.after(): [B
+io.fginc.legio.spi.EntryCommand$Change.before(): [B
+io.fginc.legio.spi.EntryCommand$Change.equals(java.lang.Object): boolean
+io.fginc.legio.spi.EntryCommand$Change.hashCode(): int
+io.fginc.legio.spi.EntryCommand$Change.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand$Outcome
 io.fginc.legio.spi.EntryCommand$Outcome.equals(java.lang.Object): boolean
 io.fginc.legio.spi.EntryCommand$Outcome.flag(): boolean
@@ -813,6 +827,7 @@ io.fginc.legio.spi.EntryCommand$Reply.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand$Reply.value(): [B
 io.fginc.legio.spi.EntryCommand.apply([B): io.fginc.legio.spi.EntryCommand$Outcome
 io.fginc.legio.spi.EntryCommand.apply([B, io.fginc.legio.spi.EntryCommand$Primary): io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand.change([B, [B): io.fginc.legio.spi.EntryCommand$Change
 io.fginc.legio.spi.EntryCommand.code(): byte
 io.fginc.legio.spi.EntryCommand.isRead(): boolean
 io.fginc.legio.spi.EntryCommand.writeArguments(java.io.DataOutput): void

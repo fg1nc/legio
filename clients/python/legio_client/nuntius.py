@@ -6,7 +6,6 @@ import os
 import re
 import shutil
 import tempfile
-import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from http.client import HTTPException
@@ -38,15 +37,15 @@ from .services import (
     Event,
     Feed,
     Files,
-    MapRegistration,
     MultiMap,
     Observation,
     OperatorReports,
     Queue,
+    Registration,
     RingBuffer,
     StringSet,
     Topic,
-    TopicRegistration,
+    _register,
     _strings,
 )
 
@@ -58,6 +57,7 @@ MAP_SET_TTL = "map-set-ttl/1"
 MAP_MAX_IDLE = "map-max-idle/1"
 MAP_REMOVE_ALL_PREDICATE = "map-remove-all-predicate/1"
 MAP_EXECUTE_ON_ENTRIES = "map-execute-on-entries/1"
+REPLICATED_ENTRY_LISTENER = "replicated-entry-listener/1"
 Output = Callable[[str], None]
 
 
@@ -84,7 +84,7 @@ class Nuntius(EntryTransport):
         timeout: float = 30,
     ):
         super().__init__(url, token=token, timeout=timeout)
-        self._feeds: set[Feed[Any] | MapRegistration | TopicRegistration] = set()
+        self._feeds: set[Feed[Any] | Registration] = set()
         self._sessions: set[Coordination] = set()
 
     def close(self) -> None:
@@ -341,7 +341,7 @@ class Nuntius(EntryTransport):
         self,
         path: str,
         output: Output,
-        feed: Feed[Any] | MapRegistration | TopicRegistration,
+        feed: Feed[Any] | Registration,
         capability: str | None = None,
     ) -> None:
         """A feed stays with its server. Each connection of a listener goes to a ready one, that
@@ -354,7 +354,7 @@ class Nuntius(EntryTransport):
         delay = 0.25
         while not self._closed and not feed.stopped.is_set():
             try:
-                if connected and (capability is not None or isinstance(feed, TopicRegistration)):
+                if connected and isinstance(feed, Registration):
                     owner = self._select(capability)
                 with self._open("GET", path, owner=owner, headers=headers, timeout=10) as response:
                     _check(response, 200)
@@ -402,6 +402,8 @@ class _Entries(Generic[K, V]):
     """Shared local codecs and wire operations."""
 
     _prefix: str
+    _events: str
+    _listener: str
 
     def __init__(
         self,
@@ -521,11 +523,64 @@ class _Entries(Generic[K, V]):
     def clear(self) -> None:
         self._client._request("DELETE", self._base + "/clear")
 
+    def add_entry_listener(
+        self,
+        on_event: Callable[[MapEvent[K, V]], object],
+        key: K | None = None,
+        *,
+        where: str | None = None,
+        include_value: bool = True,
+        on_lost: Callable[[int, int], object] | None = None,
+        on_end: Callable[[Exception], object] | None = None,
+    ) -> Registration:
+        """Call `on_event` for each later change of the map, of one key, or of what `where` selects.
+
+        `where` is the text of Query. An entry that starts to match is ADDED, one that no longer
+        matches is REMOVED. The servers filter: nothing else is sent. Callbacks run one at a time on
+        a thread of the registration. `on_lost(partition, count)` tells that changes were lost, or
+        may have been (-1 when unknown), also after a reconnection: read the entries again. `on_end`
+        receives a final refusal. Raises UnsupportedCapability without MAP_ENTRY_LISTENER, or
+        REPLICATED_ENTRY_LISTENER for a replicated map, whose events are those of the local copy of
+        the contacted server.
+        """
+        if key is not None and where is not None:
+            raise ValueError("Expected a key or a predicate, not both")
+        if where is not None:
+            _where(where)
+
+        def lost(partition: int, count: int) -> None:
+            if on_lost is not None:
+                on_lost(partition, count)
+
+        def receive(event: Event[str]) -> None:
+            if event.kind not in ("ADDED", "UPDATED", "REMOVED", "EXPIRED", "EVICTED"):
+                lost(event.partition, event.count)
+                return
+            try:
+                if event.key is None:
+                    raise ValueError("Missing key")
+                change = MapEvent(
+                    event.kind,
+                    self._keys.decode(event.key),
+                    self._decode(event.old_value),
+                    self._decode(event.value),
+                )
+            except Exception:  # noqa: BLE001 - any failure of a codec
+                lost(-1, 1)
+                return
+            on_event(change)
+
+        path = f"/events/{self._events}/{_encode(self._name)}?format=fields&values={str(include_value).lower()}"
+        path += _option("key", None if key is None else self._key(key)) + _option("where", where)
+        return _register(self._client, path, self._listener, receive, on_end)
+
 
 class ReplicatedMap(_Entries[K, V]):
     """Local replica of the contacted member, with asynchronous propagation."""
 
     _prefix = "/replicated/"
+    _events = "replicated"
+    _listener = REPLICATED_ENTRY_LISTENER
 
     def get(self, key: K) -> V | None:
         return self._decode(self._client._optional("GET", self._entries + _encode(self._key(key))))
@@ -548,6 +603,8 @@ class MapView(_Entries[K, V]):
     """Partitioned map supporting conditional writes, batches and cursor pages."""
 
     _prefix = "/map-ops/"
+    _events = "entries"
+    _listener = MAP_ENTRY_LISTENER
 
     def get(self, key: K) -> V | None:
         return self._decode(
@@ -718,63 +775,3 @@ class MapView(_Entries[K, V]):
         reply = cast(str, self._operation("POST", path, cursor or "", scoped=False))
         continuation, body = reply.split("\n", 1)
         return MapPage(tuple(self._pairs(records(body, limit))), continuation or None)
-
-    def add_entry_listener(
-        self,
-        on_event: Callable[[MapEvent[K, V]], object],
-        key: K | None = None,
-        *,
-        where: str | None = None,
-        include_value: bool = True,
-        on_lost: Callable[[int, int], object] | None = None,
-        on_end: Callable[[Exception], object] | None = None,
-    ) -> MapRegistration:
-        """Call `on_event` for each later change of the map, of one key, or of what `where` selects.
-
-        `where` is the text of Query. An entry that starts to match is ADDED, one that no longer
-        matches is REMOVED. The servers filter: nothing else is sent. Callbacks run one at a time on
-        a thread of the registration. `on_lost(partition, count)` tells that changes were lost, or
-        may have been (-1 when unknown), also after a reconnection: read the entries again. `on_end`
-        receives a final refusal. Raises UnsupportedCapability without MAP_ENTRY_LISTENER.
-        """
-        if key is not None and where is not None:
-            raise ValueError("Expected a key or a predicate, not both")
-        if where is not None:
-            _where(where)
-
-        def lost(partition: int, count: int) -> None:
-            if on_lost is not None:
-                on_lost(partition, count)
-
-        def receive(event: Event[str]) -> None:
-            if event.kind not in ("ADDED", "UPDATED", "REMOVED", "EXPIRED", "EVICTED"):
-                lost(event.partition, event.count)
-                return
-            try:
-                if event.key is None:
-                    raise ValueError("Missing key")
-                change = MapEvent(
-                    event.kind,
-                    self._keys.decode(event.key),
-                    self._decode(event.old_value),
-                    self._decode(event.value),
-                )
-            except Exception:  # noqa: BLE001 - any failure of a codec
-                lost(-1, 1)
-                return
-            on_event(change)
-
-        path = f"/events/entries/{_encode(self._name)}?format=fields&values={str(include_value).lower()}"
-        path += _option("key", None if key is None else self._key(key)) + _option("where", where)
-        # A server counts a stream just closed until it writes to it again: wait for its place.
-        deadline = time.monotonic() + 6
-        while True:
-            try:
-                return MapRegistration(self._client, path, MAP_ENTRY_LISTENER, receive, on_end)
-            except LegioError as error:
-                # An optional operation has a route of its own: an older server does not know it.
-                if error.status in (404, 405):
-                    raise UnsupportedCapability(MAP_ENTRY_LISTENER) from error
-                if error.status != 429 or time.monotonic() > deadline:
-                    raise
-            time.sleep(0.25)

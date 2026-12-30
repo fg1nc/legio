@@ -54,6 +54,33 @@ class BufferOperationsTest {
         assertNull(again.written(), "nothing to write");
     }
 
+    private static List<String> texts(byte[] raw) {
+        return BufferEntry.items(raw).stream()
+                .map(item -> item.sequence() + "=" + new String(item.payload(), StandardCharsets.UTF_8))
+                .toList();
+    }
+
+    @Test
+    void theListenersOfAQueueGetOnlyTheElementsConcerned() {
+        var first = new BufferCommands.BufferAppend(9, false, payloads(0, 2));
+        byte[] two = first.apply(null).written();
+        assertEquals(List.of("0=m0", "1=m1"), texts(first.change(null, two).after()));
+
+        var second = new BufferCommands.BufferAppend(9, false, payloads(2, 4));
+        byte[] four = second.apply(two).written();
+        assertNull(second.change(two, four).before());
+        assertEquals(List.of("2=m2", "3=m3"), texts(second.change(two, four).after()));
+
+        var poll = new BufferCommands.BufferPoll(9, -1);
+        byte[] rest = poll.apply(four).written();
+        assertEquals(List.of("0=m0"), texts(poll.change(four, rest).before()));
+        assertNull(poll.change(four, rest).after());
+
+        var topic = new BufferCommands.BufferAppend(9, true, payloads(4, 5));
+        assertEquals(two, topic.change(two, four).before(), "a topic keeps both values");
+        assertEquals(four, topic.change(two, four).after());
+    }
+
     @Test
     void aReadSendsBackOnlyTheMessagesAsked() {
         byte[] entry = new BufferCommands.BufferAppend(100, true, payloads(0, 100))

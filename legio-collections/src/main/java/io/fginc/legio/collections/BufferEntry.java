@@ -218,6 +218,28 @@ public final class BufferEntry {
         return new Polled(sequence, payload, rest);
     }
 
+    /** The queue stored as {@code raw}, with its head only. */
+    static byte[] head(byte[] raw) {
+        Polled head = pollHead(raw);
+        BufferEntry entry = new BufferEntry(capacity(raw));
+        entry.next = ByteBuffer.wrap(raw).getLong(Integer.BYTES);
+        entry.items.add(new Item(head.sequence(), head.payload()));
+        return entry.encode();
+    }
+
+    /** The queue stored as {@code after}, with only the elements that an append put after {@code before}. */
+    static byte[] added(byte[] before, byte[] after) {
+        long from = before == null ? 0 : ByteBuffer.wrap(before).getLong(Integer.BYTES);
+        BufferEntry entry = decode(after);
+        entry.items.removeIf(item -> item.sequence() < from);
+        return entry.encode();
+    }
+
+    /** The elements stored in {@code raw}, whole or reduced to what changed; none when it is {@code null}. */
+    static Deque<Item> items(byte[] raw) {
+        return raw == null ? new ArrayDeque<>() : decode(raw).items;
+    }
+
     /** The capacity stored in {@code raw}. */
     static int capacity(byte[] raw) {
         return ByteBuffer.wrap(raw).getInt();

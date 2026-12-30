@@ -1,5 +1,8 @@
 package io.fginc.legio.collections;
 
+import io.fginc.legio.EntryListener;
+import io.fginc.legio.EntryPredicate;
+import io.fginc.legio.ListenerRegistration;
 import io.fginc.legio.TypeChecks;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.TextEntries;
@@ -126,6 +129,39 @@ final class LocalMap<K, V> extends AbstractMap<K, V> implements io.fginc.legio.R
         }
         throw new LegioException("The local value of a key of replicated map " + name.substring("map/".length())
                 + " changed " + TypeChecks.ATTEMPTS + " times while it was checked; nothing was written");
+    }
+
+    /// {@inheritDoc}
+    @Override
+    public ListenerRegistration addEntryListener(EntryListener<K, V> listener, boolean includeValue) {
+        return listen(null, null, listener, includeValue);
+    }
+
+    /// {@inheritDoc}
+    @Override
+    public ListenerRegistration addEntryListener(K key, EntryListener<K, V> listener, boolean includeValue) {
+        return listen(encode(key), null, listener, includeValue);
+    }
+
+    /// {@inheritDoc}
+    @Override
+    public ListenerRegistration addEntryListener(
+            EntryPredicate<? super K, ? super V> predicate, EntryListener<K, V> listener, boolean includeValue) {
+        return listen(null, Objects.requireNonNull(predicate, "predicate"), listener, includeValue);
+    }
+
+    private ListenerRegistration listen(
+            byte[] key,
+            EntryPredicate<? super K, ? super V> predicate,
+            EntryListener<K, V> listener,
+            boolean includeValue) {
+        Objects.requireNonNull(listener, "listener");
+        String map = name.substring("map/".length());
+        return replicas.listen(
+                name,
+                key,
+                includeValue || predicate != null,
+                new LocalMapEvents<>(map, serializer, predicate, includeValue, listener));
     }
 
     /// {@return an entry view whose iterators read a snapshot of the local replica}

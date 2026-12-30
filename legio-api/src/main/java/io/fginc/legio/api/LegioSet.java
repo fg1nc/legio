@@ -34,4 +34,17 @@ public interface LegioSet<E> {
 
     /** Every element, sorted by its text. */
     List<E> values() throws IOException, InterruptedException;
+
+    /**
+     * Calls {@code listener} for every element that appears in or disappears from the local copy after this
+     * returns, wherever the change was made. An addition of an element already there gives nothing. Two
+     * members can see different events: each one tells what its own copy shows.
+     *
+     * @param includeValue whether the events carry the element
+     * @throws UnsupportedCapabilityException without {@link Capabilities#SET_ITEM_LISTENER}
+     */
+    default Registration addItemListener(ItemListener<E> listener, boolean includeValue)
+            throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.SET_ITEM_LISTENER, null);
+    }
 }

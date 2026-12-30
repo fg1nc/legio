@@ -11,14 +11,16 @@ import io.fginc.legio.api.Compute.Destination;
 import io.fginc.legio.api.Compute.Target;
 import io.fginc.legio.api.Compute.Task;
 import io.fginc.legio.api.Coordination;
+import io.fginc.legio.api.ItemEvent;
+import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioFeed;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicMessage;
-import io.fginc.legio.api.TopicRegistration;
 import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
@@ -37,6 +39,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -412,6 +415,106 @@ class CommonServicesContractTest {
         else assertEquals("late", queue.poll(LONG_ENOUGH));
     }
 
+    /** Collects what a listener receives, as text. */
+    private static final class Items<E> implements ItemListener<E> {
+        final List<String> events = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onEvent(ItemEvent<E> e) {
+            events.add(e.type() + " " + e.value());
+        }
+
+        @Override
+        public void onLost(long count) {
+            events.add("LOST " + count);
+        }
+
+        void expect(String... expected) throws InterruptedException {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (events.size() < expected.length && System.nanoTime() < end) Thread.sleep(10);
+            assertEquals(List.of(expected), events);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerOfAQueueSeesWhatEntersAndLeaves(Mode mode) throws Exception {
+        String name = name();
+        var queue = legio(mode).queue(name, 4);
+        var writer = third.queue(name, 4);
+        writer.offer("before");
+        var values = new Items<String>();
+        var types = new Items<String>();
+        try (var bare = queue.addItemListener(types, false)) {
+            var registration = queue.addItemListener(values, true);
+            writer.offer("");
+            writer.offer("a\r\n\u0000東京");
+            assertEquals("before", queue.poll());
+            assertEquals("", writer.poll());
+            third.memberQueue(name, 4).offer(42); // not text: reported, not hidden
+            writer.offer("");
+            values.expect("ADDED ", "ADDED a\r\n\u0000東京", "REMOVED before", "REMOVED ", "LOST 1", "ADDED ");
+            types.expect("ADDED null", "ADDED null", "REMOVED null", "REMOVED null", "ADDED null", "ADDED null");
+            registration.close();
+            registration.close();
+            writer.poll();
+            await(() -> types.events.size() == 7);
+            assertEquals(6, values.events.size(), "a closed listener gets nothing");
+        }
+        assertThrows(NullPointerException.class, () -> queue.addItemListener(null, true));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerOfASetSeesWhatAppearsAndDisappears(Mode mode) throws Exception {
+        String name = name();
+        var set = legio(mode).crdtSet(name);
+        var values = new Items<String>();
+        var types = new Items<String>();
+        try (var bare = set.addItemListener(types, false)) {
+            var registration = set.addItemListener(values, true);
+            var writer = third.crdtSet(name);
+            writer.add("");
+            values.expect("ADDED ");
+            set.add("");
+            set.add("b");
+            await(() -> writer.contains("b"));
+            writer.remove("b");
+            values.expect("ADDED ", "ADDED b", "REMOVED b");
+            types.expect("ADDED null", "ADDED null", "REMOVED null");
+            registration.close();
+            registration.close();
+            writer.add("c");
+            await(() -> types.events.size() == 4);
+            assertEquals(3, values.events.size(), "a closed listener gets nothing");
+        }
+        assertThrows(NullPointerException.class, () -> set.addItemListener(null, true));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerOfElementsReadsThemWithTheCodec(Mode mode) throws Exception {
+        String name = name();
+        var queue = legio(mode).queue(name, 8, Codec.INTEGER);
+        var set = legio(mode).crdtSet(name, Codec.INTEGER);
+        var queued = new Items<Integer>();
+        var held = new Items<Integer>();
+        try (var a = queue.addItemListener(queued, true);
+                var b = set.addItemListener(held, true)) {
+            queue.offer(1);
+            third.queue(name, 8).offer("not a number");
+            queue.offer(3);
+            queued.expect("ADDED 1", "LOST 1", "ADDED 3");
+            set.add(1);
+            held.expect("ADDED 1");
+            third.crdtSet(name).add("not a number");
+            held.expect("ADDED 1", "LOST 1");
+        }
+    }
+
     @ParameterizedTest
     @EnumSource
     void aTopicGoesOnFromACursorAndReportsTheGap(Mode mode) throws Exception {
@@ -640,7 +743,7 @@ class CommonServicesContractTest {
     void aListenerClosesItself(Mode mode) throws Exception {
         try (var link = new Link(mode)) {
             var topic = link.legio.topic(name(), 8);
-            var registration = new CompletableFuture<TopicRegistration>();
+            var registration = new CompletableFuture<Registration>();
             var received = new Recorder<String>() {
                 @Override
                 public void onMessage(TopicMessage<String> message) {

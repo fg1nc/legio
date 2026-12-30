@@ -5,7 +5,7 @@ import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.TextEntries;
 import java.time.Duration;
 import java.util.Collections;
@@ -180,17 +180,17 @@ record TypedMemberMap<K, V>(
     }
 
     @Override
-    public MapRegistration addEntryListener(MapListener<K, V> listener, boolean includeValue) {
+    public Registration addEntryListener(MapListener<K, V> listener, boolean includeValue) {
         return common.addEntryListener(listener, includeValue);
     }
 
     @Override
-    public MapRegistration addEntryListener(K key, MapListener<K, V> listener, boolean includeValue) {
+    public Registration addEntryListener(K key, MapListener<K, V> listener, boolean includeValue) {
         return common.addEntryListener(key, listener, includeValue);
     }
 
     @Override
-    public MapRegistration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
+    public Registration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
         return common.addEntryListener(predicate, listener, includeValue);
     }
 

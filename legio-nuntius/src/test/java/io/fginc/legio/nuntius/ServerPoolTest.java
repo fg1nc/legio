@@ -357,6 +357,27 @@ class ServerPoolTest {
             assertThrows(LegioException.class, () -> pool.map("cities").addEntryListener("FR", event -> {}, true));
             assertTrue(older.calls.isEmpty());
             assertEquals(List.of("/events/entries/cities"), newer.calls);
+
+            assertEquals(
+                    Capabilities.REPLICATED_ENTRY_LISTENER,
+                    assertThrows(
+                                    UnsupportedCapabilityException.class,
+                                    () -> one.replicatedMap("cities").addEntryListener(event -> {}, true))
+                            .capability());
+            assertEquals(
+                    Capabilities.QUEUE_ITEM_LISTENER,
+                    assertThrows(
+                                    UnsupportedCapabilityException.class,
+                                    () -> one.queue("cities", 4).addItemListener(event -> {}, true))
+                            .capability());
+            assertEquals(
+                    Capabilities.SET_ITEM_LISTENER,
+                    assertThrows(
+                                    UnsupportedCapabilityException.class,
+                                    () -> one.crdtSet("cities").addItemListener(event -> {}, true))
+                            .capability());
+            assertEquals(
+                    List.of("/events/replicated/cities", "/events/queues/cities", "/events/sets/cities"), older.calls);
         }
     }
 

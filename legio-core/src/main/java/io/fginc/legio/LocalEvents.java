@@ -1,6 +1,9 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.ItemEvent;
+import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.MapPredicate;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.Services.Event;
 import io.fginc.legio.api.Services.Kind;
 import java.util.ArrayDeque;
@@ -36,6 +39,38 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
             return new MapWatch(reconnect, watch -> map.addEntryListener(condition, watch, includeValue));
         }
         return new MapWatch(reconnect, watch -> map.addEntryListener(watch, includeValue));
+    }
+
+    /**
+     * The changes that this member's copy of a replicated map shows, of one key, of the entries that match a
+     * predicate, or of the whole map when both are null. The other parameters are those of the partitioned map.
+     */
+    static MapWatch watch(
+            ReplicatedMap<String, String> map,
+            String key,
+            MapPredicate where,
+            boolean includeValue,
+            boolean reconnect) {
+        if (key != null && where != null) throw new IllegalArgumentException("Expected a key or a predicate");
+        if (key != null) {
+            io.fginc.legio.api.TextEntries.key(key);
+            return new MapWatch(reconnect, watch -> map.addEntryListener(key, watch, includeValue));
+        }
+        if (where != null) {
+            EntryPredicate<String, String> condition = QuerySupport.require().where(where.where());
+            return new MapWatch(reconnect, watch -> map.addEntryListener(condition, watch, includeValue));
+        }
+        return new MapWatch(reconnect, watch -> map.addEntryListener(watch, includeValue));
+    }
+
+    /**
+     * The elements added to and removed from a queue or a set: an added one is the new value of its event, a
+     * removed one the old value, and the key is null.
+     *
+     * @param source registers the listener it is given
+     */
+    static MapWatch items(Function<ItemListener<String>, Registration> source, boolean reconnect) {
+        return new MapWatch(reconnect, watch -> source.apply(watch.items()));
     }
 
     /** First pause of a topic stream with nothing new; doubled after each empty read, up to {@link #IDLE_MAX_MS}. */
@@ -116,9 +151,9 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
         private final Queue<Event> lines = new ArrayDeque<>();
         private long dropped;
         private boolean closed;
-        private final ListenerRegistration registration;
+        private final Registration registration;
 
-        private MapWatch(boolean reconnect, Function<MapWatch, ListenerRegistration> register) {
+        private MapWatch(boolean reconnect, Function<MapWatch, Registration> register) {
             if (reconnect) lines.add(Event.lost(0, -1, -1));
             registration = register.apply(this);
         }
@@ -140,6 +175,28 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
                             -1,
                             0),
                     false);
+        }
+
+        private ItemListener<String> items() {
+            return new ItemListener<>() {
+                @Override
+                public void onEvent(ItemEvent<String> event) {
+                    Object value = ((ItemEvent<?>) event).value();
+                    if (!printable(value)) {
+                        onLost(1);
+                        return;
+                    }
+                    boolean added = event.type() == ItemEvent.Type.ADDED;
+                    String text = (String) value;
+                    var kind = Kind.valueOf(event.type().name());
+                    enqueue(new Event(0, kind, null, added ? null : text, added ? text : null, -1, 0), false);
+                }
+
+                @Override
+                public void onLost(long count) {
+                    enqueue(Event.lost(0, -1, count), true);
+                }
+            };
         }
 
         private static boolean printable(Object value) {

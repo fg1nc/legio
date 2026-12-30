@@ -260,6 +260,9 @@ Les noms et clés sont encodés en UTF-8 dans l’URL. Ces routes renvoient un f
 |---|---|
 | `/events/maps/<nom>?key=<clé>` | Écoute les modifications futures. Sans `key`, écoute toutes les clés. |
 | `/events/entries/<nom>?key=<clé>&values=false` | Même écoute, pour les écouteurs du contrat commun. `where=<prédicat>` remplace `key` et ne garde que les entrées qui le vérifient. `values` vaut `true` par défaut. |
+| `/events/replicated/<nom>?key=<clé>&values=false` | Écoute la copie de ce serveur d’une map répliquée, avec les mêmes paramètres. |
+| `/events/queues/<nom>?values=false` | Écoute les éléments d’une file : `ADDED` avec l’élément dans la nouvelle valeur, `REMOVED` avec l’élément dans l’ancienne, sans clé. Ne retire rien et ne crée pas la file. |
+| `/events/sets/<nom>?values=false` | Même forme, pour la copie de ce serveur d’un ensemble. |
 | `/events/topics/<nom>?capacity=128` | Lit les messages retenus, puis les suivants. La capacité se fixe au premier accès. |
 
 ```bash

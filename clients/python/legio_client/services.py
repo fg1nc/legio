@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Literal
 from urllib.parse import quote_plus
 
-from ._http import LegioError, _encode, _option, _segment, _text
+from ._http import LegioError, UnsupportedCapability, _encode, _option, _segment, _text
 from ._maps import MAX_ENTRIES, Codec, K, V, field
 
 if TYPE_CHECKING:
@@ -28,6 +28,8 @@ RINGBUFFER = "ringbuffer/1"
 SET_CONTAINS = "set-contains/1"
 SET_SIZE = "set-size/1"
 TOPIC_PUBLISH_ALL = "topic-publish-all/1"
+QUEUE_ITEM_LISTENER = "queue-item-listener/1"
+SET_ITEM_LISTENER = "set-item-listener/1"
 _LOG = logging.getLogger("legio_client")
 
 
@@ -429,6 +431,14 @@ class Event(Generic[V]):
 
 
 @dataclass(frozen=True)
+class ItemEvent(Generic[V]):
+    """One element that entered (`kind` ADDED) or left (REMOVED) a queue or a set."""
+
+    kind: str
+    value: V | None
+
+
+@dataclass(frozen=True)
 class FileInfo:
     directory: bool
     size: int
@@ -539,18 +549,19 @@ class Feed(Generic[V]):
         self.close()
 
 
-class MapRegistration:
-    """A registered map listener. Close it, or use a with block, to stop its events."""
+class Registration:
+    """A registered listener. Close it, or use a with block, to stop its events."""
 
     def __init__(
         self,
         client: Nuntius,
         path: str,
-        capability: str,
+        cursor: int,
+        capability: str | None,
         receive: Callable[[Event[str]], None],
         on_end: Callable[[Exception], object] | None,
     ):
-        self.cursor = -1
+        self.cursor = cursor
         self.stopped = threading.Event()
         self.ready = threading.Event()
         self._client = client
@@ -589,18 +600,40 @@ class MapRegistration:
         try:
             callback(argument)
         except Exception:
-            _LOG.exception("A map listener failed")
+            _LOG.exception("A listener failed")
 
     def close(self) -> None:
         self.stopped.set()
         self.ready.set()
         self._client._feeds.discard(self)
 
-    def __enter__(self) -> MapRegistration:  # noqa: PYI034 - Python 3.10
+    def __enter__(self) -> Registration:  # noqa: PYI034 - Python 3.10
         return self
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+def _register(
+    client: Nuntius,
+    path: str,
+    capability: str | None,
+    receive: Callable[[Event[str]], None],
+    on_end: Callable[[Exception], object] | None,
+    cursor: int = -1,
+) -> Registration:
+    # A server counts a stream just closed until it writes to it again: wait for its place.
+    deadline = time.monotonic() + 6
+    while True:
+        try:
+            return Registration(client, path, cursor, capability, receive, on_end)
+        except LegioError as error:
+            # An optional operation has a route of its own: an older server does not know it.
+            if capability is not None and error.status in (404, 405):
+                raise UnsupportedCapability(capability) from error
+            if error.status != 429 or time.monotonic() > deadline:
+                raise
+        time.sleep(0.25)
 
 
 @dataclass(frozen=True)
@@ -614,70 +647,6 @@ class TopicMessage(Generic[V]):
     def cursor(self) -> int:
         """The position after this message, to pass to `add_message_listener` or `subscribe`."""
         return self.sequence + 1
-
-
-class TopicRegistration:
-    """A registered topic listener. Close it, or use a with block, to stop its messages."""
-
-    def __init__(
-        self,
-        client: Nuntius,
-        path: str,
-        cursor: int,
-        receive: Callable[[Event[str]], None],
-        on_end: Callable[[Exception], object] | None,
-    ):
-        self.cursor = cursor
-        self.stopped = threading.Event()
-        self.ready = threading.Event()
-        self._client = client
-        self._receive = receive
-        self._refusal: Exception | None = None
-        client._feeds.add(self)
-
-        def read() -> None:
-            try:
-                client._follow(path, self._line, self)
-            except Exception as exc:  # noqa: BLE001 - raised by the constructor or given to on_end
-                if not self.ready.is_set():
-                    self._refusal = exc
-                elif not (self.stopped.is_set() or client._closed or on_end is None):
-                    self._call(on_end, exc)
-            finally:
-                self.ready.set()
-                client._feeds.discard(self)
-
-        threading.Thread(target=read, daemon=True).start()
-        try:
-            self.ready.wait()
-            if self._refusal:
-                raise self._refusal
-        except BaseException:
-            self.close()
-            raise
-
-    def _line(self, line: str) -> None:
-        event = Event._read(line)
-        if not self.stopped.is_set():
-            self._call(self._receive, event)
-
-    @staticmethod
-    def _call(callback: Callable[[Any], object], argument: object) -> None:
-        try:
-            callback(argument)
-        except Exception:
-            _LOG.exception("A topic listener failed")
-
-    def close(self) -> None:
-        self.stopped.set()
-        self.ready.set()
-        self._client._feeds.discard(self)
-
-    def __enter__(self) -> TopicRegistration:  # noqa: PYI034 - Python 3.10
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.close()
 
 
 class _Publications:
@@ -734,6 +703,36 @@ class _Structure(_View):
             timeout=self._client._timeout + wait_millis / 1000,
             capability=capability,
         )
+
+
+def _listen_items(
+    client: Nuntius,
+    path: str,
+    capability: str,
+    codec: Codec[V],
+    on_event: Callable[[ItemEvent[V]], object],
+    include_value: bool,
+    on_lost: Callable[[int], object] | None,
+    on_end: Callable[[Exception], object] | None,
+) -> Registration:
+    def lost(count: int) -> None:
+        if on_lost is not None:
+            on_lost(count)
+
+    def receive(event: Event[str]) -> None:
+        if event.kind not in ("ADDED", "REMOVED"):
+            lost(event.count)
+            return
+        text = event.value if event.kind == "ADDED" else event.old_value
+        try:
+            value = None if text is None else codec.decode(text)
+        except Exception:  # noqa: BLE001 - any failure of a codec
+            lost(1)
+            return
+        on_event(ItemEvent(event.kind, value))
+
+    path += f"?format=fields&values={str(include_value).lower()}"
+    return _register(client, path, capability, receive, on_end)
 
 
 def _wait(millis: int) -> int:
@@ -840,6 +839,7 @@ class StringSet(_Structure, Generic[V]):
 
     def __init__(self, client: Nuntius, name: str, codec: Codec[V]):
         super().__init__(client, name)
+        self._name = name
         self._codec = codec
 
     def add(self, value: V) -> bool:
@@ -866,6 +866,32 @@ class StringSet(_Structure, Generic[V]):
                 raise ValueError("Non-canonical set element")
             result.append(value)
         return result
+
+    def add_item_listener(
+        self,
+        on_event: Callable[[ItemEvent[V]], object],
+        *,
+        include_value: bool = True,
+        on_lost: Callable[[int], object] | None = None,
+        on_end: Callable[[Exception], object] | None = None,
+    ) -> Registration:
+        """Call `on_event` for each element that later appears in or leaves the server's copy.
+
+        Callbacks run one at a time on a thread of the registration. `on_lost(count)` tells that
+        changes were lost, or may have been (-1 when unknown), also after a reconnection. `on_end`
+        receives a final refusal. Raises UnsupportedCapability without SET_ITEM_LISTENER.
+        """
+        path = f"/events/sets/{_encode(self._name)}"
+        return _listen_items(
+            self._client,
+            path,
+            SET_ITEM_LISTENER,
+            self._codec,
+            on_event,
+            include_value,
+            on_lost,
+            on_end,
+        )
 
 
 class MultiMap(_Structure, Generic[K, V]):
@@ -963,6 +989,32 @@ class Queue(_Bounded[V]):
         ) as response:
             return None if response.status == 204 else self._codec.decode(_text(response))
 
+    def add_item_listener(
+        self,
+        on_event: Callable[[ItemEvent[V]], object],
+        *,
+        include_value: bool = True,
+        on_lost: Callable[[int], object] | None = None,
+        on_end: Callable[[Exception], object] | None = None,
+    ) -> Registration:
+        """Call `on_event` for each element added or taken later, by anyone, and take nothing.
+
+        Callbacks run one at a time on a thread of the registration. `on_lost(count)` tells that
+        changes were lost, or may have been (-1 when unknown), also after a reconnection. `on_end`
+        receives a final refusal. Raises UnsupportedCapability without QUEUE_ITEM_LISTENER.
+        """
+        path = f"/events/queues/{_encode(self._name)}"
+        return _listen_items(
+            self._client,
+            path,
+            QUEUE_ITEM_LISTENER,
+            self._codec,
+            on_event,
+            include_value,
+            on_lost,
+            on_end,
+        )
+
 
 class Topic(_Bounded[V]):
     _kind = "topic"
@@ -1022,7 +1074,7 @@ class Topic(_Bounded[V]):
         *,
         on_lost: Callable[[int, int], object] | None = None,
         on_end: Callable[[Exception], object] | None = None,
-    ) -> TopicRegistration:
+    ) -> Registration:
         """Call `on_message` for each message from `cursor` on, -1 for the oldest retained one.
 
         Callbacks run one at a time on a thread of the registration. An exception is logged and the
@@ -1045,15 +1097,7 @@ class Topic(_Bounded[V]):
             if on_lost is not None:
                 on_lost(event.cursor, count)
 
-        # A server counts a stream just closed until it writes to it again: wait for its place.
-        deadline = time.monotonic() + 6
-        while True:
-            try:
-                return TopicRegistration(self._client, self._events, cursor, receive, on_end)
-            except LegioError as error:
-                if error.status != 429 or time.monotonic() > deadline:
-                    raise
-            time.sleep(0.25)
+        return _register(self._client, self._events, None, receive, on_end, cursor)
 
 
 class SequenceGone(LegioError):

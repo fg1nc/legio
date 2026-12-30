@@ -20,16 +20,20 @@ from legio_client import (
     MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
+    QUEUE_ITEM_LISTENER,
     QUEUE_OFFER_WAIT,
+    REPLICATED_ENTRY_LISTENER,
     RINGBUFFER,
     SCHEDULE,
     SCHEDULE_RUNS,
     SET_CONTAINS,
+    SET_ITEM_LISTENER,
     SET_SIZE,
     TOPIC_PUBLISH_ALL,
     UUID_TEXT,
     Codec,
     DurableRequest,
+    ItemEvent,
     Legio,
     LegioError,
     MapEvent,
@@ -1112,6 +1116,63 @@ class ClientTest(unittest.TestCase):
             "/events/entries/cities?format=fields&values=true&where=this%20%3D%20%27%C3%A9%27",
             self.server.requests[-1][1],
         )
+
+    def test_the_other_listeners_have_their_own_routes(self):
+        from legio_client.compute import _record
+
+        def frame(*fields):
+            return b"data: " + _record(*fields).encode() + b"\n\n"
+
+        stream = {"Content-Type": "text/event-stream"}
+        items = b"".join(
+            [
+                frame(0, "ADDED", None, None, "8", -1, 0),
+                frame(0, "ADDED", None, None, "eight", -1, 0),
+                frame(0, "REMOVED", None, "8", None, -1, 0),
+                frame(0, "LOST", None, None, None, -1, -1),
+            ]
+        )
+        with Nuntius(self.url) as client:
+            for add, path, extra in (
+                (
+                    client.queue("jobs", 4, codec=INTEGER).add_item_listener,
+                    "/events/queues/jobs?format=fields&values=true",
+                    QUEUE_ITEM_LISTENER,
+                ),
+                (
+                    client.crdt_set("jobs", INTEGER).add_item_listener,
+                    "/events/sets/jobs?format=fields&values=true",
+                    SET_ITEM_LISTENER,
+                ),
+                (
+                    client.replicated_map("jobs").add_entry_listener,
+                    "/events/replicated/jobs?format=fields&values=true",
+                    REPLICATED_ENTRY_LISTENER,
+                ),
+            ):
+                with self.subTest(path):
+                    self.server.requests.clear()
+                    self.server.reply = 404, b"", {}
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        add(print)
+                    self.assertEqual(extra, refused.exception.capability)
+                    self.assertEqual({path}, {request[1] for request in self.server.requests})
+                    if extra == REPLICATED_ENTRY_LISTENER:
+                        continue
+                    self.server.replies = [(200, items, stream), (403, b"", {})]
+                    seen, ended = [], Event()
+                    with add(
+                        seen.append,
+                        on_lost=seen.append,
+                        on_end=lambda error, seen=seen, ended=ended: (
+                            seen.append(error.status),
+                            ended.set(),
+                        ),
+                    ):
+                        self.assertTrue(ended.wait(10))
+                    self.assertEqual(
+                        [ItemEvent("ADDED", 8), 1, ItemEvent("REMOVED", 8), -1, 403], seen
+                    )
 
     def test_a_map_listener_reconnects_to_a_server_that_offers_it(self):
         older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}

@@ -479,6 +479,83 @@ class CommonMapContractTest {
 
     @ParameterizedTest
     @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerOfAReplicatedMapFollowsTheCopyRead(Mode mode) throws Exception {
+        String name = name();
+        var map = legio(mode).replicatedMap(name);
+        var all = new Recorder<String, String>();
+        var one = new Recorder<String, String>();
+        var types = new Recorder<String, String>();
+        var open = new Recorder<String, String>();
+        try (var a = map.addEntryListener(all, true);
+                var b = map.addEntryListener("k", types, false);
+                var c = map.addEntryListener(new MapPredicate("this = 'open'"), open, true)) {
+            var registration = map.addEntryListener("k", one, true);
+            // One change at a time: a value replaced on its way is not told, and changes can overtake one another.
+            var writer = second.<String, String>memberReplicatedMap(name);
+            writer.put("k", "1");
+            one.expect("ADDED k null>1");
+            writer.put("k", "open");
+            one.expect("ADDED k null>1", "UPDATED k 1>open");
+            writer.put("k", "open");
+            writer.put("j", "été");
+            all.expect("ADDED k null>1", "UPDATED k 1>open", "ADDED j null>été");
+            writer.remove("k");
+            all.expect("ADDED k null>1", "UPDATED k 1>open", "ADDED j null>été", "REMOVED k open>null");
+            open.expect("ADDED k null>open", "REMOVED k open>null");
+            registration.close();
+            registration.close();
+            writer.put("k", "open", Duration.ofMillis(200));
+            types.expect(
+                    "ADDED k null>null",
+                    "UPDATED k null>null",
+                    "REMOVED k null>null",
+                    "ADDED k null>null",
+                    "EXPIRED k null>null");
+            open.expect("ADDED k null>open", "REMOVED k open>null", "ADDED k null>open", "EXPIRED k open>null");
+            map.put("mine", "x");
+            await(() -> all.events.size() == 7);
+            map.clear();
+            await(() -> all.events.size() == 9);
+            assertEquals("ADDED mine null>x", all.events.get(6));
+            assertEquals(Set.of("REMOVED j été>null", "REMOVED mine x>null"), Set.copyOf(all.events.subList(7, 9)));
+            assertEquals(3, one.events.size(), "a closed listener gets nothing");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerOfAReplicatedMapReadsWithTheCodecsAndRefusesWhatIsInvalid(Mode mode) throws Exception {
+        String name = name();
+        var numbers = legio(mode).replicatedMap(name, Codec.INTEGER, Codec.LONG);
+        var one = new Recorder<Integer, Long>();
+        var some = new Recorder<Integer, Long>();
+        try (var a = numbers.addEntryListener(7, one, true);
+                var b = numbers.addEntryListener(new MapPredicate("__key = '7'"), some, true)) {
+            var writer = second.memberReplicatedMap(name);
+            numbers.put(8, 1L);
+            numbers.put(7, 2L);
+            one.expect("ADDED 7 null>2");
+            await(() -> "2".equals(writer.get("7")));
+            writer.put("7", "not a number"); // reported, not hidden
+            one.expect("ADDED 7 null>2", "LOST 1");
+            writer.put("7", 42); // not text either
+            one.expect("ADDED 7 null>2", "LOST 1", "LOST 1");
+            some.expect("ADDED 7 null>2", "LOST 1", "LOST 1");
+        }
+        var map = legio(mode).replicatedMap(name);
+        var listener = new Recorder<String, String>();
+        assertThrows(NullPointerException.class, () -> map.addEntryListener((MapListener<String, String>) null, true));
+        assertThrows(IllegalArgumentException.class, () -> map.addEntryListener("", listener, true));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> map.addEntryListener(new MapPredicate("this = "), listener, true));
+        assertEquals(List.of(), listener.events);
+    }
+
+    @ParameterizedTest
+    @EnumSource
     void everyModeOffersTheCurrentCapabilities(Mode mode) {
         assertEquals(Capabilities.CURRENT, legio(mode).capabilities());
     }

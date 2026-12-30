@@ -2243,14 +2243,14 @@ public final class MapService implements Maps, LocalPartitions {
             } else if (written != null) {
                 byte[] before = current == null ? null : current.value();
                 if (!written.removed()) {
-                    event = publish(
-                            count,
-                            p,
-                            map,
-                            before == null ? EventType.ADDED : EventType.UPDATED,
-                            key,
-                            before,
-                            written.value());
+                    var type = before == null ? EventType.ADDED : EventType.UPDATED;
+                    byte[] after = written.value();
+                    if (operation instanceof MapOperation.Extension extension && events.listened(map)) {
+                        var change = extension.command().change(before, after);
+                        before = change.before();
+                        after = change.after();
+                    }
+                    event = publish(count, p, map, type, key, before, after);
                 } else if (before != null) {
                     event = publish(count, p, map, EventType.REMOVED, key, before, null);
                 }

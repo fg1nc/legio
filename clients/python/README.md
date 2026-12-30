@@ -55,10 +55,11 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | --- | --- |
 | Maps | `map`, `replicated_map` |
 | Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener` |
-| Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
+| Sur une map répliquée | `name`, `get`, `put`, `remove`, `contains_key`, `size`, `clear`, `add_entry_listener` |
+| Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
-| Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
+| Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size`, `add_item_listener` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
 | Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
@@ -147,6 +148,18 @@ Les fonctions sont appelées une à la fois, sur un thread de l’inscription. `
 ou possible, aussi après une reconnexion (`-1` si le nombre est inconnu) : relisez les entrées suivies. `on_end` reçoit
 le refus définitif du serveur, par exemple un jeton retiré. Sans `MAP_ENTRY_LISTENER` dans `client.capabilities()`,
 l’appel lève `UnsupportedCapability`. Voir [les règles du prédicat](../../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
+
+La même méthode existe sur une map répliquée, avec `REPLICATED_ENTRY_LISTENER` : elle suit la copie du serveur
+contacté. Une file et un ensemble ont `add_item_listener`, avec `QUEUE_ITEM_LISTENER` et `SET_ITEM_LISTENER`.
+La fonction reçoit un `ItemEvent` : `kind` vaut `ADDED` ou `REMOVED`, `value` est l’élément. Ici, `on_lost` reçoit
+seulement le nombre. Écouter une file n’en retire rien :
+
+```python
+with client.queue("travaux", 1000).add_item_listener(lambda e: print(e.kind, e.value)):
+    attendre()
+```
+
+Voir [ce que ces événements garantissent](../../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
 
 `add_message_listener` appelle une fonction pour chaque message, dans l’ordre des séquences, sur un thread de
 l’inscription :

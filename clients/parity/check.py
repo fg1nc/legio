@@ -191,7 +191,11 @@ class Fixture(BaseHTTPRequestHandler):
         if headers[1]:
             extra["X-Legio-Consistency"] = headers[1]
         if self.path == "/health/ready":
-            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, map-execute-on-entries/1, later/2, topic-publish-all/1"
+            extra["X-Legio-Capabilities"] = (
+                "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, "
+                "map-execute-on-entries/1, later/2, topic-publish-all/1, "
+                "replicated-entry-listener/1, queue-item-listener/1, set-item-listener/1"
+            )
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
@@ -306,6 +310,12 @@ def cases(local):
     yield "map.addEntryListener", {}, True
     yield "map.addEntryListener", {"key": "clé +"}, False
     yield "map.addEntryListener", {"where": "this = 'é' or __key >= 'a~*'"}, True
+    yield "replicated.addEntryListener", {}, True
+    yield "replicated.addEntryListener", {"key": "clé +"}, False
+    yield "replicated.addEntryListener", {"where": "this = 'é' or __key >= 'a~*'"}, True
+    for kind in ("crdtSet", "queue", "typedSet", "typedQueue"):
+        yield kind + ".addItemListener", True
+        yield kind + ".addItemListener", False
     yield "counter", name
     yield "crdtSet", name
     yield "queue", name
@@ -705,6 +715,9 @@ def run(server, local):
             types = [{"key": "String", "where": "MapPredicate"}[k] for k in selected]
             types += ["MapListener", "boolean"]
             wire = [*selected.values(), "listener", include]
+        if method == "addItemListener":
+            types = ["ItemListener", "boolean"]
+            wire = ["listener", *args]
         fields = [kind or "client", method + "(" + ",".join(types) + ")"]
         for arg in wire:
             if dataclasses.is_dataclass(arg):
@@ -768,6 +781,8 @@ def run(server, local):
                     result = function(args[0], timeout_millis=args[1])
                 elif method == "addMessageListener":
                     result = function(events.append, *args[:-1])
+                elif method == "addItemListener":
+                    result = function(events.append, include_value=args[0])
                 else:
                     result = function(*(events.append if a is print else a for a in args), **named)
                 if isinstance(result, Future):
