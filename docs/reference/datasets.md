@@ -88,16 +88,17 @@ long evens = Datasets.on(legio).range(0, 1_000_000, 8).filter(n -> n % 2 == 0).c
   `broadcastLeftJoin` also keeps the entries of `grande` with no match, like `leftJoin`. No variant keeps
   those of `petite`: use `leftJoin` or `fullJoin`.
 
-  ```java
-  commandes.keyBy(Commande::pays).broadcastJoin(pays);                                   // 16 MiB at most
-  commandes.keyBy(Commande::produit).broadcastJoin(produits, BroadcastLimit.bytes(100L << 20)); // 100 MiB
-  ```
+    ```java
+    commandes.keyBy(Commande::pays).broadcastJoin(pays);                                   // 16 MiB at most
+    commandes.keyBy(Commande::produit).broadcastJoin(produits, BroadcastLimit.bytes(100L << 20)); // 100 MiB
+    ```
 
-  The limit applies to the serialized keys and values, plus 8 bytes per entry. It is checked before any
-  copy: beyond it, the action fails with the size found, or starts again as an ordinary join with
-  `BroadcastLimit.withFallback(true)`. Plan for this size on the heap of each member, plus 20 bytes per entry at
-  most, for each join of each running job. The copy is freed at the end of the job, even after a failure or
-  a cancellation.
+    The limit applies to the serialized keys and values, plus 8 bytes per entry. It is checked before any
+    copy: beyond it, the action fails with the size found, or starts again as an ordinary join with
+    `BroadcastLimit.withFallback(true)`. Plan for this size on the heap of each member, plus 20 bytes per entry at
+    most, for each join of each running job. The copy is freed at the end of the job, even after a failure or
+    a cancellation.
+
 - **Failures.** The member that starts the action coordinates the job, whose state lives in the cluster: if this
   member goes down, another one resumes the job where it was. Shuffle outputs lost with a
   member, or whose file can no longer be read, are recomputed from the plan (lineage). Each partition of the result counts once,

@@ -282,11 +282,12 @@ accounts.loadAll();         // charge toutes les clés de loadAllKeys(), par lot
   stockage. Toute opération de la partition attend l’appel. Gardez un stockage rapide ou
   choisissez l’écriture différée.
 
-  **Une écriture refusée faute de place peut déjà être en base.** Si `store` réussit puis que le
-  primaire ne peut pas conserver la nouvelle entrée en mémoire, l’appel échoue et la base conserve
-  la valeur écrite. Une panne après `store` peut aussi laisser la base en avance. Une fois la place
-  disponible, une lecture qui ne trouve pas la clé en mémoire peut charger cette valeur. Vérifiez
-  donc la base avant de réessayer une opération qui dépend de la valeur précédente.
+    **Une écriture refusée faute de place peut déjà être en base.** Si `store` réussit puis que le
+    primaire ne peut pas conserver la nouvelle entrée en mémoire, l’appel échoue et la base conserve
+    la valeur écrite. Une panne après `store` peut aussi laisser la base en avance. Une fois la place
+    disponible, une lecture qui ne trouve pas la clé en mémoire peut charger cette valeur. Vérifiez
+    donc la base avant de réessayer une opération qui dépend de la valeur précédente.
+
 - **Écriture différée (write-behind).** L'écriture se termine en mémoire tout de suite et la clé
   entre dans la file de sa partition avec sa nouvelle valeur ; une écriture suivante de la même
   clé remplace la valeur en attente et garde sa place (regroupement). Chaque membre stocke les clés

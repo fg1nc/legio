@@ -35,12 +35,12 @@ LegioConfig config = LegioConfig.builder()
   valeurs déjà écrites illisibles ; enregistrer un identifiant l'évite et économise les octets du nom.
 - **Évolution d'un record** : chaque composant est écrit avec son nom et sa longueur ; la lecture
   associe par nom et passe par le constructeur canonique (qui peut compléter ou refuser des valeurs).
-  - composant ajouté depuis l'écriture : `null`, `0` ou `false` ;
-  - composant retiré : ignoré, même si son type n'existe plus chez le lecteur ;
-  - composants réordonnés : sans effet ;
-  - composant **renommé** : c'est un retrait plus un ajout, la valeur est perdue ;
-  - composant dont le **type change** : erreur à la lecture qui nomme le composant (gardez l'ancien
-    nom pour l'ancien type, donnez un nom nouveau au nouveau).
+    - composant ajouté depuis l'écriture : `null`, `0` ou `false` ;
+    - composant retiré : ignoré, même si son type n'existe plus chez le lecteur ;
+    - composants réordonnés : sans effet ;
+    - composant **renommé** : c'est un retrait plus un ajout, la valeur est perdue ;
+    - composant dont le **type change** : erreur à la lecture qui nomme le composant (gardez l'ancien
+      nom pour l'ancien type, donnez un nom nouveau au nouveau).
 - **Enums** : écrits par nom de constante ; ajouter ou réordonner des constantes est sans risque,
   renommer ou retirer une constante encore stockée donne une erreur à la lecture.
 - **Accès** : dans une application modulaire, un record non public doit être dans un paquet ouvert

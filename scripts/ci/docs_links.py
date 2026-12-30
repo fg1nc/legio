@@ -2,6 +2,7 @@
 
 A page written in two languages is a pair: <name>.md in English and <name>.fr.md in French.
 The two files of a pair must keep the same outline: headings, code blocks, table rows and links.
+Their lists must be written so that the documentation site shows them as GitHub does.
 
 Usage: python3 -B scripts/ci/docs_links.py [repository root]
 """
@@ -17,6 +18,7 @@ from urllib.parse import unquote
 FENCE = re.compile(r"^(```|~~~)(.*)$")
 LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
+ITEM = re.compile(r" *([-*+]|\d+[.)]) ")
 
 
 def slug(title):
@@ -115,6 +117,37 @@ def pair_differences(english, french):
         yield "liens : " + ", ".join(sorted(difference)[:5])
 
 
+def list_problems(text):
+    """Lines whose list the documentation site would not show as GitHub does, each with the remedy.
+
+    The site reads lists more strictly than GitHub. What belongs to a list item (a nested list, a code
+    block, a paragraph after an empty line) is indented by four spaces per level. An empty line comes
+    before a list, and before the item that follows such a block.
+    """
+    fence = None
+    previous = ""
+    first, first_is_item = 0, False  # the line that follows the last empty one: its indentation, its kind
+    for number, line in enumerate(text.split("\n"), 1):
+        indent = len(line) - len(line.lstrip(" "))
+        mark = FENCE.match(line.lstrip(" "))
+        if fence is None and line.strip():
+            item = bool(ITEM.match(line))
+            start = not previous.strip()
+            if start:
+                first, first_is_item = indent, item
+            if indent % 4 and (mark or item or start):
+                yield number, "indentez de quatre espaces par niveau de liste"
+            elif item and not start and not (first_is_item and indent >= first):
+                yield number, "laissez une ligne vide avant cet élément de liste"
+                first, first_is_item = indent, True  # the items that follow it are in order
+        if mark and fence is None:
+            fence = mark[1]
+        elif mark and mark[1] == fence and not mark[2].strip():
+            fence = None
+        if fence is None or mark:
+            previous = line
+
+
 def check(root):
     listed = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z", "*.md"]).decode().split("\0")
     files = [root / name for name in listed if name and (root / name).is_file()]
@@ -129,6 +162,8 @@ def check(root):
             continue
         problems += [f"{english.relative_to(root)} et {french.name} : {difference}" for difference in
                      pair_differences(english.read_text(encoding="utf-8"), french.read_text(encoding="utf-8"))]
+        problems += [f"{page.relative_to(root)}:{number} : {remedy}" for page in (english, french)
+                     for number, remedy in list_problems(page.read_text(encoding="utf-8"))]
     return len(files), problems
 
 

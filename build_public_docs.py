@@ -172,7 +172,8 @@ def build():
                 home += f"- [{title}]({page})\n"
         (docs / "index.md").write_text(home, encoding="utf-8")
         (docs / "images").mkdir()
-        for image in images:
+        # The mark of Legio: in white for the header, in blue for the browser tab.
+        for image in images | {"images/legio-mark-white.svg", "images/legio-mark.svg"}:
             shutil.copyfile(SOURCE / image, docs / image)
         config = {
             "site_name": "Legio · Documentation",
@@ -182,6 +183,7 @@ def build():
             "validation": {"links": {"anchors": "warn"}},
             "theme": {
                 "name": "material", "language": "fr", "font": False,
+                "logo": "images/legio-mark-white.svg", "favicon": "images/legio-mark.svg",
                 "features": ["content.code.copy", "navigation.top", "navigation.expand"],
                 "palette": [
                     {"scheme": scheme, "primary": "indigo", "accent": "blue",

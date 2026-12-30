@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-from docs_links import check, pair_differences, slug
+from docs_links import check, list_problems, pair_differences, slug
 
 
 class DocsLinksTest(unittest.TestCase):
@@ -64,6 +64,28 @@ class DocsLinksTest(unittest.TestCase):
         self.assertEqual(["docs/a.fr.md : la version anglaise a.md manque",
                           "docs/b.md et b.fr.md : titres : 1 et 2, écart à « fin du fichier » / « Plus »"],
                          self.problems())
+
+    def test_lists_the_site_shows_as_github_does(self):
+        for page in ("- one\n  wrapped\n    - nested\n      wrapped\n        - deeper\n- two\n",
+                     "- one\n\n    ```sh\n    run\n\n      twice\n    ```\n\n    More about one.\n\n- two\n",
+                     "1. one\n    ```sh\n    - not a list\n    ```\n2. two\n\n    - nested\n    - nested\n\n3. three\n",
+                     "Text.\n\n- one\n- two\n\nText - with a dash\nand 2 words.\n"):
+            self.assertEqual([], list(list_problems(page)), page)
+
+    def test_lists_the_site_would_show_otherwise(self):
+        indent, empty = "indentez de quatre espaces par niveau de liste", "laissez une ligne vide avant cet élément de liste"
+        self.assertEqual([(2, indent), (3, indent)], list(list_problems("- one\n  - nested\n  - nested\n- two\n")))
+        self.assertEqual([(3, indent), (7, indent)], list(list_problems("1. one\n\n   ```sh\n   run\n   ```\n\n   More.\n")))
+        self.assertEqual([(3, indent)], list(list_problems("- one\n    - nested\n      - deeper\n")))
+        self.assertEqual([(4, empty)], list(list_problems("- one\n\n    More about one.\n- two\n- three\n")))
+        self.assertEqual([(6, empty)], list(list_problems("- one\n\n    ```sh\n    run\n    ```\n- two\n")))
+        self.assertEqual([(5, empty)], list(list_problems("- one\n\n    - nested\n    - nested\n- two\n")))
+        self.assertEqual([(2, empty)], list(list_problems("Text:\n- one\n- two\n")))
+
+    def test_lists_of_a_pair(self):
+        self.write(docs__a_md="# A\n\n- one\n  - nested\n", docs__a_fr_md="# A\n\n- un\n    - imbriqué\n",
+                   docs__notes_md="# Notes\n\n- one\n  - nested\n")
+        self.assertEqual(["docs/a.md:4 : indentez de quatre espaces par niveau de liste"], self.problems())
 
 
 if __name__ == "__main__":
