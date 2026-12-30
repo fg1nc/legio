@@ -36,7 +36,8 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Set: `size` | yes | yes | capability `set-size/1` |
 | Queue: `offer`, `peek`, `poll`, `poll` with a wait, `size` | yes | yes | yes |
 | Queue: `offer` with a wait | yes | yes | capability `queue-offer-wait/1` |
-| Topic: `publish`, `subscribe` at a cursor | yes | yes | yes |
+| Topic: `publish`, `publishAsync`, `subscribe` and `addMessageListener` at a cursor | yes | yes | yes |
+| Topic: `publishAll`, `publishAllAsync` | yes | yes | capability `topic-publish-all/1` |
 | `watch`, `nextId` | yes | yes | yes |
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |
@@ -46,7 +47,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
 | `memberSet`: `Set` view, Java objects | yes | yes | no |
-| `memberTopic`: position kept under a subscriber name, `publishAll`, `read` | yes | yes | no, keep the cursor yourself |
+| `memberTopic`: position kept under a subscriber name, for `subscribe` and `addMessageListener`, `read` by sequence, Java objects | yes | yes | no, keep the cursor yourself |
 | `cp()`: [lock owned by a thread](cluster.md#lock-ownership-and-interruption), its inspection and `lockInterruptibly`, state of the groups, counters changed by a function or without blocking, transactions written as a function | yes | yes | no, see `openSession` and `transact` |
 | `executor()`, `executorService()`, `jobs()`: tasks and plans given as Java objects, groups of members | yes | yes | no, deploy the class then use `compute()` |
 
@@ -127,6 +128,67 @@ before it changes anything, and a client with several servers asks the next one.
 comes at once. The arithmetic needs no capability, the session does. An observation takes about a hundred
 characters for each process that has ever changed the counter, restarts included.
 
+## Listen to a topic
+
+`addMessageListener` calls your code for each message, in the order of the sequences, until you close the registration.
+`subscribe` remains for code that prefers to ask with `poll`.
+
+```java
+LegioTopic<String> news = legio.topic("news", 128);
+TopicRegistration listener = news.addMessageListener(new TopicListener<>() {
+    public void onMessage(TopicMessage<String> message) {
+        show(message.sequence(), message.value());
+    }
+
+    public void onLost(long cursor, long count) {
+        reload();       // count messages are missing before cursor, -1 when unknown
+    }
+});
+CompletableFuture<Long> sent = news.publishAsync("hello");
+news.publishAllAsync(List.of("one", "two"));
+listener.close();
+```
+
+| Question | Answer |
+|---|---|
+| Where does the callback run? | On a thread of its own, one message at a time. A slow callback delays neither the cluster, nor the publishers, nor the other listeners |
+| When does the position advance? | After the callback has returned, and before the next message |
+| What happens if the callback throws? | The exception goes to the log and the next message comes. The message is not delivered again |
+| What if the listener is too slow? | Nothing piles up without limit: the next messages stay in the topic. Those that the topic overwrites before their turn are announced to `onLost` with their exact number, then the listening goes on at the oldest retained message |
+| What if a message cannot be read? | A message that the codec refuses, or that is not text, counts as one lost message |
+| What if the topic starts again from zero? | `onLost` receives the number `-1`, then the listening goes on at the oldest message. This happens when every copy of the topic is gone |
+| How soon does a message arrive? | Within about 100 ms in a steady flow. After a quiet period, the topic is read every two seconds at most: a message can then wait two seconds |
+| What does closing do? | No new call starts. A callback in progress ends normally. Stopping the member or closing the client closes its listeners |
+
+**After a crash.** The position of `addMessageListener(cursor, listener)` lives in your process. Store `message.cursor()`
+after your processing and pass it at the next start: only the last message can then come twice. If you store it before,
+a crash can skip that message. On a member, a subscriber name keeps this position in the cluster:
+
+```java
+ReliableTopic<Order> orders = node.memberTopic("orders", 1024);
+orders.addMessageListener("billing", message -> bill(message.value()));    // members only
+```
+
+If the member stops during a callback, the next listener named `billing` receives that message again, on any member. The
+earlier ones do not come back. Make the processing repeatable. `poll` on the same name shares this position, but advances it
+before the processing. Give a name one listener at a time: two listeners share the position without sharing the work, and a
+message can reach both.
+
+**Publish without waiting.** `publishAsync` returns a `CompletableFuture` that gives the sequence.
+
+- The publications of one `LegioTopic` object leave one after the other, in the order of the calls. There is no order
+  against `publish`, nor against another object for the same topic.
+- The future fails with the exception that `publish` would have thrown. After an unknown outcome, the message may be in the topic
+  or may still arrive there, and Legio does not send it again. The next publications go on.
+- At most 1024 messages of one object wait at the same time, and they stay in memory. Beyond that, the future fails at once with a
+  `RejectedExecutionException` and nothing is sent: wait for an earlier future before you try again.
+- Cancelling a future only prevents a publication that has not started.
+- `publishAll` takes 64 messages at most and 4 MiB per request over HTTP. All of them are published, with sequences that follow one
+  another, or none. Prefer it to many `publishAsync` calls when the messages are ready together.
+
+With Nuntius, a listener holds one event stream of the server, which accepts eight per identity. The registration waits
+up to six seconds for a place, then throws an `HttpStatusException` 429.
+
 ## Waits and limits
 
 | Wait | Limit | Result at the end |
@@ -181,6 +243,8 @@ or the client finds a server. No operation is replayed for you.
 | Queue, `poll` | The same: an element may be taken for a client that will never receive it. Use `submitDetached` for work that must not be lost |
 | Counter, set | A client that changes server reads the copy of the new one, which can be a little behind. A [counter session](#counters-and-sessions) refuses to go back |
 | Topic | A feed reconnects to its own server and goes on after the last message received. If that server is gone, open another feed with `subscribe(cursor)` |
+| Topic, listener | It goes on by itself after the last message received, on a member as soon as the topic can be read, on a client with any server that is ready. If the server refuses it for good, for instance because the token was withdrawn, `onEnd` receives the reason and nothing comes after |
+| Topic, `publishAsync` | The publication in progress fails with an unknown outcome. The ones that wait are sent, or fail in their turn |
 | CP session | It belongs to the server that opened it. After a restart of that server or the end of the lease, open a new one: the locks and permits are free, the CP data remains |
 | CP session, `drainPermits` with a lost answer | The permits may be held by the session. Close it: they come back |
 | Task | `execute` returns its answer to the caller only. `submitDetached` keeps the result: ask for it again with the same identifier |

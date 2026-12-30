@@ -216,7 +216,8 @@ Pour une lecture ponctuelle, `topic.read(séquence, limite)` donne le numéro du
 et une liste immuable, sans avancer d’abonnement. La séquence 0 part du plus ancien message retenu.
 Un appel à `subscribe("lecteur").poll()` avance la position dès la lecture. Si des messages ont été
 écrasés, `poll()` lève une `IllegalStateException`. Appelez `resumeAtOldest()` sur l’abonnement pour
-accepter la perte et reprendre au premier message disponible. Une panne réseau pendant une écriture
+accepter la perte et reprendre au premier message disponible. `addMessageListener` appelle plutôt votre code pour chaque message,
+voir [Écouter un topic](docs/reference/services.fr.md#écouter-un-topic). Une panne réseau pendant une écriture
 peut laisser son résultat inconnu. Le traitement exactement une fois n’est pas garanti.
 
 ### Autres commandes de la console

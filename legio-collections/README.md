@@ -39,7 +39,7 @@ topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
 | `memberSet` | Un retrait ne supprime que les ajouts déjà observés. Un ajout concurrent survit. |
 | `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
 | `multiMap` | Valeurs distinctes sous une clé, dans leur ordre d’ajout. Une clé pleine refuse `add`. Voir [ses règles et son coût](../docs/reference/multimap.fr.md). |
-| `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. |
+| `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. `addMessageListener` avance le curseur après chaque rappel et annonce la perte. |
 
 `counter(nom).session()` garantit de relire ses propres changements et de ne jamais reculer. Avec `read` et `add`,
 cette garantie suit un utilisateur d'un membre à l'autre. Voir
@@ -66,6 +66,18 @@ Les règles de conflit, la mémoire et les limites sont dans la
 [référence](../docs/reference/maps.fr.md#durée-de-vie-dans-une-map-répliquée).
 
 ## Files et topics
+
+```java
+ReliableTopic<String> actu = node.memberTopic("actu", 128);
+TopicRegistration ecoute = actu.addMessageListener("lecteur", message -> afficher(message.value()));
+actu.publishAsync("bonjour").thenAccept(sequence -> afficher("publié en " + sequence));
+ecoute.close();
+```
+
+Le rappel s’exécute hors des threads du cluster. Avec un nom, un arrêt pendant un rappel fait revenir ce message
+chez l’écouteur suivant. Avec un numéro de séquence, la position reste dans le processus. Les erreurs, la saturation et
+la reprise après un écrasement sont décrites dans
+[Écouter un topic](../docs/reference/services.fr.md#écouter-un-topic).
 
 Les files et les topics utilisent les sauvegardes des partitions. Le client
 transmet uniquement l’opération et les éléments concernés. Le primaire

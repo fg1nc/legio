@@ -2329,6 +2329,13 @@ en deux phases, `commit` et `abort` idempotents et rejouables depuis les seuls o
   map réservée `__legio.service-data:collections/topics-cursors`, de clé « longueur du nom, nom du topic, nom de l'abonné » :
   `Subscription.poll` lit le curseur, lit le message à cette séquence (`BufferRead`), puis avance
   le curseur par comparaison et échange ; le topic n'est jamais réécrit par une lecture.
+  `TopicDelivery` sert `addMessageListener` : une tâche de l'ordonnanceur par inscription lit jusqu'à 32 messages,
+  appelle l'écouteur, puis avance le curseur nommé d'un message, par comparaison et échange, après chaque rappel.
+  Si le curseur a bougé, la livraison repart de sa nouvelle position. S'il a disparu avec ses copies, elle le recrée où elle
+  en est. L'écart entre la position et la première séquence rendue donne le nombre exact de messages écrasés. Rien n'est
+  poussé par le primaire : la pause entre deux lectures vides double de 100 ms à 2 s, comme pour `LocalEvents`.
+  `OrderedCalls` (dans `legio-api`) sert `publishAsync` sur un membre et dans Nuntius : une seule publication à la fois par vue,
+  1 024 messages en attente au plus, et les `CompletableFuture` se terminent sur un autre thread que celui qui publie.
 - **Fichiers** (`FileStreamSource`, `FileStreamSink`, paquet `io.fginc.legio`), par `java.nio.file` : une URI
   `legio:` (fichiers Legio, qui apparaissent entiers à la fermeture et que tous les membres voient) ou
   un disque partagé. La source répartit les fichiers visibles sur n splits par hachage du nom ;

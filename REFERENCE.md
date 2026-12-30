@@ -216,7 +216,8 @@ For a one-off read, `topic.read(séquence, limite)` gives the number of the firs
 and an immutable list, without advancing a subscription. Sequence 0 starts from the oldest retained message.
 A call to `subscribe("lecteur").poll()` advances the position as soon as it reads. If messages have been
 overwritten, `poll()` throws an `IllegalStateException`. Call `resumeAtOldest()` on the subscription to
-accept the loss and resume at the first available message. A network failure during a write
+accept the loss and resume at the first available message. `addMessageListener` calls your code for each message
+instead, see [Listen to a topic](docs/reference/services.md#listen-to-a-topic). A network failure during a write
 can leave its result unknown. Exactly-once processing is not guaranteed.
 
 ### Other console commands

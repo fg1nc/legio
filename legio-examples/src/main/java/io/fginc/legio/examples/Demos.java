@@ -341,7 +341,8 @@ public final class Demos {
             new Demo("doctor", "Diagnostiquer une copie manquante puis vérifier son retour", DoctorDemo::run),
             new Demo("replicated-map", "Replicated map: every member reads its own full copy", LocalPrices::run),
             new Demo("queue", "Shared FIFO queue between a producer and a consumer", WorkQueue::run),
-            new Demo("topic", "Reliable topic: a subscription resumes on another member", NewsFeed::run),
+            new Demo(
+                    "topic", "Reliable topic: a subscription resumes on another member, then listeners", NewsFeed::run),
             new Demo("counter", "CRDT counter: contributions of two members add up", SalesCounter::run),
             new Demo("set", "CRDT set: additions of two members merge", SharedTags::run),
             new Demo("multimap", "MultiMap: several distinct values under one key", CustomerOrders::run),
