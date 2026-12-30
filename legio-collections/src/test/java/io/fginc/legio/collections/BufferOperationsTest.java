@@ -123,7 +123,11 @@ class BufferOperationsTest {
     @Test
     void theOperationsCrossTheWire() throws Exception {
         for (EntryCommand op : List.of(
-                new BufferCommands.BufferRead(7, 3, 9), new BufferCommands.BufferAppend(7, false, payloads(0, 3)))) {
+                new BufferCommands.BufferRead(7, 3, 9),
+                new BufferCommands.BufferPoll(7, 3),
+                new BufferCommands.BufferDrain(7, 3, 5, 8, false),
+                new BufferCommands.BufferDrain(7, -1, 5, 8, true),
+                new BufferCommands.BufferAppend(7, false, payloads(0, 3)))) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             op.writeArguments(new DataOutputStream(bytes));
             EntryCommand back = new BufferCommands()
@@ -156,6 +160,7 @@ class BufferOperationsTest {
             assertThrows(UncheckedIOException.class, () -> BufferEntry.decode(with(raw, items, length)));
             assertThrows(UncheckedIOException.class, () -> BufferEntry.decode(with(raw, payload, length)));
             assertThrows(UncheckedIOException.class, () -> BufferEntry.slice(with(raw, payload, length), 10, 0, 10));
+            assertThrows(UncheckedIOException.class, () -> BufferEntry.take(with(raw, payload, length), -1, 9, 99));
             assertThrows(UncheckedIOException.class, () -> BufferEntry.Slice.decode(with(slice, 24, length)));
             assertThrows(
                     IOException.class,
@@ -194,5 +199,82 @@ class BufferOperationsTest {
         assertEquals(
                 "m0",
                 new String(new BufferCommands.BufferPoll(5, 0).apply(entry).value(), StandardCharsets.UTF_8));
+    }
+
+    private static BufferEntry.Slice drained(EntryCommand.Outcome outcome) {
+        assertTrue(outcome.flag());
+        return BufferEntry.Slice.decode(outcome.value());
+    }
+
+    private static List<String> texts(BufferEntry.Slice slice) {
+        return slice.payloads().stream()
+                .map(p -> new String(p, StandardCharsets.UTF_8))
+                .toList();
+    }
+
+    private static BufferCommands.BufferDrain drain(long expected, int max, int maxBytes) {
+        return new BufferCommands.BufferDrain(9, expected, max, maxBytes, false);
+    }
+
+    @Test
+    void aDrainTakesTheFirstElementsInOneWrite() {
+        byte[] entry = stored(new BufferCommands.BufferAppend(9, false, payloads(0, 5)).apply(null));
+        EntryCommand.Outcome first = drain(-1, 3, 1000).apply(entry);
+        assertEquals(List.of("m0", "m1", "m2"), texts(drained(first)));
+        assertEquals(3, drained(first).oldest(), "what is left starts at 3");
+        assertEquals(5, drained(first).next());
+        assertEquals(List.of("3=m3", "4=m4"), texts(first.written()), "the sequences stay");
+        assertEquals(
+                List.of("0=m0", "1=m1", "2=m2"),
+                texts(drain(-1, 3, 1000).change(entry, first.written()).before()));
+        assertNull(drain(-1, 3, 1000).change(entry, first.written()).after());
+
+        EntryCommand.Outcome rest = drain(-1, 3, 1000).apply(first.written());
+        assertEquals(List.of("m3", "m4"), texts(drained(rest)));
+        assertEquals(drained(rest).next(), drained(rest).oldest(), "nothing left");
+        assertEquals(5, BufferEntry.decode(rest.written()).next(), "the sequence goes on");
+
+        EntryCommand.Outcome empty = drain(-1, 3, 1000).apply(rest.written());
+        assertNull(empty.written(), "nothing to write when empty");
+        assertEquals(List.of(), texts(drained(empty)));
+        assertEquals(drained(empty).next(), drained(empty).oldest());
+        assertNull(drain(-1, 3, 1000).apply(null).written(), "an absent queue stays absent");
+        assertEquals(List.of(), texts(drained(drain(-1, 3, 1000).apply(null))));
+        EntryCommand.Outcome other = new BufferCommands.BufferDrain(4, -1, 3, 1000, false).apply(entry);
+        assertFalse(other.flag(), "another capacity");
+        assertNull(other.written());
+        assertEquals(9, ByteBuffer.wrap(other.value()).getInt());
+    }
+
+    @Test
+    void aDrainStopsBeforeTooManyBytesButTakesOneElement() {
+        byte[] entry = stored(new BufferCommands.BufferAppend(9, false, payloads(0, 5)).apply(null));
+        assertEquals(List.of("m0", "m1"), texts(drained(drain(-1, 9, 4).apply(entry))));
+        assertEquals(List.of("m0", "m1"), texts(drained(drain(-1, 9, 5).apply(entry))));
+        assertEquals(List.of("m0"), texts(drained(drain(-1, 9, 0).apply(entry))));
+    }
+
+    @Test
+    void aCheckedDrainTakesOnlyTheElementsThatFollowTheExpectedOne() {
+        byte[] entry = stored(new BufferCommands.BufferAppend(9, false, payloads(0, 5)).apply(null));
+        var peek = new BufferCommands.BufferDrain(9, -1, 3, 1000, true);
+        assertTrue(peek.isRead() && !drain(-1, 3, 1000).isRead());
+        assertNull(peek.apply(entry).written());
+        assertEquals(List.of("m0", "m1", "m2"), texts(drained(peek.apply(entry))));
+        assertEquals(0, drained(peek.apply(entry)).first());
+
+        assertEquals(List.of("m0", "m1", "m2"), texts(drained(drain(0, 3, 1000).apply(entry))));
+        EntryCommand.Outcome late =
+                drain(0, 3, 1000).apply(drain(-1, 1, 1000).apply(entry).written());
+        assertNull(late.written(), "another reader took the first one");
+        assertEquals(List.of(), texts(drained(late)));
+        assertEquals(1, drained(late).oldest());
+
+        BufferEntry holed = BufferEntry.decode(entry);
+        holed.items().removeIf(item -> item.sequence() == 1);
+        EntryCommand.Outcome before = drain(0, 3, 1000).apply(holed.encode());
+        assertEquals(List.of("m0"), texts(drained(before)), "the third one was not among those checked");
+        assertEquals(2, drained(before).oldest());
+        assertEquals(List.of("m0", "m2", "m3"), texts(drained(drain(-1, 3, 1000).apply(holed.encode()))));
     }
 }
