@@ -155,6 +155,17 @@ public final class EncryptedMaps implements Maps {
         return maps.invokeOnEntries(level, map, operation);
     }
 
+    /** Runs on the members only for maps without protection: a predicate never sees sealed values. */
+    @Override
+    public Matched invokeOnMatches(Consistency level, String map, byte[] selection, MapOperation operation) {
+        if (encryption(map) != null) {
+            throw new LegioException("Map '" + map + "' is encrypted: a predicate runs on the members, which only hold"
+                    + " sealed values; not supported. Read the entries here (entrySet), filter them in this JVM and"
+                    + " write them one by one.");
+        }
+        return maps.invokeOnMatches(level, map, selection, operation);
+    }
+
     /** Runs on the members only for maps without protection: a query never sees sealed values. */
     @Override
     public QueryResult query(String map, byte[] query) {

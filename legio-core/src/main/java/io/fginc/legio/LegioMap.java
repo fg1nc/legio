@@ -841,6 +841,97 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         return results(maps.invokeOnEntries(consistency, name, new MapOperation.Process(code)));
     }
 
+    /// Runs `processor` on each entry matching `predicate`, atomically on its primary: only those, and no key
+    /// comes here to find them. Conditions of `io.fginc.legio.query.Predicates` use the indexes of the map.
+    ///
+    /// ```java
+    /// orders.executeOnEntries(entry -> {
+    ///     entry.setValue(entry.value().closed());
+    ///     return null;                              // nothing to send back
+    /// }, Predicates.equal("status", "paid"));
+    /// ```
+    ///
+    /// The predicate is tested again under the lock of the partition, right before the processor, on the value
+    /// the processor sees. Each entry present during the whole run is handled once, and an entry that starts to
+    /// match during the run may or may not be. Atomic per entry, not as a whole.
+    ///
+    /// Each processor runs at most once. The results are held here, all of them: return `null` when there is
+    /// nothing to know, such entries are left out of the result.
+    ///
+    /// @param <R> type of the computed result
+    /// @param processor serializable operation executed on each matching entry's primary
+    /// @param predicate serializable test applied to keys and values on their primaries, under the partition lock
+    ///     too: a pure and fast function of the entry
+    /// @return processor results indexed by processed key
+    /// @throws UnknownOutcomeException when the run stopped after it changed, or may have changed, some entries: a
+    ///                                 member did not answer, or refused to go on. Nothing is sent again
+    /// @throws LegioException          when the processor or the predicate threw on some entries, left unchanged,
+    ///                                 the others having run (first cause, the next ones suppressed); or when
+    ///                                 nothing was changed, for an encrypted map for example
+    public <R> Map<K, R> executeOnEntries(
+            EntryProcessor<K, V, R> processor, EntryPredicate<? super K, ? super V> predicate) {
+        byte[] code = encodeProcessor(processor);
+        Maps.Matched done = onMatches(predicate, false, new MapOperation.Process(code));
+        Map<K, R> results = new LinkedHashMap<>();
+        for (Maps.KeyResult r : done.results()) {
+            results.put(decodeKey(r.key()), decode(r.value()));
+        }
+        return results;
+    }
+
+    /// Removes the entries matching `predicate`, each one atomically on its primary, without bringing any key
+    /// here. Conditions of `io.fginc.legio.query.Predicates` use the indexes of the map.
+    ///
+    /// ```java
+    /// long removed = sessions.removeAll((id, s) -> s.closed());
+    /// ```
+    ///
+    /// An entry is removed only if it still matches under the lock of its partition. Listeners, external store
+    /// and statistics see each removal as after [#delete]. What only the external store holds is not visited.
+    /// Which entries are handled, and the failures: as [#executeOnEntries(EntryProcessor, EntryPredicate)].
+    /// After an [UnknownOutcomeException], calling again is safe: it removes what matches then.
+    ///
+    /// @param predicate serializable test applied to keys and values on their primaries, under the partition lock
+    ///     too: a pure and fast function of the entry
+    /// @return the number of entries removed
+    public long removeAll(EntryPredicate<? super K, ? super V> predicate) {
+        return measure(true, () -> onMatches(predicate, false, new MapOperation.Delete()))
+                .ran();
+    }
+
+    /** {@link #removeAll(EntryPredicate)} for text: a matching entry that is not text stays, and fails the call. */
+    long removeText(EntryPredicate<? super K, ? super V> predicate) {
+        return measure(true, () -> onMatches(predicate, true, new MapOperation.Delete()))
+                .ran();
+    }
+
+    /** Same for a processor; returns the number of entries it ran on. */
+    long executeOnText(EntryProcessor<K, V, ?> processor, EntryPredicate<? super K, ? super V> predicate) {
+        return onMatches(predicate, true, new MapOperation.Process(encodeProcessor(processor)))
+                .ran();
+    }
+
+    private Maps.Matched onMatches(EntryPredicate<?, ?> predicate, boolean text, MapOperation operation) {
+        Objects.requireNonNull(predicate, "predicate");
+        byte[] selection = TaskCodec.encode(new JavaSelections.Request(predicate, text));
+        Maps.Matched done = maps.invokeOnMatches(consistency, name, selection, operation);
+        if (done.failed() == 0) return done;
+        List<RuntimeException> failures = done.errors().stream()
+                .map(error -> remoteFailure(error, "predicate or processor", "No runtime"))
+                .toList();
+        String message = "The predicate or the processor failed on " + done.failed() + " entries of " + name
+                + ", left unchanged; " + done.ran() + " others ran";
+        RuntimeException failed;
+        if (text && failures.stream().allMatch(ClassCastException.class::isInstance)) {
+            failed = new ClassCastException(message);
+            failed.initCause(failures.getFirst());
+        } else {
+            failed = new LegioException(message, failures.getFirst());
+        }
+        failures.stream().skip(1).forEach(failed::addSuppressed);
+        throw failed;
+    }
+
     /// The values of the entries matching `predicate`, found by each member among the entries it is
     /// primary for. A snapshot, in no particular order; see "Queries" above.
     ///

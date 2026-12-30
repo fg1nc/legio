@@ -32,7 +32,11 @@ final class JavaQueries implements IndexedStore.Reader {
 
     @Override
     public QueryStore.Plan plan(IndexedStore indexes, String map, Object request) {
-        if (!(request instanceof QuerySpec spec)) throw new LegioException("Not a query");
+        QuerySpec spec = switch (request) {
+            case QuerySpec query -> query;
+            case EntryPredicate<?, ?> predicate -> new QuerySpec(QuerySpec.Kind.KEYS, predicate, null, null);
+            default -> throw new LegioException("Not a query");
+        };
         var definitions = indexes.definitions(map);
         return new JavaQuery(spec, indexes, map, definitions.isEmpty() ? null : plan(spec.predicate(), definitions));
     }

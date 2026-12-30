@@ -195,6 +195,13 @@ public final class NearCachedMaps implements Maps {
     }
 
     @Override
+    public Matched invokeOnMatches(Consistency level, String map, byte[] selection, MapOperation operation) {
+        try (var _ = writingAll(map)) {
+            return maps.invokeOnMatches(level, map, selection, operation);
+        }
+    }
+
+    @Override
     public void clear(String map) {
         try (var _ = writingAll(map)) {
             maps.clear(map);
