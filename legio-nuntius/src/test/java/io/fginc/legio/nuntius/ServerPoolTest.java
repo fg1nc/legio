@@ -366,6 +366,36 @@ class ServerPoolTest {
     }
 
     @Test
+    void aMultiMapOnlyTalksToAServerThatOffersIt() throws Exception {
+        try (var older = new Node("true");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.MULTIMAP;
+            var orders = client.multiMap("orders");
+            assertTrue(orders.add("a/b", "x"));
+            assertTrue(orders.remove("a/b", "x"));
+            assertEquals(List.of("/structures/multimap/orders/add/a/b", "/structures/multimap/orders/remove/a/b"), newer.calls);
+            newer.ready = 503;
+            assertThrows(UnsupportedCapabilityException.class, () -> orders.add("k", "x"));
+            assertTrue(older.calls.isEmpty());
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                var alone = single.multiMap("orders");
+                assertEquals(
+                        Capabilities.MULTIMAP,
+                        assertThrows(UnsupportedCapabilityException.class, () -> alone.add("k", "x"))
+                                .capability());
+                assertThrows(UnsupportedCapabilityException.class, () -> alone.values("k"));
+                assertThrows(UnsupportedCapabilityException.class, () -> alone.count("k"));
+                assertThrows(UnsupportedCapabilityException.class, () -> alone.removeAll("k"));
+            }
+            older.status = 503;
+            assertThrows(UnknownOutcomeException.class, () -> single.multiMap("orders").add("k", "x"));
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {
