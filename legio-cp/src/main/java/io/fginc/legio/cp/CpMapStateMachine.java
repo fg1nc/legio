@@ -32,7 +32,7 @@ import java.util.function.Supplier;
  * under its id for {@link #DONE_RETENTION_MILLIS} of log time, so that a submit retried after a lost
  * answer gets the first answer instead of applying again. The answers kept are bounded, at most
  * {@link #MAX_DONE} of them and {@link #MAX_DONE_BYTES} bytes (the answer of a {@code put} holds the
- * value it replaced): past either, the oldest are forgotten early. A transaction sent again whose
+ * value it replaced, that of a {@code putIfAbsent} the value it found): past either, the oldest are forgotten early. A transaction sent again whose
  * answer is not known, while an answer of the retention was forgotten early, may have applied: it
  * applies nothing and answers {@link CpMapProtocol#UNKNOWN}.
  *
@@ -184,7 +184,15 @@ final class CpMapStateMachine implements StateMachine {
             conflict |= !Arrays.equals(e == null ? null : e.value(), expected.value());
         }
         if (conflict) {
-            return new Out().writeByte(CONFLICT).toByteArray();
+            Out refused = new Out().writeByte(CONFLICT);
+            if (t.previous()) {
+                refused.writeInt(t.expected().size());
+                for (Item expected : t.expected()) {
+                    Entry e = entry(expected.map(), expected.key());
+                    refused.writeBytes(e == null ? null : e.value());
+                }
+            }
+            return refused.toByteArray();
         }
         Out out = new Out().writeByte(COMMITTED);
         if (t.previous()) {

@@ -41,7 +41,11 @@ public final class ConsensusProvider implements MemberConsensus {
         clients = () ->
                 new CpStructures(structures, member.scheduler(), member.clock(), sessionTtl, operationTimeout, random);
         maps = new CpMaps(
-                groups.apply(CpMaps.GROUP, CpMaps::stateMachine), member.scheduler(), operationTimeout, member::newId);
+                groups.apply(CpMaps.GROUP, CpMaps::stateMachine),
+                member.scheduler(),
+                member.clock(),
+                operationTimeout,
+                member::newId);
     }
 
     private static final class LockMonitor implements CpSnapshot.Monitor {
