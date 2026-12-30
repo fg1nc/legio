@@ -1098,7 +1098,8 @@ With Nuntius, the copy is the one of the server that holds the stream.
 | None | A change that shows nothing new: same bytes written again, older write received late, message received twice, repair between copies |
 
 - **Order.** One order for the whole copy: the one in which it applied the changes. Two members can receive different
-  sequences. They end on the same content once the copies have converged.
+  sequences: two writes made one after the other on one member can arrive in the other order on another. They end on the
+  same content once the copies have converged.
 - **Values replaced on the way.** If a key changes twice before the first change reaches this member, only the second one is
   told. It is not a loss: the copy never showed the first value.
 - **Merge after a cut.** The member tells the difference between what it showed and what won. A write made during the cut

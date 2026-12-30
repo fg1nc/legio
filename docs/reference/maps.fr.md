@@ -1099,7 +1099,8 @@ Avec Nuntius, la copie est celle du serveur qui tient le flux.
 | Aucun | Un changement qui ne montre rien de nouveau : mêmes octets réécrits, écriture plus ancienne reçue en retard, message reçu deux fois, réparation entre copies |
 
 - **Ordre.** Un seul ordre pour toute la copie : celui dans lequel elle a appliqué les changements. Deux membres peuvent recevoir
-  des suites différentes. Elles finissent sur le même contenu une fois les copies convergées.
+  des suites différentes : deux écritures faites l'une après l'autre sur un membre peuvent arriver dans l'autre ordre sur un autre. Elles finissent
+  sur le même contenu une fois les copies convergées.
 - **Valeurs remplacées en chemin.** Si une clé change deux fois avant que le premier changement n'arrive sur ce membre, seul le second
   est annoncé. Ce n'est pas une perte : la copie n'a jamais montré la première valeur.
 - **Fusion après une coupure.** Le membre annonce la différence entre ce qu'il montrait et ce qui a gagné. Une écriture faite pendant la

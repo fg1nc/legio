@@ -509,6 +509,7 @@ class CommonServicesContractTest {
             queue.offer(3);
             queued.expect("ADDED 1", "LOST 1", "ADDED 3");
             set.add(1);
+            held.expect("ADDED 1");
             third.crdtSet(name).add("not a number");
             held.expect("ADDED 1", "LOST 1");
         }

@@ -491,7 +491,7 @@ class CommonMapContractTest {
                 var b = map.addEntryListener("k", types, false);
                 var c = map.addEntryListener(new MapPredicate("this = 'open'"), open, true)) {
             var registration = map.addEntryListener("k", one, true);
-            // One change at a time: a value replaced before it reaches the copy is not told.
+            // One change at a time: a value replaced on its way is not told, and changes can overtake one another.
             var writer = second.<String, String>memberReplicatedMap(name);
             writer.put("k", "1");
             one.expect("ADDED k null>1");
@@ -499,6 +499,7 @@ class CommonMapContractTest {
             one.expect("ADDED k null>1", "UPDATED k 1>open");
             writer.put("k", "open");
             writer.put("j", "été");
+            all.expect("ADDED k null>1", "UPDATED k 1>open", "ADDED j null>été");
             writer.remove("k");
             all.expect("ADDED k null>1", "UPDATED k 1>open", "ADDED j null>été", "REMOVED k open>null");
             open.expect("ADDED k null>open", "REMOVED k open>null");
@@ -513,6 +514,7 @@ class CommonMapContractTest {
                     "EXPIRED k null>null");
             open.expect("ADDED k null>open", "REMOVED k open>null", "ADDED k null>open", "EXPIRED k open>null");
             map.put("mine", "x");
+            await(() -> all.events.size() == 7);
             map.clear();
             await(() -> all.events.size() == 9);
             assertEquals("ADDED mine null>x", all.events.get(6));
