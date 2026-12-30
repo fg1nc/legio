@@ -22,7 +22,8 @@ import java.util.List;
  * }</pre>
  *
  * <p><b>Sequences.</b> They only grow, and a sequence never names two elements, even after a change of
- * primary or a loss of data. They start at a large number taken from the clock. Consecutive elements
+ * primary or a loss of data. They start at a large number taken from the clock of the primary, so keep the
+ * clocks of the members synchronized to within a second. Consecutive elements
  * normally have consecutive sequences, but the numbers jump forward when the primary or its backups
  * change, so do not count elements by subtracting. Go from one position to the next with
  * {@link Batch#next()}: it crosses a jump without an error when nothing is known to be missing.

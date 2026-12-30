@@ -1059,7 +1059,8 @@ class Topic(_Bounded[V]):
 class SequenceGone(LegioError):
     """Elements from this position on are gone: overwritten, or lost in a failure.
 
-    `oldest` is the oldest sequence kept, 0 for an empty buffer. Go on from `resume_at` to accept the gap.
+    `oldest` is the oldest sequence kept, 0 for an empty buffer.
+    Go on from `resume_at` to accept the gap.
     """
 
     def __init__(self, status: int, body: bytes, requested: int, oldest: int, resume_at: int):
