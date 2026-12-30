@@ -476,8 +476,11 @@ class CpStructuresStateMachineTest {
         copy.restore(machine.snapshot());
         assertArrayEquals(machine.snapshot(), copy.snapshot());
         assertArrayEquals(machine.snapshot(), machine.captureSnapshot().get());
-        assertEquals("é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
-        assertEquals("", text(copy.query(new Out(QUERY_REFERENCE).writeString("empty").toBytes())));
+        assertEquals(
+                "é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+        assertEquals(
+                "",
+                text(copy.query(new Out(QUERY_REFERENCE).writeString("empty").toBytes())));
         assertEquals(2, machine.snapshot()[0]);
 
         refer(a, ++sequence, "r", null, false);
