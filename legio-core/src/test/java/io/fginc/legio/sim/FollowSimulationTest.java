@@ -33,6 +33,7 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -550,6 +551,44 @@ class FollowSimulationTest {
             stuck.set(false);
             assertSame(sim, c.data().getFirst(), view);
             assertEquals(4_000, view.size());
+        });
+    }
+
+    /** The primary states its entries, then has to drop some of them while the subscriber cannot be reached. */
+    @Test
+    void aLoadPartlyDroppedStartsAgain() {
+        Seeds.check(withLite(c -> c), sim -> {
+            SimNode primary = sim.start();
+            sim.runFor(Duration.ofSeconds(5));
+            SimNode lite = sim.start("node-4");
+            sim.awaitMembers(2, primary, lite);
+            fill(primary, 1_200);
+            AtomicBoolean loading = new AtomicBoolean();
+            sim.network().dropRequests((from, bytes) -> {
+                if (type(bytes) == LOAD && bytes.length > 1_000) loading.set(true); // most partitions at once
+                return type(bytes) == EVENTS && loading.get();
+            });
+            QueryCache<String, Integer> view = view(lite);
+            sim.await("a load", loading::get, SOON);
+            sim.runFor(Duration.ofMillis(200));
+            // changes of a single partition push about half of what was stated out of the full queue
+            LegioMap<String, Integer> map = primary.map("m");
+            int hot = map.partitionOf("hot");
+            List<String> keys = IntStream.range(0, 100_000)
+                    .mapToObj(i -> "hot-" + i)
+                    .filter(key -> map.partitionOf(key) == hot)
+                    .limit(100)
+                    .toList();
+            Map<String, Integer> batch = new HashMap<>();
+            int rounds = 92 + new Random(sim.seed()).nextInt(6);
+            for (int round = 0; round < rounds; round++) {
+                for (String key : keys) batch.put(key, 3 * round + 1);
+                map.putAll(batch);
+            }
+            assertEquals(State.LOADING, view.state());
+            sim.network().dropRequests((from, bytes) -> false);
+            assertSame(sim, primary, view);
+            assertEquals(900, view.size());
         });
     }
 
