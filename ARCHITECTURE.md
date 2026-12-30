@@ -2332,7 +2332,8 @@ en deux phases, `commit` et `abort` idempotents et rejouables depuis les seuls o
   `TopicDelivery` sert `addMessageListener` : une tâche de l'ordonnanceur par inscription lit jusqu'à 32 messages,
   appelle l'écouteur, puis avance le curseur nommé d'un message, par comparaison et échange, après chaque rappel.
   Si le curseur a bougé, la livraison repart de sa nouvelle position. S'il a disparu avec ses copies, elle le recrée où elle
-  en est. L'écart entre la position et la première séquence rendue donne le nombre exact de messages écrasés. Rien n'est
+  en est, au premier message lu. Un topic vide ne prouve pas qu'il est reparti de zéro : un membre coupé de toutes les copies
+  en voit un aussi. La livraison, comme `LocalEvents`, garde donc sa position jusqu'au premier message. L'écart entre la position et la première séquence rendue donne le nombre exact de messages écrasés. Rien n'est
   poussé par le primaire : la pause entre deux lectures vides double de 100 ms à 2 s, comme pour `LocalEvents`.
   `OrderedCalls` (dans `legio-api`) sert `publishAsync` sur un membre et dans Nuntius : une seule publication à la fois par vue,
   1 024 messages en attente au plus, et les `CompletableFuture` se terminent sur un autre thread que celui qui publie.

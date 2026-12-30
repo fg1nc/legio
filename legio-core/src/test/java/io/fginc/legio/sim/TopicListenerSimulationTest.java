@@ -1,6 +1,7 @@
 package io.fginc.legio.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -253,6 +254,44 @@ class TopicListenerSimulationTest {
             assertEquals(named.calls, local.calls);
             assertTrue(local.unknownGap && named.unknownGap);
             assertNull(local.end);
+        });
+    }
+
+    @Test
+    void aMemberCutOffFromEveryCopyKeepsItsPosition() {
+        Seeds.check(b -> b.nodes(n -> n.partitionCount(7).callTimeout(Duration.ofMillis(200))), sim -> {
+            var a = sim.start();
+            var b = sim.start();
+            var reader = sim.start();
+            sim.awaitMembers(3, a, b, reader);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            // Several topics: the reader holds a copy of some of them only.
+            var listeners = new ArrayList<Recorder>();
+            for (int i = 0; i < 6; i++) {
+                a.<Integer>topic("orders-" + i, 8).publishAll(values(3));
+                var named = new Recorder();
+                var local = new Recorder();
+                reader.<Integer>topic("orders-" + i, 8).addMessageListener("audit", named);
+                reader.<Integer>topic("orders-" + i, 8).addMessageListener(-1, local);
+                listeners.addAll(List.of(named, local));
+            }
+            sim.await("the first messages", () -> listeners.stream().allMatch(r -> r.next == 3), SOON);
+
+            sim.partition(List.of(reader), List.of(a, b));
+            sim.awaitMembers(1, reader);
+            sim.awaitMembers(2, a, b);
+            sim.runFor(Duration.ofSeconds(10));
+            sim.heal();
+            sim.awaitMembers(3, a, b, reader);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+
+            for (int i = 0; i < 6; i++) a.<Integer>topic("orders-" + i, 8).publish(3);
+            sim.await("the last message", () -> listeners.stream().allMatch(r -> r.next == 4), SOON);
+            for (var listener : listeners) {
+                assertEquals(sequences(0, 4), listener.calls);
+                assertFalse(listener.unknownGap);
+                assertNull(listener.end);
+            }
         });
     }
 }

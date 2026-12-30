@@ -31,8 +31,10 @@ final class TopicDelivery<E> implements TopicRegistration {
     private long position = -1;
     /** The position the listener knows of. */
     private long announced;
-    /** The shared cursor as last seen. Behind {@link #position} until the move is confirmed. */
-    private long stored;
+    /** The shared cursor as last seen, -1 before that. Behind {@link #position} until the move is confirmed. */
+    private long stored = -1;
+    /** The shared cursor cannot be found: not created yet, or gone with its copies. */
+    private boolean absent;
 
     /**
      * @param subscriber owner of the shared cursor, or {@code null} to keep the position here only
@@ -51,7 +53,7 @@ final class TopicDelivery<E> implements TopicRegistration {
         this.subscriber = subscriber;
         this.listener = listener;
         // Read now: from here on, what is overwritten before its turn is a loss to announce.
-        if (subscriber != null) refresh();
+        if (subscriber != null) open();
         else position = next >= 0 ? next : buffer.slice(0, 0).oldest();
         announced = position;
     }
@@ -102,8 +104,8 @@ final class TopicDelivery<E> implements TopicRegistration {
     /** Reads once and hands over what came; {@code false} when nothing did. */
     private boolean deliver() {
         if (subscriber != null) {
-            if (position == stored) refresh();
-            else save();
+            if (absent || position == stored) refresh();
+            if (!absent && position != stored) save();
             if (position < announced) {
                 // Another listener of this name found that the topic started again.
                 announced = position;
@@ -111,6 +113,14 @@ final class TopicDelivery<E> implements TopicRegistration {
             }
         }
         BufferEntry.Slice slice = buffer.slice(position, BATCH);
+        // An empty topic proves nothing: a member cut off from the copies sees one too. Its position, and
+        // a shared cursor it cannot see, still hold when the copies come back.
+        if (slice.next() == 0 && position > 0) return false;
+        if (absent) {
+            long expected = position;
+            save();
+            if (position != expected) return true;
+        }
         if (position > slice.next()) {
             // The topic started again at a lower sequence.
             lost(slice.oldest(), -1);
@@ -152,20 +162,30 @@ final class TopicDelivery<E> implements TopicRegistration {
         return position == next;
     }
 
-    /** Moves the shared cursor to {@link #position}, or follows it when it has moved. */
+    /** Moves the shared cursor to {@link #position}, or follows it when something else moved it. */
     private void save() {
-        if (buffer.moveCursor(subscriber, stored, position)) stored = position;
-        else refresh();
+        if (buffer.moveCursor(subscriber, absent ? -1 : stored, position)) {
+            stored = position;
+            absent = false;
+        } else {
+            refresh();
+        }
     }
 
-    /** Follows the shared cursor. One that disappeared with its data is created again where this listener is. */
+    /** Follows the shared cursor, unless it is absent or still where this listener is about to move it from. */
     private void refresh() {
-        long cursor;
-        while ((cursor = buffer.cursor(subscriber)) < 0) {
-            long start = position >= 0 ? position : buffer.slice(0, 0).oldest();
-            buffer.moveCursor(subscriber, -1, start);
+        long cursor = buffer.cursor(subscriber);
+        absent = cursor < 0;
+        if (!absent && cursor != stored) position = stored = cursor;
+    }
+
+    /** Takes the shared cursor, created at the oldest retained message if absent. */
+    private void open() {
+        refresh();
+        while (absent) {
+            position = buffer.slice(0, 0).oldest();
+            save();
         }
-        position = stored = cursor;
     }
 
     private void end(RuntimeException failure) {

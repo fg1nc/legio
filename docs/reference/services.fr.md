@@ -156,7 +156,8 @@ listener.close();
 | Que se passe-t-il si le rappel lève une exception ? | L'exception va dans le journal et le message suivant arrive. Le message n'est pas livré de nouveau |
 | Et si l'écouteur est trop lent ? | Rien ne s'accumule sans limite : les messages suivants restent dans le topic. Ceux que le topic écrase avant leur tour sont annoncés à `onLost` avec leur nombre exact, puis l'écoute reprend au plus ancien message conservé |
 | Et si un message est illisible ? | Un message que le codec refuse, ou qui n'est pas du texte, compte pour un message perdu |
-| Et si le topic repart de zéro ? | `onLost` reçoit le nombre `-1`, puis l'écoute reprend au plus ancien message. Cela arrive quand toutes les copies du topic ont disparu |
+| Et si le topic repart de zéro ? | Au premier nouveau message, `onLost` reçoit le nombre `-1`, puis l'écoute reprend au plus ancien message. Cela arrive quand toutes les copies du topic ont disparu |
+| Et si le membre est coupé du cluster ? | L'écouteur garde sa position et continue de là quand le cluster est de nouveau complet |
 | En combien de temps un message arrive-t-il ? | En 100 ms environ dans un flux régulier. Après une période calme, le topic est lu toutes les deux secondes au plus : un message peut alors attendre deux secondes |
 | Que fait la fermeture ? | Aucun nouvel appel ne commence. Un rappel en cours se termine normalement. L'arrêt du membre ou la fermeture du client ferme ses écouteurs |
 

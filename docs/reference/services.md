@@ -156,7 +156,8 @@ listener.close();
 | What happens if the callback throws? | The exception goes to the log and the next message comes. The message is not delivered again |
 | What if the listener is too slow? | Nothing piles up without limit: the next messages stay in the topic. Those that the topic overwrites before their turn are announced to `onLost` with their exact number, then the listening goes on at the oldest retained message |
 | What if a message cannot be read? | A message that the codec refuses, or that is not text, counts as one lost message |
-| What if the topic starts again from zero? | `onLost` receives the number `-1`, then the listening goes on at the oldest message. This happens when every copy of the topic is gone |
+| What if the topic starts again from zero? | At the first new message, `onLost` receives the number `-1`, then the listening goes on at the oldest message. This happens when every copy of the topic is gone |
+| What if the member is cut off from the cluster? | The listener keeps its position and goes on from there when the cluster is whole again |
 | How soon does a message arrive? | Within about 100 ms in a steady flow. After a quiet period, the topic is read every two seconds at most: a message can then wait two seconds |
 | What does closing do? | No new call starts. A callback in progress ends normally. Stopping the member or closing the client closes its listeners |
 
