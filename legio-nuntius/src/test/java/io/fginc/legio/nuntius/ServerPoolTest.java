@@ -8,6 +8,7 @@ import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.StaleReplicaException;
@@ -379,6 +380,39 @@ class ServerPoolTest {
                             .capability());
             assertEquals(
                     List.of("/events/replicated/cities", "/events/queues/cities", "/events/sets/cities"), older.calls);
+        }
+    }
+
+    @Test
+    void aFollowerGoesToAServerThatOffersThem() throws Exception {
+        var follower = new MapFollower<String, String>() {
+            @Override
+            public void onEntry(int partition, String key, String value) {}
+
+            @Override
+            public void onRemoved(int partition, String key) {}
+
+            @Override
+            public void onStale(int partition) {}
+
+            @Override
+            public void onLoaded(int partition, int remaining) {}
+        };
+        var all = new MapPredicate("*");
+        try (var older = new Node("Unknown event stream");
+                var newer = new Node("not a stream");
+                var one = Nuntius.connect(older.uri);
+                var pool = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            older.status = 404;
+            var refused = assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> one.map("cities").follow(all, follower));
+            assertEquals(Capabilities.MAP_FOLLOW, refused.capability());
+            older.calls.clear();
+            newer.capabilities = Capabilities.MAP_FOLLOW;
+            assertThrows(LegioException.class, () -> pool.map("cities").follow(all, follower));
+            assertTrue(older.calls.isEmpty());
+            assertEquals(List.of("/events/follow/cities"), newer.calls);
         }
     }
 

@@ -41,7 +41,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@link #PASS_INTERVAL}, whatever is lost. A request refused or unanswered is sent again after
  * {@link #RETRY}, then less and less often, for as long as it takes.
  *
- * <p>A partition without primary, or a map without its read quorum, is put in doubt by {@link #refresh}.
+ * <p>A partition without primary, or with another one than the one that stated it, is put in doubt by
+ * {@link #refresh}, and so is a map without its read quorum: when a network split ends, the primary that stays
+ * may have nothing to tell, yet it is not the one that was asked.
  */
 final class MapFollows {
 
@@ -111,7 +113,7 @@ final class MapFollows {
         return follow;
     }
 
-    /** Puts in doubt the partitions nobody serves; meant to run every second. */
+    /** Puts in doubt the partitions whose primary is not the one that stated them; meant to run every second. */
     void refresh() {
         for (Follow follow : follows) {
             follow.check();
@@ -283,6 +285,7 @@ final class MapFollows {
                     if (part.after == null) part.passAt = now + PASS_INTERVAL.toNanos();
                     part.wanted = false;
                     part.call = call;
+                    part.asked = primary.uuid();
                     call.open++;
                     call.starts.add(new Start(p, ++part.request, part.after));
                 }
@@ -347,9 +350,10 @@ final class MapFollows {
             boolean refused = maps.quorums().refusal(map, true) != null;
             PartitionTable table = partitions.table();
             for (int p = 0; p < parts.length; p++) {
-                if (!refused && table.primary(p) != null) continue;
+                Member primary = refused ? null : table.primary(p);
                 synchronized (this) {
                     if (!parts[p].loaded || parts[p].checked) continue;
+                    if (primary != null && primary.uuid().equals(parts[p].asked)) continue;
                     parts[p].checked = true;
                 }
                 current.doubt(p);
@@ -383,6 +387,9 @@ final class MapFollows {
         long passAt = Long.MIN_VALUE;
 
         Call call;
+        /** The primary of the latest request. */
+        String asked;
+
         boolean loaded;
         /** {@link Follow#check} put it in doubt, and the sink was not told yet. */
         boolean checked;

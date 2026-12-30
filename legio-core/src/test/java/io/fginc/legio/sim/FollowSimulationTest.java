@@ -16,7 +16,7 @@ import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapFollower;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.query.Predicates;
 import io.fginc.legio.querycache.QueryCache;
 import io.fginc.legio.querycache.QueryCache.State;
@@ -228,6 +228,8 @@ class FollowSimulationTest {
             sim.runFor(Duration.ofSeconds(2));
             writers.stop(sim);
             assertTrue(writers.written.get() > 100, "the writers wrote " + writers.written.get());
+            sim.network().dropAnswers(bytes -> false); // each loss delays the events by a call timeout
+            sim.network().dropRequests((from, bytes) -> false);
             assertSame(sim, c.data().getFirst(), remote);
             assertSame(sim, c.data().getFirst(), local);
             assertEquals(List.of(), witness.wrong);
@@ -637,7 +639,7 @@ class FollowSimulationTest {
             Cluster c = cluster(sim);
             QueryCache<String, Integer> view = view(c.lite());
             Witness witness = new Witness();
-            MapRegistration closed = c.lite().<String, Integer>map("m").follow(SOME, witness);
+            Registration closed = c.lite().<String, Integer>map("m").follow(SOME, witness);
             closed.close();
             awaitReady(sim, view);
             c.lite().shutdown();

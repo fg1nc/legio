@@ -196,7 +196,7 @@ class Fixture(BaseHTTPRequestHandler):
                 "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, "
                 "map-execute-on-entries/1, later/2, topic-publish-all/1, "
                 "replicated-entry-listener/1, queue-item-listener/1, set-item-listener/1, "
-                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1"
+                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1, map-follow/1"
             )
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
@@ -319,6 +319,7 @@ def cases(local):
     for kind in ("crdtSet", "queue", "typedSet", "typedQueue"):
         yield kind + ".addItemListener", True
         yield kind + ".addItemListener", False
+    yield "map.follow", "this = 'é' or __key >= 'a~*'"
     yield "counter", name
     yield "crdtSet", name
     yield "queue", name
@@ -738,6 +739,9 @@ def run(server, local):
         if method == "addItemListener":
             types = ["ItemListener", "boolean"]
             wire = ["listener", *args]
+        if method == "follow":
+            types = ["MapPredicate", "MapFollower"]
+            wire = [*args, "follower"]
         fields = [kind or "client", method + "(" + ",".join(types) + ")"]
         for arg in wire:
             if dataclasses.is_dataclass(arg):
@@ -797,6 +801,9 @@ def run(server, local):
                     result = function(*args[:-1], codec=INTEGER)
                 elif method == "addEntryListener":
                     result = function(events.append, include_value=include, **selected)
+                elif method == "follow":
+                    calls = ("on_entry", "on_removed", "on_stale", "on_loaded")
+                    result = function(*args, **dict.fromkeys(calls, events.append))
                 elif method == "tryAcquire" and len(args) == 2:
                     result = function(args[0], timeout_millis=args[1])
                 elif method == "addMessageListener":

@@ -23,6 +23,7 @@ import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.SessionMap;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.MapListener;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.LegioMap;
@@ -86,6 +87,12 @@ class Reference {
         if (type == MapPredicate.class) return new MapPredicate(value);
         if (type == MapListener.class) return (MapListener<String, String>) event -> events.add(event.toString());
         if (type == ItemListener.class) return (ItemListener<Object>) event -> events.add(event.toString());
+        if (type == MapFollower.class) return new MapFollower<String, String>() {
+            @Override public void onEntry(int partition, String key, String value) { events.add(key); }
+            @Override public void onRemoved(int partition, String key) { events.add(key); }
+            @Override public void onStale(int partition) { events.add("stale"); }
+            @Override public void onLoaded(int partition, int remaining) { events.add("loaded"); }
+        };
         if (type == Consumer.class) return (Consumer<String>) events::add;
         if (type == TopicListener.class) return (TopicListener<Object>) message -> events.add(message.toString());
         throw new AssertionError(type);

@@ -45,7 +45,9 @@ from .services import (
     RingBuffer,
     StringSet,
     Topic,
+    _fields,
     _register,
+    _required,
     _strings,
 )
 
@@ -62,6 +64,7 @@ MAP_EVICT = "map-evict/1"
 MAP_PUT_TRANSIENT = "map-put-transient/1"
 MAP_FLUSH = "map-flush/1"
 MAP_LOAD_KEYS = "map-load-keys/1"
+MAP_FOLLOW = "map-follow/1"
 Output = Callable[[str], None]
 
 
@@ -355,8 +358,12 @@ class Nuntius(EntryTransport):
             headers["Last-Event-ID"] = str(feed.cursor)
         owner = self._select(capability)
         connected = False
+        streaming = False
         delay = 0.25
         while not self._closed and not feed.stopped.is_set():
+            if streaming and isinstance(feed, Registration):
+                feed._broken()
+            streaming = False
             try:
                 if connected and isinstance(feed, Registration):
                     owner = self._select(capability)
@@ -366,6 +373,7 @@ class Nuntius(EntryTransport):
                         raise ValueError("Expected text/event-stream")
                     feed.ready.set()
                     connected = True
+                    streaming = True
                     delay = 0.25
                     cursor = None
                     data: list[str] = []
@@ -841,3 +849,69 @@ class MapView(_Entries[K, V]):
         reply = cast(str, self._operation("POST", path, cursor or "", scoped=False))
         continuation, body = reply.split("\n", 1)
         return MapPage(tuple(self._pairs(records(body, limit))), continuation or None)
+
+    def follow(
+        self,
+        where: str,
+        *,
+        on_entry: Callable[[int, K, V], object],
+        on_removed: Callable[[int, K], object],
+        on_stale: Callable[[int], object],
+        on_loaded: Callable[[int, int], object],
+        on_unreadable: Callable[[int], object] | None = None,
+        on_end: Callable[[Exception], object] | None = None,
+    ) -> Registration:
+        """Give the entries that match `where`, the text of Query, then every change of them.
+
+        `on_entry(partition, key, value)` and `on_removed(partition, key)` tell what is true now.
+        `on_stale(partition)`, -1 for all, puts what was given of the partition in doubt: its entries
+        are given again, until `on_loaded(partition, remaining)`. Then forget what was in doubt and
+        was not given again. With no partition `remaining`, everything is known. Every partition
+        starts in doubt. `on_unreadable(partition)` counts an entry left out: the predicate or a
+        codec failed on it. Calls come one at a time on a thread of the registration. `on_end`
+        receives a final refusal. Raises UnsupportedCapability without MAP_FOLLOW.
+        """
+        _where(where)
+
+        def unreadable(partition: int) -> None:
+            if on_unreadable is not None:
+                on_unreadable(partition)
+
+        def receive(call: list[str]) -> None:
+            kind, partition = call[0], int(call[1])
+            if kind == "STALE":
+                on_stale(partition)
+            elif kind == "LOADED":
+                on_loaded(partition, int(call[2]))
+            elif kind == "UNREADABLE":
+                unreadable(partition)
+            else:
+                try:
+                    key = self._keys.decode(call[2])
+                except Exception:  # noqa: BLE001 - any failure of a codec
+                    if kind == "ENTRY":
+                        unreadable(partition)
+                    return
+                if kind == "ENTRY":
+                    try:
+                        value = self._values.decode(call[3])
+                    except Exception:  # noqa: BLE001 - any failure of a codec
+                        on_removed(partition, key)  # its earlier value is no longer true
+                        unreadable(partition)
+                        return
+                    on_entry(partition, key, value)
+                else:
+                    on_removed(partition, key)
+
+        path = f"/events/follow/{_encode(self._name)}?format=fields" + _option("where", where)
+        return _register(
+            self._client, path, MAP_FOLLOW, receive, on_end, read_line=_follow_line, on_broken=on_stale
+        )
+
+
+def _follow_line(line: str) -> list[str]:
+    """The name of a call, its partition, then its other arguments."""
+    call = [_required(field) for field in _fields(line)]
+    if {"ENTRY": 4, "REMOVED": 3, "STALE": 2, "LOADED": 3, "UNREADABLE": 2}.get(call[0]) != len(call):
+        raise ValueError("Invalid line in a followed map")
+    return call

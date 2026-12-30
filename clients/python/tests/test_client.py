@@ -18,6 +18,7 @@ from legio_client import (
     MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
     MAP_FLUSH,
+    MAP_FOLLOW,
     MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
@@ -1293,6 +1294,96 @@ class ClientTest(unittest.TestCase):
         ):
             self.assertTrue(ended.wait(10))
         self.assertEqual(3, sum("/events/" in request[1] for request in self.server.requests))
+
+    def test_a_follower_decodes_its_calls_and_doubts_all_when_the_stream_breaks(self):
+        from legio_client.compute import _record
+
+        def frame(*fields):
+            return b"data: " + _record(*fields).encode() + b"\n\n"
+
+        stream = {"Content-Type": "text/event-stream"}
+        self.server.replies = [
+            (429, b"", {}),
+            (
+                200,
+                b"".join(
+                    [
+                        b": ready\n\n",
+                        frame("ENTRY", 4, "7", "8"),
+                        frame("LOADED", 4, 0),
+                        frame("ENTRY", 5, "seven", "8"),
+                        frame("ENTRY", 4, "7", "eight"),
+                        frame("REMOVED", 5, "seven"),
+                        frame("REMOVED", 4, "7"),
+                        frame("UNREADABLE", 6),
+                        frame("STALE", 4),
+                    ]
+                ),
+                stream,
+            ),
+            (429, b"", {}),
+            (200, frame("ENTRY", 4, "7", "9"), stream),
+            (403, b"", {}),
+        ]
+        seen, ended = [], Event()
+
+        def call(name):
+            return lambda *values: seen.append((name, *values))
+
+        with Nuntius(self.url) as client:
+            stock = client.map("stock", keys=INTEGER, values=LONG)
+            with stock.follow(
+                "this > 1",
+                on_entry=call("entry"),
+                on_removed=call("removed"),
+                on_stale=call("stale"),
+                on_loaded=call("loaded"),
+                on_unreadable=call("unreadable"),
+                on_end=lambda error: (seen.append(error.status), ended.set()),
+            ):
+                self.assertTrue(ended.wait(10))
+        self.assertEqual(
+            [
+                ("entry", 4, 7, 8),
+                ("loaded", 4, 0),
+                ("unreadable", 5),
+                ("removed", 4, 7),
+                ("unreadable", 4),
+                ("removed", 4, 7),
+                ("unreadable", 6),
+                ("stale", 4),
+                ("stale", -1),
+                ("entry", 4, 7, 9),
+                ("stale", -1),
+                403,
+            ],
+            seen,
+        )
+        self.assertEqual(
+            {"/events/follow/stock?format=fields&where=this%20%3E%201"},
+            {request[1] for request in self.server.requests},
+        )
+
+    def test_a_follower_refuses_a_bad_predicate_line_or_server(self):
+        from legio_client.compute import _record
+
+        stream = {"Content-Type": "text/event-stream"}
+        ended = Event()
+        calls = dict.fromkeys(("on_entry", "on_removed", "on_stale", "on_loaded"), print)
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            for bad in (" ", "", "a" * 4097):
+                with self.assertRaises(ValueError):
+                    cities.follow(bad, **calls)
+            self.assertEqual([], self.server.requests)
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                with self.assertRaises(UnsupportedCapability) as refused:
+                    cities.follow("*", **calls)
+                self.assertEqual(MAP_FOLLOW, refused.exception.capability)
+            self.server.reply = 200, b"data: " + _record("LATER", 1).encode() + b"\n\n", stream
+            with cities.follow("*", **calls, on_end=lambda error: ended.set()):
+                self.assertTrue(ended.wait(10))
 
     def test_pool_rejects_bad_origins_and_rechecks_after_failure(self):
         for urls in ([], [self.url, "https://host"], ["http://u:p@host"], ["http://host/maps"]):

@@ -2,7 +2,7 @@ package io.fginc.legio.querycache;
 
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapFollower;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.querycache.QueryCache.State;
 import io.fginc.legio.querycache.QueryCache.Status;
 import java.time.Duration;
@@ -51,7 +51,7 @@ final class View<K, V> implements MapFollower<K, V> {
     private final Condition changed = lock.newCondition();
     // guarded by the lock
     private final Map<Integer, Part<K>> parts = new HashMap<>();
-    private MapRegistration registration;
+    private Registration registration;
     private long unreadable;
     private long staleSince;
 
@@ -61,7 +61,7 @@ final class View<K, V> implements MapFollower<K, V> {
     }
 
     /** The registration to close with the view; at once if the view ended before it was known. */
-    void opened(MapRegistration opened) {
+    void opened(Registration opened) {
         lock.lock();
         try {
             if (state != State.CLOSED) {
@@ -244,7 +244,7 @@ final class View<K, V> implements MapFollower<K, V> {
 
     /** Ends the view once; {@code reason} is {@code null} when its owner closes it. */
     void close(LegioException reason) {
-        MapRegistration open;
+        Registration open;
         lock.lock();
         try {
             if (state == State.CLOSED) return;

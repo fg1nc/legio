@@ -550,7 +550,7 @@ class Feed(Generic[V]):
 
 
 class Registration:
-    """A registered listener. Close it, or use a with block, to stop its events."""
+    """A registered listener or follower. Close it, or use a with block, to stop its calls."""
 
     def __init__(
         self,
@@ -558,14 +558,18 @@ class Registration:
         path: str,
         cursor: int,
         capability: str | None,
-        receive: Callable[[Event[str]], None],
+        receive: Callable[[Any], None],
         on_end: Callable[[Exception], object] | None,
+        read_line: Callable[[str], Any] = Event._read,
+        on_broken: Callable[[int], object] | None = None,
     ):
         self.cursor = cursor
         self.stopped = threading.Event()
         self.ready = threading.Event()
         self._client = client
         self._receive = receive
+        self._read = read_line
+        self._on_broken = on_broken
         self._refusal: Exception | None = None
         client._feeds.add(self)
 
@@ -591,9 +595,14 @@ class Registration:
             raise
 
     def _line(self, line: str) -> None:
-        event = Event._read(line)
+        event = self._read(line)
         if not self.stopped.is_set():
             self._call(self._receive, event)
+
+    def _broken(self) -> None:
+        """The stream broke, and is opened again."""
+        if self._on_broken is not None and not self.stopped.is_set():
+            self._call(self._on_broken, -1)
 
     @staticmethod
     def _call(callback: Callable[[Any], object], argument: object) -> None:
@@ -618,15 +627,17 @@ def _register(
     client: Nuntius,
     path: str,
     capability: str | None,
-    receive: Callable[[Event[str]], None],
+    receive: Callable[[Any], None],
     on_end: Callable[[Exception], object] | None,
     cursor: int = -1,
+    read_line: Callable[[str], Any] = Event._read,
+    on_broken: Callable[[int], object] | None = None,
 ) -> Registration:
     # A server counts a stream just closed until it writes to it again: wait for its place.
     deadline = time.monotonic() + 6
     while True:
         try:
-            return Registration(client, path, cursor, capability, receive, on_end)
+            return Registration(client, path, cursor, capability, receive, on_end, read_line, on_broken)
         except LegioError as error:
             # An optional operation has a route of its own: an older server does not know it.
             if capability is not None and error.status in (404, 405):

@@ -11,6 +11,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -21,6 +22,7 @@ import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicMessage;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
+import io.fginc.legio.api.protocol.FollowWire;
 import io.fginc.legio.api.protocol.MapWire;
 import io.fginc.legio.api.protocol.OrderedCalls;
 import io.fginc.legio.api.protocol.ServiceWire;
@@ -253,16 +255,39 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                     capability,
                     event -> tell(listener, event),
                     listener::onEnd);
-        } catch (HttpStatusException refused) {
-            checkCapability(refused, capability);
-            if (refused.statusCode() == 400) throw new IllegalArgumentException("Invalid key or predicate", refused);
-            throw new LegioException(refused.getMessage(), refused);
-        } catch (IOException failure) {
-            throw new LegioException(failure.getMessage(), failure);
-        } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-            throw new LegioException("Interrupted", stopped);
+        } catch (IOException | InterruptedException failure) {
+            throw refusal(failure, capability);
         }
+    }
+
+    private Registration follow(String map, MapPredicate predicate, MapFollower<String, String> follower) {
+        java.util.Objects.requireNonNull(follower, "follower");
+        String path = "/events/follow/" + segment(map) + "?format=fields&where=" + segment(predicate.where());
+        try {
+            // a stream opened again gives everything again
+            return open(
+                    path,
+                    -1,
+                    Capabilities.MAP_FOLLOW,
+                    line -> FollowWire.read(line, follower),
+                    () -> follower.onStale(-1),
+                    follower::onEnd);
+        } catch (IOException | InterruptedException failure) {
+            throw refusal(failure, Capabilities.MAP_FOLLOW);
+        }
+    }
+
+    /** What the caller of a map gets when its stream cannot be opened. */
+    private static RuntimeException refusal(Exception failure, String capability) {
+        if (failure instanceof HttpStatusException refused) {
+            checkCapability(refused, capability);
+            if (refused.statusCode() == 400) return new IllegalArgumentException("Invalid key or predicate", refused);
+        }
+        if (failure instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+            return new LegioException("Interrupted", failure);
+        }
+        return new LegioException(failure.getMessage(), failure);
     }
 
     private static void tell(MapListener<String, String> listener, Event event) {
@@ -330,11 +355,32 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private Registration open(
             String path, long next, String capability, Consumer<Event> receiver, Consumer<LegioException> onEnd)
             throws IOException, InterruptedException {
+        return open(
+                path,
+                next,
+                capability,
+                line -> {
+                    Event event = ServiceWire.event(line);
+                    return () -> receiver.accept(event);
+                },
+                () -> {},
+                onEnd);
+    }
+
+    /** As the other {@code open}, for lines that are not events; see {@link RemoteListener}. */
+    private Registration open(
+            String path,
+            long next,
+            String capability,
+            Function<String, Runnable> calls,
+            Runnable broken,
+            Consumer<LegioException> onEnd)
+            throws IOException, InterruptedException {
         long deadline = System.nanoTime() + STREAM_PATIENCE.toNanos();
         while (true) {
             if (closed) throw new IllegalStateException("Client is closed");
-            var remote =
-                    new RemoteListener(http, new ListenerRequests(path, next, capability), receiver, onEnd, listeners);
+            var remote = new RemoteListener(
+                    http, new ListenerRequests(path, next, capability), calls, broken, onEnd, listeners);
             try {
                 remote.start();
                 if (!closed) return remote;
@@ -825,6 +871,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         @Override
         public String put(String key, String value, Duration ttl) {
             return super.entry("PUT", key, TextEntries.value(value), TextEntries.ttlMillis(ttl));
+        }
+
+        @Override
+        public Registration follow(MapPredicate predicate, MapFollower<String, String> follower) {
+            return Nuntius.this.follow(name(), predicate, follower);
         }
     }
 

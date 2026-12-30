@@ -19,6 +19,7 @@ from legio_client import (
     MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
     MAP_FLUSH,
+    MAP_FOLLOW,
     MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
@@ -283,6 +284,37 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(400, invalid.exception.status)
             with self.assertRaises(LegioError) as denied:
                 client.map("private").add_entry_listener(one.put)
+            self.assertEqual(403, denied.exception.status)
+
+    def test_followed_map(self):
+        with Nuntius([self.url], token=self.writer) as client:
+            self.assertIn(MAP_FOLLOW, client.capabilities())
+            stock = client.map("ids", keys=INTEGER, values=LONG)
+            stock.put(1, 5)
+            stock.put(2, 50)
+            calls = queue.Queue()
+
+            def call(name):
+                return lambda partition, *values: calls.put((name, *values))
+
+            follower = {"on_" + name: call(name) for name in ("entry", "removed", "stale", "loaded")}
+            with stock.follow("this = '5' or this = '6'", **follower):
+                seen = [calls.get(timeout=20)]
+                while seen[-1] != ("loaded", 0):
+                    seen.append(calls.get(timeout=20))
+                self.assertEqual([("entry", 1, 5)], [c for c in seen if c[0] != "loaded"])
+                stock.put(2, 6)
+                stock.put(2, 7)
+                stock.remove(1)
+                self.assertEqual(("entry", 2, 6), calls.get(timeout=10))
+                self.assertEqual(("removed", 2), calls.get(timeout=10))
+                self.assertEqual(("removed", 1), calls.get(timeout=10))
+            stock.remove(2)
+            with self.assertRaises(LegioError) as invalid:
+                stock.follow("this =", **follower)
+            self.assertEqual(400, invalid.exception.status)
+            with self.assertRaises(LegioError) as denied:
+                client.map("private").follow("*", **follower)
             self.assertEqual(403, denied.exception.status)
 
     def test_multimap(self):

@@ -39,6 +39,7 @@ dependencies {
     testFixturesApi(libs.junit.jupiter)
 
     testImplementation(project(":legio-nuntius"))
+    testImplementation(project(":legio-query-cache"))
     testImplementation(project(":legio-testing"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

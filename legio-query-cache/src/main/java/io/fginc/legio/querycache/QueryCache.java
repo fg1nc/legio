@@ -4,7 +4,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import java.lang.ref.Cleaner;
 import java.time.Duration;
 import java.util.Map;
@@ -74,7 +74,7 @@ public final class QueryCache<K, V> implements AutoCloseable {
     /** Where a view takes its entries: calls the follower until the registration is closed. */
     @FunctionalInterface
     public interface Source<K, V> {
-        MapRegistration follow(MapFollower<K, V> follower);
+        Registration follow(MapFollower<K, V> follower);
     }
 
     private static final Cleaner CLEANER = Cleaner.create();

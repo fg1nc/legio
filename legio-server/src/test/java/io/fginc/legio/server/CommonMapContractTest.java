@@ -14,9 +14,11 @@ import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.nuntius.Nuntius;
+import io.fginc.legio.querycache.QueryCache;
 import io.fginc.legio.spi.MapStore;
 import java.net.URI;
 import java.time.Duration;
@@ -868,6 +870,125 @@ class CommonMapContractTest {
         alone.put("k", "v");
         assertThrows(LegioException.class, () -> alone.loadAll(Set.of("k"), false), "no database");
         assertEquals("v", alone.get("k"));
+    }
+
+    /** Collects what a follower is told, in order but for the partitions, which load in any order. */
+    private static final class Follower<K, V> implements MapFollower<K, V> {
+        final Map<K, V> held = new ConcurrentHashMap<>();
+        final List<String> calls = new CopyOnWriteArrayList<>();
+        volatile int remaining = -1;
+
+        @Override
+        public void onEntry(int partition, K key, V value) {
+            held.put(key, value);
+            calls.add("ENTRY " + key + " " + value);
+        }
+
+        @Override
+        public void onRemoved(int partition, K key) {
+            held.remove(key);
+            calls.add("REMOVED " + key);
+        }
+
+        @Override
+        public void onStale(int partition) {
+            calls.add("STALE");
+        }
+
+        @Override
+        public void onLoaded(int partition, int remaining) {
+            this.remaining = remaining;
+        }
+
+        @Override
+        public void onUnreadable(int partition) {
+            calls.add("UNREADABLE");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aFollowerGetsTheMatchingEntriesThenEachDifference(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        var writer = second.map(map.name());
+        writer.put("a\r\n\u0000東京", "open");
+        writer.put("b", "closed");
+        var follower = new Follower<String, String>();
+        var registration = map.follow(new MapPredicate("this = 'open' or this = ''"), follower);
+        await(() -> follower.remaining == 0);
+        assertEquals(List.of("ENTRY a\r\n\u0000東京 open"), follower.calls);
+        follower.calls.clear();
+        writer.put("b", "open");
+        writer.put("b", "");
+        writer.put("b", "closed");
+        writer.put("b", "other");
+        writer.put("b", "open", Duration.ofMillis(200));
+        await(() -> follower.calls.size() == 5);
+        assertEquals(List.of("ENTRY b open", "ENTRY b ", "REMOVED b", "ENTRY b open", "REMOVED b"), follower.calls);
+        registration.close();
+        registration.close();
+        writer.put("b", "open");
+        Thread.sleep(300);
+        assertEquals(5, follower.calls.size(), "a closed registration gets nothing");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resource is only closed
+    void aFollowerReadsKeysAndValuesWithTheCodecs(Mode mode) throws Exception {
+        String name = name();
+        var numbers = legio(mode).map(name, Codec.INTEGER, Codec.LONG);
+        numbers.put(1, 10L);
+        second.map(name).put("2", "not a number");
+        var follower = new Follower<Integer, Long>();
+        try (var open = numbers.follow(new MapPredicate("*"), follower)) {
+            await(() -> follower.remaining == 0 && follower.calls.size() == 3);
+            assertEquals(Map.of(1, 10L), follower.held);
+            assertEquals(Set.of("ENTRY 1 10", "REMOVED 2", "UNREADABLE"), Set.copyOf(follower.calls));
+            follower.calls.clear();
+            first.memberMap(name).put("1", 42); // not text
+            await(() -> follower.calls.size() == 2);
+            assertEquals(List.of("REMOVED 1", "UNREADABLE"), follower.calls);
+            numbers.put(2, 20L);
+            await(() -> follower.held.equals(Map.of(2, 20L)));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void anInvalidFollowerIsRefused(Mode mode) {
+        var map = legio(mode).map(name());
+        var follower = new Follower<String, String>();
+        assertThrows(NullPointerException.class, () -> map.follow(new MapPredicate("*"), null));
+        assertThrows(NullPointerException.class, () -> map.follow(null, follower));
+        assertThrows(IllegalArgumentException.class, () -> map.follow(new MapPredicate("this = "), follower));
+        assertEquals(List.of(), follower.calls);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aViewAnswersLocallyWithTheEntriesThatMatch(Mode mode) throws Exception {
+        var orders = legio(mode).map(name());
+        for (int i = 0; i < 50; i++) orders.put("order-" + i, i % 2 == 0 ? "late" : "paid");
+        try (var late = QueryCache.open("late", orders, new MapPredicate("this = 'late'"))) {
+            assertTrue(late.awaitReady(Duration.ofSeconds(20)));
+            assertEquals(QueryCache.State.READY, late.state());
+            assertEquals(25, late.size());
+            assertEquals("late", late.get("order-2"));
+            assertNull(late.get("order-1"));
+            second.map(orders.name()).put("order-1", "late");
+            await(() -> late.containsKey("order-1"));
+            second.map(orders.name()).remove("order-2");
+            await(() -> !late.containsKey("order-2"));
+            orders.clear();
+            await(() -> late.state() == QueryCache.State.READY && late.size() == 0);
+            late.close();
+            assertThrows(IllegalStateException.class, late::size);
+        }
+        var small = QueryCache.open("small", orders, new MapPredicate("*"), 3);
+        for (int i = 0; i < 4; i++) orders.put("order-" + i, "late");
+        await(() -> small.state() == QueryCache.State.CLOSED);
+        assertTrue(small.status().cause().getMessage().contains("3 entries"));
     }
 
     @ParameterizedTest
