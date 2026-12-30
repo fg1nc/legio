@@ -30,7 +30,9 @@ public interface Compute {
     }
 
     enum Kind {
+        /** A finite job, delayed or not. */
         JOB,
+        /** A recurring schedule of any mode, see {@link Job#cron()}. */
         CRON,
         SERVICE
     }
@@ -148,6 +150,13 @@ public interface Compute {
         }
     }
 
+    /**
+     * A registration and its state.
+     *
+     * @param cron for {@link Kind#CRON}, when it runs: read it with {@link Schedule#parse}
+     * @param dueMillis next due time in epoch milliseconds, or the one being run. Zero for work without one
+     * @param error last recorded error. For a recurring schedule, that of the previous run
+     */
     record Job(
             String id,
             Kind kind,
@@ -162,6 +171,34 @@ public interface Compute {
         public Job {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(state, "state");
+        }
+    }
+
+    /**
+     * One run of a recurring schedule.
+     *
+     * @param attempt number of the run, from 1. A missing number is a run that never started
+     * @param dueMillis due time, in epoch milliseconds
+     * @param startedMillis start, in epoch milliseconds. Zero when it was not recorded
+     * @param endedMillis end, or when the loss of its member was noticed. Zero while it runs
+     * @param member member that ran it
+     * @param result what the task returned, as text. {@code null} for a null value, a run without a value or an
+     *     omitted one
+     * @param resultOmitted whether the task returned a value that is not kept: more than 4 KiB once serialized, or
+     *     not readable by the member that answers
+     * @param error why the run failed, up to 1,000 characters, otherwise {@code null}
+     */
+    record ScheduledRun(
+            long attempt,
+            long dueMillis,
+            long startedMillis,
+            long endedMillis,
+            String member,
+            String result,
+            boolean resultOmitted,
+            String error) {
+        public ScheduledRun {
+            Objects.requireNonNull(member, "member");
         }
     }
 
@@ -199,6 +236,40 @@ public interface Compute {
 
     boolean schedule(String id, String cron, Task task) throws IOException, InterruptedException;
 
+    /**
+     * Run a deployed task once after a delay, at a fixed rate, with a fixed delay after each run, or on a UTC
+     * calendar. Once registered, the task no longer needs this caller.
+     *
+     * <ul>
+     *   <li>{@link Schedule#after} registers a {@link Kind#JOB}: follow it with {@link #job}, read it with
+     *       {@link #result}, stop it with {@link #cancel}.
+     *   <li>The other modes register a {@link Kind#CRON}: follow it with {@link #job} and {@link #runs}, stop it with
+     *       {@link #cancel}, which keeps the ID and the last runs, or {@link #removeJob}, which frees them.
+     * </ul>
+     *
+     * The same registration never runs twice at once in a connected cluster. A run that throws is recorded and the
+     * schedule goes on. A run can be repeated after the loss of a member or a network cut: make the task idempotent.
+     *
+     * @return whether this call registered the task. After a lost answer, repeat the call: false says that the ID
+     *     is taken, perhaps by the first call
+     * @throws IllegalArgumentException for an invalid cron expression, on a member. A client receives HTTP 400
+     * @throws UnsupportedCapabilityException without {@link Capabilities#SCHEDULE}
+     */
+    default boolean schedule(String id, Schedule when, Task task) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.SCHEDULE, null);
+    }
+
+    /**
+     * The last 10 runs of a recurring schedule, oldest first, including the current one. Kept with the
+     * registration, until {@link #removeJob}.
+     *
+     * @throws IllegalArgumentException on a member, for an unknown ID, a job or a service. A client receives HTTP 400
+     * @throws UnsupportedCapabilityException without {@link Capabilities#SCHEDULE_RUNS}
+     */
+    default List<ScheduledRun> runs(String id) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.SCHEDULE_RUNS, null);
+    }
+
     boolean service(String id, Task task) throws IOException, InterruptedException;
 
     List<Job> jobs() throws IOException, InterruptedException;
@@ -206,7 +277,7 @@ public interface Compute {
     Job job(String id) throws IOException, InterruptedException;
 
     JobResult result(String id) throws IOException, InterruptedException;
-    /** Cancel a finite job and retain its ID and terminal state. External effects can remain. */
+    /** Cancel a finite job or a recurring schedule and retain its ID and terminal state. External effects can remain. */
     boolean cancel(String id) throws IOException, InterruptedException;
 
     /** Forget a registration, schedule or service. Reusing the ID can run a new job. */

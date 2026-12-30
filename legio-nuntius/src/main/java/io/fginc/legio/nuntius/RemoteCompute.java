@@ -3,8 +3,10 @@ package io.fginc.legio.nuntius;
 import static io.fginc.legio.api.protocol.ServiceWire.fields;
 import static io.fginc.legio.operations.ComputeWire.encode;
 
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Compute.*;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.ComputeWire;
 import io.fginc.legio.operations.DetachedBatches;
@@ -163,6 +165,21 @@ record RemoteCompute(Nuntius client)
     public boolean schedule(String id, String cron, Task task) throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("schedule", fields(id, cron, encode(task))), 1)
                 .get(0));
+    }
+
+    @Override
+    public boolean schedule(String id, Schedule when, Task task) throws IOException, InterruptedException {
+        String request = fields(id, when.toString(), encode(task));
+        return ServiceWire.flag(ComputeWire.read(client.portable("schedule/add", request, Capabilities.SCHEDULE), 1)
+                .get(0));
+    }
+
+    @Override
+    public List<ScheduledRun> runs(String id) throws IOException, InterruptedException {
+        return client.portable("schedule/runs", fields(id), Capabilities.SCHEDULE_RUNS)
+                .lines()
+                .map(ComputeWire::scheduledRun)
+                .toList();
     }
 
     @Override

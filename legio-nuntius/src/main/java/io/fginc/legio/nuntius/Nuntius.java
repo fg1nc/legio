@@ -106,6 +106,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return portable(path, body, null, endpoint());
     }
 
+    /// An operation that a compatible server may lack.
+    String portable(String path, String body, String capability) throws IOException, InterruptedException {
+        return portable(path, body, null, endpoint(capability), capability);
+    }
+
     String portable(String path, String body, String ticket, URI owner) throws IOException, InterruptedException {
         return portable(path, body, ticket, owner, null);
     }

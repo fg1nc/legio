@@ -3,6 +3,7 @@ package io.fginc.legio.compute;
 import io.fginc.legio.*;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.compute.protocol.BatchRange;
 import io.fginc.legio.compute.protocol.DurableJobs;
@@ -112,6 +113,10 @@ final class Jobs implements ClusterJobs {
     // One conditional write covers the task, claim and progress. A new generation prevents
     // a late result from overwriting a different submission reusing the same name. "process" is the
     // generation of the owner's process: a member restarted with the same uuid no longer runs the claim.
+    //
+    // A claim compares the stored bytes with the entry it read, written again: adding a component here would
+    // make every claim on an entry of an earlier version fail. Recurring entries therefore keep the text of
+    // their Schedule in "cron", and their Runs in "result".
     private record Entry(
             String generation,
             Kind kind,
@@ -132,35 +137,48 @@ final class Jobs implements ClusterJobs {
             return detachment != null && task.remaining().isEmpty();
         }
 
-        Entry cancel() {
+        /** Whether the result must fit in {@link JobResults#LIMIT}: a job submitted with a delay. */
+        boolean delayed() {
+            return kind == Kind.JOB && detachment == null && status.dueMillis() > 0;
+        }
+
+        /** The runs to keep once the attempt in progress has ended this way; nothing but for a recurring entry. */
+        private byte[] ended(byte[] value, String error, long now) {
+            return kind == Kind.CRON
+                    ? Runs.read(result).ended(status, value, error, now).bytes()
+                    : null;
+        }
+
+        Entry cancel(long now) {
             return new Entry(
                     generation,
                     kind,
                     null,
-                    null,
+                    cron,
                     new Status(
                             State.CANCELLED, null, status.attempts(), status.completedSteps(), status.steps(), 0, null),
                     0,
-                    null,
+                    kind == Kind.CRON && status.state() != State.RUNNING ? result : ended(null, "Cancelled", now),
                     detachment);
         }
 
-        Entry claim(String owner, long process) {
+        Entry claim(String owner, long process, long now) {
+            var claimed = new Status(
+                    State.RUNNING,
+                    owner,
+                    status.attempts() + 1,
+                    status.completedSteps(),
+                    status.steps(),
+                    status.dueMillis(),
+                    null);
             return new Entry(
                     generation,
                     kind,
                     task,
                     cron,
-                    new Status(
-                            State.RUNNING,
-                            owner,
-                            status.attempts() + 1,
-                            status.completedSteps(),
-                            status.steps(),
-                            status.dueMillis(),
-                            null),
+                    claimed,
                     process,
-                    null,
+                    kind == Kind.CRON ? Runs.read(result).started(claimed, now).bytes() : null,
                     detachment);
         }
 
@@ -181,8 +199,13 @@ final class Jobs implements ClusterJobs {
         /**
          * Which of two copies of a detached job to keep after a network cut: positive for this one, zero for
          * the latest write. A success is never lost, then a cancellation, then the most recent attempt wins.
+         * A recurring schedule cancelled on one side stays cancelled.
          */
         int compareCopies(Entry other) {
+            if (kind == Kind.CRON && generation.equals(other.generation)) {
+                return Boolean.compare(
+                        status.state().terminal(), other.status.state().terminal());
+            }
             if (detachment == null || other.detachment == null) return 0;
             if (!generation.equals(other.generation)) {
                 return Long.compare(detachment.accepted(), other.detachment.accepted());
@@ -222,26 +245,25 @@ final class Jobs implements ClusterJobs {
                             status.dueMillis(),
                             error),
                     0,
-                    null,
+                    kind == Kind.CRON ? Runs.read(result).withdrawn(status).bytes() : null,
                     detachment);
         }
 
         /**
          * Gives up the claim of a live member that does not work on it: a step runs again, a schedule goes on
-         * with its first tick after {@code now}, since those before may have run.
+         * with its first due time after {@code now}, since those before may have run.
          */
         Entry disown(long now) {
             if (kind != Kind.CRON) return release(null);
-            long next = new Cron(cron).next(Math.max(now, status.dueMillis()));
+            long next = Timing.resume(cron, status.dueMillis(), now);
             return new Entry(
                     generation,
                     kind,
                     task,
                     cron,
-                    new Status(
-                            State.WAITING, null, status.attempts(), 0, status.steps(), next, "Runner lost after claim"),
+                    new Status(State.WAITING, null, status.attempts(), 0, status.steps(), next, LOST),
                     0,
-                    null,
+                    ended(null, LOST, now),
                     detachment);
         }
 
@@ -278,7 +300,7 @@ final class Jobs implements ClusterJobs {
                         value,
                         error == null && detachment != null ? detachment.published(now) : detachment);
             }
-            long next = kind == Kind.CRON ? new Cron(cron).next(status.dueMillis()) : 0;
+            long next = kind == Kind.CRON ? Timing.next(cron, status.dueMillis(), now) : 0;
             return new Entry(
                     generation,
                     kind,
@@ -286,10 +308,13 @@ final class Jobs implements ClusterJobs {
                     cron,
                     new Status(State.WAITING, null, status.attempts(), 0, status.steps(), next, error),
                     0,
-                    null,
+                    ended(value, error, now),
                     detachment);
         }
     }
+
+    /** Error of a run whose member stopped, or no longer knows it. */
+    private static final String LOST = "Runner lost after claim";
 
     private static final int MAX_CONFIRMATIONS = 100;
     private static final String MAP = ClusterExecutor.SERVICE.controlPrefix() + "jobs";
@@ -618,13 +643,13 @@ final class Jobs implements ClusterJobs {
             Entry entry = current(id);
             if (entry == null) return false;
             check(id, entry, true, who);
-            if (entry.kind() != Kind.JOB) throw new IllegalArgumentException("Not a finite job: " + id);
+            if (entry.kind() == Kind.SERVICE) throw new IllegalArgumentException("Remove a service instead: " + id);
             if (entry.status().state().terminal()) {
                 if (recorded) settle(id, entry);
                 return entry.status().state() == State.CANCELLED;
             }
             if (entry.detachment() == null) {
-                if (queue.replace(id, entry, entry.cancel())) {
+                if (queue.replace(id, entry, entry.cancel(node.clock().millis()))) {
                     outcome(entry, ExecutionEvent.CANCELLED);
                     return true;
                 }
@@ -638,7 +663,7 @@ final class Jobs implements ClusterJobs {
                             copies(),
                             format.toBytes(id),
                             format.toBytes(entry),
-                            format.toBytes(entry.cancel()),
+                            format.toBytes(entry.cancel(node.clock().millis())),
                             deadline)
                     .applied()) {
                 outcome(entry, ExecutionEvent.CANCELLED);
@@ -668,7 +693,33 @@ final class Jobs implements ClusterJobs {
 
     @Override
     public boolean schedule(String name, String cron, Mandatum<?> task) {
-        return add(name, Kind.CRON, Objects.requireNonNull(cron), task);
+        return schedule(name, Schedule.cron(cron), task);
+    }
+
+    @Override
+    public boolean schedule(String id, Schedule when, Mandatum<?> task) {
+        return add(id, when.mode() == Schedule.Mode.ONCE ? Kind.JOB : Kind.CRON, when, task);
+    }
+
+    @Override
+    public List<ScheduledRun> runs(String id) {
+        Entry entry = current(id);
+        if (entry == null) throw new IllegalArgumentException("Unknown schedule: " + id);
+        if (entry.kind() != Kind.CRON) throw new IllegalArgumentException("Not a recurring schedule: " + id);
+        return Runs.read(entry.result()).slots().stream().map(this::shown).toList();
+    }
+
+    private ScheduledRun shown(Runs.Slot run) {
+        Object value = null;
+        boolean omitted = run.omitted();
+        try {
+            if (run.value() != null) value = node.serializer().fromBytes(run.value());
+        } catch (RuntimeException | LinkageError unreadable) {
+            // Its class comes from an application that this member does not have, or no longer.
+            omitted = true;
+        }
+        return new ScheduledRun(
+                run.attempt(), run.due(), run.started(), run.ended(), run.member(), value, omitted, run.error());
     }
 
     @Override
@@ -676,17 +727,17 @@ final class Jobs implements ClusterJobs {
         return add(name, Kind.SERVICE, null, task);
     }
 
-    private boolean add(String id, Kind kind, String cron, Mandatum<?> task, Step... next) {
+    private boolean add(String id, Kind kind, Schedule when, Mandatum<?> task, Step... next) {
         if (member.inMaintenance()) throw new LegioException("Member in maintenance");
         if (id.isBlank()) throw new IllegalArgumentException("Empty job name");
-        long due = cron == null ? 0 : new Cron(cron).next(node.clock().millis());
+        long due = when == null ? 0 : Timing.first(when, node.clock().millis());
         Entry entry = new Entry(
                 node.newId(),
                 kind,
                 new Work(
                         MemberContext.encodeTask(Objects.requireNonNull(task)),
                         List.of(next).stream().map(MemberContext::encodeTask).toList()),
-                cron,
+                kind == Kind.CRON ? when.toString() : null,
                 new Status(State.WAITING, null, 0, 0, 1 + next.length, due, null),
                 0,
                 null,
@@ -1077,18 +1128,16 @@ final class Jobs implements ClusterJobs {
                 verify(id, entry, checked);
                 return false;
             }
-            // A cron claim consumes its tick. A dead runner may already have produced side effects.
+            // A recurring claim consumes its due time. A dead runner may already have produced side effects.
             if (entry.kind() == Kind.CRON) {
-                queue.replace(
-                        id,
-                        entry,
-                        entry.finish(
-                                null, "Runner lost after claim", node.clock().millis()));
+                queue.replace(id, entry, entry.finish(null, LOST, node.clock().millis()));
                 return false;
             }
         }
-        Entry claim =
-                entry.claim(node.self().uuid(), compute.generation(node.self().uuid()));
+        Entry claim = entry.claim(
+                node.self().uuid(),
+                compute.generation(node.self().uuid()),
+                node.clock().millis());
         boolean claimed;
         claiming = name(claim);
         try {
@@ -1120,7 +1169,7 @@ final class Jobs implements ClusterJobs {
                         ? task.thenApplyAsync(
                                 value -> publish(id, claim, value),
                                 action -> node.scheduler().execute("job-result", action))
-                        : task;
+                        : claim.delayed() ? task.thenApply(Jobs::bounded) : task;
                 active.put(id, new Run(claim, outcome, () -> task.cancel(true)));
             }
         }
@@ -1169,6 +1218,14 @@ final class Jobs implements ClusterJobs {
                 && compute.generation(owner) <= entry.process();
     }
 
+    /** A result stays in every copy of the record until its removal: large ones belong in a map. */
+    private static byte[] bounded(byte[] value) {
+        if (value != null && value.length > JobResults.LIMIT) {
+            throw new TaskFailure("The result exceeds 256 KiB. Return a ClusterJobs.MapOutput instead.", null);
+        }
+        return value;
+    }
+
     private byte[] publish(String id, Entry claim, byte[] value) {
         try {
             if (value != null && value.length > JobResults.LIMIT) {
@@ -1214,7 +1271,10 @@ final class Jobs implements ClusterJobs {
     boolean claimIdly(String id) {
         String self = node.self().uuid();
         Entry entry = current(id);
-        return queue.replace(id, entry, entry.claim(self, compute.generation(self)));
+        return queue.replace(
+                id,
+                entry,
+                entry.claim(self, compute.generation(self), node.clock().millis()));
     }
 
     /** The attempt in progress here on {@code id}, as {@code attempt@member}; null when there is none. For tests. */

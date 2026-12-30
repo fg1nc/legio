@@ -1,7 +1,10 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.api.UnsupportedCapabilityException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -72,7 +75,10 @@ public interface ClusterJobs {
         SUCCEEDED,
         /** A finite job terminated with an error. */
         FAILED,
-        /** A finite job was stopped by {@link ClusterJobs#cancel}. External effects already produced remain. */
+        /**
+         * A finite job or a recurring schedule was stopped by {@link ClusterJobs#cancel}. External effects already
+         * produced remain.
+         */
         CANCELLED,
         /** The detached job succeeded, but its result's retention period has elapsed. */
         EXPIRED,
@@ -139,13 +145,41 @@ public interface ClusterJobs {
     public enum Kind {
         /** A finite task or sequence of steps with a retained outcome. */
         JOB,
-        /** A recurring task scheduled by a cron expression. */
+        /** A recurring task: a cron expression, a fixed rate or a fixed delay. See {@link Registration#cron()}. */
         CRON,
         /** A long-running task that can be claimed again after it stops. */
         SERVICE
     }
 
+    /**
+     * A name and what is registered under it.
+     *
+     * @param cron for {@link Kind#CRON}, when it runs: read it with {@link Schedule#parse}
+     */
     public record Registration(String id, Kind kind, String cron, Status status) {}
+
+    /**
+     * One run of a recurring schedule, as {@link ClusterJobs#runs} gives it.
+     *
+     * @param attempt number of the run, from 1. A missing number is a run that never started
+     * @param dueMillis due time, in epoch milliseconds
+     * @param startedMillis start, in epoch milliseconds. Zero when it was not recorded
+     * @param endedMillis end, or when the loss of its member was noticed. Zero while it runs
+     * @param member uuid of the member that ran it
+     * @param result what the task returned. {@code null} for a null value, a run without a value or an omitted one
+     * @param resultOmitted whether the task returned a value that is not kept: more than 4 KiB once serialized, or
+     *     of a class this member does not have
+     * @param error why the run failed, up to 1,000 characters, otherwise {@code null}
+     */
+    record ScheduledRun(
+            long attempt,
+            long dueMillis,
+            long startedMillis,
+            long endedMillis,
+            String member,
+            Object result,
+            boolean resultOmitted,
+            String error) {}
 
     /// Enqueue once per id. The id remains reserved until removed, even after completion.
     ///
@@ -199,16 +233,16 @@ public interface ClusterJobs {
     /// @throws LegioException if a step or an object it captures is not serializable
     JobReceipt submitDetached(String id, JobDefinition definition);
 
-    /// Stops a finite job for good, keeping its state: [State#CANCELLED] stays visible, the identifier stays
-    /// taken and a late result is discarded. Running code is interrupted, best effort. Safe to call again
-    /// after a lost answer.
+    /// Stops a finite job or a recurring schedule for good, keeping its state: [State#CANCELLED] stays visible,
+    /// the identifier stays taken and a late result is discarded. Running code is interrupted, best effort. Safe
+    /// to call again after a lost answer.
     ///
     /// @param id identifier used to submit the job
     /// @return `true` if the job is cancelled, by this call or an earlier one, `false` if it is unknown or
     ///     finished first
     /// @throws SecurityException if the job is detached and this member is neither its submitter nor a
     /// controller
-    /// @throws IllegalArgumentException for a schedule or a service: use [#remove]
+    /// @throws IllegalArgumentException for a service: use [#remove]
     /// @throws JobRefusedException if the job is detached and the cluster cannot record the cancellation now:
     ///     this side of a network cut is suspended, or copies are missing
     /// @throws UnknownOutcomeException if the job is detached and its copies did not confirm the
@@ -222,6 +256,47 @@ public interface ClusterJobs {
     /// @param task serializable task with the code and inputs needed on a member
     /// @return whether the schedule was newly registered
     boolean schedule(String name, String cron, Mandatum<?> task);
+
+    /// Runs a task once after a delay, at a fixed rate, with a fixed delay after each run, or on a UTC calendar.
+    /// Once registered, the task no longer needs this member: another one runs it while a copy remains.
+    ///
+    /// ```java
+    /// jobs.schedule("reminder", Schedule.after(Duration.ofMinutes(10)), reminder);
+    /// jobs.schedule("rates", Schedule.fixedRate(Duration.ofSeconds(30)), loadRates);
+    /// jobs.schedule("sweep", Schedule.fixedDelay(Duration.ofMinutes(5)), sweep);
+    /// ```
+    ///
+    /// [Schedule#after] registers a [Kind#JOB]: [#status], [#result] and [#cancel] work as after [#submit], with a
+    /// result limited to 256 KiB. The other modes register a [Kind#CRON], whose last runs are in [#runs]. [#cancel]
+    /// stops it and keeps them, [#remove] forgets everything.
+    ///
+    /// - **No overlap.** A registration never runs twice at once in a connected cluster. A run that lasts delays
+    ///   the next ones.
+    /// - **Missed due times.** On a calendar and at a fixed rate, each one runs, in order. With a fixed delay
+    ///   there is none.
+    /// - **Failure of the task.** The run is recorded with its error and the schedule goes on.
+    /// - **Loss of the member during a run.** The delayed task runs again. The recurring one goes on with its next
+    ///   due time, without repeating the lost run.
+    /// - **Not exactly once.** A run can happen twice, after a network cut or when a member declared dead still
+    ///   works. A due time can also be lost with its member. Make the task idempotent.
+    ///
+    /// @param id identifier shared with jobs and services
+    /// @param when due times
+    /// @param task serializable task with the code and inputs needed on a member
+    /// @return whether the task was newly registered. `false` changes nothing: the identifier is taken
+    /// @throws IllegalArgumentException for an invalid cron expression
+    default boolean schedule(String id, Schedule when, Mandatum<?> task) {
+        throw new UnsupportedCapabilityException(Capabilities.SCHEDULE, null);
+    }
+
+    /// The last 10 runs of a recurring schedule, oldest first, including the current one. They are part of the
+    /// registration: a registration of an earlier version starts with an empty list.
+    ///
+    /// @param id identifier used to register the schedule
+    /// @throws IllegalArgumentException if it is unknown, or belongs to a job or a service
+    default List<ScheduledRun> runs(String id) {
+        throw new UnsupportedCapabilityException(Capabilities.SCHEDULE_RUNS, null);
+    }
 
     /// Run on the primary of the name, restarting when the task returns or ownership changes.
     ///

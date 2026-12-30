@@ -3,6 +3,7 @@ package io.fginc.legio.compute;
 import io.fginc.legio.*;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.compute.protocol.BatchStatus;
 import io.fginc.legio.operations.DetachedBatches;
@@ -144,6 +145,24 @@ record MemberCompute(LegioNode node) implements Compute, DetachedBatches {
 
     public boolean schedule(String id, String cron, Task task) {
         return node.jobs().schedule(id, cron, deployed(task));
+    }
+
+    public boolean schedule(String id, Schedule when, Task task) {
+        return node.jobs().schedule(id, when, deployed(task));
+    }
+
+    public List<ScheduledRun> runs(String id) {
+        return node.jobs().runs(id).stream()
+                .map(v -> new ScheduledRun(
+                        v.attempt(),
+                        v.dueMillis(),
+                        v.startedMillis(),
+                        v.endedMillis(),
+                        v.member(),
+                        Objects.toString(v.result(), null),
+                        v.resultOmitted(),
+                        v.error()))
+                .toList();
     }
 
     public boolean service(String id, Task task) {
