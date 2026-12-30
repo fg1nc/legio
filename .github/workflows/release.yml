@@ -246,6 +246,14 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python -B scripts/release/maven_r2.py "$VERSION"
 
+  maven-catalog:
+    needs: maven-r2
+    uses: ./.github/workflows/maven-catalog.yml
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
   # The `legio` command as a native executable per platform, built by GraalVM
   # (native-image builds for the machine it runs on).
   # Kept as workflow artifacts on every run; attached to the GitHub release of the tag by `github-release`.

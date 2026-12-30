@@ -1,0 +1,52 @@
+name: Maven catalogue
+
+on:
+  workflow_call:
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
+  workflow_dispatch:
+  # Bootstrap existing versions on merge and refresh the page after UI changes.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/maven-catalog.yml
+      - scripts/release/maven_catalog.py
+      - scripts/release/catalog/**
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'fg1nc/legio' && !github.event.repository.private &&
+      vars.R2_MAVEN_BUCKET != '' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    # Don't read the indexes while another release is updating them.
+    concurrency:
+      group: legio-maven-r2
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.2.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install boto3==1.45.10
+      - name: Rebuild the static catalogue from published Maven metadata
+        env:
+          R2_MAVEN_BUCKET: ${{ vars.R2_MAVEN_BUCKET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python -B scripts/release/maven_catalog.py --publish

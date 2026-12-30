@@ -1,0 +1,59 @@
+{
+  "Cœur et clients": {
+    "legio": "Embarquez un membre dans votre application Java pour distribuer les données du cluster.",
+    "legio-nuntius": "Accédez au cluster par HTTP depuis une application Java, sans démarrer de membre local.",
+    "legio-api": "Contrats Java communs aux membres du cluster et au client Nuntius.",
+    "legio-operations-api": "Commandes, rapports et vues des traitements et des fichiers.",
+    "legio-server": "Serveur autonome avec API HTTP et console web pour Docker et Kubernetes.",
+    "legio-console": "Console interactive pour explorer les données et lancer des calculs.",
+    "legio-cli": "Commande Legio pour le terminal et les scripts, fondée sur Nuntius.",
+    "legio-examples": "Exemples exécutables des principales fonctions de Legio."
+  },
+  "Données et stockage": {
+    "legio-collections": "Maps répliquées, compteurs, ensembles, files et topics partagés.",
+    "legio-query": "Requêtes sur les maps, projections, agrégations et index secondaires.",
+    "legio-files": "Arborescences partagées et accès aux fichiers du cluster par Java NIO.",
+    "legio-persistence": "Journaux, instantanés des maps et blocs de fichiers sur disque.",
+    "legio-backup": "Sauvegarde et restauration des maps persistantes.",
+    "legio-nearcache": "Cache de lecture local avec invalidation des entrées.",
+    "legio-offheap": "Stockage des entrées hors du tas Java avec l’API FFM."
+  },
+  "Calcul distribué": {
+    "legio-compute": "Tâches distribuées, jobs nommés, applications Java et requêtes portables.",
+    "legio-batch": "Exécution et reprise de traitements par lots sur le cluster.",
+    "legio-dataset": "Calcul par étapes avec lectures distantes, échanges et résultats.",
+    "legio-dataset-client": "Soumission et suivi de plans Dataset sans moteur local.",
+    "legio-dataset-files": "Accès aux fichiers partitionnés pour les connecteurs CSV et Parquet.",
+    "legio-dataset-csv": "Lecture et écriture de jeux de données au format CSV.",
+    "legio-dataset-jdbc": "Lecture et écriture de jeux de données dans des bases JDBC.",
+    "legio-dataset-parquet": "Lecture et écriture de jeux de données au format Parquet.",
+    "legio-sql": "Requêtes SQL distribuées sur les datasets avec Apache Calcite.",
+    "legio-python": "Exécution de scripts GraalPy et intégration de processus CPython avec Arrow."
+  },
+  "Streaming": {
+    "legio-stream": "Traitement de flux continus, répartition des sous-tâches et points de reprise.",
+    "legio-stream-client": "Démarrage, suivi et annulation de flux à distance.",
+    "legio-stream-kafka": "Lecture et écriture de flux Kafka avec le client Java."
+  },
+  "Intégrations": {
+    "legio-nuntius-spring-boot-starter": "Configuration et injection du client Nuntius dans une application Spring Boot.",
+    "legio-nuntius-quarkus": "Injection du client Nuntius avec Quarkus ArC.",
+    "legio-spring-boot-starter": "Configuration d’un membre embarqué et intégration avec le cache Spring.",
+    "legio-jcache": "Caches distribués accessibles avec l’API JCache (JSR-107)."
+  },
+  "Coordination et sécurité": {
+    "legio-coordination": "Attribution des mandats et validation de l’avancement des jobs.",
+    "legio-raft": "Consensus Raft, journal et instantanés avec votants fixes.",
+    "legio-cp": "Sessions, verrous à jeton, sémaphores, compteurs atomiques et maps CP.",
+    "legio-crypto": "Chiffrement applicatif des maps et des fichiers.",
+    "legio-trust": "Lecture des profils administrés et autorisation HTTPS des membres.",
+    "legio-pem": "Lecture des certificats et des clés TLS au format PEM."
+  },
+  "Observabilité": {
+    "legio-metrics": "Mesures JVM à la demande avec JMX et Prometheus.",
+    "legio-otel": "Traces des opérations de map avec l’API OpenTelemetry.",
+    "legio-otlp": "Export des journaux, métriques et traces du serveur par OTLP.",
+    "legio-render": "Rendus texte et JSON pour la CLI et les rapports.",
+    "legio-reports": "Rendus texte et JSON du serveur et de la console embarquée."
+  }
+}

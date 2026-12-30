@@ -17,8 +17,8 @@ Les versions déjà parues ne sont pas recopiées automatiquement.
 3. Dans les paramètres du bucket, connecter le domaine personnalisé `maven.getlegio.dev` et attendre
    l'activation HTTPS. Garder `r2.dev` désactivé. L'accès public en lecture ne doit exiger ni connexion,
    ni défi interactif pour les requêtes GET et HEAD.
-4. Si le cache Cloudflare est activé, exclure les chemins contenant `/maven-metadata.xml` (y compris les
-   sommes de contrôle) et les réponses 404. Les fichiers versionnés peuvent rester en cache un an.
+4. Si le cache Cloudflare est activé, exclure `/`, `/index.html`, les chemins contenant `/maven-metadata.xml`
+   (y compris les sommes de contrôle) et les réponses 404. Les fichiers versionnés peuvent rester en cache un an.
 
 Le [domaine R2](https://developers.cloudflare.com/r2/buckets/public-buckets/) exige une zone dans le
 même compte Cloudflare. Si Gandi héberge le DNS, le CNAME externe utilisé pour la documentation Pages
@@ -26,6 +26,21 @@ ne suffit pas. Pour une zone complète, reproduire et vérifier les enregistreme
 préparer la transition DNSSEC si nécessaire, puis changer les serveurs DNS chez Gandi. Le domaine
 peut rester enregistré chez Gandi. La [zone partielle](https://developers.cloudflare.com/dns/zone-setups/partial-setup/)
 permet de conserver les DNS externes avec une offre Business ou Enterprise.
+
+## Afficher le catalogue à la racine
+
+R2 sert directement [index.html](https://maven.getlegio.dev/index.html). Pour ouvrir aussi
+[maven.getlegio.dev](https://maven.getlegio.dev/) sans préciser le fichier, créer une seule fois
+une [règle de réécriture d’URL](https://developers.cloudflare.com/rules/transform/url-rewrite/create-dashboard/)
+dans la zone `getlegio.dev`, sous **Rules → Overview → Create rule → URL Rewrite Rules**.
+
+1. Choisir **Custom filter expression**, puis saisir
+   `(http.host eq "maven.getlegio.dev" and http.request.uri.path eq "/")`.
+2. Pour **Path**, choisir **Rewrite to → Static** et saisir `/index.html`.
+   Conserver la chaîne de requête et déployer la règle.
+3. Après la première publication, vérifier que `/` et `/index.html` renvoient le même HTML.
+   Une URL d’artefact inexistant doit toujours renvoyer **404**. Une règle de secours
+   générale ferait interpréter du HTML à Maven et Gradle.
 
 ## Activer GitHub Actions
 
@@ -60,6 +75,32 @@ En cas d'échec, corriger la configuration puis relancer **uniquement le job mav
 run avant l'expiration de l'artefact. Ne pas recréer le tag ni écraser un fichier en conflit.
 Si l'artefact a expiré, retrouver les octets originaux et examiner la publication partielle avant toute
 intervention. La compilation peut intégrer un horodatage différent.
+
+## Mise à jour du catalogue
+
+Le workflow [Maven catalogue](../../.github/workflows/maven-catalog.yml) s’exécute après le succès
+de `maven-r2`, y compris pour les RC. La fusion initiale et les modifications du catalogue sur
+`main` régénèrent aussi la page avec les versions existantes. Pour la reconstruire seule, utiliser
+**Actions → Maven catalogue → Run workflow** sur `main`. Les identifiants R2 ci-dessus suffisent.
+
+Le générateur liste les modules sous `io/fginc/legio/` avec `ListObjectsV2`, lit les versions dans
+chaque `maven-metadata.xml`, puis lit les descripteurs Gradle `.module`. La date affichée correspond
+au dépôt du descripteur dans R2. La version sélectionnée par défaut est la dernière finale du
+module ou, à défaut, la dernière RC. Les dépendances d’exécution sont développées pour les modules
+Legio uniquement. Les nouveaux modules apparaissent dans **Autres modules** en attendant leur
+description dans [modules.json](catalog/modules.json).
+
+La génération partage la file de publication R2 et ne remplace que `index.html`, en une seule écriture
+après validation. En cas d’échec, la page précédente reste disponible. Le HTML embarque styles,
+données et JavaScript. Le navigateur n’a besoin d’aucune clé pour consulter le catalogue.
+
+Pour tester avec un dépôt local contenant les index et des versions finales ou RC, lancer depuis
+la racine du projet, puis ouvrir `build/catalog/index.html` dans un navigateur.
+
+```bash
+mkdir -p build/catalog
+(cd build/catalog && python3 -B ../../scripts/release/maven_catalog.py --local ../staging)
+```
 
 ## Vérifier l'accès anonyme après publication
 
