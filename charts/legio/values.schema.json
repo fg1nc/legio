@@ -40,6 +40,7 @@
         "clusterPort": {"$ref": "#/definitions/port"},
         "httpPort": {"$ref": "#/definitions/port"},
         "jmx": {"type": "boolean"},
+        "ui": {"type": "boolean"},
         "banner": {"type": "boolean"},
         "httpAdvertise": {"type": "string", "description": "LEGIO_HTTP_ADVERTISE: URL or host[:port] of each pod's console; $(LEGIO_POD_NAME) is the pod name"},
         "httpAllowedHosts": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "LEGIO_HTTP_ALLOWED_HOSTS besides the client Service's names: host names of an ingress or a proxy, when no HTTP token is set"}

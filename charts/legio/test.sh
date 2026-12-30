@@ -44,6 +44,14 @@ expect "JMX off by default" "$out" 'name: LEGIO_JMX
 expect "JMX opt-in" "$(helm template t . --set legio.jmx=true)" 'name: LEGIO_JMX
               value: "true"'
 expect_error "JMX must be a boolean" "jmx" --set legio.jmx=off
+expect_not "web console on by default" "$out" "name: LEGIO_UI"
+no_ui=$(helm template t . --set legio.ui=false)
+expect "web console off" "$no_ui" 'name: LEGIO_UI
+              value: "false"'
+expect "the HTTP API stays without the web console" "$no_ui" "name: LEGIO_HTTP_PORT"
+expect "the probes stay without the web console" "$no_ui" "path: /health/live"
+expect_not "a release older than legio.ui keeps its web console" "$(helm template t . --set legio.ui=null)" "name: LEGIO_UI"
+expect_error "legio.ui must be a boolean" "ui" --set legio.ui=off
 expect "insecure opt-out" "$(helm template t . --set security.insecure=true)" 'name: LEGIO_INSECURE
               value: "true"'
 expect_error "insecure must be a boolean" "insecure" --set security.insecure=yes
