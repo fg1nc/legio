@@ -1,0 +1,521 @@
+package io.fginc.legio.batch;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import app.pricing.Doubled;
+import app.pricing.Failing;
+import app.pricing.Position;
+import app.pricing.Rates;
+import app.pricing.Scenario;
+import app.pricing.Total;
+import io.fginc.legio.ClusterJobs;
+import io.fginc.legio.ClusterJobs.MapOutput;
+import io.fginc.legio.ClusterJobs.State;
+import io.fginc.legio.JobRefusedException;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.TestCrash;
+import io.fginc.legio.batch.internal.CodeLoader;
+import io.fginc.legio.batch.protocol.ParentBatches;
+import io.fginc.legio.compute.protocol.DurableJobs;
+import io.fginc.legio.sample.Shock;
+import io.fginc.legio.sample.Shocks;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import org.junit.jupiter.api.Test;
+
+class ParentBatchesTest extends DurableCluster {
+    private static final long FUTURE = 60_000;
+
+    private static ParentBatches parent(LegioNode node, String name) {
+        return ParentBatches.on(node, "objects", name);
+    }
+
+    private FrozenCode code(DurableBatches batches) throws Exception {
+        return batches.freezeCode(
+                classes("app.jar", Failing.class, Scenario.class, Position.class, Rates.class, Total.class),
+                rate("rate.jar", "100"));
+    }
+
+    private static void awaitState(ParentBatches parent, String id, State state) throws Exception {
+        await(id + " " + state, () -> parent.child(id).state() == state);
+    }
+
+    private void awaitCall(Path calls, long index) throws Exception {
+        await(
+                "index " + index,
+                () -> Files.exists(calls)
+                        && Files.readAllLines(calls).stream().anyMatch(line -> Long.parseLong(line) >= index));
+    }
+
+    private static void refused(JobRefusedException.Reason reason, org.junit.jupiter.api.function.Executable call) {
+        assertEquals(reason, assertThrows(JobRefusedException.class, call).reason());
+    }
+
+    @Test
+    void anotherMemberFollowsCancelsAndReadsTheBatchesOfAParent() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var calls = tmp.resolve("calls");
+        var blocked = new DurableBatch<>(0, 300, new Scenario(1, calls.toString(), 256), code, CREDITS, "results-long")
+                .reading(positions);
+        var first = parent(node, "close");
+        assertNull(first.child("long"));
+        assertTrue(first.submit("long", blocked).created());
+        awaitCall(calls, 256);
+
+        // The member that submitted disappears. The next one has the same rights, whatever its name.
+        nodes.remove(node);
+        TestCrash.crash(node);
+        awaitMembers();
+        var next = nodes.getFirst();
+        var second = parent(next, "close");
+        await("the first segment", () -> second.child("long").saved() == 256);
+        var child = second.child("long");
+        assertEquals(300, child.toExclusive());
+        assertEquals("results-long", child.outputMap());
+        assertThrows(IllegalStateException.class, child::output);
+        assertTrue(second.cancel("long"));
+        assertTrue(second.cancel("long"), "asked again");
+        assertEquals(State.CANCELLED, second.child("long").state());
+
+        start("A", config -> config);
+        awaitCopies();
+        assertFalse(second.submit("long", blocked).created());
+        assertEquals(State.CANCELLED, second.child("long").state(), "the same request does not start it again");
+
+        var third = parent(nodes.get(1), "close");
+        third.submit("short", new DurableBatch<>(0, 300, new Scenario(1), code, CREDITS, "results").reading(positions));
+        awaitState(second, "short", State.SUCCEEDED);
+        assertEquals(new MapOutput("results", 300), second.child("short").output());
+        assertResults(next, 0, 300, 1);
+        assertFalse(second.cancel("short"), "it finished first");
+        assertTrue(second.forget("short"));
+        assertNull(third.child("short"));
+        assertNull(next.jobs().registrations().stream()
+                .filter(job -> job.id().equals("short"))
+                .findAny()
+                .orElse(null));
+    }
+
+    @Test
+    void aParentGetsNoRightOnOtherBatchesAndGivesNone() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var calls = tmp.resolve("calls");
+        var batch = new DurableBatch<>(0, 10, new Scenario(1, calls.toString(), 0), code, CREDITS, "results")
+                .reading(positions);
+        batches.submit("ordinary", batch);
+        var owner = parent(node, "close");
+        owner.submit("owned", batch);
+
+        // The name of a member gives nothing, and neither does the same definition.
+        for (String name : List.of("A", "close", "other")) {
+            for (var member : nodes) {
+                var stranger = parent(member, name);
+                assertThrows(SecurityException.class, () -> stranger.child("ordinary"));
+                assertThrows(SecurityException.class, () -> stranger.cancel("ordinary"));
+                assertThrows(SecurityException.class, () -> stranger.forget("ordinary"));
+                refused(JobRefusedException.Reason.CONFLICT, () -> stranger.submit("ordinary", batch));
+                if (name.equals("close")) continue;
+                assertThrows(SecurityException.class, () -> stranger.child("owned"));
+                assertThrows(SecurityException.class, () -> stranger.cancel("owned"));
+                assertThrows(SecurityException.class, () -> stranger.forget("owned"));
+                refused(JobRefusedException.Reason.CONFLICT, () -> stranger.submit("owned", batch));
+            }
+        }
+        for (var member : nodes) {
+            // Not even the member where the parent submitted.
+            assertThrows(SecurityException.class, () -> member.jobs().status("owned"));
+            assertThrows(SecurityException.class, () -> member.jobs().cancel("owned"));
+            assertThrows(SecurityException.class, () -> member.jobs().remove("owned"));
+            var ordinary = DurableBatches.on(member, "objects");
+            assertThrows(SecurityException.class, () -> ordinary.forget("owned"));
+            refused(JobRefusedException.Reason.CONFLICT, () -> ordinary.submit("owned", batch));
+            if (member == node) continue;
+            assertThrows(SecurityException.class, () -> member.jobs().status("ordinary"));
+            assertThrows(SecurityException.class, () -> member.jobs().cancel("ordinary"));
+            assertThrows(SecurityException.class, () -> ordinary.forget("ordinary"));
+            assertFalse(ordinary.submit("ordinary", batch).created(), "an ordinary batch keeps its receipt");
+        }
+        assertEquals(State.RUNNING, owner.child("owned").state());
+
+        // A job that is not a batch of anyone.
+        node.jobs().submit("plain", context -> "done");
+        assertThrows(SecurityException.class, () -> owner.cancel("plain"));
+        for (String name : List.of("", "a/b", "a\nb", "x".repeat(201))) {
+            assertThrows(IllegalArgumentException.class, () -> parent(node, name));
+        }
+        Files.createFile(Path.of(calls + ".open"));
+        assertEquals(State.SUCCEEDED, finished(node, "ordinary").state());
+        awaitState(owner, "owned", State.SUCCEEDED);
+    }
+
+    @Test
+    void aCancellationHoldsWithoutAJob() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var calls = tmp.resolve("calls");
+        var batch = new DurableBatch<>(0, 10, new Scenario(1, calls.toString(), 0), code, CREDITS, "results")
+                .reading(positions);
+        parent(node, "close").submit("running", batch);
+        awaitCall(calls, 0);
+
+        // A former coordinator submits after the cancellation.
+        var parent = parent(nodes.get(1), "close");
+        assertTrue(parent.cancel("late"));
+        assertNull(parent.child("late"));
+        assertTrue(parent(node, "close").submit("late", batch).created());
+        assertEquals(State.CANCELLED, parent.child("late").state());
+        assertNull(MemberContext.of(node).engine(DurableJobs.class).state("late"));
+
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        for (String name : VOTERS) start(name, config -> config);
+        var again = parent(nodes.getFirst(), "close");
+        // As soon as the maps answer, whether the job is already back or not.
+        await("the cancellation", () -> {
+            try {
+                return again.cancel("running");
+            } catch (io.fginc.legio.api.LegioException notYet) {
+                return false;
+            }
+        });
+        awaitCopies();
+        Files.createFile(Path.of(calls + ".open"));
+        Thread.sleep(3_000);
+        assertEquals(State.CANCELLED, again.child("running").state());
+        assertEquals(State.CANCELLED, again.child("late").state());
+        assertEquals(0, again.child("running").saved());
+
+        // Forgotten, both identifiers serve again.
+        for (String id : List.of("running", "late")) {
+            assertTrue(again.forget(id));
+            assertTrue(again.submit(id, batch).created());
+            awaitState(again, id, State.SUCCEEDED);
+        }
+        assertTrue(again.cancel("never"));
+        assertFalse(again.forget("never"));
+        assertTrue(again.submit("never", batch).created());
+        awaitState(again, "never", State.SUCCEEDED);
+    }
+
+    @Test
+    void aCancellationAgainstASubmissionLeavesNothingRunning() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var calls = tmp.resolve("calls");
+        var batch = new DurableBatch<>(0, 10, new Scenario(1, calls.toString(), 0), code(batches), CREDITS, "results")
+                .reading(batches.freeze("positions", "positions"));
+        var submitter = parent(node, "close");
+        var canceller = parent(nodes.get(1), "close");
+        for (int round = 0; round < 12; round++) {
+            String id = "job-" + round;
+            long delay = round * 3L;
+            var barrier = new CyclicBarrier(2);
+            var submitted = CompletableFuture.runAsync(() -> unchecked(() -> {
+                barrier.await();
+                return submitter.submit(id, batch);
+            }));
+            barrier.await();
+            Thread.sleep(delay);
+            assertTrue(canceller.cancel(id));
+            submitted.join();
+            assertEquals(State.CANCELLED, canceller.child(id).state(), id);
+        }
+    }
+
+    private static <T> T unchecked(java.util.concurrent.Callable<T> action) {
+        try {
+            return action.call();
+        } catch (Exception failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    @Test
+    void oneOfTwoCompetingPublicationsWins() throws Exception {
+        var node = startAll();
+        var other = nodes.get(1);
+        for (long i = 0; i < 200; i++) {
+            node.<Long, Long>memberMap("attempt-1").put(i, i);
+            node.<Long, Long>memberMap("attempt-2").put(i, -i);
+        }
+        var one = parent(node, "close");
+        var two = parent(other, "close");
+        assertThrows(IllegalStateException.class, () -> one.publish("early", new MapOutput("attempt-1", 200)));
+        one.keep(List.of(), List.of());
+        var wrong = assertThrows(IllegalStateException.class, () -> one.publish("x", new MapOutput("attempt-1", 199)));
+        assertTrue(wrong.getMessage().contains("200 entries instead of 199"), wrong.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> one.publish("x", new MapOutput("nothing", 1)));
+        assertThrows(IllegalArgumentException.class, () -> one.publish("x", new MapOutput("objects", 1)));
+        assertNull(one.published("x"));
+
+        var store = new ObjectStore(node, "objects");
+        for (int round = 0; round < 5; round++) {
+            String name = "exposure-" + round;
+            var barrier = new CyclicBarrier(2);
+            var first = CompletableFuture.supplyAsync(() -> unchecked(() -> {
+                barrier.await();
+                return one.publish(name, new MapOutput("attempt-1", 200));
+            }));
+            var second = CompletableFuture.supplyAsync(() -> unchecked(() -> {
+                barrier.await();
+                return two.publish(name, new MapOutput("attempt-2", 200));
+            }));
+            var winner = first.join();
+            assertEquals(winner, second.join());
+            assertEquals(winner, parent(nodes.get(2), "close").published(name));
+            assertEquals(200, winner.entries());
+            store.check(winner, (key, value) -> {});
+        }
+        // The copies that lost are gone.
+        assertEquals(
+                5,
+                node.<String, byte[]>memberMap("objects").keySet().stream()
+                        .filter(key -> key.startsWith("snapshot/") || key.startsWith("copy/"))
+                        .count());
+
+        // A late attempt gets what is published, even once its own map is gone.
+        var published = one.published("exposure-0");
+        node.<Long, Long>memberMap("attempt-2").clear();
+        assertEquals(published, two.publish("exposure-0", new MapOutput("attempt-2", 200)));
+        // Names belong to each parent, and never meet those of the application.
+        var stranger = parent(node, "other");
+        stranger.keep(List.of(), List.of());
+        assertNull(stranger.published("exposure-0"));
+        assertThrows(
+                MissingArtifactException.class,
+                () -> DurableBatches.on(node, "objects").snapshot("exposure-0"));
+    }
+
+    @Test
+    void aBatchReadsThePublishedOutputOfAnother() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var parent = parent(node, "close");
+        parent.keep(List.of(code), List.of());
+        parent.submit(
+                "losses",
+                new DurableBatch<>(0, 300, new Scenario(1), code, CREDITS, "results")
+                        .reading(batches.freeze("positions", "positions")));
+        awaitState(parent, "losses", State.SUCCEEDED);
+        var losses = parent.publish("losses", parent.child("losses").output());
+        parent.submit(
+                "total",
+                new DurableBatch<>(0, 1, new Total(losses.map()), code, CREDITS, "results-total").reading(losses));
+        await("the total", () -> parent.child("total").state().terminal());
+        assertNull(parent.child("total").error());
+        assertEquals(
+                new Batch.Value<>(0, 30 * 55_000L),
+                node.memberMap("results-total").get(0L));
+    }
+
+    @Test
+    void cleaningLeavesWhatAParentKeepsUntilItIsReleased() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var catalog = new Catalog(node, "objects", new ObjectStore(node, "objects"));
+        long future = System.currentTimeMillis() + FUTURE;
+
+        var parent = parent(node, "close");
+        parent.keep(List.of(code), List.of(positions));
+        var report = parent.publish("report", new MapOutput("positions", 10));
+        assertEquals(List.of("close"), ParentBatches.parents(nodes.get(1), "objects"));
+        assertEquals(List.of(), catalog.clean(future));
+
+        // The stop of every member changes nothing.
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        node = startAll();
+        catalog = new Catalog(node, "objects", new ObjectStore(node, "objects"));
+        assertEquals(List.of(), catalog.clean(future));
+        parent = parent(node, "close");
+        assertEquals(report, parent.published("report"));
+
+        // Two parents can keep the same object.
+        var second = parent(node, "second");
+        second.keep(List.of(code), List.of());
+        parent.release();
+        parent.release();
+        var released = parent;
+        assertThrows(IllegalStateException.class, () -> released.publish("late", new MapOutput("positions", 10)));
+        assertEquals(List.of("second"), ParentBatches.parents(node, "objects"));
+        assertEquals(List.of("snapshot parent/close/report", "snapshot positions"), catalog.clean(future));
+        assertNull(parent.published("report"));
+        second.release();
+        assertEquals(List.of("code " + code.digest()), catalog.clean(future));
+        assertTrue(node.memberMap("objects").isEmpty());
+        assertThrows(MissingArtifactException.class, () -> second.keep(List.of(code), List.of()));
+    }
+
+    @Test
+    void aParentThatRegistersDuringACleaningKeepsItsObjects() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(nodes.get(1), "close");
+        var store = new ObjectStore(node, "objects");
+        long future = System.currentTimeMillis() + FUTURE;
+
+        // It registers after the cleaning looked for parents, before it deletes anything.
+        assertEquals(List.of(), store.clean(future, () -> {
+            var seen = store.kept();
+            assertEquals(Set.of(), seen);
+            parent.keep(List.of(code), List.of(positions));
+            return seen;
+        }));
+        store.check(positions, (key, value) -> {});
+        assertNotNull(store.get(Plan.CODE, code.digest()));
+
+        // It registers just before: the cleaning sees it, though it read older dates.
+        parent.release();
+        assertEquals(List.of(), store.clean(future, () -> {
+            store.keep("close", Set.of("code/" + code.digest(), "snapshot/positions"), true);
+            return store.kept();
+        }));
+
+        // Both at once, for real: either the object is there, or the parent was told.
+        parent.release();
+        for (int round = 0; round < 10; round++) {
+            var snapshot = batches.freeze("round-" + round, "positions");
+            var cleaning = CompletableFuture.runAsync(
+                    () -> new Catalog(node, "objects", store).clean(System.currentTimeMillis() + FUTURE));
+            Thread.sleep(round * 2L);
+            boolean kept;
+            try {
+                parent.keep(List.of(), List.of(snapshot));
+                kept = true;
+            } catch (MissingArtifactException gone) {
+                kept = false;
+            }
+            cleaning.join();
+            if (kept) store.check(snapshot, (key, value) -> {});
+            else assertNull(store.header(snapshot.name()));
+            parent.release();
+        }
+    }
+
+    @Test
+    void theNumberOfFailedIndicesIsExactAfterTheStopOfEveryMember() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var calls = tmp.resolve("calls");
+        // Indices 250 to 255 throw. The last one waits, so that the others fail before the stop, unsaved.
+        var function = new Failing(new Scenario(1, calls.toString(), 255), 250);
+        var batch = new DurableBatch<>(0, 300, function, code(batches), CREDITS, "results")
+                .reading(batches.freeze("positions", "positions"));
+        parent(node, "close").submit("job", batch);
+        awaitCall(calls, 255);
+        assertEquals(0, parent(node, "close").child("job").failed());
+
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        startAll();
+        var parent = parent(nodes.get(2), "close");
+        Files.createFile(Path.of(calls + ".open"));
+        awaitState(parent, "job", State.SUCCEEDED);
+        assertEquals(6, parent.child("job").failed(), "computed twice, counted once");
+
+        // Its job disappears with the members, not the count.
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        startAll();
+        var child = parent(nodes.get(1), "close").child("job");
+        assertNull(MemberContext.of(nodes.getFirst()).engine(DurableJobs.class).state("job"));
+        assertEquals(State.SUCCEEDED, child.state());
+        assertEquals(6, child.failed());
+        assertEquals(300, child.saved());
+        assertEquals(new MapOutput("results", 300), child.output());
+
+        // An ordinary batch still succeeds with its failures.
+        DurableBatches.on(nodes.getFirst(), "objects")
+                .submit(
+                        "ordinary",
+                        new DurableBatch<>(0, 300, function, batch.code(), CREDITS, "results-ordinary")
+                                .reading(batch.sources().getFirst()));
+        assertEquals(
+                ClusterJobs.State.SUCCEEDED,
+                finished(nodes.getFirst(), "ordinary").state());
+    }
+
+    @Test
+    void frozenCodeSeesOnlyThePackagesItsParentAdds() throws Exception {
+        var node = startAll();
+        var batches = DurableBatches.on(node, "objects");
+        var code = batches.freezeCode(classes("doubled.jar", Doubled.class));
+        String sample = "io.fginc.legio.sample";
+        var batch = new DurableBatch<>(0, 20, new Shocks(new Doubled(false)), code, CREDITS, "results");
+
+        for (var refusal : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> batches.submit("ordinary", batch),
+                () -> parent(node, "close").submit("without", batch))) {
+            var refused = assertThrows(IllegalArgumentException.class, refusal);
+            assertTrue(refused.getMessage().contains("sample/Shock"), refused.getMessage());
+        }
+        var parent = ParentBatches.on(node, "objects", "close", sample);
+        parent.submit("job", batch);
+        await("the end", () -> parent.child("job").state().terminal());
+        assertNull(parent.child("job").error());
+        assertEquals(new Batch.Value<>(7, 14L), node.memberMap("results").get(7L));
+
+        // One name, one package: what is below stays hidden, and stops the batch with its name.
+        parent.submit("peek", new DurableBatch<>(0, 20, new Shocks(new Doubled(true)), code, CREDITS, "results-peek"));
+        await("the end", () -> parent.child("peek").state().terminal());
+        assertEquals(State.FAILED, parent.child("peek").state());
+        assertTrue(
+                parent.child("peek").error().contains("Hidden"),
+                parent.child("peek").error());
+
+        var loader = parent.loader(code);
+        assertSame(Shock.class, loader.loadClass(Shock.class.getName()));
+        assertSame(loader, loader.loadClass(Doubled.class.getName()).getClassLoader());
+        var ordinary = parent(node, "close").loader(code);
+        assertThrows(ClassNotFoundException.class, () -> ordinary.loadClass(Shock.class.getName()));
+
+        for (String wrong : List.of("app.pricing", "java.util", "io.fginc.legio.*", "io.fginc.legio", "")) {
+            assertThrows(IllegalArgumentException.class, () -> ParentBatches.on(node, "objects", "close", wrong));
+        }
+        // Code that brings its own copy of such a package is refused, not silently replaced.
+        var bundled = batches.freezeCode(classes("bundled.jar", Doubled.class, Shock.class));
+        assertThrows(IllegalArgumentException.class, () -> parent.loader(bundled));
+        assertDoesNotThrow(() -> new CodeLoader(Map.of("io/fginc/legio/sample/Shock.class", new byte[0])));
+    }
+
+    @Test
+    void thePackagesArePartOfTheDefinitionOnlyWhenThereAreSome() throws Exception {
+        var batch = new DurableBatch<>(0, 10, new Scenario(1), new FrozenCode("0".repeat(64)), CREDITS, "results");
+        var formats = new MemberContext.Formats(new java.util.TreeMap<>(), new java.util.TreeSet<>(), true);
+        var plain = Plan.of(batch, new byte[] {1}, formats, List.of());
+        var added = Plan.of(batch, new byte[] {1}, formats, List.of("io.fginc.legio.b", "io.fginc.legio.a"));
+        assertEquals(
+                List.of("io.fginc.legio.a", "io.fginc.legio.b"),
+                Plan.decode(added.encode()).packages());
+        assertEquals(List.of(), Plan.decode(plain.encode()).packages());
+        // The bytes of an ordinary batch, whose digest its receipt already gave.
+        assertEquals("e972ed772c136daa08ee89a3cfec448e9924a5d10afca4897929f38048ff59a7", Blobs.digest(plain.encode()));
+    }
+}

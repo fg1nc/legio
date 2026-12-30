@@ -15,7 +15,6 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
-import io.fginc.legio.PersistenceInfo;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.TestCrash;
 import io.fginc.legio.TestPorts;
@@ -32,15 +31,11 @@ import io.fginc.legio.operations.DetachedBatches;
 import io.fginc.legio.operations.DetachedBatches.BatchAction;
 import io.fginc.legio.operations.DetachedBatches.DurableProgress;
 import io.fginc.legio.operations.DetachedBatches.Margin;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -50,146 +45,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.io.TempDir;
 
-@Timeout(180)
-class DurableBatchTest {
-    private static final Batch.Credits CREDITS = new Batch.Credits(2, 1000000, 100000);
-    private static final List<String> VOTERS = List.of("A", "B", "C");
-
-    private final String cluster = UUID.randomUUID().toString();
-    private final List<LegioNode> nodes = new ArrayList<>();
-    private int[] ports;
-    /// Prefix of the data directories: another one gives machines without any data.
-    private String home = "";
-
-    @TempDir
-    Path tmp;
-
-    @BeforeEach
-    void reservePorts() throws Exception {
-        ports = TestPorts.free(3);
-    }
-
-    @AfterEach
-    void stop() {
-        nodes.forEach(LegioNode::close);
-    }
-
-    private LegioNode start(String name, UnaryOperator<LegioConfig.Builder> settings) {
-        return start(name, settings, member -> {});
-    }
-
-    private LegioNode start(
-            String name,
-            UnaryOperator<LegioConfig.Builder> settings,
-            java.util.function.Consumer<LegioNode> beforeJoin) {
-        var config = LegioConfig.builder()
-                .service(Batch.COORDINATION)
-                .clusterName(cluster)
-                .nodeId(name)
-                .cpVoters("A", "B", "C")
-                .partitionCount(7)
-                .taskConcurrency(2)
-                .port(ports[VOTERS.indexOf(name)])
-                .portAutoIncrement(false)
-                .bindAddress("127.0.0.1")
-                .publicAddress("127.0.0.1")
-                .multicast(false)
-                .banner(false)
-                .dataDir(tmp.resolve(home + name))
-                .topology(Topology.of("", "machine-" + name))
-                .registerType(Position.class, 100)
-                .persistentMaps("objects*", "results*")
-                .persistenceSync(PersistenceSync.ALWAYS);
-        for (int port : ports) config.seeds("127.0.0.1:" + port);
-        var node = TestCrash.restart(settings.apply(config).build(), beforeJoin);
-        nodes.add(node);
-        return node;
-    }
-
-    private LegioNode startAll() throws Exception {
-        for (String name : VOTERS) start(name, config -> config);
-        awaitCopies();
-        return nodes.getFirst();
-    }
-
-    /// Until every copy is complete: a request that needs two copies is refused before.
-    private void awaitCopies() throws Exception {
-        awaitMembers();
-        await(
-                "copies",
-                () -> nodes.stream()
-                        .allMatch(node -> node.persistence().phase() == PersistenceInfo.Phase.SERVING
-                                && node.info().redundancy() == Redundancy.SAFE));
-    }
-
-    private void awaitMembers() throws Exception {
-        await(
-                "members",
-                () -> nodes.stream()
-                        .allMatch(node -> node.isReady() && node.members().size() == nodes.size()));
-    }
-
-    private static void await(String what, Callable<Boolean> condition) throws Exception {
-        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-        while (!condition.call()) {
-            if (System.nanoTime() > deadline) throw new AssertionError("Timed out waiting for " + what);
-            Thread.sleep(20);
-        }
-    }
-
-    private Path jar(String name, Map<String, byte[]> files) throws Exception {
-        Path jar = tmp.resolve(name);
-        try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
-            for (var file : files.entrySet()) {
-                out.putNextEntry(new ZipEntry(file.getKey()));
-                out.write(file.getValue());
-            }
-        }
-        return jar;
-    }
-
-    private Path classes(String name, Class<?>... types) throws Exception {
-        var files = new HashMap<String, byte[]>();
-        for (var type : types) {
-            String path = type.getName().replace('.', '/') + ".class";
-            try (var in = type.getClassLoader().getResourceAsStream(path)) {
-                files.put(path, in.readAllBytes());
-            }
-        }
-        return jar(name, files);
-    }
-
-    private Path rate(String name, String percent) throws Exception {
-        return jar(name, Map.of("app/pricing/rate.txt", percent.getBytes(StandardCharsets.UTF_8)));
-    }
-
-    private static void load(LegioNode node) {
-        var positions = node.<String, Position>memberMap("positions");
-        for (int i = 0; i < 10; i++) positions.put("p" + i, new Position("book", 1000L * (i + 1)));
-    }
-
-    private static ClusterJobs.Status finished(LegioNode node, String id) throws Exception {
-        await("end of " + id, () -> node.jobs().status(id).state().terminal());
-        return node.jobs().status(id);
-    }
-
-    private static void assertResults(LegioNode node, long from, long to, long factor) {
-        var rows = node.<Long, Batch.Result<Long>>memberMap("results");
-        for (long i = from; i < to; i++) {
-            assertEquals(new Batch.Value<>(i, 1000 * (i % 10 + 1) * factor), rows.get(i));
-        }
-    }
-
+class DurableBatchTest extends DurableCluster {
     @Test
     void computesOnTheFrozenCodeAndInputs() throws Exception {
         var node = startAll();
@@ -606,11 +465,6 @@ class DurableBatchTest {
         assertTrue(events.contains(again + " SUBMITTED"));
     }
 
-    private void awaitJob(String id) throws Exception {
-        var node = nodes.getFirst();
-        await("return of " + id, () -> node.jobs().status(id) != null);
-    }
-
     private static void assertComputedOnce(Path calls, long below) throws Exception {
         assertEquals(
                 below,
@@ -990,7 +844,8 @@ class DurableBatchTest {
                 plan.output(),
                 plan.readers(),
                 plan.controllers(),
-                plan.retentionMillis() + 1);
+                plan.retentionMillis() + 1,
+                plan.packages());
         var frozen = new Plan.Frozen<Long>("objects", store.put(Plan.KIND, other.encode()), DiskAnswer.running());
 
         // One machine at a time, so that the last one holds every copy.
