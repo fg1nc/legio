@@ -1,0 +1,289 @@
+package io.fginc.legio.server;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.TestPorts;
+import io.fginc.legio.api.Capabilities;
+import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.nuntius.Nuntius;
+import java.net.URI;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * What {@link LegioMap} promises, played the same way on a data member, a lite member and the client.
+ * An operation added to the common contract gets its test here, once for every mode.
+ */
+class CommonMapContractTest {
+    /** Every way to obtain a {@link Legio}. */
+    enum Mode {
+        MEMBER,
+        LITE,
+        CLIENT,
+        CLIENT_WITH_FAILOVER
+    }
+
+    private static LegioNode first;
+    private static LegioNode second;
+    private static LegioNode lite;
+    private static HttpApi firstApi;
+    private static HttpApi secondApi;
+    private static Legio client;
+    private static Legio failover;
+
+    private static LegioNode start(String cluster, int[] ports, int index, boolean liteMember) throws Exception {
+        return LegioNode.start(LegioConfig.builder()
+                .clusterName(cluster)
+                .port(ports[index])
+                .seeds("127.0.0.1:" + ports[0])
+                .bindAddress("127.0.0.1")
+                .publicAddress("127.0.0.1")
+                .multicast(false)
+                .banner(false)
+                .persistIdentity(false)
+                .liteMember(liteMember)
+                .build());
+    }
+
+    @BeforeAll
+    static void open() throws Exception {
+        int[] ports = TestPorts.free(3);
+        String cluster = UUID.randomUUID().toString();
+        first = start(cluster, ports, 0, false);
+        second = start(cluster, ports, 1, false);
+        lite = start(cluster, ports, 2, true);
+        await(() ->
+                List.of(first, second, lite).stream().allMatch(n -> n.members().size() == 3 && n.isReady()));
+        firstApi = HttpApi.local(first);
+        secondApi = HttpApi.local(second);
+        client = Nuntius.connect(uri(firstApi));
+        failover = Nuntius.connect(List.of(uri(firstApi), uri(secondApi)), null);
+    }
+
+    @AfterAll
+    static void close() {
+        for (AutoCloseable open : new AutoCloseable[] {failover, client, secondApi, firstApi, lite, second, first}) {
+            try {
+                if (open != null) open.close();
+            } catch (Exception ignored) {
+                // the others still have to be closed
+            }
+        }
+    }
+
+    private static URI uri(HttpApi api) {
+        return URI.create("http://127.0.0.1:" + api.port());
+    }
+
+    private static void await(BooleanSupplier done) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!done.getAsBoolean()) {
+            if (System.nanoTime() >= end) fail("Timed out");
+            Thread.sleep(10);
+        }
+    }
+
+    private static Legio legio(Mode mode) {
+        return switch (mode) {
+            case MEMBER -> first;
+            case LITE -> lite;
+            case CLIENT -> client;
+            case CLIENT_WITH_FAILOVER -> failover;
+        };
+    }
+
+    /** A map no other test uses. */
+    private static String name() {
+        return "contract-" + UUID.randomUUID();
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aWriteReturnsThePreviousValueAndAnAbsentKeyGivesNull(Mode mode) {
+        var map = legio(mode).map(name());
+        assertNull(map.get("k"));
+        assertNull(map.remove("k"));
+        assertFalse(map.containsKey("k"));
+        assertNull(map.put("k", ""));
+        assertEquals("", map.put("k", "a\r\n\u0000東京"));
+        assertEquals("a\r\n\u0000東京", second.map(map.name()).get("k"));
+        assertEquals(1, map.size());
+        assertEquals("a\r\n\u0000東京", map.remove("k"));
+        assertEquals(0, map.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aConditionalWriteSaysWhetherItWasApplied(Mode mode) {
+        var map = legio(mode).map(name());
+        assertFalse(map.replace("k", "x"));
+        assertFalse(map.replace("k", "x", "y"));
+        assertFalse(map.remove("k", "x"));
+        assertTrue(map.putIfAbsent("k", "x"));
+        assertFalse(map.putIfAbsent("k", "y"));
+        assertFalse(map.replace("k", "other", "y"));
+        assertFalse(map.remove("k", "other"));
+        assertEquals("x", map.get("k"));
+        assertTrue(map.replace("k", "x", "y"));
+        assertTrue(map.replace("k", "z"));
+        assertTrue(map.remove("k", "z"));
+        assertFalse(map.containsKey("k"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aLifetimeBelongsToTheWriteThatSetIt(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        assertNull(map.put("short", "v", Duration.ofMillis(300)));
+        assertNull(map.put("forever", "v", Duration.ZERO));
+        assertTrue(map.putIfAbsent("reserved", "me", Duration.ofMillis(300)));
+        assertTrue(map.putIfAbsent("kept", "me", Duration.ZERO));
+        // The holder keeps its value and its own lifetime: a refused attempt does not renew it.
+        assertFalse(map.putIfAbsent("reserved", "you", Duration.ofHours(1)));
+        await(() -> !map.containsKey("short") && !map.containsKey("reserved"));
+        assertTrue(map.putIfAbsent("reserved", "you", Duration.ofHours(1)));
+        assertEquals("you", map.get("reserved"));
+        assertEquals("v", map.get("forever"));
+        assertEquals("me", map.get("kept"));
+        assertThrows(IllegalArgumentException.class, () -> map.put("k", "v", Duration.ofMillis(-1)));
+        assertThrows(IllegalArgumentException.class, () -> map.putIfAbsent("k", "v", Duration.ofNanos(-1)));
+        assertFalse(map.containsKey("k"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aBatchHoldsAtMostSixtyFourEntriesAndIsRefusedWhole(Mode mode) {
+        var map = legio(mode).map(name());
+        var entries = new LinkedHashMap<String, String>();
+        for (int i = 0; i < LegioMap.MAX_ENTRIES; i++) entries.put("k" + i, "v" + i);
+        map.putAll(entries);
+        assertEquals(entries, map.getAll(entries.keySet()));
+        assertEquals(Map.of("k1", "v1"), map.getAll(Set.of("k1", "absent")));
+        assertEquals(Map.of("k1", "v1"), map.removeAll(Set.of("k1", "absent")));
+        map.putAll(Map.of());
+        assertEquals(Map.of(), map.getAll(Set.of()));
+        entries.put("one-too-many", "v");
+        assertThrows(IllegalArgumentException.class, () -> map.putAll(entries));
+        assertThrows(IllegalArgumentException.class, () -> map.getAll(entries.keySet()));
+        assertThrows(IllegalArgumentException.class, () -> map.removeAll(entries.keySet()));
+        assertThrows(IllegalArgumentException.class, () -> map.putAll(Map.of("fine", "v", "..", "v")));
+        assertFalse(map.containsKey("fine"));
+        assertEquals(LegioMap.MAX_ENTRIES - 1, map.size());
+        map.clear();
+        assertEquals(0, map.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aCursorGoesOnFromAnyConnection(Mode mode) {
+        String name = name();
+        var expected = new HashMap<String, String>();
+        for (int i = 0; i < 50; i++) expected.put("k" + i, "v" + i);
+        legio(mode).map(name).putAll(expected);
+        var read = new HashMap<String, String>();
+        var connections = List.of(legio(mode), first, lite, client);
+        String cursor = null;
+        int pages = 0;
+        do {
+            var page = connections.get(pages++ % connections.size()).map(name).page(cursor, 7);
+            assertTrue(page.items().size() <= 7);
+            for (var entry : page.items()) assertNull(read.put(entry.getKey(), entry.getValue()));
+            cursor = page.next();
+        } while (cursor != null);
+        assertEquals(expected, read);
+        var map = legio(mode).map(name);
+        for (int limit : new int[] {-1, 0, LegioMap.MAX_ENTRIES + 1})
+            assertThrows(IllegalArgumentException.class, () -> map.page(null, limit));
+        assertThrows(IllegalArgumentException.class, () -> map.page("", 7));
+        assertThrows(IllegalArgumentException.class, () -> map.page("not a cursor", 7));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aValueThatIsNotTextIsReportedAndKept(Mode mode) {
+        String name = name();
+        first.memberMap(name).put("other", 42);
+        var map = legio(mode).map(name);
+        assertThrows(ClassCastException.class, () -> map.get("other"));
+        assertThrows(ClassCastException.class, () -> map.put("other", "x"));
+        assertThrows(ClassCastException.class, () -> map.put("other", "x", Duration.ofMinutes(1)));
+        assertThrows(ClassCastException.class, () -> map.replace("other", "x"));
+        assertThrows(ClassCastException.class, () -> map.remove("other"));
+        assertThrows(ClassCastException.class, () -> map.putAll(Map.of("other", "x")));
+        assertFalse(map.putIfAbsent("other", "x"));
+        assertFalse(map.putIfAbsent("other", "x", Duration.ofMinutes(1)));
+        assertEquals(42, first.memberMap(name).get("other"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void invalidArgumentsNeverReachTheMap(Mode mode) {
+        var legio = legio(mode);
+        for (String invalid : List.of("", " ", ".", "..", "a\nb", "__legio.files"))
+            assertThrows(IllegalArgumentException.class, () -> legio.map(invalid), invalid);
+        var map = legio.map(name());
+        for (String invalid : List.of("", ".", "..", "a\u0007b", "\ud800")) {
+            assertThrows(IllegalArgumentException.class, () -> map.get(invalid));
+            assertThrows(IllegalArgumentException.class, () -> map.put(invalid, "v"));
+            assertThrows(IllegalArgumentException.class, () -> map.putIfAbsent(invalid, "v", Duration.ZERO));
+        }
+        assertThrows(IllegalArgumentException.class, () -> map.put("k", "\ud800"));
+        assertThrows(NullPointerException.class, () -> map.get(null));
+        assertThrows(NullPointerException.class, () -> map.put("k", null));
+        assertThrows(NullPointerException.class, () -> map.putIfAbsent("k", null));
+        assertThrows(NullPointerException.class, () -> map.replace("k", null, "v"));
+        assertThrows(NullPointerException.class, () -> map.putIfAbsent("k", "v", null));
+        assertEquals(0, map.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aThresholdAppliesToEveryKeyOperation(Mode mode) {
+        for (Consistency level : Consistency.values()) {
+            var map = legio(mode).map(name(), level);
+            assertNull(map.put("k", "v"));
+            assertTrue(map.putIfAbsent("reserved", "v", Duration.ofMinutes(1)));
+            assertTrue(map.replace("k", "v", "w"));
+            assertEquals(Map.of("k", "w"), map.getAll(Set.of("k")));
+            assertEquals("w", map.remove("k"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void codecsGiveTheSameEntriesInEveryMode(Mode mode) {
+        String name = name();
+        var map = legio(mode).map(name, Codec.INTEGER, Codec.LONG);
+        assertNull(map.put(-7, Long.MAX_VALUE));
+        assertTrue(map.putIfAbsent(8, 1L, Duration.ofMinutes(1)));
+        assertEquals(Long.toString(Long.MAX_VALUE), second.map(name).get("-7"));
+        assertEquals(Map.of(-7, Long.MAX_VALUE, 8, 1L), map.getAll(Set.of(-7, 8, 9)));
+        assertTrue(map.replace(8, 1L, 2L));
+        assertEquals(2L, map.remove(8));
+        assertEquals(Map.entry(-7, Long.MAX_VALUE), map.page(null, 1).items().getFirst());
+        second.map(name).put("+7", "1");
+        assertThrows(IllegalArgumentException.class, () -> map.page(null, 64));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void everyModeOffersTheCurrentCapabilities(Mode mode) {
+        assertEquals(Capabilities.CURRENT, legio(mode).capabilities());
+    }
+}

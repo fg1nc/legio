@@ -177,6 +177,30 @@ paths:
           $ref: '#/components/responses/Changed'
         default:
           $ref: '#/components/responses/Failure'
+  /map-ops/{name}/putIfAbsentTtl/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: putIfAbsentTtl
+      summary: Insérer pour une durée donnée, uniquement en cas d’absence (rw)
+      description: >-
+        Proposée par un serveur qui annonce `map-put-if-absent-ttl/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien écrire.
+      parameters:
+        - name: X-Legio-Ttl-Millis
+          in: header
+          required: true
+          description: Durée de vie en millisecondes. 0 désactive l’expiration.
+          schema: {type: integer, format: int64, minimum: 0}
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
   /map-ops/{name}/replace/{key}:
     parameters:
       - $ref: '#/components/parameters/MapName'

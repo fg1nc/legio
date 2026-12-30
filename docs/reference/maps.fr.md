@@ -6,6 +6,105 @@
 
 Les réglages et les garanties des maps : cohérence, lots, expiration, persistance, requêtes, écouteurs et near cache.
 
+## Le même code sur un membre et sur un client
+
+`Legio.map(...)` donne une `io.fginc.legio.api.LegioMap`, le contrat commun. Le code écrit avec elle
+tourne sans changement sur un membre de données, un membre lite et [Nuntius](../../legio-nuntius/README.md), le client HTTP.
+
+```java
+static boolean reserve(Legio legio, int seat, String who) {
+    LegioMap<Integer, String> seats = legio.map("seats", Codec.INTEGER, Codec.TEXT);
+    return seats.putIfAbsent(seat, who, Duration.ofMinutes(5));
+}
+
+try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, token)) {
+    reserve(node, 12, "Ada");       // true
+    reserve(client, 12, "Grace");   // false: same map, same answer
+    MemberMap<Integer, String> local = node.map("seats", Codec.INTEGER, Codec.TEXT);
+    local.localKeySet();            // only on a member
+}
+```
+
+Trois types portent le nom de « map ». Choisissez selon les besoins du code :
+
+| Type | Obtenu avec | Valeurs | Usage |
+|---|---|---|---|
+| `io.fginc.legio.api.LegioMap` | `legio.map(nom…)` | du texte, par un `Codec` | code métier qui tourne partout |
+| `io.fginc.legio.MemberMap` | `node.map(nom…)` | les mêmes | le même, plus ce que ce membre détient |
+| `io.fginc.legio.LegioMap` | `node.memberMap(nom)` | des objets Java, par le `Serializer` | vues de `ConcurrentMap`, traitements, requêtes |
+
+| Opération | Membre | Membre lite | Nuntius |
+|---|---|---|---|
+| `get`, `containsKey`, `put`, `remove`, `size`, `clear` | oui | oui | oui, `clear` réservé à l'opérateur |
+| `putIfAbsent`, `replace`, `remove` conditionnel | oui | oui | oui |
+| `put` avec une durée de vie | oui | oui | oui |
+| `putIfAbsent` avec une durée de vie | oui | oui | capacité `map-put-if-absent-ttl/1` |
+| `getAll`, `putAll`, `removeAll`, `page` | oui | oui | oui |
+| `localKeySet`, `localStats`, `addLocalEntryListener` | oui | oui, vides | non |
+| `partitionOf`, `ownerOf` | oui | oui | non, voir `observe().route` |
+| `memberMap` : `compute`, `merge`, traitements, requêtes, `addEntryListener` | oui | oui | non, voir `compute()` et `watch` |
+
+**Limites et garanties.** Elles sont les mêmes dans tous les modes, sauf mention contraire.
+
+| Sujet | Règle |
+|---|---|
+| Clés et noms | texte non vide sans caractère de contrôle, autre que `.` et `..` ; les noms réservés sont refusés |
+| Lots et pages | 64 entrées au plus, vérifiées avant la première écriture ; chaque clé est atomique, pas le lot |
+| Codecs | s'exécutent dans la JVM appelante ; une même clé doit toujours donner le même texte |
+| Cohérence | `map(nom, niveau)` vaut pour les opérations sur clé et les lots ; `size`, `clear` et `page` gardent leur portée |
+| Valeur qui n'est pas du texte | `ClassCastException`, rien n'est écrit ; `putIfAbsent` répond `false` |
+| Argument invalide | `IllegalArgumentException` ou `NullPointerException`, avant tout envoi |
+| Réponse perdue à une écriture | `UnknownOutcomeException` : relire avant de réessayer |
+| Refus ou cluster injoignable | `LegioException` ; avec Nuntius, sa cause peut être une `HttpStatusException` |
+| Taille en HTTP | le serveur limite aussi [les clés et les corps](../../legio-server/README.md) ; un membre non |
+
+### Capacités d'un serveur
+
+Un client peut être plus récent que son serveur. Le protocole de base, `nuntius/1`, contient toutes les opérations
+sans capacité. Une opération ajoutée ensuite porte un nom avec sa version, dans `Capabilities`. Le serveur
+annonce ses noms, sans jeton, dans l'en-tête `X-Legio-Capabilities` de `GET /health/ready`.
+
+```java
+boolean reserved = legio.capabilities().contains(Capabilities.MAP_PUT_IF_ABSENT_TTL)
+        ? seats.putIfAbsent(12, "Ada", Duration.ofMinutes(5))
+        : seats.putIfAbsent(12, "Ada");
+```
+
+Vérifier d'abord est facultatif. Sur un serveur qui n'a pas l'opération, l'appel lève une
+`UnsupportedCapabilityException` et ne change rien. Avec plusieurs serveurs, Nuntius en choisit un qui
+la propose. Si aucun serveur ne parle `nuntius/1`, chaque appel lève une `LegioException` avant l'envoi.
+Un membre offre toujours toutes les capacités de sa version.
+
+### Passer de `memberMap` au contrat commun
+
+`map()` et `memberMap()` continuent de fonctionner côte à côte, et la `LegioMap` du cœur reste une `ConcurrentMap`.
+Quatre signatures ont le même nom et un autre résultat, le compilateur signale donc la plupart des écarts :
+
+| `memberMap` (`ConcurrentMap`) | `map` (contrat commun) |
+|---|---|
+| `putIfAbsent(k, v)` rend la valeur présente, ou `null` s'il a inséré | rend `true` s'il a inséré |
+| `replace(k, v)` rend la valeur précédente, ou `null` | rend `true` s'il a remplacé |
+| `remove(k, v)` et `replace(k, a, b)` comparent avec `equals` | comparent le texte encodé |
+| `putAll` et `getAll` acceptent un nombre quelconque d'entrées | 64 entrées au plus : découper les lots plus grands |
+
+Pour connaître la valeur présente après un `putIfAbsent` refusé, lisez-la avec `get` : une autre écriture a pu
+avoir lieu entre les deux.
+
+Les octets stockés disent s'il faut déplacer les données :
+
+- **`memberMap` avec des clés et valeurs `String`** : rien à copier. `map(nom)` lit et écrit les mêmes entrées.
+- **Autres types** : les valeurs sont des objets Java, qu'un client ne peut pas lire. Copiez-les une fois dans une
+  nouvelle map avec des codecs, puis basculez les lecteurs et les écrivains.
+
+```java
+LegioMap<Integer, Order> before = node.memberMap("orders");
+MemberMap<Integer, Order> after = node.map("orders-v2", Codec.INTEGER, ORDER_CODEC);
+before.forEach(after::putIfAbsent);   // keeps what the new version has already written
+```
+
+La copie donne à chaque entrée la durée de vie configurée pour la nouvelle map, et elle manque les écritures faites
+pendant ce temps dans l'ancienne : arrêtez-les d'abord.
+
 ## Cohérence par opération
 
 Avec [l’API commune](../../legio-api/README.md#maps-typées), indiquez le niveau de cohérence
