@@ -530,7 +530,7 @@ public final class HttpApi implements AutoCloseable {
                 security,
                 guard,
                 StructuresApi.PATH,
-                admitted(legio, telemetry, new StructuresApi(legio)::handle)));
+                admitted(legio, telemetry, new StructuresApi(legio, keys)::handle)));
         audit.watch(authenticated(
                 server,
                 security,

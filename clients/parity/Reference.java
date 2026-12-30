@@ -22,6 +22,7 @@ import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.api.LegioMultiMap;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
 import java.io.BufferedReader;
@@ -103,8 +104,8 @@ class Reference {
                     && Set.of("connect(URI)", "connect(URI,String)", "connect(List,String)").contains(signature(method, method.getParameterTypes())))
                 continue;
             Class<?>[] params = method.getParameterTypes();
-            // The fixture uses the text variants of both map contracts.
-            if (LegioEntries.class.isAssignableFrom(type) || Set.of("crdtSet", "queue", "topic").contains(kind))
+            // The fixture uses the text variants of the map contracts.
+            if (LegioEntries.class.isAssignableFrom(type) || Set.of("crdtSet", "queue", "topic", "multiMap").contains(kind))
                 Arrays.setAll(params, i -> params[i] == Object.class ? String.class : params[i]);
             if (kind.startsWith("typed"))
                 Arrays.setAll(params, i -> params[i] != Object.class ? params[i] : typed(kind, i));
@@ -148,6 +149,7 @@ class Reference {
         collect(methods,"typedQueue",LegioQueue.class,null);
         collect(methods,"typedTopic",LegioTopic.class,null);
         collect(methods,"typedSessionMap",SessionMap.class,null);
+        collect(methods,"multiMap",LegioMultiMap.class,null);
         collect(methods,"files",io.fginc.legio.operations.FileAccess.Files.class,null);
         collect(methods,"observe",Observation.class,null);
         collect(methods,"admin",Administration.class,null);
@@ -197,6 +199,7 @@ class Reference {
                     case "typedQueue" -> client.queue("typed", 5, Codec.INTEGER);
                     case "typedTopic" -> client.topic("typed", 5, Codec.INTEGER);
                     case "typedSessionMap" -> client.openSession(Duration.ofSeconds(30)).map("typed", Codec.TEXT, Codec.INTEGER);
+                    case "multiMap" -> client.multiMap("a /é");
                     case "files" -> client.files("a /é");
                     case "observe" -> client.observe();
                     case "admin" -> client.admin();
@@ -225,7 +228,7 @@ class Reference {
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();
                     if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
-                            || result instanceof LegioTopic<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?>
+                            || result instanceof LegioTopic<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
                             || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
                     if (result instanceof Record && !(result instanceof MapPage<?>)) result = result.toString();

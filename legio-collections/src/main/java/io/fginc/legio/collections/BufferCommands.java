@@ -26,7 +26,12 @@ public final class BufferCommands implements EntryCommand.Provider {
             case BufferRead.CODE -> new BufferRead(in.readInt(), in.readLong(), in.readInt());
             case BufferAppend.CODE -> BufferAppend.readArguments(in);
             case BufferPoll.CODE -> new BufferPoll(in.readInt(), in.readLong());
-            default -> throw new IOException("Unknown buffer operation " + code);
+            case MultiMapCommands.Add.CODE -> new MultiMapCommands.Add(Fields.readBytes(in));
+            case MultiMapCommands.Remove.CODE -> new MultiMapCommands.Remove(Fields.readBytes(in));
+            case MultiMapCommands.RemoveAll.CODE -> new MultiMapCommands.RemoveAll();
+            case MultiMapCommands.Values.CODE -> new MultiMapCommands.Values();
+            case MultiMapCommands.Count.CODE -> new MultiMapCommands.Count();
+            default -> throw new IOException("Unknown collection operation " + code);
         };
     }
 

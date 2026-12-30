@@ -10,7 +10,7 @@ Files, ensembles, compteurs, topics, sessions CP et tâches : ce que le même co
 
 `io.fginc.legio.api.Legio` est le contrat commun. Le code écrit avec lui tourne sans changement sur un membre
 de données, un membre lite et [Nuntius](../../legio-nuntius/README.md), le client HTTP. Les maps ont
-[leur propre page](maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client).
+[leur propre page](maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client), et la [MultiMap](multimap.fr.md) aussi.
 
 ```java
 static Integer next(Legio legio) throws Exception {

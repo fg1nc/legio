@@ -19,6 +19,7 @@ from legio_client import (
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
     MAP_SET_TTL,
+    MULTIMAP,
     TEXT,
     Legio,
     LegioError,
@@ -229,6 +230,27 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(400, invalid.exception.status)
             with self.assertRaises(LegioError) as denied:
                 client.map("private").add_entry_listener(one.put)
+            self.assertEqual(403, denied.exception.status)
+
+    def test_multimap(self):
+        with Nuntius([self.url], token=self.writer) as client:
+            self.assertIn(MULTIMAP, client.capabilities())
+            towns = client.multi_map("cities")
+            key = "été + /?%2F"
+            for value in ("b", "", "東京\r\n"):
+                self.assertTrue(towns.add(key, value))
+            self.assertFalse(towns.add(key, "b"))
+            self.assertEqual(["b", "", "東京\r\n"], towns.values(key))
+            self.assertEqual(3, towns.count(key))
+            with self.assertRaises(LegioError) as full:
+                towns.add(key, "x" * (1 << 20))
+            self.assertEqual(409, full.exception.status)
+            self.assertTrue(towns.remove(key, "b"))
+            self.assertFalse(towns.remove(key, "b"))
+            self.assertEqual(["", "東京\r\n"], towns.remove_all(key))
+            self.assertEqual([], towns.values(key))
+            with self.assertRaises(LegioError) as denied:
+                client.multi_map("private").values(key)
             self.assertEqual(403, denied.exception.status)
 
     def test_portable_compute(self):

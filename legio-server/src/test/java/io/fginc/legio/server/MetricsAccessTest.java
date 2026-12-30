@@ -107,6 +107,7 @@ class MetricsAccessTest {
                 "/structures/set/prices/list",
                 "/structures/queue/prices/peek",
                 "/structures/queue/prices/size",
+                "/structures/multimap/prices/values/bread",
                 "/file-ops/trees",
                 "/api/files",
                 // The cluster, its logs and its administration.
@@ -191,6 +192,7 @@ class MetricsAccessTest {
                 "POST /structures/set/prices/contains",
                 "POST /structures/queue/prices/offer",
                 "POST /structures/queue/prices/offerWait",
+                "POST /structures/multimap/prices/add/bread",
                 "POST /structures/queue/prices/poll",
                 "POST /structures/topic/prices/publish",
                 "POST /file-ops/mkdir?tree=docs&path=/a",

@@ -274,8 +274,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return structure(path, body, wait, null);
     }
 
-    private String structure(String path, String body, int wait, String capability)
-            throws IOException, InterruptedException {
+    String structure(String path, String body, int wait, String capability) throws IOException, InterruptedException {
         if (closed) throw new IllegalStateException("Client is closed");
         var timeout = Duration.ofMillis(30000L + wait);
         var response =
@@ -402,6 +401,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 return feed("/events/topics/" + segment(name) + "?format=fields&capacity=" + capacity, cursor);
             }
         };
+    }
+
+    /** Its operations need the capability {@link io.fginc.legio.api.Capabilities#MULTIMAP}. */
+    @Override
+    public io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name) {
+        return new RemoteMultiMap(this, TextEntries.mapName(name));
     }
 
     public String nextId() throws IOException, InterruptedException {

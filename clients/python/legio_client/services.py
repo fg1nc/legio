@@ -14,13 +14,14 @@ from typing import TYPE_CHECKING, Any, Generic, Literal
 from urllib.parse import quote_plus
 
 from ._http import _encode, _option, _segment, _text
-from ._maps import Codec, V
+from ._maps import Codec, K, V
 
 if TYPE_CHECKING:
     from .nuntius import Nuntius
 
 COUNTER_SESSION = "counter-session/1"
 QUEUE_OFFER_WAIT = "queue-offer-wait/1"
+MULTIMAP = "multimap/1"
 SET_CONTAINS = "set-contains/1"
 SET_SIZE = "set-size/1"
 _LOG = logging.getLogger("legio_client")
@@ -757,6 +758,59 @@ class StringSet(_Structure, Generic[V]):
                 raise ValueError("Non-canonical set element")
             result.append(value)
         return result
+
+
+class MultiMap(_Structure, Generic[K, V]):
+    """Distinct values under each key, in the order they were added.
+
+    Two values are the same when their encoded text is. A key holds at most 10,000 values and
+    1 MiB of UTF-8 text. Raise UnsupportedCapability if the server lacks MULTIMAP.
+    """
+
+    _kind = "multimap"
+
+    def __init__(self, client: Nuntius, name: str, keys: Codec[K], values: Codec[V]):
+        super().__init__(client, name)
+        self._name = name
+        self._keys = keys
+        self._values = values
+
+    def _call(self, action: str, key: K, value: str | None = None, options: str = "") -> str:
+        text = self._keys.encode(key)
+        _segment(text)
+        path = f"{action}/{_encode(text)}{options}"
+        return self._run(path, value, capability=MULTIMAP)
+
+    def _decode(self, line: str) -> list[V]:
+        result = []
+        for text in _strings(line):
+            value = self._values.decode(text)
+            if self._values.encode(value) != text:
+                raise ValueError("Non-canonical value")
+            result.append(value)
+        return result
+
+    def name(self) -> str:
+        return self._name
+
+    def add(self, key: K, value: V) -> bool:
+        """False if the key already holds the value. Raises LegioError 409 if the key is full."""
+        return _boolean(self._call("add", key, self._values.encode(value)))
+
+    def values(self, key: K) -> list[V]:
+        """Every value of the key, oldest first. Empty if it has none."""
+        return self._decode(self._call("values", key, options="?format=fields"))
+
+    def count(self, key: K) -> int:
+        return int(self._call("count", key))
+
+    def remove(self, key: K, value: V) -> bool:
+        """False if the key does not hold the value. The key disappears with its last value."""
+        return _boolean(self._call("remove", key, self._values.encode(value)))
+
+    def remove_all(self, key: K) -> list[V]:
+        """Remove the key and return the values it held, oldest first."""
+        return self._decode(self._call("removeAll", key, "", "?format=fields"))
 
 
 class _Bounded(_Structure, Generic[V]):

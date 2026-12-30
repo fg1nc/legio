@@ -10,7 +10,7 @@ Queues, sets, counters, topics, CP sessions and tasks: what the same code can do
 
 `io.fginc.legio.api.Legio` is the common contract. Code written against it runs unchanged on a data
 member, a lite member and [Nuntius](../../legio-nuntius/README.md), the HTTP client. Maps have
-[their own page](maps.md#the-same-code-on-a-member-and-on-a-client).
+[their own page](maps.md#the-same-code-on-a-member-and-on-a-client), and so has [MultiMap](multimap.md).
 
 ```java
 static Integer next(Legio legio) throws Exception {

@@ -47,6 +47,9 @@ public final class Capabilities {
      */
     public static final String MAP_MAX_IDLE = "map-max-idle/1";
 
+    /** Every operation of {@link LegioMultiMap}. */
+    public static final String MULTIMAP = "multimap/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -56,5 +59,6 @@ public final class Capabilities {
             COUNTER_SESSION,
             MAP_ENTRY_LISTENER,
             MAP_SET_TTL,
-            MAP_MAX_IDLE);
+            MAP_MAX_IDLE,
+            MULTIMAP);
 }

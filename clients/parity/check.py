@@ -211,8 +211,10 @@ class Fixture(BaseHTTPRequestHandler):
             content = service_reply(self.path) + b"\n"
         elif "/sessionGet" in self.path or "/sessionAdd?" in self.path:
             content = b"+NDI.+c2Vlbg\n"  # 42, "seen"
-        elif self.path.startswith("/structures/set/") or any(
-            f"/{op}?" in self.path for op in ("offer", "offerWait")
+        elif (
+            self.path.startswith("/structures/set/")
+            or any(f"/{op}?" in self.path for op in ("offer", "offerWait"))
+            or re.match("/structures/multimap/[^/]+/(add|remove)/", self.path)
         ):
             content = b"42\n" if self.path.endswith("/size") else b"true\n"
         elif self.path.startswith("/events/"):
@@ -296,6 +298,14 @@ def cases(local):
     yield "queue", name
     yield "queue", name, 5
     yield "topic", name, 5
+    yield "multiMap", name
+    yield "multiMap", name, "INTEGER", "TEXT"
+    yield ("multiMap.name",)
+    yield "multiMap.add", name, "é"
+    yield "multiMap.values", name
+    yield "multiMap.count", name
+    yield "multiMap.remove", name, "é"
+    yield "multiMap.removeAll", name
     yield "files", name
     for action in (
         "observe",
@@ -592,13 +602,13 @@ def run(server, local):
             types[2] = "BatchAction"
         if kind == "compute" and method in ("count", "startDataset"):
             types[-1] = "Action"
-        if method in ("map", "replicatedMap"):
+        if method in ("map", "replicatedMap", "multiMap"):
             types = (
                 ["String"]
                 + (["Codec", "Codec"] if len(args) >= 3 else [])
                 + (["Consistency"] if len(args) in (2, 4) else [])
             )
-        if method in ("getAll", "removeAll"):
+        if method in ("getAll", "removeAll") and kind != "multiMap":
             types = ["Set"]
         if method == "putAll":
             types = ["Map"]
@@ -651,6 +661,8 @@ def run(server, local):
                 target = client.counter("a /é").session()
             if kind == "crdtSet":
                 target = client.crdt_set("a /é")
+            if kind == "multiMap":
+                target = client.multi_map("a /é")
             if kind == "cp":
                 target = client.open_session(30000)
             if kind == "typedSet":
@@ -669,7 +681,7 @@ def run(server, local):
             function = getattr(target, python_name)
             covered.setdefault(type(target), set()).add(python_name)
             try:
-                if method in ("map", "replicatedMap") and len(args) >= 3:
+                if method in ("map", "replicatedMap", "multiMap") and len(args) >= 3:
                     result = function(args[0], *args[3:], keys=INTEGER, values=TEXT)
                 elif types and types[-1] == "Codec":
                     result = function(*args[:-1], codec=INTEGER)
@@ -693,6 +705,7 @@ def run(server, local):
                     "topic",
                     "counter",
                     "crdtSet",
+                    "multiMap",
                 ):
                     result = "ServiceView"
                 if method == "restart":

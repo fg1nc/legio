@@ -33,11 +33,13 @@ from .nuntius import (
 )
 from .services import (
     COUNTER_SESSION,
+    MULTIMAP,
     QUEUE_OFFER_WAIT,
     SET_CONTAINS,
     SET_SIZE,
     Event,
     MapRegistration,
+    MultiMap,
     Target,
 )
 
@@ -49,6 +51,7 @@ __all__ = [
     "MAP_MAX_IDLE",
     "MAP_PUT_IF_ABSENT_TTL",
     "MAP_SET_TTL",
+    "MULTIMAP",
     "QUEUE_OFFER_WAIT",
     "SET_CONTAINS",
     "SET_SIZE",
@@ -69,6 +72,7 @@ __all__ = [
     "MapPage",
     "MapRegistration",
     "MapView",
+    "MultiMap",
     "Nuntius",
     "Pipeline",
     "Processor",

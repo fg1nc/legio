@@ -17,8 +17,11 @@ import org.slf4j.LoggerFactory;
  * A read ({@code GET}) never creates a queue or a topic: an absent one is empty, and its capacity is
  * fixed by its first write.
  */
-record StructuresApi(LegioNode node) {
+record StructuresApi(LegioNode node, HttpKeyLimit keys) {
     static final String PATH = "/structures/";
+    /** The only structure whose path ends with a key: {@code /structures/multimap/<name>/<operation>/<key>}. */
+    private static final String MULTIMAP = "multimap";
+
     private static final Logger log = LoggerFactory.getLogger(StructuresApi.class);
 
     void handle(HttpExchange ex) throws IOException {
@@ -32,7 +35,8 @@ record StructuresApi(LegioNode node) {
             return;
         }
         String[] parts = path.split("/", -1);
-        if (!path.startsWith(PATH) || parts.length != 5) {
+        boolean multimap = parts.length == 6 && parts[2].equals(MULTIMAP);
+        if (!path.startsWith(PATH) || parts.length != 5 && !multimap) {
             Http.sendError(ex, 404, "Unknown structure");
             return;
         }
@@ -46,6 +50,10 @@ record StructuresApi(LegioNode node) {
                     || operation.equals("POST set/contains")
                     || operation.equals("POST counter/sessionGet");
             if (!MapAccess.allow(ex, name, !read)) return;
+            if (multimap) {
+                multimap(ex, name, ClientApi.segment(parts[5]), method + " " + parts[4], json);
+                return;
+            }
             boolean queue = parts[2].equals("queue");
             int capacity = number(ex, "capacity", queue ? Integer.MAX_VALUE : 128, 1, Integer.MAX_VALUE);
             int wait = number(ex, "wait", 0, 0, 300) * 1000;
@@ -75,15 +83,7 @@ record StructuresApi(LegioNode node) {
                     if (delta == null) throw new IllegalArgumentException("Missing delta");
                     reading(ex, node.counter(name).add(Long.parseLong(delta), value));
                 }
-                case "GET set/list" -> {
-                    var values = node.crdtSet(name).values();
-                    send(
-                            ex,
-                            "fields".equals(Http.queryParameter(ex, "format"))
-                                    ? io.fginc.legio.api.protocol.ServiceWire.fields(values.toArray())
-                                    : io.fginc.legio.operations.ServiceLines.set(values, json),
-                            json);
-                }
+                case "GET set/list" -> list(ex, node.crdtSet(name).values(), json);
                 case "POST set/add" -> scalar(ex, node.crdtSet(name).add(value), json);
                 case "POST set/remove" -> scalar(ex, node.crdtSet(name).remove(value), json);
                 case "POST set/contains" -> scalar(ex, node.crdtSet(name).contains(value), json);
@@ -118,6 +118,38 @@ record StructuresApi(LegioNode node) {
         }
     }
 
+    /** Runs one operation on a key whose map access is already checked. A full key answers 409. */
+    private void multimap(HttpExchange ex, String name, String key, String operation, boolean json) throws IOException {
+        if (!keys.allows(ex, key)) return;
+        String value = null;
+        if (operation.equals("POST add") || operation.equals("POST remove")) {
+            byte[] bytes = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
+            if (bytes.length > ClientApi.MAX_BYTES) {
+                Http.sendError(ex, 413, "Value too large");
+                return;
+            }
+            value = ClientApi.utf8(bytes);
+        }
+        var values = node.multiMap(name);
+        switch (operation) {
+            case "POST add" -> {
+                boolean added;
+                try {
+                    added = values.add(key, value);
+                } catch (IllegalStateException full) {
+                    Http.sendError(ex, 409, full.getMessage());
+                    return;
+                }
+                scalar(ex, added, json);
+            }
+            case "POST remove" -> scalar(ex, values.remove(key, value), json);
+            case "POST removeAll" -> list(ex, values.removeAll(key), json);
+            case "GET values" -> list(ex, values.values(key), json);
+            case "GET count" -> scalar(ex, values.count(key), json);
+            default -> Http.sendError(ex, 405, "Unsupported structure operation");
+        }
+    }
+
     /**
      * The parameter within {@code [min, max]}, {@code fallback} when absent.
      *
@@ -141,6 +173,15 @@ record StructuresApi(LegioNode node) {
 
     private static void reading(HttpExchange ex, CounterSession.Reading reading) throws IOException {
         send(ex, io.fginc.legio.api.protocol.ServiceWire.fields(reading.total(), reading.observation()), false);
+    }
+
+    private static void list(HttpExchange ex, java.util.List<String> values, boolean json) throws IOException {
+        send(
+                ex,
+                "fields".equals(Http.queryParameter(ex, "format"))
+                        ? io.fginc.legio.api.protocol.ServiceWire.fields(values.toArray())
+                        : io.fginc.legio.operations.ServiceLines.set(values, json),
+                json);
     }
 
     private static void scalar(HttpExchange ex, Object value, boolean json) throws IOException {

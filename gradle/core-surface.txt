@@ -116,6 +116,7 @@ io.fginc.legio.LegioNode.memberReplicatedMap(java.lang.String): io.fginc.legio.R
 io.fginc.legio.LegioNode.memberSet(java.lang.String): java.util.Set<E>
 io.fginc.legio.LegioNode.memberTopic(java.lang.String, int): io.fginc.legio.ReliableTopic<E>
 io.fginc.legio.LegioNode.members(): java.util.List<io.fginc.legio.Member>
+io.fginc.legio.LegioNode.multiMap(java.lang.String): io.fginc.legio.api.LegioMultiMap<java.lang.String, java.lang.String>
 io.fginc.legio.LegioNode.nextId(): java.lang.String
 io.fginc.legio.LegioNode.observe(): io.fginc.legio.api.Observation
 io.fginc.legio.LegioNode.openSession(java.time.Duration): io.fginc.legio.api.Coordination
@@ -255,6 +256,7 @@ io.fginc.legio.MemberMap
 io.fginc.legio.MemberStructures
 io.fginc.legio.MemberStructures.bind(io.fginc.legio.MemberContext, io.fginc.legio.engine.PeerReplication$Channel): io.fginc.legio.engine.PeerReplication
 io.fginc.legio.MemberStructures.counter(java.lang.String): io.fginc.legio.CrdtCounter
+io.fginc.legio.MemberStructures.multiMap(java.lang.String): io.fginc.legio.api.LegioMultiMap<java.lang.String, java.lang.String>
 io.fginc.legio.MemberStructures.queue(java.lang.String, int, java.lang.Class<E>): java.util.concurrent.BlockingQueue<E>
 io.fginc.legio.MemberStructures.replicatedMap(java.lang.String): io.fginc.legio.ReplicatedMap<K, V>
 io.fginc.legio.MemberStructures.set(java.lang.String): java.util.Set<E>
@@ -356,6 +358,8 @@ io.fginc.legio.api.Legio.map(java.lang.String): io.fginc.legio.api.LegioMap<java
 io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioMap<K, V>
 io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<K, V>
 io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
+io.fginc.legio.api.Legio.multiMap(java.lang.String): io.fginc.legio.api.LegioMultiMap<java.lang.String, java.lang.String>
+io.fginc.legio.api.Legio.multiMap(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioMultiMap<K, V>
 io.fginc.legio.api.Legio.openSession(java.time.Duration): io.fginc.legio.api.Coordination
 io.fginc.legio.api.Legio.replicatedMap(java.lang.String): io.fginc.legio.api.LegioEntries<java.lang.String, java.lang.String>
 io.fginc.legio.api.Legio.replicatedMap(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioEntries<K, V>
@@ -365,6 +369,7 @@ io.fginc.legio.api.LegioException
 io.fginc.legio.api.LegioFeed
 io.fginc.legio.api.LegioFeed$Message
 io.fginc.legio.api.LegioMap
+io.fginc.legio.api.LegioMultiMap
 io.fginc.legio.api.LegioQueue
 io.fginc.legio.api.LegioSet
 io.fginc.legio.api.LegioTopic
@@ -749,6 +754,8 @@ io.fginc.legio.spi.EntryCommand$Outcome.equals(java.lang.Object): boolean
 io.fginc.legio.spi.EntryCommand$Outcome.flag(): boolean
 io.fginc.legio.spi.EntryCommand$Outcome.hashCode(): int
 io.fginc.legio.spi.EntryCommand$Outcome.read([B, boolean): io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand$Outcome.removal([B, boolean): io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand$Outcome.removed(): boolean
 io.fginc.legio.spi.EntryCommand$Outcome.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand$Outcome.value(): [B
 io.fginc.legio.spi.EntryCommand$Outcome.written(): [B
