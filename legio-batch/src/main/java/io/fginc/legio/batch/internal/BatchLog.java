@@ -7,6 +7,7 @@ import io.fginc.legio.compute.protocol.DurableJobs.Decision;
 import io.fginc.legio.engine.Codec;
 import io.fginc.legio.engine.Fields;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ public record BatchLog(LegioMap<String, byte[]> objects) {
     private static final String PROGRESS = "progress/";
     private static final String ASKED = "asked/";
     private static final String EXECUTION = "execution/";
+    private static final String ANNOUNCED = "announced/";
 
     /// @param store map of the frozen objects
     public static BatchLog of(LegioNode node, String store) {
@@ -126,19 +128,34 @@ public record BatchLog(LegioMap<String, byte[]> objects) {
     /// @return `next`, or the execution another member recorded first in place of `former`
     public UUID execution(String id, UUID former, UUID next) {
         String key = EXECUTION + id;
-        byte[] bytes = next.toString().getBytes(StandardCharsets.UTF_8);
         boolean recorded = former == null
-                ? objects.putIfAbsent(key, bytes) == null
-                : objects.replace(key, former.toString().getBytes(StandardCharsets.UTF_8), bytes);
+                ? objects.putIfAbsent(key, bytes(next)) == null
+                : objects.replace(key, bytes(former), bytes(next));
         if (recorded) return next;
         UUID winner = execution(id);
         return winner != null ? winner : execution(id, null, next);
+    }
+
+    /// Whether the submission of this execution was announced: its job existed. Between
+    /// [#execution(String, UUID, UUID)] and that job, another member may put the batch back.
+    public boolean announced(String id, UUID execution) {
+        return Arrays.equals(objects.get(ANNOUNCED + id), bytes(execution));
+    }
+
+    /// Call once the job exists.
+    public void announce(String id, UUID execution) {
+        objects.set(ANNOUNCED + id, bytes(execution));
+    }
+
+    private static byte[] bytes(UUID execution) {
+        return execution.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     /// What was asked goes last: until then, nothing restarts a batch being erased.
     public void erase(String id) {
         objects.delete(PROGRESS + id);
         objects.delete(EXECUTION + id);
+        objects.delete(ANNOUNCED + id);
         objects.delete(ACCEPTED + id);
         objects.delete(ASKED + id);
     }

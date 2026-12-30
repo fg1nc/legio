@@ -131,7 +131,7 @@ final class Catalog {
                     registry.claim(entry, Manifest.of(entry).renewed().encode());
             }
             // A finished batch submitted again after its job was removed only publishes its results again.
-            jobs.submit(id, definition(id, plan, acceptance), acceptance.submitter(), paused, execution(id, continues));
+            submit(id, plan, acceptance, paused, execution(id, continues));
         } catch (LegioException lost) {
             if (lost instanceof JobRefusedException refused && refused.reason() == Reason.CONFLICT) throw refused;
             throw unknown(id, lost);
@@ -155,12 +155,29 @@ final class Catalog {
     /// The execution the next job of the batch carries, recorded with the frozen objects before the job
     /// exists, so that the stop of every member does not lose it.
     ///
-    /// @param continues whether the job goes on with the execution recorded before, already announced.
-    ///     Otherwise the job opens a new execution, announced when its job is created
+    /// @param continues whether the job goes on with the execution recorded before, announced unless its
+    ///     job never existed. Otherwise the job opens a new execution, announced when its job is created
     private DurableJobs.Execution execution(String id, boolean continues) {
         UUID known = log.execution(id);
-        if (continues && known != null) return new DurableJobs.Execution(known, true);
+        if (continues && known != null) return new DurableJobs.Execution(known, log.announced(id, known));
         return new DurableJobs.Execution(log.execution(id, known, UUID.fromString(local.newId())), false);
+    }
+
+    /// Of the members that create the job at the same time, only the one that succeeds announces it.
+    private JobReceipt submit(
+            String id, Plan plan, Acceptance acceptance, boolean paused, DurableJobs.Execution execution) {
+        var receipt = jobs.submit(id, definition(id, plan, acceptance), acceptance.submitter(), paused, execution);
+        if (!execution.announced()) {
+            try {
+                log.announce(id, execution.id());
+            } catch (LegioException unavailable) {
+                // The job exists. At worst, its submission is announced again after the stop of every member.
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "Announcement of batch " + id + " not recorded: " + unavailable.getMessage());
+            }
+        }
+        return receipt;
     }
 
     /// The same bytes on every member, so that a batch put back and one submitted again are the same job.
@@ -225,9 +242,8 @@ final class Catalog {
         var plan = Plan.decode(store.get(Plan.KIND, acceptance.digest()));
         log.accept(id, entry.plan());
         boolean paused = asked == Decision.PAUSE;
-        boolean created = jobs.submit(
-                        id, definition(id, plan, acceptance), acceptance.submitter(), paused, execution(id, true))
-                .created();
+        boolean created =
+                submit(id, plan, acceptance, paused, execution(id, true)).created();
         if (created) {
             LOG.log(System.Logger.Level.INFO, "Durable batch " + id + (paused ? " is back, paused" : " resumes"));
         }
