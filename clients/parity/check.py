@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -182,7 +183,7 @@ class Fixture(BaseHTTPRequestHandler):
         if headers[1]:
             extra["X-Legio-Consistency"] = headers[1]
         if self.path == "/health/ready":
-            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, map-execute-on-entries/1, later/2"
+            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, map-execute-on-entries/1, later/2, topic-publish-all/1"
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
@@ -362,6 +363,14 @@ def cases(local):
     yield "typedTopic.subscribe", 6
     yield "topic.publish", "é"
     yield "topic.subscribe", 6
+    for op in ("publishAll", "publishAllAsync"):
+        yield "topic." + op, ["é", "", "a+b"]
+        yield "typedTopic." + op, [-7, 8]
+    yield "topic.publishAsync", "é"
+    yield "typedTopic.publishAsync", -7
+    for kind in ("topic", "typedTopic"):
+        yield kind + ".addMessageListener", print
+        yield kind + ".addMessageListener", 6, print
     yield "observe.jvmInfo", "uuid"
     yield "observe.stats", name
     yield "observe.route", name, "clé"
@@ -569,6 +578,8 @@ def run(server, local):
         for arg in args:
             if isinstance(arg, bool):
                 types.append("boolean")
+            elif arg is print and method == "addMessageListener":
+                types.append("TopicListener")
             elif isinstance(arg, int):
                 types.append(
                     {
@@ -577,6 +588,7 @@ def run(server, local):
                         "subtractAndGet": "long",
                         "getAndSubtract": "long",
                         "subscribe": "long",
+                        "addMessageListener": "long",
                         "poll": "Duration",
                         "offer": "Duration",
                         "put": "Duration",
@@ -600,8 +612,8 @@ def run(server, local):
             types[-1] = "Duration"
         if kind == "cp" and method in ("set", "addAndGet", "getAndAdd", "compareAndSet"):
             types = ["String"] + ["long"] * (len(args) - 1)
-        if kind.startswith("typed") and args and method not in ("poll", "subscribe"):
-            types[0] = "Integer"
+        if kind.startswith("typed") and args and method not in ("poll", "subscribe", "addMessageListener"):
+            types[0] = "List" if isinstance(args[0], list) else "Integer"
         if kind == "typedSessionMap":
             types = ["String", "Integer", "Integer"][: len(args)]
         if method in ("crdtSet", "queue", "topic") and args[-1] == "INTEGER":
@@ -718,8 +730,12 @@ def run(server, local):
                     result = function(events.append, include_value=include, **selected)
                 elif method == "tryAcquire" and len(args) == 2:
                     result = function(args[0], timeout_millis=args[1])
+                elif method == "addMessageListener":
+                    result = function(events.append, *args[:-1])
                 else:
                     result = function(*(events.append if a is print else a for a in args), **named)
+                if isinstance(result, Future):
+                    result = result.result()
                 # Client shutdown is best effort. A close failure must fail the parity check.
                 if kind == "cp":
                     target.close()

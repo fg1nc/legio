@@ -16,6 +16,8 @@ import io.fginc.legio.api.LegioFeed;
 import io.fginc.legio.api.LegioQueue;
 import io.fginc.legio.api.LegioSet;
 import io.fginc.legio.api.LegioTopic;
+import io.fginc.legio.api.TopicListener;
+import io.fginc.legio.api.TopicRegistration;
 import io.fginc.legio.api.SessionMap;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
@@ -80,6 +82,7 @@ class Reference {
         if (type == MapPredicate.class) return new MapPredicate(value);
         if (type == MapListener.class) return (MapListener<String, String>) event -> events.add(event.toString());
         if (type == Consumer.class) return (Consumer<String>) events::add;
+        if (type == TopicListener.class) return (TopicListener<Object>) message -> events.add(message.toString());
         throw new AssertionError(type);
     }
 
@@ -166,6 +169,9 @@ class Reference {
         var registration = new TreeMap<String, Method>();
         collect(registration,"registration",MapRegistration.class,null);
         if (!registration.keySet().equals(Set.of("registration.close()"))) throw new AssertionError(registration);
+        var topicRegistration = new TreeMap<String, Method>();
+        collect(topicRegistration,"registration",TopicRegistration.class,null);
+        if (!topicRegistration.keySet().equals(Set.of("registration.close()"))) throw new AssertionError(topicRegistration);
         // A new resource must be covered itself, not just its factory method.
         for (var resource : resources) {
             for (var method : resource.getMethods()) {
@@ -227,8 +233,17 @@ class Reference {
                 }
                 Object result;
                 try {
+                    if (fields[0].equals("typedTopic") && values.length == 1 && values[0] instanceof List<?> texts)
+                        values[0] = texts.stream().map(text -> Integer.valueOf((String) text)).toList();
                     result = method.invoke(target, values);
                     if (key.equals("counterSession.restart()")) ((CounterSession) target).get();
+                    if (result instanceof java.util.concurrent.CompletableFuture<?> future) {
+                        try {
+                            result = future.get();
+                        } catch (java.util.concurrent.ExecutionException failed) {
+                            throw new InvocationTargetException(failed.getCause());
+                        }
+                    }
                     // Surface any close failure before Nuntius performs best-effort cleanup.
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();

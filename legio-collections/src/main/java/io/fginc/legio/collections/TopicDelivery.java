@@ -27,8 +27,10 @@ final class TopicDelivery<E> implements TopicRegistration {
     private final String subscriber;
     private final TopicListener<E> listener;
     private volatile boolean closed;
-    /** The next message to hand over. */
-    private long position;
+    /** The next message to hand over; -1 until known. */
+    private long position = -1;
+    /** The position the listener knows of. */
+    private long announced;
     /** The shared cursor as last seen. Behind {@link #position} until the move is confirmed. */
     private long stored;
 
@@ -51,6 +53,7 @@ final class TopicDelivery<E> implements TopicRegistration {
         // Read now: from here on, what is overwritten before its turn is a loss to announce.
         if (subscriber != null) refresh();
         else position = next >= 0 ? next : buffer.slice(0, 0).oldest();
+        announced = position;
     }
 
     TopicRegistration start() {
@@ -101,6 +104,11 @@ final class TopicDelivery<E> implements TopicRegistration {
         if (subscriber != null) {
             if (position == stored) refresh();
             else save();
+            if (position < announced) {
+                // Another listener of this name found that the topic started again.
+                announced = position;
+                call(() -> listener.onLost(announced, -1));
+            }
         }
         BufferEntry.Slice slice = buffer.slice(position, BATCH);
         if (position > slice.next()) {
@@ -139,7 +147,7 @@ final class TopicDelivery<E> implements TopicRegistration {
     }
 
     private boolean advance(long next) {
-        position = next;
+        position = announced = next;
         if (subscriber != null) save();
         return position == next;
     }
@@ -150,10 +158,12 @@ final class TopicDelivery<E> implements TopicRegistration {
         else refresh();
     }
 
+    /** Follows the shared cursor. One that disappeared with its data is created again where this listener is. */
     private void refresh() {
         long cursor;
         while ((cursor = buffer.cursor(subscriber)) < 0) {
-            buffer.moveCursor(subscriber, -1, buffer.slice(0, 0).oldest());
+            long start = position >= 0 ? position : buffer.slice(0, 0).oldest();
+            buffer.moveCursor(subscriber, -1, start);
         }
         position = stored = cursor;
     }
