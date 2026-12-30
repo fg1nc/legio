@@ -470,12 +470,14 @@ class CpStructuresFailuresTest {
         CpStructures other = member(group.view(), scheduler, ttl, Duration.ofSeconds(8));
         FakeStructuresGroup.View view = group.view();
         CpStructures closing = member(view, scheduler, ttl, Duration.ofSeconds(8));
-        closing.addAndGet("n", 1); // its session is open
+        assertTrue(other.lock("taken", 1, null) > 0);
+        CompletableFuture<Long> queued = CompletableFuture.supplyAsync(() -> closing.lock("taken", 1, null), threads);
+        await("a place in the queue", () -> group.watching() == 1);
         view.hold = CpStructuresProtocol.LOCK;
         CompletableFuture<Long> wait = CompletableFuture.supplyAsync(() -> closing.lock("l", 1, null), threads);
         await("the lock is on its way", view::holding);
         closing.close();
-        assertAllFail(LegioException.class, List.of(wait));
+        assertAllFail(LegioException.class, List.of(queued, wait));
         view.letGo();
         assertEquals(null, view.byType.get(CpStructuresProtocol.CANCEL));
         assertTrue(other.lock("l", 1, Duration.ZERO) > 0, "the lock is free");

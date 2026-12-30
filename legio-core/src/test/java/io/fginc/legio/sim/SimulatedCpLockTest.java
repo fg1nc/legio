@@ -275,16 +275,16 @@ class SimulatedCpLockTest {
         return waits;
     }
 
-    /** At any moment of the waits and of an election, on the leader or not, with a majority or not. */
+    /** On the leader or not, with a majority or not, queued in the group or on their way. */
     @Test
     void aMemberThatStopsEndsItsWaits() {
         Seeds.check(CP, sim -> {
-            long pick = Math.floorMod(sim.seed() * 7919, 4_000);
+            boolean majority = sim.seed() % 2 == 0;
+            boolean leaderLeaves = sim.seed() / 2 % 2 == 0;
+            long pick = Math.floorMod(sim.seed() * 7919, 1_000);
             List<SimNode> nodes = fiveNodes(sim);
             SimNode leader = leader(nodes);
             List<SimNode> rest = nodes.stream().filter(n -> n != leader).toList();
-            boolean leaderLeaves = pick % 3 == 0;
-            boolean majority = pick % 2 == 0;
             SimNode leaving = leaderLeaves ? leader : rest.get(0);
             SimNode holder = rest.get(1);
             assertTrue(holder.cp().lock("l").lock() > 0);
@@ -292,10 +292,10 @@ class SimulatedCpLockTest {
             holder.cp().semaphore("s").acquire();
 
             List<CompletableFuture<Object>> waits = waits(leaving);
-            sim.runFor(Duration.ofMillis(pick % 5 * 200)); // queued, or on their way
+            sim.runFor(Duration.ofMillis(pick % 5 * 200));
             if (!majority) {
                 nodes.stream().filter(n -> n != leaving).forEach(SimNode::crash);
-                sim.runFor(Duration.ofMillis(pick));
+                sim.runFor(Duration.ofMillis(pick)); // less than the operation timeout, which would end them
             }
             Duration start = sim.scheduler().elapsed();
             leaving.run("stop", leaving::shutdown);
