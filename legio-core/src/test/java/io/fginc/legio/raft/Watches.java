@@ -37,6 +37,11 @@ public final class Watches {
         return future;
     }
 
+    /** How many watches have no answer yet. */
+    public int size() {
+        return waiting.size();
+    }
+
     /** The answers the machine has now, to complete once the lock is released. */
     public List<Runnable> ready(StateMachine machine) {
         List<Runnable> done = new ArrayList<>();
