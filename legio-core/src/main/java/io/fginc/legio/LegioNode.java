@@ -318,7 +318,59 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
             public Feed subscribe(long next) {
                 return LocalEvents.subscribe(topic, next, Thread::sleep);
             }
+
+            @Override
+            public long publishAll(List<? extends String> values) {
+                return topic.publishAll(messages(values));
+            }
+
+            @Override
+            public CompletableFuture<Long> publishAsync(String value) {
+                return topic.publishAsync(io.fginc.legio.api.TextEntries.value(value));
+            }
+
+            @Override
+            public CompletableFuture<Long> publishAllAsync(List<? extends String> values) {
+                return topic.publishAllAsync(messages(values));
+            }
+
+            @Override
+            public io.fginc.legio.api.TopicRegistration addMessageListener(
+                    long next, io.fginc.legio.api.TopicListener<String> listener) {
+                return topic.addMessageListener(next, new TextListener(listener));
+            }
+
+            private static List<? extends String> messages(List<? extends String> values) {
+                io.fginc.legio.api.TextEntries.batchSize(values.size());
+                values.forEach(io.fginc.legio.api.TextEntries::value);
+                return values;
+            }
         };
+    }
+
+    /** A topic may also hold objects published by {@link #memberTopic}: a text view cannot show them. */
+    private record TextListener(io.fginc.legio.api.TopicListener<String> text)
+            implements io.fginc.legio.api.TopicListener<String> {
+        TextListener {
+            Objects.requireNonNull(text, "listener");
+        }
+
+        @Override
+        public void onMessage(io.fginc.legio.api.TopicMessage<String> message) {
+            Object value = ((io.fginc.legio.api.TopicMessage<?>) message).value();
+            if (value instanceof String) text.onMessage(message);
+            else text.onLost(message.cursor(), 1);
+        }
+
+        @Override
+        public void onLost(long cursor, long count) {
+            text.onLost(cursor, count);
+        }
+
+        @Override
+        public void onEnd(io.fginc.legio.api.LegioException cause) {
+            text.onEnd(cause);
+        }
     }
 
     @Override

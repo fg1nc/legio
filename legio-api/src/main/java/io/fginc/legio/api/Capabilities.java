@@ -65,6 +65,9 @@ public final class Capabilities {
     /** {@link Legio#atomicReference(String)} and every operation of {@link LegioReference}. */
     public static final String ATOMIC_REFERENCE = "atomic-reference/1";
 
+    /** {@link LegioTopic#publishAll(java.util.List)} and {@link LegioTopic#publishAllAsync(java.util.List)}. */
+    public static final String TOPIC_PUBLISH_ALL = "topic-publish-all/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -79,5 +82,6 @@ public final class Capabilities {
             MAP_REMOVE_ALL_PREDICATE,
             MAP_EXECUTE_ON_ENTRIES,
             CP_SEMAPHORE_PERMITS,
-            ATOMIC_REFERENCE);
+            ATOMIC_REFERENCE,
+            TOPIC_PUBLISH_ALL);
 }

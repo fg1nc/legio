@@ -5,10 +5,16 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
+import io.fginc.legio.api.TextEntries;
+import io.fginc.legio.api.protocol.MapWire;
+import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.reports.Json;
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -66,6 +72,10 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
                     || (!operation.equals("POST queue/poll") && Http.queryParameter(ex, "wait") != null))
                 throw new IllegalArgumentException("Unsupported option");
             String value = null;
+            if (operation.equals("POST topic/publishAll")) {
+                publishAll(ex, node.topic(name, capacity), json);
+                return;
+            }
             if (method.equals("POST") && !operation.equals("POST queue/poll")) {
                 byte[] bytes = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
                 if (bytes.length > ClientApi.MAX_BYTES) {
@@ -148,6 +158,29 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
             case "GET count" -> scalar(ex, values.count(key), json);
             default -> Http.sendError(ex, 405, "Unsupported structure operation");
         }
+    }
+
+    /** The messages travel as one line of fields. All of them are checked before the first is published. */
+    private static void publishAll(HttpExchange ex, Services.Topic topic, boolean json)
+            throws IOException, InterruptedException {
+        byte[] bytes = ex.getRequestBody().readNBytes(MapWire.MAX_REQUEST + 1);
+        if (bytes.length > MapWire.MAX_REQUEST) {
+            Http.sendError(ex, 413, "Request too large");
+            return;
+        }
+        String body = ClientApi.utf8(bytes);
+        var messages = ServiceWire.parse(body);
+        if (messages.stream().anyMatch(Objects::isNull)
+                || !ServiceWire.fields(messages.toArray()).equals(body))
+            throw new IllegalArgumentException("Invalid messages");
+        TextEntries.batchSize(messages.size());
+        for (String message : messages) {
+            if (message.getBytes(StandardCharsets.UTF_8).length > ClientApi.MAX_BYTES) {
+                Http.sendError(ex, 413, "Value too large");
+                return;
+            }
+        }
+        scalar(ex, topic.publishAll(messages), json);
     }
 
     /**

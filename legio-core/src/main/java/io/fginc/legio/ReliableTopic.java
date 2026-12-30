@@ -1,6 +1,9 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.TopicListener;
+import io.fginc.legio.api.TopicRegistration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Replicated bounded log. Each subscriber name shares one cursor across the cluster. Polling
@@ -22,6 +25,43 @@ public abstract class ReliableTopic<E> {
     /// @param messages retained payloads in sequence order
     /// @return the sequence of the first message; the next one if `messages` is empty
     public abstract long publishAll(List<? extends E> messages);
+
+    /// [#publish] without waiting. The publications of one handle leave one after the other, in the order of
+    /// the calls. A failed publication does not stop the next ones. The order is not kept against [#publish],
+    /// nor against another handle.
+    ///
+    /// @param message payload to append to the log, serialized before this method returns
+    /// @return the sequence, or the failure [#publish] would have thrown: after an
+    ///         [io.fginc.legio.api.UnknownOutcomeException], the message may have been published. Fails at once
+    ///         with a [java.util.concurrent.RejectedExecutionException], and sends nothing, when 1024 messages
+    ///         of this handle are waiting. Cancelling it only prevents a publication that has not started.
+    public abstract CompletableFuture<Long> publishAsync(E message);
+
+    /// [#publishAll] without waiting, under the rules of [#publishAsync].
+    ///
+    /// @param messages payloads in sequence order, serialized before this method returns
+    /// @return the sequence of the first message; the next one if `messages` is empty
+    public abstract CompletableFuture<Long> publishAllAsync(List<? extends E> messages);
+
+    /// Calls `listener` for each message from the shared cursor of `subscriber` on, the one [#subscribe] opens.
+    /// The cursor moves once the callback returned, even if it threw: a member that stops during a callback
+    /// leaves that message to the next listener of the same name, which receives it again. No message is
+    /// skipped without a call to [TopicListener#onLost].
+    ///
+    /// Give a subscriber one listener at a time. Two of them, on the same member or not, share the cursor
+    /// without sharing the work: a message may reach both.
+    ///
+    /// @param subscriber name of the cursor, created at the oldest retained message if absent
+    /// @param listener called on a thread of its own, one message at a time
+    /// @return the registration, to close when the messages are no longer wanted
+    public abstract TopicRegistration addMessageListener(String subscriber, TopicListener<E> listener);
+
+    /// Calls `listener` for each message from sequence `next` on. The position stays in this process.
+    ///
+    /// @param next first sequence to receive, or -1 for the oldest retained message
+    /// @param listener called on a thread of its own, one message at a time
+    /// @return the registration, to close when the messages are no longer wanted
+    public abstract TopicRegistration addMessageListener(long next, TopicListener<E> listener);
 
     /**
      * Opens a named cursor at the oldest retained message, or resumes the existing cursor. Reuse the name on
