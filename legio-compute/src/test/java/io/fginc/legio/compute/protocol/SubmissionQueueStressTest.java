@@ -128,8 +128,13 @@ class SubmissionQueueStressTest {
         try (var queue = new SubmissionQueue(executor, 3, 1000, Duration.ofSeconds(1))) {
             var kept = queue.submit(new Numbered(-1), 0, Duration.ofMillis(50));
             for (int i = 0; i < 20_000; i++) {
-                var delay = i % 2 == 0 ? Duration.ofHours(1) : Duration.ofMillis(20);
-                assertTrue(queue.submit(new Numbered(i), i % 7, delay).cancel(false));
+                boolean soon = i % 2 != 0;
+                var task = queue.submit(new Numbered(i), i % 7, soon ? Duration.ofMillis(20) : Duration.ofHours(1));
+                // A pause of this thread can let a task that is due soon start first: it then ends as usual.
+                if (!task.cancel(false)) {
+                    assertTrue(soon, "a task due in an hour was not cancelled");
+                    assertEquals(i, task.get(10, TimeUnit.SECONDS));
+                }
             }
             assertEquals(7, queue.submit(new Numbered(7), 0, Duration.ZERO).get(10, TimeUnit.SECONDS));
             assertEquals(-1, kept.get(10, TimeUnit.SECONDS));
