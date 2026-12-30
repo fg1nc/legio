@@ -12,9 +12,13 @@ import io.fginc.legio.api.Compute.Target;
 import io.fginc.legio.api.Compute.Task;
 import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioFeed;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
+import io.fginc.legio.api.TopicListener;
+import io.fginc.legio.api.TopicMessage;
+import io.fginc.legio.api.TopicRegistration;
 import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
@@ -26,10 +30,15 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -429,6 +438,248 @@ class CommonServicesContractTest {
         }
     }
 
+    /** Keeps what a listener receives, as {@code sequence:value} or {@code lost cursor:count}. */
+    private static class Recorder<E> implements TopicListener<E> {
+        final BlockingQueue<String> calls = new LinkedBlockingQueue<>();
+
+        @Override
+        public void onMessage(TopicMessage<E> message) {
+            calls.add(message.sequence() + ":" + message.value());
+        }
+
+        @Override
+        public void onLost(long cursor, long count) {
+            calls.add("lost " + cursor + ":" + count);
+        }
+
+        @Override
+        public void onEnd(LegioException cause) {
+            calls.add("end " + cause);
+        }
+
+        String next() throws InterruptedException {
+            return calls.poll(30, TimeUnit.SECONDS);
+        }
+
+        List<String> next(int count) throws InterruptedException {
+            var next = new ArrayList<String>();
+            for (int i = 0; i < count; i++) next.add(next());
+            return next;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aListenerReceivesTheMessagesInOrderUntilItIsClosed(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            String name = name();
+            var topic = link.legio.topic(name, 64);
+            topic.publish("one");
+            topic.publish("two");
+            var all = new Recorder<String>();
+            var rest = new Recorder<String>();
+            try (var _ = topic.addMessageListener(1, rest)) {
+                var registration = topic.addMessageListener(all);
+                third.topic(name, 64).publish("");
+                assertEquals(List.of("0:one", "1:two", "2:"), all.next(3));
+                assertEquals(List.of("1:two", "2:"), rest.next(2));
+                registration.close();
+                registration.close();
+                topic.publishAll(List.of("four", "five"));
+                assertEquals(List.of("3:four", "4:five"), rest.next(2));
+                assertNull(all.calls.poll(200, TimeUnit.MILLISECONDS));
+            }
+            // The position of a message is where another listener goes on.
+            try (var _ = topic.addMessageListener(new TopicMessage<>(3, "four").cursor(), all)) {
+                assertEquals("4:five", all.next());
+            }
+            assertThrows(IllegalArgumentException.class, () -> topic.addMessageListener(-2, all));
+            assertThrows(NullPointerException.class, () -> topic.addMessageListener(null));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> link.legio.topic(name, 63).addMessageListener(all));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aBatchIsPublishedInOneOperation(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            var topic = link.legio.topic(name(), 128);
+            assertEquals(0, topic.publishAll(List.of()));
+            assertEquals(0, topic.publishAll(List.of("a", "", "é\n")));
+            assertEquals(3, topic.publish("d"));
+            assertEquals(4, topic.publishAll(List.of()));
+            assertEquals(4, topic.publishAllAsync(Collections.nCopies(64, "x")).get(30, TimeUnit.SECONDS));
+            var tooMany = Collections.nCopies(65, "x");
+            assertThrows(IllegalArgumentException.class, () -> topic.publishAll(tooMany));
+            assertThrows(IllegalArgumentException.class, () -> topic.publishAllAsync(tooMany));
+            assertThrows(IllegalArgumentException.class, () -> topic.publishAll(List.of("ok", "\ud800")));
+            assertThrows(IllegalArgumentException.class, () -> topic.publishAsync("\ud800"));
+            assertThrows(NullPointerException.class, () -> topic.publishAsync(null));
+            assertEquals(68, topic.publish("nothing refused was published"));
+            var received = new Recorder<String>();
+            try (var _ = topic.addMessageListener(received)) {
+                assertEquals(List.of("0:a", "1:", "2:é\n", "3:d", "4:x"), received.next(5));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void publicationsWithoutWaitingKeepTheOrderOfTheCalls(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            String name = name();
+            var topic = link.legio.topic(name, 1024, Codec.INTEGER);
+            var sent = new ArrayList<CompletableFuture<Long>>();
+            for (int i = 0; i < 100; i++) sent.add(topic.publishAsync(i));
+            sent.add(topic.publishAllAsync(List.of(100, 101)));
+            sent.add(topic.publishAsync(102));
+            for (int i = 0; i <= 100; i++) assertEquals(i, sent.get(i).get(30, TimeUnit.SECONDS));
+            assertEquals(102, sent.getLast().get(30, TimeUnit.SECONDS));
+            var received = new Recorder<Integer>();
+            try (var _ = topic.addMessageListener(received)) {
+                for (int i = 0; i <= 102; i++) assertEquals(i + ":" + i, received.next());
+            }
+            // What follows a publication may take its time: the next ones leave.
+            var gate = new CountDownLatch(1);
+            try {
+                var slow = topic.publishAsync(103).thenAccept(sequence -> awaitGate(gate));
+                assertEquals(104, topic.publishAsync(104).get(30, TimeUnit.SECONDS));
+                assertFalse(slow.isDone());
+            } finally {
+                gate.countDown();
+            }
+        }
+    }
+
+    private static void awaitGate(CountDownLatch gate) {
+        try {
+            assertTrue(gate.await(30, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aSlowListenerCountsWhatItMissedAndDelaysNobody(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            var topic = link.legio.topic(name(), 2);
+            var gate = new CountDownLatch(1);
+            var reached = new CountDownLatch(1);
+            var slow = new Recorder<String>() {
+                @Override
+                public void onMessage(TopicMessage<String> message) {
+                    super.onMessage(message);
+                    reached.countDown();
+                    awaitGate(gate);
+                }
+            };
+            var quick = new Recorder<String>();
+            try (var _ = topic.addMessageListener(slow);
+                    var _ = topic.addMessageListener(quick)) {
+                topic.publish("first");
+                assertTrue(reached.await(30, TimeUnit.SECONDS));
+                // Its callback is blocked: the topic accepts messages and the other listener receives them.
+                assertEquals("0:first", quick.next());
+                topic.publish("second");
+                assertEquals("1:second", quick.next());
+                // Only the last two of each batch are kept.
+                for (int i = 0; i < 3; i++) topic.publishAll(Collections.nCopies(64, "x"));
+                gate.countDown();
+                for (var received : List.of(slow, quick)) {
+                    long next = received == slow ? 0 : 2;
+                    long lost = 0;
+                    while (next < 194) {
+                        String call = received.next();
+                        assertNotNull(call, "after " + next);
+                        if (call.startsWith("lost ")) {
+                            String[] gap = call.substring(5).split(":");
+                            lost += Long.parseLong(gap[1]);
+                            assertEquals(next + Long.parseLong(gap[1]), Long.parseLong(gap[0]));
+                            next = Long.parseLong(gap[0]);
+                        } else assertEquals(next++, Long.parseLong(call.split(":")[0]));
+                    }
+                    assertTrue(lost >= 186, "lost " + lost);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aFailedCallbackOrAnUnreadableMessageStopsNothing(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            String name = name();
+            var received = new Recorder<Integer>() {
+                @Override
+                public void onMessage(TopicMessage<Integer> message) {
+                    super.onMessage(message);
+                    if (message.value() == 1) throw new IllegalStateException("expected by the test");
+                }
+
+                @Override
+                public void onLost(long cursor, long count) {
+                    super.onLost(cursor, count);
+                    throw new AssertionError("expected by the test");
+                }
+            };
+            try (var _ = link.legio.topic(name, 8, Codec.INTEGER).addMessageListener(received)) {
+                third.topic(name, 8).publishAll(List.of("1", "two", "3"));
+                // Published by a member, not a text at all.
+                third.memberTopic(name, 8).publish(4L);
+                third.topic(name, 8).publish("5");
+                assertEquals(List.of("0:1", "lost 2:1", "2:3", "lost 4:1", "4:5"), received.next(5));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aListenerClosesItself(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            var topic = link.legio.topic(name(), 8);
+            var registration = new CompletableFuture<TopicRegistration>();
+            var received = new Recorder<String>() {
+                @Override
+                public void onMessage(TopicMessage<String> message) {
+                    registration.join().close();
+                    assertFalse(Thread.currentThread().isInterrupted());
+                    super.onMessage(message);
+                }
+            };
+            registration.complete(topic.addMessageListener(received));
+            topic.publishAll(List.of("a", "b"));
+            assertEquals("0:a", received.next());
+            assertNull(received.calls.poll(200, TimeUnit.MILLISECONDS));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aListenerGoesOnAfterAReconnection(Mode mode) throws Exception {
+        try (var link = new Link(mode)) {
+            String name = name();
+            var topic = link.legio.topic(name, 8);
+            var received = new Recorder<String>();
+            try (var _ = topic.addMessageListener(received)) {
+                topic.publish("before");
+                assertEquals("0:before", received.next());
+                var writer = mode == Mode.MEMBER || mode == Mode.LITE ? second : link.legio;
+
+                link.loseAndRecover();
+
+                writer.topic(name, 8).publish("after");
+                assertEquals("1:after", received.next());
+                // Twelve messages in a topic of eight: four are gone before anybody reads them.
+                writer.topic(name, 8).publishAll(Collections.nCopies(12, "x"));
+                assertEquals("lost 6:4", received.next());
+                assertEquals("6:x", received.next());
+            }
+        }
+    }
+
     @ParameterizedTest
     @EnumSource
     void codecsGiveTheSameElementsInEveryMode(Mode mode) throws Exception {
@@ -740,7 +991,10 @@ class CommonServicesContractTest {
         }
     }
 
-    /** The connection of one mode, and the way to break it. */
+    /**
+     * The connection of one mode, and the way to break it. A client gets a server of its own, whose limit of
+     * event streams it shares with no other test.
+     */
     private static final class Link implements AutoCloseable {
         private final Mode mode;
         final Legio legio;

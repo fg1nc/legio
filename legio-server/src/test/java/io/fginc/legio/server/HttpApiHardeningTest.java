@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -177,6 +178,31 @@ class HttpApiHardeningTest {
         for (String invalid : new String[] {"-1", "300001", "soon"})
             assertEquals(400, send(rights, "POST", wait + invalid, EDITOR, "x").statusCode(), invalid);
         assertEquals(405, send(rights, "GET", wait + "0", VIEWER, null).statusCode());
+    }
+
+    @Test
+    void aBatchOfMessagesIsCheckedBeforeTheFirstIsPublished() throws Exception {
+        String batch = "/structures/topic/jobs/publishAll";
+        assertEquals(403, send(rights, "POST", batch, VIEWER, "").statusCode());
+        assertEquals(405, send(rights, "GET", batch, VIEWER, null).statusCode());
+        String many = ServiceWire.fields(java.util.Collections.nCopies(65, "x").toArray());
+        for (String invalid : new String[] {"plain", "+YQ.~", "+YQ==", "+YQ.", "+_w", many})
+            assertEquals(400, send(rights, "POST", batch, EDITOR, invalid).statusCode(), invalid);
+        String big = ServiceWire.fields("ok", "x".repeat((1 << 20) + 1));
+        assertEquals(413, send(rights, "POST", batch, EDITOR, big).statusCode());
+        String huge = "+".repeat((4 << 20) + 1);
+        assertEquals(413, send(rights, "POST", batch, EDITOR, huge).statusCode());
+        var none = send(rights, "POST", batch, EDITOR, "");
+        assertEquals("0", none.body().strip(), "nothing was published");
+        // Larger than the limit of a single message.
+        String half = "x".repeat(1 << 20);
+        var published = send(rights, "POST", batch, EDITOR, ServiceWire.fields(half, "", half));
+        assertEquals(200, published.statusCode(), published.body());
+        assertEquals(
+                "3",
+                send(rights, "POST", "/structures/topic/jobs/publish", EDITOR, "last")
+                        .body()
+                        .strip());
     }
 
     @Test

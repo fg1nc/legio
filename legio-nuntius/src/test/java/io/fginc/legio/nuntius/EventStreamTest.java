@@ -2,6 +2,7 @@ package io.fginc.legio.nuntius;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpServer;
@@ -12,16 +13,21 @@ import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.Services.Event;
 import io.fginc.legio.api.Services.Kind;
+import io.fginc.legio.api.TopicListener;
+import io.fginc.legio.api.TopicMessage;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -193,6 +199,139 @@ class EventStreamTest {
             assertThrows(IllegalStateException.class, () -> map.addEntryListener("FR", event -> {}, false));
         } finally {
             stop.countDown();
+            server.stop(0);
+        }
+    }
+
+    /** Serves one script per connection: a status, or the frames of a stream that then breaks. */
+    private static HttpServer scripted(List<String> cursors, Object... connections) throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new AtomicInteger();
+        server.createContext("/events/topics/news", ex -> {
+            try (ex) {
+                int call = calls.getAndIncrement();
+                cursors.add(String.valueOf(ex.getRequestHeaders().getFirst("Last-Event-ID")));
+                if (connections[Math.min(call, connections.length - 1)] instanceof String frames) {
+                    byte[] bytes = frames.getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "text/event-stream");
+                    ex.sendResponseHeaders(200, bytes.length);
+                    ex.getResponseBody().write(bytes);
+                } else ex.sendResponseHeaders((int) connections[Math.min(call, connections.length - 1)], -1);
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    private static String frame(Event event) {
+        return "id: " + event.cursor() + "\ndata: " + ServiceWire.event(event) + "\n\n";
+    }
+
+    private static Event message(long sequence, String text) {
+        return new Event(sequence + 1, Kind.MESSAGE, null, null, text, -1, 0);
+    }
+
+    /** What a listener received, then why it ended. */
+    private static final class Recorder implements TopicListener<String> {
+        final BlockingQueue<String> calls = new LinkedBlockingQueue<>();
+
+        @Override
+        public void onMessage(TopicMessage<String> message) {
+            calls.add(message.sequence() + ":" + message.value());
+        }
+
+        @Override
+        public void onLost(long cursor, long count) {
+            calls.add("lost " + cursor + ":" + count);
+        }
+
+        @Override
+        public void onEnd(LegioException cause) {
+            calls.add("end " + ((HttpStatusException) cause.getCause()).statusCode());
+        }
+
+        String next() throws InterruptedException {
+            return calls.poll(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void aListenerResumesAfterTheLastMessageAndLearnsThatItWasRefused() throws Exception {
+        List<String> cursors = new CopyOnWriteArrayList<>();
+        var server = scripted(
+                cursors,
+                "id: 4\n: ready\n\n", // broken before the first message
+                "id: 4\n: ready\n\n" + frame(message(4, "four")) + "id: 9\ndata: +",
+                503,
+                429,
+                "id: 5\n: ready\n\n" + frame(Event.lost(7, -1, 2)) + frame(message(7, "")),
+                403);
+        try (var client = Nuntius.connect(
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()))) {
+            var received = new Recorder();
+            client.topic("news", 4).addMessageListener(received);
+            assertEquals("4:four", received.next());
+            assertEquals("lost 7:2", received.next());
+            assertEquals("7:", received.next());
+            assertEquals("end 403", received.next());
+            // The first answer gives the position: what is overwritten before the first message is counted.
+            assertEquals(List.of("null", "4", "5", "5", "5", "8"), cursors);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void aListenerStartsAtItsCursorOrNotAtAll() throws Exception {
+        List<String> cursors = new CopyOnWriteArrayList<>();
+        // The limit of streams frees a place late: the registration waits for it.
+        var server = scripted(cursors, 429, ": ready\n\n", 503, "" + frame(message(6, "six")), 401);
+        try (var client = Nuntius.connect(
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()))) {
+            var received = new Recorder();
+            client.topic("news", 4).addMessageListener(6, received);
+            assertEquals("6:six", received.next());
+            assertEquals("end 401", received.next());
+            assertEquals(List.of("6", "6", "6", "6", "7"), cursors);
+            var refused = assertThrows(
+                    HttpStatusException.class, () -> client.topic("news", 4).addMessageListener(received));
+            assertEquals(401, refused.statusCode());
+            assertNull(received.calls.poll(), "a registration refused at once throws and calls nothing");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void aCallbackInProgressIsNotInterruptedByClosing() throws Exception {
+        var server = scripted(new CopyOnWriteArrayList<>(), frame(message(0, "a")) + frame(message(1, "b")));
+        var client = Nuntius.connect(
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+        try {
+            var entered = new CountDownLatch(1);
+            var closed = new CountDownLatch(1);
+            var received = new LinkedBlockingQueue<String>();
+            client.topic("news", 4).addMessageListener(message -> {
+                entered.countDown();
+                try {
+                    closed.await();
+                    received.add(message.value());
+                } catch (InterruptedException e) {
+                    received.add("interrupted");
+                }
+            });
+            entered.await();
+            client.close();
+            closed.countDown();
+            assertEquals("a", received.poll(10, TimeUnit.SECONDS));
+            assertNull(received.poll(300, TimeUnit.MILLISECONDS));
+            assertThrows(
+                    IllegalStateException.class, () -> client.topic("news", 4).addMessageListener(message -> {}));
+        } finally {
+            client.close();
             server.stop(0);
         }
     }
