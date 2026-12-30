@@ -26,7 +26,7 @@ niveau) ; les logs des nœuds, sur la sortie d'erreur, avertissements seuls par 
 Chaque fonction clé arrive avec sa démo, dans la même pull request :
 
 1. une classe dans `io.fginc.legio.examples.<domaine>` (un paquet par domaine : `map`, `serial`,
-   `cluster`, `files`, `crypto`, `security`, `compute`, `structures`, ou un nouveau), sur le modèle des autres : Javadoc de tutoriel,
+   `cluster`, `files`, `crypto`, `security`, `compute`, `workflow`, `structures`, ou un nouveau), sur le modèle des autres : Javadoc de tutoriel,
    `public static void run(DemoOutput out)`, et `main` qui appelle `Demos.main("<nom>")` ;
 2. une ligne dans `Demos.ALL` (nom, description d'une ligne, `MaClasse::run`) ;
 3. une ligne dans le tableau de [`docs/examples/demos.fr.md`](../docs/examples/demos.fr.md#catalogue), au format

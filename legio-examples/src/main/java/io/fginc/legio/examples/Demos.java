@@ -86,6 +86,7 @@ import io.fginc.legio.examples.structures.SensorReadings;
 import io.fginc.legio.examples.structures.SharedTags;
 import io.fginc.legio.examples.structures.WorkQueue;
 import io.fginc.legio.examples.web.WebConsole;
+import io.fginc.legio.examples.workflow.ParcelWorkflow;
 import java.util.List;
 import java.util.Optional;
 
@@ -269,6 +270,10 @@ public final class Demos {
                     "batch-recovery",
                     "Clôture reprise après un arrêt, puis sur des machines neuves",
                     ClosingRecovery::run),
+            new Demo(
+                    "workflow",
+                    "Batch, Dataset et export enchaînés, repris après l’arrêt de tous les membres",
+                    ParcelWorkflow::run),
             new Demo(
                     "dataset",
                     "Datasets: lazy plan cut into stages, word count, totals saved to a map, join",

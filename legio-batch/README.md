@@ -628,7 +628,10 @@ Cette section s’adresse aux développeurs de Legio. Le paquet `io.fginc.legio.
 | Entrées et sortie | `submit(id, lot, copies)` donne à chaque copie le nom sous lequel la fonction la lit : deux copies d’une même map sont alors possibles. `output(id)` réserve une map de sortie sous le préfixe des objets |
 | Calcul qui n’est pas un lot | `attempt(id)` donne un numéro que personne d’autre n’a, même après un arrêt complet. `rows(id, numéro)` est la map de cette tentative seule. `publish` retient la première complète, `expose` la recopie dans `output(id)` et `discard` vide les maps des tentatives |
 | Votant absent | `submit` et `publish` continuent sans lui, car le parent est déjà accepté. Seul `define` exige tous les votants |
-| Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` |
+| Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` ou `forgotten` |
+| Inscription | Le premier `define` ou `keep` inscrit le parent sous un nom au hasard, donné par `registration`. Mettez-le dans les identifiants et les noms publiés, et écrivez par `under(nom)` : une fois l’inscription finie, une écriture tardive est défaite puis refusée. Après une écriture faite ailleurs pour le parent, demandez `lasts` |
+| Effacement | `end` demande la fin de l’inscription. Vérifiez alors que personne n’a besoin du parent, puis décidez par `ended`, ou renoncez par `reopen`. Ensuite, `erase` chaque calcul et terminez par `forgotten`. Chaque appel se répète sans risque. Après un arrêt, tout membre recommence depuis `end` |
+| Reprise d’un lot | `resume(id)` rend un job à un lot accepté qui n’en a plus, même s’il vient d’une sauvegarde |
 | Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet, et `failure(id)` montre l’un d’eux. Le lot réussit toujours : le parent décide |
 | Code figé | Il voit en plus les paquets de Legio nommés à l’ouverture, un par un, sans leurs sous-paquets. Ils font partie de la définition du lot |
 

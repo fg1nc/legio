@@ -4,7 +4,7 @@ Ce module enchaîne des étapes Batch et Dataset en un workflow que le cluster m
 s’arrêtent. Les branches indépendantes avancent en même temps, et une étape terminée n’est jamais refaite. Des étapes
 d’export écrivent les résultats dans une base ou dans des fichiers, une seule fois.
 
-**En cours.** L’effacement d’un workflow terminé n’est pas encore là.
+Pour le suivre pas à pas, voir le [guide des workflows](../docs/guides/workflows.fr.md).
 
 Ajoutez `io.fginc.legio:legio-workflow` à la même version que Legio. Le module apporte
 [`legio-batch`](../legio-batch/README.md) et [`legio-dataset-client`](../legio-dataset-client/README.md).
@@ -123,7 +123,8 @@ reconnaît ce qu’elle a déjà.
 
 La garantie s’arrête là :
 
-- **Un autre identifiant de workflow est un autre export.** Avant de refaire sous un autre nom un workflow en échec ou
+- **Un autre identifiant de workflow est un autre export.** Celui d’un workflow [effacé puis soumis à
+  nouveau](#effacer-un-workflow) reste le même. Avant de refaire sous un autre nom un workflow en échec ou
   annulé, vérifiez que la destination n’a pas déjà les lignes. À l’inverse, le même workflow soumis à un autre cluster
   sous le même identifiant n’écrit rien de plus.
 - **La mémoire est dans la destination.** N’effacez pas les lignes de `legio_commits`, ni `_SUCCESS`, tant que le workflow
@@ -180,13 +181,14 @@ if (status.state() == WorkflowStatus.State.SUCCEEDED) {
 
 | Appel | Règle |
 | --- | --- |
-| `submit` | La même demande rend le même reçu, depuis tout membre et même une fois le workflow fini. Un autre code, une autre entrée ou une autre étape sous le même identifiant est refusé par une `JobRefusedException` de motif `CONFLICT` : prenez un nouvel identifiant |
+| `submit` | La même demande rend le même reçu, depuis tout membre et même une fois le workflow fini. Un autre code, une autre entrée ou une autre étape sous le même identifiant est refusé par une `JobRefusedException` de motif `CONFLICT` : prenez un nouvel identifiant, ou effacez l’ancien workflow |
 | `status` | L’état du workflow et, pour chaque étape, son état, l’identifiant de son lot ou de son export (`null` pour une étape Dataset), le nombre de tentatives, l’erreur et la map de sortie. `null` si le workflow est inconnu |
-| `cancel` | L’annulation est enregistrée avant tout, puis les calculs en cours s’arrêtent, en quelques secondes. Elle tient après un arrêt complet. Un export en cours peut encore aboutir quelques secondes. Rend `false` si le workflow est inconnu ou déjà terminé |
+| `cancel` | L’annulation est enregistrée avant tout, puis les calculs en cours s’arrêtent, en quelques secondes. Elle tient après un arrêt complet. Un export en cours s’annule aussi, mais il peut encore aboutir quelques secondes : l’étape est alors `CANCELLED` et les lignes sont dans la destination. Rend `false` si le workflow est inconnu ou déjà terminé |
+| `forget` | Efface un workflow réussi, en échec ou annulé, avec tout ce que ses étapes ont écrit dans le cluster. Lance une `IllegalStateException` tant qu’il n’est pas terminé. Rend `false` s’il n’y a rien à effacer. Voir [ci-dessous](#effacer-un-workflow) |
 
 Une `UnknownOutcomeException` dit que la réponse s’est perdue : refaites le même appel.
 
-Tout membre qui a le service peut suivre et annuler tous les workflows. Ne modifiez jamais une map de sortie.
+Tout membre qui a le service peut suivre, annuler et effacer tous les workflows. Ne modifiez jamais une map de sortie.
 
 ### États
 
@@ -200,7 +202,8 @@ Tout membre qui a le service peut suivre et annuler tous les workflows. Ne modif
 | `CANCELLED` | Le workflow a été annulé avant sa fin |
 
 Une étape en échec ne bloque que ce qui la lit : les autres branches vont au bout, puis le workflow passe à `FAILED`.
-Un workflow en échec ou annulé ne repart pas. Pour le refaire, soumettez-le sous un autre identifiant.
+Un workflow en échec ou annulé ne repart pas. Pour le refaire, soumettez-le sous un autre identifiant, ou
+effacez-le d’abord.
 
 ### Pannes
 
@@ -221,13 +224,75 @@ Publier la sortie d’une étape demande une place de calcul sur chaque membre. 
 places retardent donc les étapes suivantes. La publication d’une étape Dataset fait aussi passer toute sa sortie par
 le membre qui conduit : gardez les gros volumes dans le dataset et rendez des agrégats.
 
-### Ce qui reste sur disque
+## Effacer un workflow
 
-L’effacement d’un workflow n’existe pas encore. Restent donc, sous le préfixe des objets figés, la définition, l’état
-et, pour chaque étape finie, sa sortie en deux exemplaires : la copie figée lue par les étapes suivantes et la map
-donnée par `status`. S’y ajoutent, pour une étape Dataset ou d’export, un compteur de tentatives et, pour une étape Dataset, parfois les lignes d’une
-tentative interrompue. Ces lignes sont effacées quand une tentative suivante aboutit, sauf celles qu’un ancien
-calcul écrit encore après.
+Legio garde sur disque tout ce qu’un workflow a écrit, même une fois terminé : sa définition, son état et la sortie de
+chaque étape en deux exemplaires, la copie figée lue par les étapes suivantes et la map donnée par `status`. Copiez les
+sorties à garder, puis effacez-le.
+
+```java
+if (workflows.status("close-2026-12-24").state() != WorkflowStatus.State.RUNNING) {
+    workflows.forget("close-2026-12-24");
+}
+batches.clean(Duration.ofDays(7)); // le code et les entrées que plus rien n’utilise
+```
+
+| Effacé par `forget` | Laissé |
+| --- | --- |
+| L’état et la définition du workflow | Le code et les entrées figés, et les plans des lots, jusqu’au prochain [`clean`](../legio-batch/README.md#nettoyer) |
+| Les lots des étapes, leurs segments et leurs résultats, les lignes des tentatives | Les lignes exportées et la marque de l’export : elles sont dans la destination |
+| Les maps de sortie et les copies figées des étapes | Les maps de votre application |
+
+Un appel coupé par un arrêt laisse le workflow inconnu de `status`, ou intact. Rien ne reprend l’effacement tout seul :
+refaites l’appel, depuis tout membre. Soumettre à nouveau l’identifiant le termine aussi. Ce que
+l’arrêt a coupé dans la suppression d’un gros objet part au prochain `clean`.
+
+### Réutiliser l’identifiant
+
+L’identifiant redevient libre, pour la même définition ou pour une autre. Toutes les étapes sont recalculées :
+rien de l’ancien workflow n’est réutilisé, même si un de ses calculs finit en retard sur un membre.
+
+La destination d’un export, elle, n’oublie rien :
+
+- **Même étape d’export**, avec le même code, les mêmes entrées et les mêmes paramètres : l’export garde son identifiant. La
+  destination reconnaît qu’elle a déjà les lignes et n’en écrit aucune. L’étape est `SUCCEEDED`, même si les lignes déjà
+  présentes ont été modifiées à la main. Pour exporter une seconde fois, prenez un autre identifiant de workflow.
+- **Étape changée**, ou une étape dont elle dépend : c’est un autre export. Les lignes s’ajoutent à celles de l’ancien.
+  Supprimez d’abord celles-ci si votre table ne doit garder que le dernier calcul.
+
+## Repartir d’une sauvegarde
+
+Une [sauvegarde des maps](../legio-batch/README.md#sur-des-machines-vierges) contient les étapes finies et l’avancement
+des lots, mais pas l’état du workflow. Sur des machines vierges, restaurez-la depuis un seul membre, puis soumettez à nouveau
+chaque workflow inachevé, avec la même définition et le même identifiant.
+
+```java
+node.restoreMaps(Path.of("/sauvegardes/soir"));
+DurableBatches.on(node, "risk-objects").recover(); // les lots qui ne viennent pas d’un workflow
+workflows.submit(close);
+```
+
+| Au moment de la sauvegarde | Après la soumission |
+| --- | --- |
+| Étape finie | Sa sortie est reprise, rien n’est recalculé |
+| Étape Batch en cours | Elle reprend après le dernier segment présent dans la sauvegarde |
+| Étape Dataset en cours, ou étape pas encore lancée | Elle est calculée depuis son début |
+| Export fait après la sauvegarde | Il est refait sous le même identifiant : la destination reconnaît les lignes et n’en ajoute aucune |
+| Workflow terminé | Une nouvelle soumission rend vite le même résultat. Sans elle, ses sorties restent dans leurs maps, mais `status` rend `null` |
+| Workflow en échec ou annulé | Sa fin est perdue. Un lot annulé le reste et fait échouer son étape : appelez `forget` avant de soumettre à nouveau |
+
+Ce qui n’est **pas** garanti :
+
+- **Un calcul qui change à chaque passage.** Un résultat perdu est recalculé, alors que la destination garde les
+  lignes du premier calcul. Les deux ne sont égaux que si vos tâches rendent toujours la même chose pour les mêmes entrées.
+- **Une base restaurée elle aussi.** Si elle date d’avant l’export mais que le cluster a gardé l’étape finie, rien ne le
+  refait. Effacez le workflow et soumettez-le à nouveau.
+- **Deux clusters en marche.** Arrêtez l’ancien avant de restaurer : rien ne les empêche de calculer le même workflow.
+- **Un retour en arrière.** Restaurer une sauvegarde dans le cluster qui l’a faite n’annule rien : les valeurs les plus
+  récentes restent, et un workflow effacé ne revient pas.
+
+`recover` relance aussi les lots des étapes en cours. Si vous ne voulez pas reprendre un workflow présent dans la
+sauvegarde, effacez-le : `forget` arrête ses lots, même s’il n’a plus d’état.
 
 ## Ce qui est refusé
 

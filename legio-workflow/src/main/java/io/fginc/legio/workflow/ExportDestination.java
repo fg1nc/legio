@@ -15,8 +15,8 @@ import io.fginc.legio.spi.ServiceDirectory.Capability;
 ///     }
 ///
 ///     public DataSink<Row> open(String table) {
-///         return JdbcSink.into(JdbcConnector.url(System.getenv("REPORTING_URL"), "legio", "REPORTING_PASSWORD"),
-/// table);
+///         String url = System.getenv("REPORTING_URL");
+///         return JdbcSink.into(JdbcConnector.url(url, "legio", "REPORTING_PASSWORD"), table);
 ///     }
 /// }
 /// ```

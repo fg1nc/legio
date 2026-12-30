@@ -29,7 +29,8 @@ SECTIONS = {
         "Premier cluster": "guides/getting-started.md",
         "Modules": "guides/modules.md",
         "Données": "guides/data.md",
-        "Calcul distribué": "guides/compute.md"
+        "Calcul distribué": "guides/compute.md",
+        "Workflows": "guides/workflows.md"
     },
     "Exemples": {
         "Lancer les démos": "examples/demos.md",

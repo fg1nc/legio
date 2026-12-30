@@ -152,7 +152,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-query`](legio-query/README.md) | Requêtes Java sur les maps, projections, agrégations et index secondaires |
 | [`legio-compute`](legio-compute/README.md) | Tâches distribuées, jobs nommés, applications Java et requêtes portables |
 | [`legio-batch`](legio-batch/README.md) | Lots de tâches adaptatifs, détachés et durables |
-| [`legio-workflow`](legio-workflow/README.md) | Workflows durables d’étapes Batch, Dataset et d’export : branches parallèles, reprise après arrêt, suivi et annulation |
+| [`legio-workflow`](legio-workflow/README.md) | Workflows durables d’étapes Batch, Dataset et d’export : branches parallèles, reprise après arrêt, suivi, annulation et effacement |
 | [`legio-coordination`](legio-coordination/README.md) | Attribution des mandats et validation exclusive de l’avancement des jobs |
 | [`legio-dataset-client`](legio-dataset-client/README.md) | Soumission et suivi de plans Dataset sans moteur local |
 | [`legio-dataset`](legio-dataset/README.md) | Calcul par étapes, lectures distantes, échanges et résultats |

@@ -354,6 +354,30 @@ class ForgottenWorkflowTest extends ExportCluster {
     }
 
     @Test
+    void aWorkflowCancelledBeforeTheBackupIsForgottenBeforeItRunsAgain() throws Exception {
+        var node = startAll();
+        var workflow = beyond(node);
+        workflows(node).submit(workflow);
+        awaitCall("held", 256);
+        assertTrue(workflows(node).cancel("close"));
+        awaitState(node, "close", State.CANCELLED);
+        node.backupMaps(tmp.resolve("backup"));
+        crashAll();
+
+        home = "blank-";
+        var blank = startAll();
+        blank.restoreMaps(tmp.resolve("backup"));
+        open("held");
+        workflows(blank).submit(workflow);
+        var again = awaitState(blank, "close", State.FAILED);
+        assertTrue(again.step("held").error().contains("was cancelled"), again.toString());
+        assertTrue(workflows(blank).forget("close"));
+        assertTrue(workflows(blank).submit(workflow).created());
+        awaitState(blank, "close", State.SUCCEEDED);
+        assertEquals(300, inserted().size());
+    }
+
+    @Test
     void anOlderBackupChangesNothingInAClusterThatWentFurther() throws Exception {
         var node = startAll();
         workflows(node).submit(beyond(node));

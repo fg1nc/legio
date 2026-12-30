@@ -16,6 +16,7 @@ val logbackConfiguration = "logback.configurationFile=legio-examples-logback.xml
 dependencies {
     implementation(project(":legio-query"))
     implementation(project(":legio-batch"))
+    implementation(project(":legio-workflow"))
     runtimeOnly(project(":legio-cp"))
     runtimeOnly(project(":legio-backup"))
     runtimeOnly(project(":legio-collections"))
