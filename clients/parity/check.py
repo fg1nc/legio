@@ -802,8 +802,8 @@ def run(server, local):
                 elif method == "addEntryListener":
                     result = function(events.append, include_value=include, **selected)
                 elif method == "follow":
-                    calls = ("on_entry", "on_removed", "on_stale", "on_loaded")
-                    result = function(*args, **dict.fromkeys(calls, events.append))
+                    told = ("on_entry", "on_removed", "on_stale", "on_loaded")
+                    result = function(*args, **dict.fromkeys(told, events.append))
                 elif method == "tryAcquire" and len(args) == 2:
                     result = function(args[0], timeout_millis=args[1])
                 elif method == "addMessageListener":
