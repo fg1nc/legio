@@ -94,7 +94,9 @@ public final class EncryptedMaps implements Maps {
                     MapOperation.ContainsKey _,
                     MapOperation.Remove _,
                     MapOperation.Delete _,
-                    MapOperation.SetTtl _ -> stored = operation;
+                    MapOperation.SetTtl _,
+                    MapOperation.Evict _,
+                    MapOperation.Load _ -> stored = operation;
             case MapOperation.Put put ->
                 stored = new MapOperation.Put(binding.seal(put.value()), put.ttl(), put.idle());
             case MapOperation.PutIfAbsent put ->
@@ -110,8 +112,29 @@ public final class EncryptedMaps implements Maps {
                         replace.expected(),
                         binding.seal(replace.value()),
                         replace.ttl(),
-                        replace.idle());
+                        replace.idle(),
+                        false);
             }
+            case MapOperation.Transient(MapOperation.Set set) ->
+                stored = new MapOperation.Transient(
+                        new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle()));
+            case MapOperation.Transient(MapOperation.PutIfAbsent put) ->
+                stored = new MapOperation.Transient(
+                        new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle()));
+            case MapOperation.Transient(MapOperation.ReplaceIf replace) -> {
+                return compareAndSet(
+                        level,
+                        map,
+                        binding,
+                        replace.expected(),
+                        binding.seal(replace.value()),
+                        replace.ttl(),
+                        replace.idle(),
+                        true);
+            }
+            case MapOperation.Transient other ->
+                throw new IllegalArgumentException(
+                        "Not a transient write: " + other.write().label());
             case MapOperation.RemoveIf remove -> {
                 return compareAndSet(
                         level,
@@ -120,7 +143,8 @@ public final class EncryptedMaps implements Maps {
                         remove.expected(),
                         null,
                         MapOperation.DEFAULT_TTL,
-                        MapOperation.DEFAULT_IDLE);
+                        MapOperation.DEFAULT_IDLE,
+                        false);
             }
             case MapOperation.Process _ -> throw processorsRefused(map);
             case MapOperation.Extension _ ->
@@ -185,9 +209,17 @@ public final class EncryptedMaps implements Maps {
      * Replaces the value by {@code sealedNext} ({@code null}: removes the key) if its plain value
      * equals {@code expected}: reads on the primary (never from a near cache), compares here, and
      * swaps on the exact stored bytes, again until the bytes read are still there or the value differs.
+     * With {@code memoryOnly}, the new value does not reach the external store.
      */
     private Result compareAndSet(
-            Consistency level, String map, Binding binding, byte[] expected, byte[] sealedNext, long ttl, long idle) {
+            Consistency level,
+            String map,
+            Binding binding,
+            byte[] expected,
+            byte[] sealedNext,
+            long ttl,
+            long idle,
+            boolean memoryOnly) {
         while (true) {
             Result current = maps.readPrimary(level, map, binding.storedKey());
             byte[] plain = current.value() == null ? null : binding.open(current.value());
@@ -197,6 +229,7 @@ public final class EncryptedMaps implements Maps {
             MapOperation swap = sealedNext == null
                     ? new MapOperation.RemoveIf(current.value())
                     : new MapOperation.ReplaceIf(current.value(), sealedNext, ttl, idle);
+            if (memoryOnly) swap = new MapOperation.Transient(swap);
             if (maps.invoke(level, map, binding.storedKey(), swap).flag()) {
                 return new Result(null, true);
             }
@@ -323,6 +356,30 @@ public final class EncryptedMaps implements Maps {
     @Override
     public long loadAll(String map) {
         return maps.loadAll(map);
+    }
+
+    @Override
+    public long loadAll(String map, List<byte[]> keys, boolean replace) {
+        Entries encryption = encryption(map);
+        return maps.loadAll(
+                map,
+                encryption == null
+                        ? keys
+                        : keys.stream()
+                                .map(key -> encryption.bind(key).storedKey())
+                                .toList(),
+                replace);
+    }
+
+    /** No value is read on the members: sealed entries are evicted like the others. */
+    @Override
+    public void evictAll(String map) {
+        maps.evictAll(map);
+    }
+
+    @Override
+    public void flush(String map) {
+        maps.flush(map);
     }
 
     @Override

@@ -224,6 +224,21 @@ public final class NearCachedMaps implements Maps {
         }
     }
 
+    /** Drops these keys here too; a load over an existing value publishes an event for the other JVMs. */
+    @Override
+    public long loadAll(String map, List<byte[]> keys, boolean replace) {
+        try (var _ = writing(map, keys::forEach)) {
+            return maps.loadAll(map, keys, replace);
+        }
+    }
+
+    @Override
+    public void evictAll(String map) {
+        try (var _ = writingAll(map)) {
+            maps.evictAll(map);
+        }
+    }
+
     @Override
     public NearCacheStats nearCacheStats(String map) {
         // Observing a map must not allocate a near cache or subscribe to invalidations.
@@ -248,6 +263,11 @@ public final class NearCachedMaps implements Maps {
     }
 
     // --- passed through -------------------------------------------------------------------------
+
+    @Override
+    public void flush(String map) {
+        maps.flush(map);
+    }
 
     @Override
     public Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink) {

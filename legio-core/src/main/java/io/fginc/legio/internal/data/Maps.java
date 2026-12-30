@@ -190,6 +190,41 @@ public interface Maps {
     long loadAll(String map);
 
     /**
+     * Loads {@code keys} from the map's external store, on their primaries: those the map does not hold, or,
+     * with {@code replace}, all of them. A value written during the load, or waiting to be written to the
+     * store, is kept: it is newer than the one read there. A key the store lacks stays as it is. Returns how
+     * many of the keys the map holds in the end.
+     *
+     * @throws io.fginc.legio.api.LegioException when the map has no store, or the store failed; other keys may
+     *         have been loaded
+     */
+    default long loadAll(String map, List<byte[]> keys, boolean replace) {
+        return invokeAll(null, map, keys, new MapOperation.Load(replace)).stream()
+                .filter(KeyResult::flag)
+                .count();
+    }
+
+    /**
+     * Drops every entry of the map from memory, one {@link MapOperation.Evict} each, and leaves the external
+     * store and its pending writes as they are. An entry added during the run may stay.
+     */
+    default void evictAll(String map) {
+        invokeOnEntries(null, map, new MapOperation.Evict());
+    }
+
+    /**
+     * Writes to the map's external store what waits for its write delay. When it returns, every write answered
+     * before the call, sent by any member, was accepted by the store, or a later value of its key was. Returns
+     * at once when nothing can wait: no store, or one written to with each change.
+     *
+     * @throws io.fginc.legio.api.LegioException when the store refused a write, or when a partition could not
+     *         confirm its own within {@code operationTimeout} without progress; what was not stored stays queued
+     */
+    default void flush(String map) {
+        throw new LegioException("Map '" + map + "' has no external store here");
+    }
+
+    /**
      * The rule of one reserved map to settle two copies of an entry, after a network cut or a move:
      * positive when {@code a} is kept, negative when {@code b} is, zero for the latest write. A removal
      * is always settled by the latest write. Called under the partition lock: must not wait.

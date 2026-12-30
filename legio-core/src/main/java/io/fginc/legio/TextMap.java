@@ -189,6 +189,37 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
                 new JavaEntryProcessors.SilentTextEdit(processor.mutation(), processor.value()), condition);
     }
 
+    @Override
+    public boolean evict(String key) {
+        return entries.evict(TextEntries.key(key));
+    }
+
+    @Override
+    public void evictAll() {
+        entries.evictAll();
+    }
+
+    @Override
+    public void putTransient(String key, String value) {
+        entries.putTransientChecked(TextEntries.key(key), TextEntries.value(value), String.class);
+    }
+
+    @Override
+    public void putTransient(String key, String value, Duration ttl) {
+        entries.putTransientChecked(TextEntries.key(key), TextEntries.value(value), String.class, ttl);
+    }
+
+    @Override
+    public void flush() {
+        entries.flush();
+    }
+
+    @Override
+    public int loadAll(Set<String> keys, boolean replaceExisting) {
+        validate(keys);
+        return (int) entries.loadAll(keys, replaceExisting);
+    }
+
     /** A change of an entry that is not text is reported lost: the map may also hold Java objects. */
     record Texts(MapListener<String, String> listener) implements EntryListener<String, String> {
         Texts {

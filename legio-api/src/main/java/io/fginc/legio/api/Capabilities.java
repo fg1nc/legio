@@ -86,6 +86,18 @@ public final class Capabilities {
     /** {@link LegioSet#addItemListener}. */
     public static final String SET_ITEM_LISTENER = "set-item-listener/1";
 
+    /** {@link LegioMap#evict(Object)} and {@link LegioMap#evictAll()}. */
+    public static final String MAP_EVICT = "map-evict/1";
+
+    /** {@link LegioMap#putTransient(Object, Object)}, with a lifetime or not. */
+    public static final String MAP_PUT_TRANSIENT = "map-put-transient/1";
+
+    /** {@link LegioMap#flush()}. */
+    public static final String MAP_FLUSH = "map-flush/1";
+
+    /** {@link LegioMap#loadAll(java.util.Set, boolean)}. */
+    public static final String MAP_LOAD_KEYS = "map-load-keys/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -107,5 +119,9 @@ public final class Capabilities {
             RINGBUFFER,
             REPLICATED_ENTRY_LISTENER,
             QUEUE_ITEM_LISTENER,
-            SET_ITEM_LISTENER);
+            SET_ITEM_LISTENER,
+            MAP_EVICT,
+            MAP_PUT_TRANSIENT,
+            MAP_FLUSH,
+            MAP_LOAD_KEYS);
 }

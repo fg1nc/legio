@@ -159,4 +159,82 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
     default long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
         throw new UnsupportedCapabilityException(Capabilities.MAP_EXECUTE_ON_ENTRIES, null);
     }
+
+    /**
+     * Drops an entry from the members' memory, whatever the type of its value, and leaves the database
+     * behind the map as it is: a write still waiting to be stored there is stored, and the next read loads
+     * the key again. In a map without a database, the value is gone for good. Listeners get an
+     * {@code EVICTED} event with the old value. To remove the entry from the database too, use {@code remove}.
+     *
+     * @return true if the map held the entry
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_EVICT}
+     */
+    default boolean evict(K key) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_EVICT, null);
+    }
+
+    /**
+     * Same for every entry, one {@code EVICTED} event each, where {@code clear} gives none. An entry written
+     * meanwhile may stay. A client needs the operator token, as for {@code clear}.
+     *
+     * @throws LegioException if part of the map did not answer; other entries may be evicted already, and
+     *                        calling again is safe
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_EVICT}
+     */
+    default void evictAll() {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_EVICT, null);
+    }
+
+    /**
+     * Writes a value that the database behind the map never sees, with the map's lifetime. Everything else is
+     * as with {@code put}: backup copies, disk journal, events. An earlier write still waiting to be stored is
+     * stored all the same. Once the entry is evicted or expired, a read gives the value of the database
+     * again; the next ordinary write of the key is stored as usual. In a map without a database, this is a
+     * {@code put}.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_PUT_TRANSIENT}
+     */
+    default void putTransient(K key, V value) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_PUT_TRANSIENT, null);
+    }
+
+    /**
+     * Same with a lifetime. Zero disables expiry. A positive duration is at least one millisecond.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_PUT_TRANSIENT}
+     */
+    default void putTransient(K key, V value, Duration ttl) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_PUT_TRANSIENT, null);
+    }
+
+    /**
+     * Stores in the database the writes that wait for it, without waiting for the map's write delay. When
+     * this returns, the database has accepted every write of the map that any member or client saw succeed
+     * before the call, or a later value of its key. A write made during the call may still wait. Returns at
+     * once when no write can wait: no database, or one written to with each change. A client needs the operator
+     * token.
+     *
+     * @throws LegioException if the database refused a write, or if part of the map could not confirm its own;
+     *                        some writes may be stored, the others still wait and are tried again
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_FLUSH}
+     */
+    default void flush() {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_FLUSH, null);
+    }
+
+    /**
+     * Reads these keys from the database behind the map: those the map does not hold, or all of them with
+     * {@code replaceExisting}. A value written while they are read, or still waiting to be stored, is newer
+     * than the database and is kept. A key the database lacks keeps the value it has in the map, if any. A
+     * loaded value takes the map's lifetime. Replacing a value gives an {@code UPDATED} event, loading an
+     * absent key gives none.
+     *
+     * @param keys at most {@link #MAX_ENTRIES}
+     * @return how many of these keys the map holds in the end
+     * @throws LegioException if the map has no database, or if the database failed; other keys may be loaded
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_LOAD_KEYS}
+     */
+    default int loadAll(Set<K> keys, boolean replaceExisting) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_LOAD_KEYS, null);
+    }
 }

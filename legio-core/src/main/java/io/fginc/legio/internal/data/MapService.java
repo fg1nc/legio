@@ -19,6 +19,8 @@ import io.fginc.legio.internal.data.DataMessages.ConsistentRequest;
 import io.fginc.legio.internal.data.DataMessages.Copy;
 import io.fginc.legio.internal.data.DataMessages.Discard;
 import io.fginc.legio.internal.data.DataMessages.Dropped;
+import io.fginc.legio.internal.data.DataMessages.FlushRequest;
+import io.fginc.legio.internal.data.DataMessages.FlushResponse;
 import io.fginc.legio.internal.data.DataMessages.KeyOutcome;
 import io.fginc.legio.internal.data.DataMessages.MapComparison;
 import io.fginc.legio.internal.data.DataMessages.MapRequest;
@@ -36,6 +38,7 @@ import io.fginc.legio.internal.data.DataMessages.StatsRequest;
 import io.fginc.legio.internal.data.DataMessages.StatsResult;
 import io.fginc.legio.internal.data.DataMessages.Superseded;
 import io.fginc.legio.internal.data.DataMessages.Unavailable;
+import io.fginc.legio.internal.data.DataMessages.Unflushed;
 import io.fginc.legio.internal.data.DataMessages.WriteReceipt;
 import io.fginc.legio.internal.data.DataMessages.Writer;
 import io.fginc.legio.internal.data.MapOperation.Outcome;
@@ -322,6 +325,8 @@ public final class MapService implements Maps, LocalPartitions {
                                 r.operation())));
         messenger.register(BatchRequest.TYPE, this::handleBatch);
         messenger.register(DataMessages.Requeue.TYPE, writeBehind::handleRequeue);
+        messenger.register(FlushRequest.TYPE, this::handleFlush);
+        messenger.register(FlushResponse.TYPE);
         messenger.register(
                 ConsistentRequest.TYPE,
                 r -> toCaller(
@@ -530,6 +535,107 @@ public final class MapService implements Maps, LocalPartitions {
 
     /** Keys {@link #loadAll} sends at a time. */
     static final int LOAD_ALL_CHUNK = 10_000;
+
+    @Override
+    public long loadAll(String map, List<byte[]> keys, boolean replace) {
+        requireClientWrite(map);
+        long held = 0;
+        for (int from = 0; from < keys.size(); from += LOAD_ALL_CHUNK) {
+            List<byte[]> chunk = keys.subList(from, Math.min(keys.size(), from + LOAD_ALL_CHUNK));
+            for (KeyResult result : invokeAll(null, map, chunk, new MapOperation.Load(replace))) {
+                if (result.flag()) held++;
+            }
+        }
+        return held;
+    }
+
+    /**
+     * Asks each partition's primary for what its queue holds, and again of the primary of the moment for the
+     * partitions left, until none is. A round in which no partition ends and no member that is still writing gave
+     * anything to its store is no progress. Runs in maintenance and on a PASSIVE cluster, as the periodic flush does.
+     */
+    @Override
+    public void flush(String map) {
+        MapStoreConfig own = settings(map).store();
+        if (own != null && !own.writeBehind()) return; // nothing is ever queued
+        Map<Integer, Unflushed> left = new TreeMap<>();
+        for (int p = 0; p < partitions.partitionCount(); p++) left.put(p, new Unflushed(p, Unflushed.ALL));
+        Map<String, Long> storedBy = new HashMap<>();
+        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        String reason = "";
+        Throwable lastError = null;
+        while (true) {
+            if (!running) throw new LegioException("Legio node is stopped");
+            Map<Member, List<Unflushed>> byPrimary = new LinkedHashMap<>();
+            PartitionTable table = membership.joined() ? partitions.table() : null;
+            for (Unflushed asked : left.values()) {
+                Member primary = table == null ? null : table.primary(asked.partition());
+                if (primary != null) {
+                    byPrimary.computeIfAbsent(primary, m -> new ArrayList<>()).add(asked);
+                }
+            }
+            Map<Member, CompletableFuture<Message>> calls = new LinkedHashMap<>();
+            byPrimary.forEach((member, asked) -> {
+                if (!isSelf(member)) {
+                    calls.put(member, messenger.request(member.address(), new FlushRequest(map, asked)));
+                }
+            });
+            Map<Member, FlushResponse> answers = new LinkedHashMap<>();
+            byPrimary.forEach((member, asked) -> {
+                if (isSelf(member)) answers.put(member, handleFlush(new FlushRequest(map, asked)));
+            });
+            for (Map.Entry<Member, CompletableFuture<Message>> call : calls.entrySet()) {
+                try {
+                    Message answer = messenger.await(call.getKey().address(), call.getValue());
+                    if (answer instanceof FlushResponse response) {
+                        answers.put(call.getKey(), response);
+                    } else {
+                        lastError = new IOException(call.getKey() + " could not flush " + map + ": " + answer);
+                    }
+                } catch (IOException e) {
+                    if (Thread.currentThread().isInterrupted()) throw new LegioException("Interrupted", e);
+                    lastError = e; // storing a value twice is harmless: its partitions are asked again
+                }
+            }
+            boolean progress = false;
+            List<String> failures = new ArrayList<>();
+            for (Map.Entry<Member, FlushResponse> answered : answers.entrySet()) {
+                Member member = answered.getKey();
+                FlushResponse answer = answered.getValue();
+                List<Unflushed> asked = byPrimary.get(member);
+                progress |= answer.left().size() < asked.size();
+                Long before = storedBy.put(member.uuid(), answer.stored());
+                progress |= answer.stored() > 0 && before != null && before != answer.stored();
+                asked.forEach(partition -> left.remove(partition.partition()));
+                answer.left().forEach(partition -> left.put(partition.partition(), partition));
+                if (answer.failed()) failures.add(member.host() + ":" + member.port() + ": " + answer.reason());
+                if (!answer.reason().isEmpty()) reason = answer.reason();
+            }
+            if (!failures.isEmpty()) {
+                throw new LegioException("Flush of " + map + " failed, its writes are kept and tried again: "
+                        + String.join("; ", failures));
+            }
+            if (left.isEmpty()) return;
+            if (progress) {
+                deadline = clock.nanos() + config.operationTimeout().toNanos();
+            } else if (clock.nanos() > deadline) {
+                if (membership.joined() && membership.view().dataMembers().isEmpty()) {
+                    throw new LegioException(NO_DATA_MEMBER);
+                }
+                throw new LegioException(
+                        "Flush of " + map + " not confirmed for " + left.size() + " partition(s) after "
+                                + config.operationTimeout() + " without progress"
+                                + (reason.isEmpty() ? "" : " (" + reason + ")") + ": their writes may still be queued",
+                        lastError);
+            }
+            sleep(50);
+        }
+    }
+
+    private FlushResponse handleFlush(FlushRequest request) {
+        return writeBehind.handleFlush(
+                request, this::backFromPause, config.callTimeout().dividedBy(BATCH_SHARE));
+    }
 
     // --- caller side --------------------------------------------------------------------------
 
@@ -1597,6 +1703,9 @@ public final class MapService implements Maps, LocalPartitions {
         boolean ran = false;
         long answered = 0;
         List<Slice> slices = request.slices();
+        // Nobody reads which entries were evicted: one outcome tells the caller that the run goes on.
+        boolean dropsAll = request.operation() instanceof MapOperation.Evict
+                && slices.stream().allMatch(Slice::liveOnly);
         slices:
         for (int s = 0; s < slices.size(); s++) {
             Slice slice = slices.get(s);
@@ -1655,7 +1764,7 @@ public final class MapService implements Maps, LocalPartitions {
                     retry.add(rest(slice, keys, i));
                     break;
                 }
-                if (answer == SKIPPED) {
+                if (answer == SKIPPED || dropsAll && answer instanceof MapResponse) {
                     continue;
                 }
                 KeyOutcome.Status status = switch (answer) {
@@ -1675,6 +1784,8 @@ public final class MapService implements Maps, LocalPartitions {
             }
         }
         replication.await(backups, backupPatience);
+        if (ran && outcomes.isEmpty() && dropsAll)
+            outcomes.add(new KeyOutcome(new byte[0], KeyOutcome.Status.TRUE, null));
         return new BatchResponse(outcomes, retry);
     }
 
@@ -1693,12 +1804,12 @@ public final class MapService implements Maps, LocalPartitions {
 
     /**
      * Loads at once, with {@link Store#loadAll}, the keys of a batch slice that memory lacks; empty
-     * when the map has no store or the operation needs no current value. A failed load leaves each
-     * key to load on its own.
+     * when the map has no store or the operation needs no current value. {@link MapOperation.Load} may ask
+     * for those in memory too. A failed load leaves each key to load on its own.
      */
     private Map<ByteBuffer, Loaded> preload(String map, MapOperation operation, List<byte[]> keys) {
         Store external = storeOf(map);
-        if (external == null || operation instanceof MapOperation.Set || keys.isEmpty()) {
+        if (external == null || !operation.readsStore() || keys.isEmpty()) {
             return Map.of();
         }
         int p = partitions.partitionOf(keys.getFirst());
@@ -1711,7 +1822,7 @@ public final class MapService implements Maps, LocalPartitions {
             for (byte[] key : keys) {
                 if (partitions.lacks(p, map, key)) continue; // unknown here: not loaded over it
                 Versioned stored = store.get(p, map, key);
-                if ((stored == null || stored.removed() || isExpired(p, map, key, stored, now))
+                if ((replaces(operation) || stored == null || stored.removed() || isExpired(p, map, key, stored, now))
                         && writeBehind.pending(p, map, key) == null) {
                     missing.add(key);
                     seen.add(new Loaded(stored, ownership[p].removals, null));
@@ -1842,7 +1953,10 @@ public final class MapService implements Maps, LocalPartitions {
             Loaded preloaded,
             List<CompletableFuture<Void>> deferred) {
         Store external = storeOf(map);
-        boolean loads = external != null && !liveOnly && !(operation instanceof MapOperation.Set);
+        if (external == null && operation instanceof MapOperation.Load) {
+            return new Refused("the map has no MapLoader on its primary");
+        }
+        boolean loads = external != null && !liveOnly && operation.readsStore();
         Loaded loaded = preloaded;
         Runnable indexed = indexes == null
                 ? null
@@ -1854,7 +1968,7 @@ public final class MapService implements Maps, LocalPartitions {
                 }
                 if (loads && loaded == null) {
                     try {
-                        loaded = load(external, map, key);
+                        loaded = load(external, map, key, replaces(operation));
                     } catch (Exception | LinkageError e) {
                         return new Refused("MapLoader of " + map + " failed: " + e);
                     }
@@ -1874,6 +1988,11 @@ public final class MapService implements Maps, LocalPartitions {
         }
     }
 
+    /** Whether {@code operation} loads a key that memory holds already. */
+    private static boolean replaces(MapOperation operation) {
+        return operation instanceof MapOperation.Load load && load.replace();
+    }
+
     /** The value bytes {@code operation} stores as they are, {@code null} when it computes them or writes none. */
     private static byte[] written(MapOperation operation) {
         return switch (operation) {
@@ -1882,6 +2001,7 @@ public final class MapService implements Maps, LocalPartitions {
             case MapOperation.Set set -> set.value();
             case MapOperation.Replace replace -> replace.value();
             case MapOperation.ReplaceIf replace -> replace.value();
+            case MapOperation.Transient memoryOnly -> written(memoryOnly.write());
             default -> null;
         };
     }
@@ -1927,16 +2047,16 @@ public final class MapService implements Maps, LocalPartitions {
     /**
      * Loads the key from {@code external} when memory has no live value for it and no write-behind
      * write pending; {@code null} when no load is needed (or this member does not serve the key).
-     * Calls the store outside the partition lock.
+     * With {@code replace}, also when memory has a value. Calls the store outside the partition lock.
      */
-    private Loaded load(Store external, String map, byte[] key) throws Exception {
+    private Loaded load(Store external, String map, byte[] key, boolean replace) throws Exception {
         int p = partitions.partitionOf(key);
         long now = clock.millis();
         Loaded seen = partitions.withLock(p, () -> {
             if (!partitions.serves(p, map) || partitions.lacks(p, map, key)) return null;
             primarySince(p, now);
             Versioned stored = store.get(p, map, key);
-            if (stored != null && !stored.removed() && !isExpired(p, map, key, stored, now)) return null;
+            if (!replace && stored != null && !stored.removed() && !isExpired(p, map, key, stored, now)) return null;
             if (writeBehind.pending(p, map, key) != null) return null;
             return new Loaded(stored, ownership[p].removals, null);
         });
@@ -2035,7 +2155,7 @@ public final class MapService implements Maps, LocalPartitions {
 
         MapConfig mapConfig = settings(map);
         MapStoreConfig storeConfig = external == null ? null : mapConfig.store();
-        boolean loads = external != null && !liveOnly && !(operation instanceof MapOperation.Set);
+        boolean loads = external != null && !liveOnly && operation.readsStore();
         boolean writeThrough = storeConfig != null && storeConfig.writes() && !storeConfig.writeBehind();
         boolean queues = storeConfig != null && storeConfig.writeBehind();
         MapCounters count = counters(map);
@@ -2147,7 +2267,9 @@ public final class MapService implements Maps, LocalPartitions {
             }
             Versioned base = stored;
             Versioned fetched = null;
-            if (loads && (current == null || current.removed())) {
+            Versioned reloaded = null;
+            boolean absent = current == null || current.removed();
+            if (loads && (absent || replaces(operation))) {
                 // read-through: a pending write-behind value is the current one, else the store's
                 WriteBehind.Pending pending = writeBehind.pending(p, map, key);
                 byte[] value;
@@ -2168,8 +2290,15 @@ public final class MapService implements Maps, LocalPartitions {
                                     millis(mapConfig.timeToLive()),
                                     millis(mapConfig.maxIdle()))
                             .version(value);
-                    current = fetched;
-                    base = fetched;
+                    if (absent) {
+                        current = fetched;
+                        base = fetched;
+                    } else {
+                        // written over the value in memory, unless it is that one already
+                        boolean same = Arrays.equals(value, current.value()) && !StoreMarks.isTransient(current);
+                        reloaded = same ? null : fetched;
+                        fetched = null;
+                    }
                 }
             }
             long timestamp = Math.max(hybridClock.now(), base == null ? 0 : base.timestamp() + 1);
@@ -2187,18 +2316,24 @@ public final class MapService implements Maps, LocalPartitions {
             } else {
                 result = operation.apply(current, stamp);
             }
+            if (reloaded != null) result = new Outcome(reloaded, null, true);
+            if (queues && result.written() != null) {
+                result = new Outcome(
+                        StoreMarks.mark(operation, current, result.written()), result.value(), result.flag());
+            }
             if (lacked && operation instanceof MapOperation.Delete && result.written() == null) {
                 // the key may live on the other copies: the removal marker supersedes them
                 boolean present = replies.stream()
                         .anyMatch(r -> r.value() != null && !r.value().removed());
-                result = new Outcome(stamp.version(null), null, present);
+                Versioned marker = stamp.version(null);
+                result = new Outcome(queues ? StoreMarks.mark(operation, current, marker) : marker, null, present);
             }
             Versioned written = result.written();
             if (written != null) {
                 String refusal = sizeRefusal(key, written.value());
                 if (refusal != null) return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
             }
-            if (written != null && writeThrough && operation.changesValue()) {
+            if (written != null && writeThrough && operation.reachesStore()) {
                 // before anything changes in memory: a failure leaves the map as it was
                 try {
                     if (written.removed()) {
@@ -2252,11 +2387,12 @@ public final class MapService implements Maps, LocalPartitions {
                     }
                     event = publish(count, p, map, type, key, before, after);
                 } else if (before != null) {
-                    event = publish(count, p, map, EventType.REMOVED, key, before, null);
+                    EventType type = operation instanceof MapOperation.Evict ? EventType.EVICTED : EventType.REMOVED;
+                    event = publish(count, p, map, type, key, before, null);
                 }
             }
             Versioned queued = null;
-            if (written != null && queues && operation.changesValue()) {
+            if (written != null && queues && operation.reachesStore()) {
                 queued = writeBehind.enqueue(p, map, key, written, now);
             }
             if (operation.isRead()) {
@@ -2267,7 +2403,9 @@ public final class MapService implements Maps, LocalPartitions {
                 } else {
                     count.misses.increment();
                 }
-            } else if (written != null && operation.changesValue()) {
+            } else if (operation instanceof MapOperation.Evict) {
+                if (written != null) count.evictions.increment();
+            } else if (written != null && reloaded == null && operation.changesValue()) {
                 (written.removed() ? count.removals : count.puts).increment();
             }
             if (written != null && !written.removed() && mapConfig.maxSize() > 0) {

@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Messages of the map service (ids 50–69, 74, 75 and 85–88). */
+/** Messages of the map service (ids 50–69, 74, 75, 85–88, 95 and 96). */
 public final class DataMessages {
 
     private DataMessages() {}
@@ -641,6 +641,72 @@ public final class DataMessages {
             out.writeInt(partition);
             out.writeInt(keys.size());
             for (byte[] key : keys) Wire.writeBytes(out, key);
+        }
+    }
+
+    /**
+     * Asks the primary of {@code partitions} to write to the external store what is queued for {@code map}
+     * there, whatever its write delay; answered by a {@link FlushResponse}.
+     */
+    public record FlushRequest(String map, List<Unflushed> partitions) implements Message {
+        public static final MessageType<FlushRequest> TYPE =
+                new MessageType<>(95, FlushRequest.class, in -> new FlushRequest(in.readUTF(), Unflushed.readAll(in)));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(map);
+            Unflushed.writeAll(out, partitions);
+        }
+    }
+
+    /**
+     * A partition to flush: its writes first queued at {@code until} at the latest, {@link #ALL} for those
+     * its primary has when it is asked first.
+     */
+    public record Unflushed(int partition, long until) {
+        static final long ALL = -1;
+
+        private static void writeAll(DataOutput out, List<Unflushed> partitions) throws IOException {
+            out.writeInt(partitions.size());
+            for (Unflushed p : partitions) {
+                out.writeInt(p.partition);
+                out.writeLong(p.until);
+            }
+        }
+
+        private static List<Unflushed> readAll(DataInput in) throws IOException {
+            int n = BoundedInput.count(in, Integer.BYTES + Long.BYTES);
+            List<Unflushed> partitions = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) partitions.add(new Unflushed(in.readInt(), in.readLong()));
+            return partitions;
+        }
+    }
+
+    /**
+     * What a member did of a {@link FlushRequest}: the partitions not in {@code left} are flushed.
+     *
+     * @param left   partitions to ask again, of their primary of the moment
+     * @param stored writes this member has given to external stores since it started, to tell a slow store from a
+     *               stuck one; 0 when what is left waits for something else
+     * @param failed the store refused a write: asking again at once is of no use
+     * @param reason why partitions are left, empty when none is or only time ran out
+     */
+    public record FlushResponse(List<Unflushed> left, long stored, boolean failed, String reason) implements Message {
+        public FlushResponse {
+            reason = Wire.refusal(reason);
+        }
+
+        public static final MessageType<FlushResponse> TYPE = new MessageType<>(
+                96,
+                FlushResponse.class,
+                in -> new FlushResponse(Unflushed.readAll(in), in.readLong(), in.readBoolean(), in.readUTF()));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            Unflushed.writeAll(out, left);
+            out.writeLong(stored);
+            out.writeBoolean(failed);
+            out.writeUTF(reason);
         }
     }
 
