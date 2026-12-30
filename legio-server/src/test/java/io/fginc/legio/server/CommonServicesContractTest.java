@@ -538,6 +538,19 @@ class CommonServicesContractTest {
 
     @ParameterizedTest
     @EnumSource
+    @Timeout(60)
+    void aSessionRefusesANameTooLongForACommand(Mode mode) throws Exception {
+        String tooLong = "x".repeat(65_536);
+        try (var session = legio(mode).openSession(LEASE)) {
+            assertThrows(Exception.class, () -> session.tryLock(tooLong, Duration.ZERO));
+            assertThrows(Exception.class, () -> session.initSemaphore(tooLong, 1));
+            assertThrows(Exception.class, () -> session.addAndGet(tooLong, 1));
+            assertEquals(1, session.addAndGet(name(), 1), "the session goes on");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
     void aTypedSessionMapSharesItsEntriesWithTheText(Mode mode) throws Exception {
         String name = name(), journal = name();
         try (var session = legio(mode).openSession(LEASE);

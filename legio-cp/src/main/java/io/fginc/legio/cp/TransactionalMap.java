@@ -24,7 +24,7 @@ public final class TransactionalMap<K, V> extends CpMap<K, V> {
     private final Serializer serializer;
 
     public TransactionalMap(String name, CpMaps maps, Serializer serializer) {
-        super(name);
+        super(CpStructuresProtocol.checkedName(name));
         this.maps = maps;
         this.serializer = serializer;
     }

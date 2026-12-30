@@ -8,7 +8,7 @@ final class SessionLock extends FencedLock {
     private final CpStructures structures;
 
     SessionLock(String name, CpStructures structures) {
-        super(name);
+        super(CpStructuresProtocol.checkedName(name));
         this.structures = structures;
     }
 

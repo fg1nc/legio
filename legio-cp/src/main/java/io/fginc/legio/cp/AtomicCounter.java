@@ -24,7 +24,7 @@ final class AtomicCounter extends CpAtomicLong {
     };
 
     AtomicCounter(String name, CpStructures structures) {
-        super(name);
+        super(CpStructuresProtocol.checkedName(name));
         this.structures = structures;
     }
 
