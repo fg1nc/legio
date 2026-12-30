@@ -3,7 +3,9 @@ package io.fginc.legio.server;
 import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.reports.Json;
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
@@ -39,8 +41,10 @@ record StructuresApi(LegioNode node) {
             if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
                 throw new IllegalArgumentException("Invalid name");
             String operation = method + " " + parts[2] + "/" + parts[4];
-            // The element travels in the body: it may exceed the length of a URL.
-            boolean read = method.equals("GET") || operation.equals("POST set/contains");
+            // The element or the observation travels in the body: it may exceed the length of a URL.
+            boolean read = method.equals("GET")
+                    || operation.equals("POST set/contains")
+                    || operation.equals("POST counter/sessionGet");
             if (!MapAccess.allow(ex, name, !read)) return;
             boolean queue = parts[2].equals("queue");
             int capacity = number(ex, "capacity", queue ? Integer.MAX_VALUE : 128, 1, Integer.MAX_VALUE);
@@ -65,6 +69,12 @@ record StructuresApi(LegioNode node) {
             switch (operation) {
                 case "GET counter/get" -> scalar(ex, node.counter(name).get(), json);
                 case "POST counter/add" -> scalar(ex, node.counter(name).addAndGet(Long.parseLong(value)), json);
+                case "POST counter/sessionGet" -> reading(ex, node.counter(name).read(value));
+                case "POST counter/sessionAdd" -> {
+                    String delta = Http.queryParameter(ex, "delta");
+                    if (delta == null) throw new IllegalArgumentException("Missing delta");
+                    reading(ex, node.counter(name).add(Long.parseLong(delta), value));
+                }
                 case "GET set/list" -> {
                     var values = node.crdtSet(name).values();
                     send(
@@ -96,6 +106,8 @@ record StructuresApi(LegioNode node) {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             Http.sendError(ex, 503, "Interrupted");
+        } catch (StaleReplicaException e) {
+            Http.sendError(ex, 412, "stale_replica");
         } catch (LegioException e) {
             Http.sendError(ex, 503, "Unavailable");
         } catch (ClassCastException e) {
@@ -125,6 +137,10 @@ record StructuresApi(LegioNode node) {
             ex.sendResponseHeaders(204, -1);
             ex.close();
         } else send(ex, json ? Json.quote(value) : value, json);
+    }
+
+    private static void reading(HttpExchange ex, CounterSession.Reading reading) throws IOException {
+        send(ex, io.fginc.legio.api.protocol.ServiceWire.fields(reading.total(), reading.observation()), false);
     }
 
     private static void scalar(HttpExchange ex, Object value, boolean json) throws IOException {

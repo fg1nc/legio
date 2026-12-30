@@ -9,6 +9,7 @@ import io.fginc.legio.api.Administration;
 import io.fginc.legio.api.Observation;
 import io.fginc.legio.operations.OperatorReports;
 import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioFeed;
@@ -133,6 +134,8 @@ class Reference {
         // leaseMillis validates the input to openSession. It is not a remote operation.
         methods.remove("cp.leaseMillis(Duration)");
         collect(methods,"counter",Services.Counter.class,null);
+        collect(methods,"counterSession",CounterSession.class,null);
+        methods.remove("counterSession.on(Copy)");
         collect(methods,"crdtSet",Services.StringSet.class,null);
         collect(methods,"queue",Services.Queue.class,null);
         collect(methods,"topic",Services.Topic.class,null);
@@ -178,6 +181,7 @@ class Reference {
                     case "map" -> client.map("a /é", Consistency.AVAILABLE);
                     case "replicated" -> client.replicatedMap("a /é");
                     case "counter" -> client.counter("a /é");
+                    case "counterSession" -> client.counter("a /é").session();
                     case "crdtSet" -> client.crdtSet("a /é");
                     case "queue" -> client.queue("a /é",5);
                     case "topic" -> client.topic("a /é",5);
@@ -208,6 +212,7 @@ class Reference {
                 Object result;
                 try {
                     result = method.invoke(target, values);
+                    if (key.equals("counterSession.restart()")) ((CounterSession) target).get();
                     // Surface any close failure before Nuntius performs best-effort cleanup.
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();

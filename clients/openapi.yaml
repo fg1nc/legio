@@ -267,6 +267,37 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/counter/{name}/sessionGet:
+    post:
+      summary: Lire le compteur si cette copie contient tout ce que la session a vu (read)
+      description: >-
+        Proposée, comme `sessionAdd`, par un serveur qui annonce `counter-session/1` dans l’en-tête
+        `X-Legio-Capabilities` de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Avec le seul droit read, ce serveur plus ancien répond 403. Le corps est l’observation rendue par
+        l’appel précédent, vide pour une nouvelle session. La réponse est une ligne de deux champs, le total
+        et la nouvelle observation, un texte opaque.
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '412': {description: Cette copie est en retard sur la session. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/counter/{name}/sessionAdd:
+    post:
+      summary: Ajouter un entier signé si cette copie contient tout ce que la session a vu
+      description: Corps et réponse de `sessionGet`. Le total et l’observation contiennent l’ajout.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: delta
+          in: query
+          required: true
+          description: Entier signé sur 64 bits.
+          schema: {type: integer, format: int64}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '412': {description: Cette copie est en retard sur la session. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /structures/set/{name}/add:
     post:
       summary: Ajouter une valeur et indiquer si l’ensemble a changé

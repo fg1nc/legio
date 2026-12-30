@@ -29,7 +29,8 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 
 | Operation | Member | Lite member | Nuntius |
 |---|---|---|---|
-| Counter: `get`, `addAndGet`, `incrementAndGet`, `decrementAndGet` | yes | yes | yes |
+| Counter: `get`, `addAndGet`, `incrementAndGet`, `decrementAndGet`, `subtractAndGet`, `getAndAdd`, `getAndIncrement`, `getAndDecrement`, `getAndSubtract` | yes | yes | yes |
+| Counter: `session` | yes | yes | capability `counter-session/1` |
 | Set: `add`, `remove`, `values` | yes | yes | yes |
 | Set: `contains` | yes | yes | capability `set-contains/1` |
 | Set: `size` | yes | yes | capability `set-size/1` |
@@ -40,6 +41,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
+| Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
 | `memberSet`: `Set` view, Java objects | yes | yes | no |
 | `memberTopic`: position kept under a subscriber name, `publishAll`, `read` | yes | yes | no, keep the cursor yourself |
@@ -70,6 +72,59 @@ try (LegioFeed<UUID> feed = orders.subscribe()) {
 - `memberQueue`, `memberSet` and `memberTopic` hold Java objects. With `String` elements they share their content with
   the text view. A client cannot read the other types.
 
+## Counters and sessions
+
+Each member holds a copy of every counter. A change applies to one copy, then reaches the others a little later.
+**Every value returned is the total of one copy at that moment, never the total of the cluster.**
+`getAndAdd` changes and reads its copy in one step, but two members can return the same number at the same time.
+Do not use it to give out identifiers or to enforce a limit: `nextId()` and the CP counters of a
+[session](../../legio-api/README.md#sessions-cp) do that. The total is a signed 64-bit integer and wraps around.
+
+A client that changes server can read a copy that is late: the total goes back, and its own changes seem lost.
+A counter session prevents that.
+
+```java
+static long sell(Legio legio, long amount) throws Exception {
+    CounterSession sales = legio.counter("sales").session();
+    sales.addAndGet(amount);
+    try {
+        return sales.get();         // includes the amount, whichever server answers
+    } catch (StaleReplicaException late) {
+        sales.restart();            // or try again later
+        return sales.get();
+    }
+}
+```
+
+| A session promises | How |
+|---|---|
+| Its own changes are visible (read your writes) | Each answer includes every change that this session made and got an answer for |
+| It never goes back (monotonic reads) | Each answer includes everything an earlier answer included. The number itself goes down when someone subtracts |
+| A lost guarantee is reported | `StaleReplicaException`: no copy within reach has seen as much. Nothing was changed |
+| A new start without touching the total | `restart()` forgets what the session has seen. The next operation accepts any copy |
+
+- After a `StaleReplicaException`, try again: the copies usually catch up within a synchronization interval. If the member
+  that held the missing changes has crashed before it sent them, or if the whole cluster has restarted,
+  they never come back. `restart()` accepts that loss.
+- A session makes no promise about the changes of others, which can still be on their way.
+- An addition whose answer is lost may have been applied. It is never sent again, by the session or by the client.
+  The session goes on without it: a later read may include it or not, and says nothing about its fate. If counting
+  twice is worse than failing, use a `transact` on CP maps, with the identifier of the operation as a key.
+- `counter.session()` contacts no one and there is nothing to close. Its operations run one at a time, from any thread.
+
+On a member, the session reads the copy of that member, which never goes back while the process runs. To follow a user
+whose requests reach several members of your application, hand the observation over yourself:
+
+```java
+var written = first.counter("sales").add(5, "");                         // "": accept the copy as it is
+var read = second.counter("sales").read(written.observation());          // includes the 5, or StaleReplicaException
+```
+
+With Nuntius, the client keeps the observation and sends it with each operation. A server that is late refuses with a 412,
+before it changes anything, and a client with several servers asks the next one. With one server, the exception
+comes at once. The arithmetic needs no capability, the session does. An observation takes about a hundred
+characters for each process that has ever changed the counter, restarts included.
+
 ## Waits and limits
 
 | Wait | Limit | Result at the end |
@@ -86,7 +141,7 @@ A wait holds one HTTP request on the server. Nuntius gives the network 30 more s
 
 ## Capabilities and errors
 
-The three operations with a capability were added after the base protocol. As for the
+The operations with a capability were added after the base protocol. As for the
 [maps](maps.md#capabilities-of-a-server), an older server refuses them without running anything, and a client
 with several servers picks one that offers them.
 
@@ -100,13 +155,14 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 |---|---|---|
 | Invalid name, value, capacity or queue wait | `IllegalArgumentException` or `NullPointerException` | the same, before anything is sent |
 | Operation unknown to the server | does not happen | `UnsupportedCapabilityException`, nothing has changed |
+| Counter session: no copy has seen as much | `StaleReplicaException`, from `read` and `add` only | `StaleReplicaException`, nothing has changed |
 | Refusal: rights, lock not held, element that is not text | `IllegalMonitorStateException`, `ClassCastException`… | `HttpStatusException` with a 4xx status, nothing has changed |
 | Cluster unavailable, lost answer | `LegioException`, `UnknownOutcomeException` | `IOException`, or `HttpStatusException` with a 5xx status: the outcome of a write is unknown |
 | Session expired | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrupted | `InterruptedException` or `LegioException` | `InterruptedException` |
 
 An older server checks the write right before it looks at the operation. A client with the `read` right only then gets
-a 403 on `contains` instead of an `UnsupportedCapabilityException`. Nothing runs in either case.
+a 403 on `contains`, or on the `get` of a counter session, instead of an `UnsupportedCapabilityException`. Nothing runs in either case.
 
 ## After a disconnection
 
@@ -117,7 +173,7 @@ or the client finds a server. No operation is replayed for you.
 |---|---|
 | Queue, `offer` | The server ends a wait it has started, even if the client has gone: the element may be added |
 | Queue, `poll` | The same: an element may be taken for a client that will never receive it. Use `submitDetached` for work that must not be lost |
-| Counter, set | A client that changes server reads the copy of the new one, which can be a little behind |
+| Counter, set | A client that changes server reads the copy of the new one, which can be a little behind. A [counter session](#counters-and-sessions) refuses to go back |
 | Topic | A feed reconnects to its own server and goes on after the last message received. If that server is gone, open another feed with `subscribe(cursor)` |
 | CP session | It belongs to the server that opened it. After a restart of that server or the end of the lease, open a new one: the locks and permits are free, the CP data remains |
 | Task | `execute` returns its answer to the caller only. `submitDetached` keeps the result: ask for it again with the same identifier |

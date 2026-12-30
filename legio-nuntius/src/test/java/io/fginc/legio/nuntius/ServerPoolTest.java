@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.sun.net.httpserver.HttpServer;
 import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.ServiceWire;
@@ -233,6 +234,85 @@ class ServerPoolTest {
             }
             older.status = 503;
             assertThrows(HttpStatusException.class, () -> queue.offer("a", Duration.ZERO));
+        }
+    }
+
+    @Test
+    void aCounterSessionMovesOnlyToAServerThatHasSeenAsMuch() throws Exception {
+        String seen = ServiceWire.fields(7, "seen");
+        try (var a = new Node(seen);
+                var b = new Node(seen);
+                var client = Nuntius.connect(List.of(a.uri, b.uri), "secret")) {
+            a.capabilities = b.capabilities = Capabilities.COUNTER_SESSION;
+            String get = "/structures/counter/sales/sessionGet";
+            String add = "/structures/counter/sales/sessionAdd";
+            var session = client.counter("sales").session();
+            assertEquals(7, session.get());
+            a.status = 412;
+            assertEquals(6, session.getAndIncrement());
+            assertEquals(List.of(get, add), a.calls);
+            assertEquals(List.of(add), b.calls);
+            b.status = 412;
+            var late = assertThrows(StaleReplicaException.class, session::get);
+            assertInstanceOf(HttpStatusException.class, late.getCause());
+            assertEquals(List.of(get, add, get), a.calls);
+            assertEquals(List.of(add, get), b.calls);
+            // A server that is not ready, or older, is no help either.
+            a.ready = 503;
+            assertThrows(StaleReplicaException.class, session::get);
+            a.ready = 200;
+            a.capabilities = null;
+            assertThrows(StaleReplicaException.class, session::get);
+            assertEquals(3, a.calls.size());
+            b.status = 200;
+            session.restart();
+            assertEquals(7, session.get());
+        }
+    }
+
+    @Test
+    void anAdditionWhoseAnswerIsLostIsNeverSentAgain() throws Exception {
+        try (var a = new Node(ServiceWire.fields(7, "seen"));
+                var b = new Node(ServiceWire.fields(7, "seen"));
+                var client = Nuntius.connect(List.of(a.uri, b.uri), null)) {
+            a.capabilities = b.capabilities = Capabilities.COUNTER_SESSION;
+            var counter = client.counter("sales");
+            var session = counter.session();
+            a.status = 0;
+            assertThrows(IOException.class, session::incrementAndGet);
+            assertThrows(IOException.class, () -> counter.getAndAdd(2));
+            a.status = 503;
+            assertThrows(HttpStatusException.class, () -> session.getAndAdd(2));
+            assertEquals(3, a.calls.size());
+            assertTrue(b.calls.isEmpty());
+        }
+        try (var garbled = new Node("7");
+                var client = Nuntius.connect(garbled.uri)) {
+            assertThrows(
+                    IOException.class, () -> client.counter("sales").session().incrementAndGet());
+            assertEquals(1, garbled.calls.size());
+        }
+    }
+
+    @Test
+    void anOlderServerHasNoCounterSessions() throws Exception {
+        try (var older = new Node("5");
+                var alone = Nuntius.connect(older.uri);
+                var pool = Nuntius.connect(List.of(older.uri), null)) {
+            // Derived from an operation of the base protocol.
+            assertEquals(3, alone.counter("sales").getAndAdd(2));
+            older.calls.clear();
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> pool.counter("sales").session().get());
+            assertTrue(older.calls.isEmpty());
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                var refused = assertThrows(
+                        UnsupportedCapabilityException.class,
+                        () -> alone.counter("sales").session().incrementAndGet());
+                assertEquals(Capabilities.COUNTER_SESSION, refused.capability());
+            }
         }
     }
 

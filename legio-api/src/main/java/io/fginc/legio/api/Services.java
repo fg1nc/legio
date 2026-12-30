@@ -48,9 +48,18 @@ public interface Services {
     /** A null key selects all entries. A reconnect signals a possible gap. */
     Feed watch(String map, String key) throws IOException, InterruptedException;
 
+    /**
+     * Signed counter, copied on every member. Each member applies the changes to its own copy and sends
+     * them to the others a little later. Every value returned, before or after a change, is the
+     * total of <b>one copy at that moment</b>, never the total of the cluster: two callers can get the same
+     * number, so do not use it as an identifier or as a limit. Beyond 64 bits the total wraps around.
+     *
+     * <p>A change is sent once. When its answer is lost it may have been applied: nothing sends it again.
+     */
     interface Counter {
         long get() throws IOException, InterruptedException;
 
+        /** Adds, in one step on the copy, and returns the total of this copy after the change. */
         long addAndGet(long delta) throws IOException, InterruptedException;
 
         default long incrementAndGet() throws IOException, InterruptedException {
@@ -59,6 +68,38 @@ public interface Services {
 
         default long decrementAndGet() throws IOException, InterruptedException {
             return addAndGet(-1);
+        }
+
+        default long subtractAndGet(long delta) throws IOException, InterruptedException {
+            return addAndGet(-delta);
+        }
+
+        /** Adds, in one step on the copy, and returns the total of this copy just before the change. */
+        default long getAndAdd(long delta) throws IOException, InterruptedException {
+            return addAndGet(delta) - delta;
+        }
+
+        default long getAndIncrement() throws IOException, InterruptedException {
+            return getAndAdd(1);
+        }
+
+        default long getAndDecrement() throws IOException, InterruptedException {
+            return getAndAdd(-1);
+        }
+
+        default long getAndSubtract(long delta) throws IOException, InterruptedException {
+            return getAndAdd(-delta);
+        }
+
+        /**
+         * A new session on this counter: it always sees its own changes and never goes back, even when it
+         * moves to another copy. Contacts no one.
+         *
+         * @throws UnsupportedCapabilityException if this counter has no sessions. An older server is
+         *     only found out by the first operation of the session
+         */
+        default CounterSession session() {
+            throw new UnsupportedCapabilityException(Capabilities.COUNTER_SESSION, null);
         }
     }
 

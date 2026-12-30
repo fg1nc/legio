@@ -239,7 +239,7 @@ Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec
 
 | Vue | Opérations |
 | --- | --- |
-| `counter(nom)` | `get`, `addAndGet`, `incrementAndGet`, `decrementAndGet` |
+| `counter(nom)` | `get`, `addAndGet`, `getAndAdd` et leurs variantes, `session` ([lire ses propres écritures](../docs/reference/services.fr.md#compteurs-et-sessions)) |
 | `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, `values` triées |
 | `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
 | `topic(nom, capacité)` | `publish`, `subscribe` avec curseur facultatif |

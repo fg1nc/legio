@@ -7,6 +7,7 @@ import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.MapPage;
+import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
@@ -193,7 +194,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 -1);
     }
 
-    private String structure(String path, String body, int wait) throws IOException, InterruptedException {
+    String structure(String path, String body, int wait) throws IOException, InterruptedException {
         return structure(path, body, wait, null);
     }
 
@@ -225,16 +226,34 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     public Counter counter(String name) {
-        String base = base("counter", name);
-        return new Counter() {
-            public long get() throws IOException, InterruptedException {
-                return Long.parseLong(structure(base + "get", null, 0));
-            }
+        return new RemoteCounter(this, name, base("counter", name));
+    }
 
-            public long addAndGet(long delta) throws IOException, InterruptedException {
-                return Long.parseLong(structure(base + "add", Long.toString(delta), 0));
+    /**
+     * Asks one ready server after another, until one holds everything the session has seen. The others refuse
+     * before they change anything, so an addition runs at most once: any other failure ends the search.
+     */
+    String counterSession(String counter, String path, String observation) throws IOException, InterruptedException {
+        if (closed) throw new IllegalStateException("Client is closed");
+        var behind = new java.util.HashSet<URI>();
+        HttpStatusException refusal = null;
+        while (pool != null || behind.isEmpty()) {
+            URI owner = pool == null ? endpoint() : pool.select(http, Capabilities.COUNTER_SESSION, behind);
+            if (owner == null) break;
+            var request = HttpRequest.newBuilder(owner.resolve("/structures/" + path))
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(observation));
+            if (token != null) request.header("Authorization", "Bearer " + token);
+            var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() != 412) {
+                checkCapability(response, Capabilities.COUNTER_SESSION);
+                checkStatus(response);
+                return text(response);
             }
-        };
+            refusal = new HttpStatusException(412, response.body());
+            behind.add(owner);
+        }
+        throw new StaleReplicaException(counter, refusal);
     }
 
     public StringSet crdtSet(String name) {

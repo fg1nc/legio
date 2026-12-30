@@ -328,7 +328,16 @@ class ServerTest(unittest.TestCase):
 
     def test_structures_and_events(self):
         with Nuntius(self.url, token=self.operator) as client:
-            self.assertEqual(7, client.counter("total").add_and_get(7))
+            total = client.counter("total")
+            self.assertEqual(7, total.add_and_get(7))
+            self.assertEqual((7, 8), (total.get_and_decrement(), total.subtract_and_get(-2)))
+            session = total.session()
+            self.assertEqual((8, 9), (session.get_and_increment(), session.get()))
+            session.restart()
+            self.assertEqual(9, session.get())
+            with self.assertRaises(LegioError) as invalid:
+                client._request("POST", "/structures/counter/total/sessionGet", "nonsense")
+            self.assertEqual(400, invalid.exception.status)
             queue = client.queue("tasks", 5)
             self.assertTrue(queue.offer("Lyon"))
             self.assertEqual("Lyon", queue.poll())

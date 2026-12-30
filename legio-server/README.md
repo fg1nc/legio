@@ -204,11 +204,12 @@ renvoie HTTP 410. Voir [les règles de coordination](../legio-api/README.md#sess
 Les règles `read=nom` et `rw=nom` portent sur le nom exact de la structure. Ce nom donne
 les mêmes droits pour une map, une file, un compteur, un ensemble et un topic. Choisissez des
 noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, les requêtes
-`POST` exigent `rw`, sauf `contains`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
+`POST` exigent `rw`, sauf `contains` et `sessionGet`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
 
 | Méthode et route | Résultat |
 |---|---|
 | `GET /structures/counter/<nom>/get`, `POST /structures/counter/<nom>/add` | Compteur local, après ajout du nombre signé fourni en corps pour `add` |
+| `POST /structures/counter/<nom>/sessionGet`, `…/sessionAdd?delta=5` | Total et observation, sur une ligne de champs. Le corps contient l'observation précédente, ou rien. Une copie en retard répond 412 sans rien changer |
 | `GET /structures/set/<nom>/list` | Éléments triés |
 | `POST /structures/set/<nom>/add`, `…/remove` | Booléen indiquant si l'élément en corps a modifié l'ensemble |
 | `POST /structures/set/<nom>/contains`, `GET …/size` | Présence de l'élément en corps, nombre d'éléments |
@@ -221,7 +222,7 @@ noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, 
 
 Encodez le nom comme segment UTF-8. Les valeurs sont du texte UTF-8 limité à 1 Mio par requête.
 Les réponses texte se terminent par un saut de ligne sauf pour une chaîne vide. Avec `format=json`,
-la réponse est un scalaire JSON ou un tableau pour l'ensemble. Sur file vide, `peek` et `poll` donnent
+la réponse est un scalaire JSON ou un tableau pour l'ensemble. Les routes `session` gardent leur ligne de champs. Sur file vide, `peek` et `poll` donnent
 HTTP 204, même avec `format=json`. Une valeur vide donne HTTP 200.
 Si la tête de file contient un objet Java autre qu’une chaîne, `peek` et `poll` répondent HTTP 409.
 L’élément reste en tête et doit être consommé avec un type compatible.

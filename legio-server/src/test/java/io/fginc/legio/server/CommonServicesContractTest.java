@@ -14,6 +14,7 @@ import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioFeed;
 import io.fginc.legio.api.Services;
+import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.spi.Address;
@@ -32,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -212,6 +214,76 @@ class CommonServicesContractTest {
         await(() -> third.counter(name).get() == -10);
         third.counter(name).addAndGet(12);
         await(() -> counter.get() == 2);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aCounterAnswersWithItsTotalBeforeOrAfterTheChange(Mode mode) throws Exception {
+        var counter = legio(mode).counter(name());
+        assertEquals(0, counter.getAndIncrement());
+        assertEquals(1, counter.getAndAdd(9));
+        assertEquals(10, counter.getAndSubtract(4));
+        assertEquals(6, counter.getAndDecrement());
+        assertEquals(2, counter.subtractAndGet(3));
+        assertEquals(7, counter.subtractAndGet(-5));
+        // Past 64 bits, the total wraps around whichever method made it.
+        assertEquals(7, counter.getAndAdd(Long.MAX_VALUE));
+        assertEquals(Long.MIN_VALUE + 6, counter.getAndSubtract(Long.MIN_VALUE));
+        assertEquals(6, counter.get());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aCounterSessionSeesItsOwnChangesAndRestartsWithoutTouchingTheTotal(Mode mode) throws Exception {
+        String name = name();
+        var session = legio(mode).counter(name).session();
+        assertEquals(0, session.get());
+        assertEquals(5, session.addAndGet(5));
+        assertEquals(5, session.getAndDecrement());
+        assertEquals(4, session.get());
+        third.counter(name).addAndGet(6);
+        await(() -> session.get() == 10);
+        session.restart();
+        assertEquals(10, session.get());
+        assertEquals(9, session.decrementAndGet());
+        assertEquals(9, session.session().get());
+        // Any thread can go on with it, one operation at a time.
+        try (var threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var totals = threads.invokeAll(
+                    java.util.Collections.nCopies(20, (java.util.concurrent.Callable<Long>) session::incrementAndGet));
+            var seen = new java.util.HashSet<Long>();
+            for (var total : totals) seen.add(total.get());
+            assertEquals(20, seen.size());
+        }
+        assertEquals(29, session.get());
+    }
+
+    /** The client loses the only server that knows its last change: the others say so instead of hiding it. */
+    @Test
+    void aCounterSessionNeverGoesBackWhenItsClientChangesServer() throws Exception {
+        try (var link = new Link(Mode.CLIENT_WITH_FAILOVER)) {
+            String name = name();
+            var session = link.legio.counter(name).session();
+            assertEquals(3, session.addAndGet(3));
+            await(() -> second.counter(name).get() == 3);
+            isolated = first.localMember().address().port();
+            try {
+                assertEquals(5, session.addAndGet(2));
+                link.own.close();
+                var late = assertThrows(StaleReplicaException.class, session::get);
+                assertEquals(name, late.counter());
+                assertThrows(StaleReplicaException.class, session::incrementAndGet);
+                // Nothing was added, and a new session accepts this older copy.
+                assertEquals(3, link.legio.counter(name).get());
+                assertEquals(4, link.legio.counter(name).session().incrementAndGet());
+            } finally {
+                isolated = 0;
+            }
+            awaitWholeCluster();
+            await(() -> second.counter(name).get() == 6);
+            assertEquals(6, session.get());
+            assertEquals(6, first.counter(name).get());
+        }
     }
 
     @ParameterizedTest
@@ -541,6 +613,8 @@ class CommonServicesContractTest {
             var queue = link.legio.queue(name, 2);
             var set = link.legio.crdtSet(name, Codec.INTEGER);
             var counter = link.legio.counter(name);
+            var visits = link.legio.counter(name + "-visits").session();
+            visits.addAndGet(8);
             var topic = link.legio.topic(name, 8);
             queue.offer("a");
             queue.offer("b");
@@ -548,6 +622,7 @@ class CommonServicesContractTest {
             counter.addAndGet(3);
             topic.publish("before");
             await(() -> second.counter(name).get() == 3 && second.crdtSet(name).contains("1"));
+            await(() -> second.counter(name + "-visits").get() == 8);
             var session = link.legio.openSession(Duration.ofSeconds(2));
             long fence = session.tryLock(name, Duration.ofSeconds(1));
             assertTrue(fence > 0);
@@ -567,6 +642,8 @@ class CommonServicesContractTest {
             assertTrue(set.add(2));
             assertEquals(List.of(1, 2), set.values());
             assertEquals(4, counter.incrementAndGet());
+            assertEquals(8, visits.getAndIncrement());
+            assertEquals(9, visits.get());
             topic.publish("after");
             // A feed stays with its server: when that one is gone, open another feed at the cursor.
             if (mode != Mode.CLIENT_WITH_FAILOVER)

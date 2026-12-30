@@ -344,6 +344,9 @@ io.fginc.legio.api.Consistency
 io.fginc.legio.api.Coordination
 io.fginc.legio.api.Coordination$Lost
 io.fginc.legio.api.Coordination$Update
+io.fginc.legio.api.CounterSession
+io.fginc.legio.api.CounterSession$Copy
+io.fginc.legio.api.CounterSession$Reading
 io.fginc.legio.api.Legio
 io.fginc.legio.api.Legio.capabilities(): java.util.Set<java.lang.String>
 io.fginc.legio.api.Legio.close(): void
@@ -408,6 +411,7 @@ io.fginc.legio.api.Services.topic(java.lang.String, int, io.fginc.legio.api.Code
 io.fginc.legio.api.Services.waitMillis(java.time.Duration): int
 io.fginc.legio.api.Services.watch(java.lang.String, java.lang.String): io.fginc.legio.api.Services$Feed
 io.fginc.legio.api.SessionMap
+io.fginc.legio.api.StaleReplicaException
 io.fginc.legio.api.TextEntries
 io.fginc.legio.api.UnknownOutcomeException
 io.fginc.legio.api.UnsupportedCapabilityException

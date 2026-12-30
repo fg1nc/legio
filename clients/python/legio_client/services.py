@@ -17,6 +17,7 @@ from ._maps import Codec, V
 if TYPE_CHECKING:
     from .nuntius import Nuntius
 
+COUNTER_SESSION = "counter-session/1"
 QUEUE_OFFER_WAIT = "queue-offer-wait/1"
 SET_CONTAINS = "set-contains/1"
 SET_SIZE = "set-size/1"
@@ -565,8 +566,29 @@ def _wait(millis: int) -> int:
     return millis
 
 
+def _negated(delta: int) -> int:
+    """The opposite as a signed 64-bit integer. The smallest one is its own opposite."""
+    if not -(2**63) <= delta < 2**63:
+        raise ValueError("Expected a signed 64-bit integer")
+    return _wrapped(-delta)
+
+
+def _wrapped(total: int) -> int:
+    return (total + 2**63) % 2**64 - 2**63
+
+
 class Counter(_Structure):
+    """A signed 64-bit counter, copied on every member.
+
+    Every value returned is the total of the copy of the contacted server at that moment, never the
+    total of the cluster. A change is sent once: when its answer is lost it may have been applied.
+    """
+
     _kind = "counter"
+
+    def __init__(self, client: Nuntius, name: str):
+        super().__init__(client, name)
+        self._name = name
 
     def get(self) -> int:
         return int(self._run("get"))
@@ -579,6 +601,60 @@ class Counter(_Structure):
 
     def decrement_and_get(self) -> int:
         return self.add_and_get(-1)
+
+    def subtract_and_get(self, delta: int) -> int:
+        return self.add_and_get(_negated(delta))
+
+    def get_and_add(self, delta: int) -> int:
+        """Add in one step, and return the total of the copy just before the change."""
+        return _wrapped(self.add_and_get(delta) - delta)
+
+    def get_and_increment(self) -> int:
+        return self.get_and_add(1)
+
+    def get_and_decrement(self) -> int:
+        return self.get_and_add(-1)
+
+    def get_and_subtract(self, delta: int) -> int:
+        return self.get_and_add(_negated(delta))
+
+    def session(self) -> CounterSession:
+        """Start a session. It always sees its own changes, and never goes back to an older copy."""
+        return CounterSession(self._client, self._name)
+
+
+class CounterSession(Counter):
+    """A counter seen by one user. Each operation includes everything this session saw before.
+
+    When no server within reach can do so, raises StaleReplica and changes nothing. Raises
+    UnsupportedCapability if the server lacks COUNTER_SESSION. A change whose answer is lost may have
+    been applied: it is not sent again, and later reads may include it or not.
+    """
+
+    def __init__(self, client: Nuntius, name: str):
+        super().__init__(client, name)
+        self._turn = threading.Lock()
+        self._seen = ""
+
+    def get(self) -> int:
+        return self._observed("sessionGet")
+
+    def add_and_get(self, delta: int) -> int:
+        return self._observed(f"sessionAdd?delta={delta}")
+
+    def restart(self) -> None:
+        """Forget what this session has seen. The counter keeps its total."""
+        with self._turn:
+            self._seen = ""
+
+    def _observed(self, action: str) -> int:
+        with self._turn:
+            path = self._path + action
+            answer = _strings(self._client._counter_session(self._name, path, self._seen))
+            if len(answer) != 2:
+                raise ValueError("Invalid counter response")
+            total, self._seen = int(answer[0]), answer[1]
+            return total
 
 
 class StringSet(_Structure, Generic[V]):

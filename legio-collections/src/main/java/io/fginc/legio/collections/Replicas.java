@@ -2,7 +2,9 @@ package io.fginc.legio.collections;
 
 import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.engine.Codec;
 import io.fginc.legio.engine.Fields;
 import io.fginc.legio.engine.PeerReplication;
@@ -22,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -550,19 +553,53 @@ final class Replicas implements PeerReplication {
         return sum;
     }
 
+    /** The total of this copy and what it includes, if it holds everything {@code seen}. */
+    CounterSession.Reading read(String name, Seen seen) {
+        checkRunning();
+        Registers s = state.get(name);
+        if (s == null) {
+            requireSeen(name, seen, process -> null);
+            return new CounterSession.Reading(0, "");
+        }
+        synchronized (s) {
+            requireSeen(name, seen, process -> s.get(TOTAL, process));
+            return reading(s);
+        }
+    }
+
+    private static CounterSession.Reading reading(Registers s) {
+        return new CounterSession.Reading(sum(s), Seen.of(s.versions(TOTAL)).text());
+    }
+
+    /** @param name of the structure, {@code counter/} included */
+    private static void requireSeen(String name, Seen seen, Function<String, Versioned> held) {
+        if (!seen.heldBy(held)) throw new StaleReplicaException(name.substring(name.indexOf('/') + 1), null);
+    }
+
     public long add(String name, long delta) {
+        return add(name, delta, s -> {}, Replicas::sum);
+    }
+
+    /** Adds and reads in one step, if this copy holds everything {@code seen}. Otherwise changes nothing. */
+    CounterSession.Reading add(String name, long delta, Seen seen) {
+        return add(name, delta, s -> requireSeen(name, seen, process -> s.get(TOTAL, process)), Replicas::reading);
+    }
+
+    /** {@code check} runs before the change and {@code answer} after it, under the lock of the counter. */
+    private <T> T add(String name, long delta, Consumer<Registers> check, Function<Registers, T> answer) {
         Registers s = structure(name);
         Change change;
-        long result;
+        T result;
         synchronized (s) {
             checkRunning();
             channel.requireWritable();
+            check.accept(s);
             Versioned old = s.get(TOTAL, process);
             long value = old == null ? 0 : ByteBuffer.wrap(old.value()).getLong();
             Versioned version = new Versioned(
                     ByteBuffer.allocate(Long.BYTES).putLong(value + delta).array(), after(old), process);
             change = s.write(TOTAL, process, version, now());
-            result = sum(s);
+            result = answer.apply(s);
         }
         publish(List.of(change));
         return result;

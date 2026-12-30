@@ -183,6 +183,8 @@ class MetricsAccessTest {
                 "DELETE /replicated/prices/entries/bread",
                 "DELETE /replicated/prices/clear",
                 "POST /structures/counter/prices/add",
+                "POST /structures/counter/prices/sessionGet",
+                "POST /structures/counter/prices/sessionAdd?delta=1",
                 "POST /structures/set/prices/add",
                 "POST /structures/set/prices/contains",
                 "POST /structures/queue/prices/offer",
