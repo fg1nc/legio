@@ -4,6 +4,7 @@ import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.ClusterJobs.MapOutput;
 import io.fginc.legio.JobReceipt;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
 import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatch;
 import io.fginc.legio.batch.DurableBatches;
@@ -14,6 +15,8 @@ import io.fginc.legio.batch.internal.ParentAccess;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.function.UnaryOperator;
 
 /// The durable batches of one parent, for the module that chains them. Not an API for applications.
 ///
@@ -63,6 +66,18 @@ public interface ParentBatches {
     /// @throws io.fginc.legio.batch.MissingArtifactException if the code is absent or altered
     /// @throws IllegalArgumentException if the code defines a class of one of the packages
     ClassLoader loader(FrozenCode code);
+
+    /// The formats of the maps of this member, for the types this code holds. Another member reads and writes the
+    /// same bytes with them and the same classes, see [MemberContext#serializer].
+    ///
+    /// @param classes loader given by [#loader]
+    MemberContext.Formats formats(ClassLoader classes);
+
+    /// Calls again until the copies of the maps answer, for a task running on a member. Everything else that
+    /// fails is thrown at once.
+    static <T> T confirmed(Callable<T> action) throws Exception {
+        return ParentAccess.get().confirmed(action);
+    }
 
     // --- objects
 
@@ -123,6 +138,36 @@ public interface ParentBatches {
 
     /// {@return what [#publish] or [#publishValues] named, or null if nothing has this name yet}
     Snapshot published(String name);
+
+    /// Name of the map holding a published copy, checked to have all its entries. Its keys and its values are the
+    /// bytes the copied map stored, themselves stored as `byte[]`. Never write to it.
+    ///
+    /// @throws io.fginc.legio.batch.MissingArtifactException if the copy is absent, incomplete or altered
+    String rows(Snapshot snapshot);
+
+    // --- computations that are not batches
+
+    /// Numbers a new attempt of a computation, from 1. No two calls get the same number, which stays known after
+    /// the stop of every member.
+    ///
+    /// @param id identifier of the computation, among those of the batches of this parent
+    long attempt(String id) throws InterruptedException;
+
+    /// {@return attempts numbered so far, 0 for an unknown computation}
+    long attempts(String id);
+
+    /// Name of a map only this attempt writes to, with [MemberContext#storedMap], before [#publish] copies it. An
+    /// attempt nobody follows any more can thus go on without effect.
+    String rows(String id, long attempt);
+
+    /// Writes a published copy in the map [#output] of a computation, where applications read it. Any member can
+    /// do it again.
+    ///
+    /// @param keys gives the bytes of [io.fginc.legio.StoredKeys] for each key of the copy
+    void expose(Snapshot snapshot, String id, UnaryOperator<byte[]> keys) throws InterruptedException;
+
+    /// Empties the maps of the attempts up to this one.
+    void discard(String id, long attempt);
 
     // --- batches
 

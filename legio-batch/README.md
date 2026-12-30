@@ -626,6 +626,7 @@ Cette section s’adresse aux développeurs de Legio. Le paquet `io.fginc.legio.
 | Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Donner zéro entrée publie une copie vide, lisible comme une autre. `publishValues` fait de même avec les seules valeurs d’un lot : un indice en échec n’y a pas d’entrée |
 | Définition | `define` garde sur disque les octets qui décrivent le parent, après avoir contrôlé tout le cluster. `definition` les relit |
 | Entrées et sortie | `submit(id, lot, copies)` donne à chaque copie le nom sous lequel la fonction la lit : deux copies d’une même map sont alors possibles. `output(id)` réserve une map de sortie sous le préfixe des objets |
+| Calcul qui n’est pas un lot | `attempt(id)` donne un numéro que personne d’autre n’a, même après un arrêt complet. `rows(id, numéro)` est la map de cette tentative seule. `publish` retient la première complète, `expose` la recopie dans `output(id)` et `discard` vide les maps des tentatives |
 | Votant absent | `submit` et `publish` continuent sans lui, car le parent est déjà accepté. Seul `define` exige tous les votants |
 | Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` |
 | Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet, et `failure(id)` montre l’un d’eux. Le lot réussit toujours : le parent décide |

@@ -4,6 +4,7 @@ import io.fginc.legio.Applications;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.dataset.client.protocol.StageCode;
 import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.spi.Serializer;
 import java.io.ByteArrayOutputStream;
@@ -25,7 +26,8 @@ import java.util.Map;
  * from this member's {@link BroadcastStore}, an {@link Accumulator} becomes a copy for this run. The
  * copies that were added to come back as the run's side data (see {@link #updates}). A stage that
  * stores a cached dataset gets this member's {@link DatasetCache} to write to. A pipeline planned by the
- * code of a deployed application is decoded and run with that application's classes.
+ * code of a deployed application is decoded and run with that application's classes, and one planned
+ * with a {@link StageCode} with the classes and the formats this code opens.
  */
 final class JavaDatasetRuntime implements DatasetRuntime {
 
@@ -47,6 +49,9 @@ final class JavaDatasetRuntime implements DatasetRuntime {
     /** A stage's pipeline, with the application whose code is planning it, if any. */
     static byte[] encode(StagePipeline pipeline) {
         byte[] bytes = MemberContext.encodeTask(pipeline);
+        if (Applications.current() instanceof StageCode.Planner planner) {
+            return MemberContext.encodeTask(new CodedPipeline(planner.code(), bytes));
+        }
         String application = Applications.current().application();
         return application == null ? bytes : MemberContext.encodeTask(new DeployedPipeline(application, bytes));
     }
@@ -59,16 +64,23 @@ final class JavaDatasetRuntime implements DatasetRuntime {
             return context.legio()
                     .applications()
                     .classes(application)
-                    .run(() -> run((StagePipeline) decode(bytes, accumulators), accumulators, inputs, output));
+                    .run(() -> run((StagePipeline) decode(bytes, accumulators), accumulators, inputs, output, context));
         }
-        return run((StagePipeline) decoded, accumulators, inputs, output);
+        if (decoded instanceof CodedPipeline(StageCode code, byte[] bytes)) {
+            var opened = code.open(context.legio());
+            var frozen = new StagePipeline.Context(opened.format(), context.legio());
+            return opened.classes()
+                    .run(() -> run((StagePipeline) decode(bytes, accumulators), accumulators, inputs, output, frozen));
+        }
+        return run((StagePipeline) decoded, accumulators, inputs, output, context);
     }
 
     private byte[] run(
             StagePipeline stage,
             Map<String, Accumulator<?>> accumulators,
             List<Iterator<Record>> inputs,
-            RecordSink output)
+            RecordSink output,
+            StagePipeline.Context context)
             throws Exception {
         stage.run(inputs, output, context);
         return encode(accumulators);
@@ -152,4 +164,7 @@ final class JavaDatasetRuntime implements DatasetRuntime {
 
     /** A {@link StagePipeline} to resolve in an application's classes. */
     private record DeployedPipeline(String application, byte[] bytes) implements Serializable {}
+
+    /** A {@link StagePipeline} to resolve in the classes that {@code code} opens. */
+    private record CodedPipeline(StageCode code, byte[] bytes) implements Serializable {}
 }

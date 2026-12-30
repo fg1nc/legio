@@ -4,6 +4,7 @@ import io.fginc.legio.Applications;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.dataset.client.protocol.StageCode;
 import io.fginc.legio.engine.TaskFailure;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.lang.ref.WeakReference;
@@ -603,6 +604,10 @@ public final class Datasets {
     DatasetPlan cached(DatasetPlan plan) {
         if (plan instanceof DatasetPlan.Cached) {
             return plan;
+        }
+        if (Applications.current() instanceof StageCode.Planner) {
+            throw new UnsupportedOperationException(
+                    "cache() has no effect past this computation, and its copy would stay in memory: remove it");
         }
         if (plan.partitions() > node.partitionCount()) {
             throw new IllegalArgumentException("A cached dataset has at most the cluster's " + node.partitionCount()

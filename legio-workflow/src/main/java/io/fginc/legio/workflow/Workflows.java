@@ -12,6 +12,7 @@ import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.coordination.Mandates;
 import io.fginc.legio.coordination.Mandates.Entry;
+import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import io.fginc.legio.spi.ServiceDirectory.Target;
 import io.fginc.legio.workflow.Conductors.Acceptance;
@@ -25,7 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/// Runs workflows of batch steps to their end, whatever happens to the members.
+/// Runs workflows of batch and Dataset steps to their end, whatever happens to the members.
 ///
 /// ```java
 /// var workflows = Workflows.on(node, "risk-objects");
@@ -39,9 +40,10 @@ import java.util.stream.Collectors;
 ///
 /// One member conducts each workflow, and another takes over when it leaves. Independent steps run at the
 /// same time, up to 32 per workflow. After the stop of every member, the steps already finished keep their
-/// output and the others go on after their last committed segment.
+/// output. The others go on: a batch step after its last committed segment, a Dataset step from its beginning.
 ///
-/// Every member that computes enables [#COORDINATION] and has this module. The cluster otherwise follows the
+/// Every member that computes enables [#COORDINATION] and has this module. With a Dataset step, it also
+/// enables [Datasets#SERVICE], which needs the module `legio-dataset`. The cluster otherwise follows the
 /// rules of [DurableBatches], with one persistent family of maps: `risk-objects*`. A workflow starts and
 /// ends with the same Legio version and major Java version.
 ///
@@ -93,22 +95,22 @@ public final class Workflows {
     /// or cancelled workflow does not start again. To run it again, or to change its code, its inputs or its
     /// steps, choose another identifier.
     ///
-    /// @throws IllegalArgumentException if a step is a Dataset step, which cannot run yet, or if a task needs
-    ///     a class missing from the frozen code or refused by the serialization filter
+    /// @throws IllegalArgumentException if a task needs a class missing from the frozen code or refused by the
+    ///     serialization filter
     /// @throws JobRefusedException `CONFLICT` if the identifier has another definition, `UNAVAILABLE` if the
     ///     cluster would not keep or compute the workflow. Nothing is accepted
     /// @throws io.fginc.legio.batch.MissingArtifactException if the code or an input is absent or altered
     /// @throws UnknownOutcomeException if the workflow may have been accepted: send the same request again
     public WorkflowReceipt submit(Workflow workflow) throws InterruptedException {
         var definition = workflow.definition();
-        requireBatches(definition);
         String id = definition.id();
         byte[] bytes = definition.encode();
         String digest = Definition.sha256(bytes);
         var known = read(id);
         if (known != null) return known(known, digest);
 
-        requireService(id);
+        requireService(id, COORDINATION, "Workflows.COORDINATION");
+        if (definition.needsDatasets()) requireService(id, Datasets.SERVICE, "Datasets.SERVICE");
         var batches = conductors.batches(id, objects);
         var classes = conductors.verified(definition, batches);
         batches.define(bytes);
@@ -135,19 +137,8 @@ public final class Workflows {
             throw new UnknownOutcomeException(
                     "Workflow " + id + " may have been accepted; send it again (" + lost.getMessage() + ")", lost);
         }
-        conductors.launch(entry, new Conductors.Loaded(definition, batches, classes));
+        conductors.launch(entry, new Conductors.Loaded(definition, objects, batches, classes));
         return acceptance.receipt(id, true);
-    }
-
-    private static void requireBatches(Definition definition) {
-        for (var node : definition.nodes()) {
-            if (node instanceof Definition.DatasetStep) {
-                throw Definition.refused(
-                        node.name(),
-                        "is a Dataset step, which this version of Legio cannot run in a workflow yet: submit only"
-                                + " batch steps");
-            }
-        }
     }
 
     private Entry read(String id) {
@@ -164,14 +155,14 @@ public final class Workflows {
         return acceptance.receipt(entry.id(), false);
     }
 
-    /// A member that computes without this module would fail the first packet it receives.
-    private void requireService(String id) throws InterruptedException {
+    /// A member that computes without this service would fail the first packet it receives, or could not take
+    /// the workflow over.
+    private void requireService(String id, Capability service, String name) throws InterruptedException {
         var host = provider.host();
         long deadline = host.clock().nanos() + PATIENCE.toNanos();
         while (true) {
-            var ready = host.directory().targets(COORDINATION).stream()
-                    .map(Target::uuid)
-                    .collect(Collectors.toSet());
+            var ready =
+                    host.directory().targets(service).stream().map(Target::uuid).collect(Collectors.toSet());
             var missing = host.directory().targets(ClusterExecutor.SERVICE).stream()
                     .map(Target::uuid)
                     .filter(member -> !ready.contains(member))
@@ -182,7 +173,7 @@ public final class Workflows {
                 throw new JobRefusedException(
                         id,
                         Reason.UNAVAILABLE,
-                        "enable Workflows.COORDINATION on every member that computes: " + missing + " lack it",
+                        "enable " + name + " on every member that computes: " + missing + " lack it",
                         null);
             }
             host.scheduler().sleep(Duration.ofMillis(50));
@@ -223,14 +214,18 @@ public final class Workflows {
         for (var task : Progress.tasks(definition)) {
             var step = progress.steps().get(steps.size());
             String name = task.name();
-            String child = BatchSteps.child(definition.id(), name, keys.get(name));
+            String id = BatchSteps.child(definition.id(), name, keys.get(name));
+            // A Dataset step has no batch to name.
+            boolean dataset = task instanceof Definition.DatasetStep;
+            String child = dataset ? null : id;
             long attempts = step.attempts();
             String error = step.error();
             switch (step.state()) {
                 case PENDING -> child = null;
                 case RUNNING -> {
-                    var batch = batches.child(child);
+                    var batch = dataset ? null : batches.child(id);
                     if (batch != null) attempts = batch.attempts();
+                    if (dataset) attempts = batches.attempts(id);
                 }
                 case FAILED -> culprits.put(name, name);
                 case BLOCKED -> {
@@ -248,7 +243,7 @@ public final class Workflows {
                 }
                 case SUCCEEDED -> {}
             }
-            String output = step.state() == StepState.SUCCEEDED ? batches.output(child) : null;
+            String output = step.state() == StepState.SUCCEEDED ? batches.output(id) : null;
             steps.add(new WorkflowStatus.Step(name, step.state(), child, attempts, error, output));
         }
         return steps;

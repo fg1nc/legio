@@ -6,7 +6,6 @@ import io.fginc.legio.coordination.Mandates.Entry;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.ServiceScheduler;
-import io.fginc.legio.workflow.Definition.BatchStep;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Duration;
 import java.util.Arrays;
@@ -23,10 +22,10 @@ import java.util.function.Consumer;
 
 /// Conducts one workflow under one mandate, from the claim to the end or to the loss of the mandate.
 ///
-/// The registry decides. A step is recorded as running before its batch is submitted, and as succeeded after
-/// its output is published, so whoever reads the record knows which batches may exist. A conductor that lost
-/// its mandate can no longer record anything. What it still does to the batches is harmless: each of these
-/// actions gives the same result when another member repeats it, and none undoes a cancellation.
+/// The registry decides. A step is recorded as running before anything computes it, and as succeeded after its
+/// output is published, so whoever reads the record knows what may exist. A conductor that lost its mandate can
+/// no longer record anything. What it still does for the steps is harmless: each of these actions gives the
+/// same result when another member repeats it, and none undoes a cancellation.
 final class Conductor {
     /// Below the time after which the others take over, see [Conductors#LEASE].
     static final Duration RENEWAL = Duration.ofSeconds(3);
@@ -36,19 +35,19 @@ final class Conductor {
     private static final Duration RETRY = Duration.ofMillis(200);
     private static final System.Logger LOG = System.getLogger(Workflows.class.getName());
 
-    /// The batches of the steps. Both methods block, and can run on two members at once.
+    /// What computes the steps. Both methods block, and can run on two members at once.
     interface Work {
         /// Runs a step to its end, from wherever a former conductor left it.
         ///
         /// @param waiting receives what the step waits for, or null when nothing holds it back
         /// @return a final state
         /// @throws InterruptedException if this member stops conducting first
-        Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException;
+        Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException;
 
-        /// Stops the batch of a failed or cancelled step for good, even across the stop of every member.
+        /// Stops a failed or cancelled step for good, even across the stop of every member.
         ///
         /// @return attempts it made
-        long settle(BatchStep step) throws InterruptedException;
+        long settle(Definition.Task step) throws InterruptedException;
     }
 
     private final Mandates mandates;
@@ -73,7 +72,7 @@ final class Conductor {
     private final Set<Integer> driven = ConcurrentHashMap.newKeySet();
     /// Ends not recorded yet.
     private final Map<Integer, Progress.Step> ends = new ConcurrentHashMap<>();
-    /// Failed steps whose batch can no longer start.
+    /// Failed steps that can no longer start.
     private final Set<Integer> settled = ConcurrentHashMap.newKeySet();
 
     private final Map<Integer, String> waiting = new ConcurrentHashMap<>();
@@ -219,14 +218,13 @@ final class Conductor {
             boolean runs = state == StepState.RUNNING && !ends.containsKey(i);
             boolean settles = state == StepState.FAILED && !settled.contains(i);
             if (!runs && !settles || !driven.add(i)) continue;
-            // Only batch steps are accepted.
-            var step = (BatchStep) tasks.get(i);
+            var step = tasks.get(i);
             int position = i;
             scheduler.execute("workflow-step", () -> drive(position, step, settles));
         }
     }
 
-    private void drive(int position, BatchStep step, boolean settles) {
+    private void drive(int position, Definition.Task step, boolean settles) {
         try {
             if (settles) {
                 work.settle(step);

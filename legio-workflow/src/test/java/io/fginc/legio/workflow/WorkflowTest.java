@@ -10,15 +10,22 @@ import app.flow.Counted;
 import app.flow.Exposure;
 import app.flow.Loss;
 import app.flow.Position;
+import io.fginc.legio.TaskContext;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.batch.Snapshot;
+import io.fginc.legio.dataset.api.DataSink;
+import io.fginc.legio.dataset.api.DataSource;
+import io.fginc.legio.dataset.api.Filter;
 import io.fginc.legio.dataset.api.KeyedDataset;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -322,6 +329,50 @@ class WorkflowTest {
         workflow.batch(
                 "enum-map", 0, 10, new Holder(new EnumMap<>(Map.of(TimeUnit.DAYS, 1, TimeUnit.HOURS, 2))), CREDITS);
         workflow.batch("single", 0, 10, new Holder(Set.of("a")), CREDITS);
+    }
+
+    /// A database, and the password to reach it.
+    record Table(String url, String password) implements DataSource<String, DataSource.Split>, DataSink<String> {
+        @Override
+        public List<DataSource.Split> splits() {
+            return List.of();
+        }
+
+        @Override
+        public Iterator<String> read(DataSource.Split split, Filter filter, TaskContext task) {
+            return Collections.emptyIterator();
+        }
+
+        @Override
+        public void write(String writeId, int partition, Iterator<? extends String> elements, TaskContext task) {}
+
+        @Override
+        public Set<Capability> requirements() {
+            return Set.of();
+        }
+
+        @Override
+        public Set<Capability> localRequirements() {
+            return Set.of();
+        }
+    }
+
+    record Reads(Table table) implements DatasetTask<String, Long> {
+        @Override
+        public KeyedDataset<String, Long> plan(DatasetInputs in) {
+            throw new AssertionError("never planned");
+        }
+    }
+
+    @Test
+    void aSourceOrASinkIsNeverKeptOnDisk() {
+        var table = new Table("jdbc:somewhere", "s3cret");
+        String[] advice = {Table.class.getName(), "credentials", "read it as an input", "once the workflow succeeded"};
+        refuseBatch(new Holder(table), advice);
+        refuseBatch(new Holder(List.of(table)), advice);
+        assertRefused(() -> workflow.dataset("step", new Reads(table)), "'step'", advice);
+        var refusal = assertThrows(IllegalArgumentException.class, () -> workflow.dataset("step", new Reads(table)));
+        assertFalse(refusal.getMessage().contains("s3cret"), refusal.getMessage());
     }
 
     private static final class Wrapper implements java.io.Serializable {

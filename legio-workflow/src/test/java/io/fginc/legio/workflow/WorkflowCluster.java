@@ -2,12 +2,21 @@ package io.fginc.legio.workflow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import app.flow.Above;
 import app.flow.Amount;
+import app.flow.Both;
+import app.flow.Broken;
 import app.flow.Calls;
+import app.flow.Converted;
+import app.flow.Desk;
+import app.flow.FileRate;
 import app.flow.Gap;
 import app.flow.Joined;
 import app.flow.Position;
+import app.flow.Rate;
+import app.flow.Stamped;
 import app.flow.Sum;
+import app.flow.Tens;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioNode;
@@ -20,6 +29,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
@@ -47,6 +57,23 @@ abstract class WorkflowCluster {
     static final List<String> VOTERS = List.of("A", "B", "C");
     static final long NEVER = Long.MAX_VALUE;
 
+    private static final List<Class<?>> CODE = List.of(
+            Above.class,
+            Amount.class,
+            Both.class,
+            Broken.class,
+            Calls.class,
+            Converted.class,
+            Desk.class,
+            FileRate.class,
+            Gap.class,
+            Joined.class,
+            Position.class,
+            Rate.class,
+            Stamped.class,
+            Sum.class,
+            Tens.class);
+
     private final String cluster = UUID.randomUUID().toString();
     final List<LegioNode> nodes = new ArrayList<>();
     private int[] ports;
@@ -69,9 +96,8 @@ abstract class WorkflowCluster {
         nodes.forEach(LegioNode::close);
     }
 
-    LegioNode start(String name, Capability service) {
+    LegioNode start(String name, Capability... services) {
         var config = LegioConfig.builder()
-                .service(service)
                 .clusterName(cluster)
                 .nodeId(name)
                 .cpVoters("A", "B", "C")
@@ -86,8 +112,10 @@ abstract class WorkflowCluster {
                 .dataDir(tmp.resolve(name))
                 .topology(Topology.of("", "machine-" + name))
                 .registerType(Position.class, 100)
+                .registerType(Desk.class, 101)
                 .persistentMaps("objects*")
                 .persistenceSync(PersistenceSync.ALWAYS);
+        for (var service : services) config.service(service);
         for (int port : ports) config.seeds("127.0.0.1:" + port);
         var node = TestCrash.restart(config.build(), member -> {});
         nodes.add(node);
@@ -95,7 +123,7 @@ abstract class WorkflowCluster {
     }
 
     LegioNode startAll() throws Exception {
-        for (String name : VOTERS) start(name, Workflows.COORDINATION);
+        for (String name : VOTERS) start(name, Workflows.COORDINATION, Datasets.SERVICE);
         awaitCopies();
         return nodes.getFirst();
     }
@@ -134,7 +162,9 @@ abstract class WorkflowCluster {
     FrozenCode code(LegioNode node, String version) throws Exception {
         var files = new HashMap<String, byte[]>();
         files.put("version.txt", version.getBytes());
-        for (var type : List.of(Amount.class, Calls.class, Gap.class, Joined.class, Position.class, Sum.class)) {
+        files.put("rate.txt", "2.5".getBytes());
+        files.put("META-INF/services/app.flow.Rate", "app.flow.FileRate".getBytes());
+        for (var type : CODE) {
             String path = type.getName().replace('.', '/') + ".class";
             try (var in = type.getClassLoader().getResourceAsStream(path)) {
                 files.put(path, in.readAllBytes());

@@ -10,7 +10,6 @@ import io.fginc.legio.coordination.Mandates;
 import io.fginc.legio.engine.EngineHost;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceScheduler;
-import io.fginc.legio.workflow.Definition.BatchStep;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Duration;
@@ -127,13 +126,13 @@ class ConductorTest {
         final ConcurrentLinkedQueue<String> asked = new ConcurrentLinkedQueue<>();
 
         @Override
-        public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+        public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
             asked.add("run " + step.name());
             return DONE;
         }
 
         @Override
-        public long settle(BatchStep step) throws InterruptedException {
+        public long settle(Definition.Task step) throws InterruptedException {
             asked.add("settle " + step.name());
             return 1;
         }
@@ -197,7 +196,7 @@ class ConductorTest {
         var released = new CountDownLatch(1);
         var slow = new Fake() {
             @Override
-            public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
                 super.run(step, waiting);
                 started.countDown();
                 released.await();
@@ -231,7 +230,7 @@ class ConductorTest {
     void anotherConductorTakesOverBetweenTwoSteps() {
         var work = new Fake() {
             @Override
-            public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
                 var end = super.run(step, waiting);
                 var entry = b.read("test");
                 b.claim(entry, entry.checkpoint());
@@ -269,13 +268,13 @@ class ConductorTest {
     void theBatchOfAFailedStepIsStoppedBeforeTheEnd() {
         var work = new Fake() {
             @Override
-            public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
                 super.run(step, waiting);
                 return new Progress.Step(StepState.FAILED, 1, "No price");
             }
 
             @Override
-            public long settle(BatchStep step) throws InterruptedException {
+            public long settle(Definition.Task step) throws InterruptedException {
                 assertTrue(a.read("test").active());
                 assertEquals(StepState.FAILED, progress().steps().getFirst().state(), "recorded first");
                 super.settle(step);
@@ -296,14 +295,14 @@ class ConductorTest {
         var calls = new AtomicInteger();
         var work = new Fake() {
             @Override
-            public Progress.Step run(BatchStep step, Consumer<String> waiting) {
+            public Progress.Step run(Definition.Task step, Consumer<String> waiting) {
                 if (whileStopping) return new Progress.Step(StepState.FAILED, 1, "No price");
                 calls.incrementAndGet();
                 throw new StackOverflowError();
             }
 
             @Override
-            public long settle(BatchStep step) {
+            public long settle(Definition.Task step) {
                 calls.incrementAndGet();
                 throw new IllegalStateException("not yet");
             }
@@ -345,7 +344,7 @@ class ConductorTest {
         var released = new CountDownLatch(1);
         var work = new Fake() {
             @Override
-            public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
                 waiting.accept("a machine is away");
                 released.await();
                 return DONE;

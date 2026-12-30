@@ -10,6 +10,7 @@ import app.pricing.Rates;
 import app.pricing.Scenario;
 import app.pricing.Total;
 import app.pricing.TwoDates;
+import io.fginc.legio.AffinityKey;
 import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.ClusterJobs.MapOutput;
 import io.fginc.legio.ClusterJobs.State;
@@ -17,6 +18,7 @@ import io.fginc.legio.JobRefusedException;
 import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.StoredKeys;
 import io.fginc.legio.TestCrash;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
@@ -29,6 +31,7 @@ import io.fginc.legio.sample.Shocks;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -306,6 +309,71 @@ class ParentBatchesTest extends DurableCluster {
         } catch (Exception failure) {
             throw new IllegalStateException(failure);
         }
+    }
+
+    private record Leg(String desk, long id) implements AffinityKey, java.io.Serializable {
+        @Override
+        public Object affinityKey() {
+            return desk;
+        }
+    }
+
+    @Test
+    void eachAttemptHasItsOwnRowsUntilOneIsPublishedAndExposed() throws Exception {
+        var node = startAll();
+        var parent = parent(node, "close");
+        var other = parent(nodes.get(1), "close");
+        parent.keep(List.of(), List.of());
+
+        assertEquals(0, parent.attempts("exposure"));
+        var numbers = new HashSet<Long>();
+        var barrier = new CyclicBarrier(4);
+        var calls = new ArrayList<CompletableFuture<List<Long>>>();
+        for (var from : List.of(parent, other, parent(nodes.get(2), "close"), other)) {
+            calls.add(CompletableFuture.supplyAsync(() -> unchecked(() -> {
+                barrier.await();
+                var got = new ArrayList<Long>();
+                for (int i = 0; i < 5; i++) got.add(from.attempt("exposure"));
+                return got;
+            })));
+        }
+        for (var call : calls) numbers.addAll(call.join());
+        assertEquals(20, numbers.size(), "no number is given twice");
+        assertTrue(other.attempts("exposure") >= 20);
+        assertEquals(0, parent.attempts("exposure-2"));
+
+        // The rows are the stored bytes: what is exposed is read as if the application had written it.
+        String first = parent.rows("exposure", 1);
+        String second = parent.rows("exposure", 2);
+        assertNotEquals(first, second);
+        for (long i = 0; i < 300; i++) {
+            node.<Leg, Long>memberMap(first).put(new Leg("desk-" + i % 7, i), i);
+            node.<Leg, Long>memberMap(second).put(new Leg("desk-" + i % 7, i), -i);
+        }
+        var published = parent.publish("exposure", new MapOutput(first, 300));
+        var member = MemberContext.of(node);
+        var serializer = member.serializer(member.formats(), ParentBatchesTest.class.getClassLoader());
+        for (int again = 0; again < 2; again++) {
+            other.expose(
+                    published, "exposure", key -> StoredKeys.encode(serializer, StoredKeys.decode(serializer, key)));
+            var output = node.<Leg, Long>memberMap(parent.output("exposure"));
+            assertEquals(300, output.size());
+            for (long i = 0; i < 300; i++) assertEquals(i, output.get(new Leg("desk-" + i % 7, i)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> member.storedMap("__legio.service-data:x"));
+        parent.discard("exposure", 1);
+        assertEquals(0, node.memberMap(first).size());
+        assertEquals(300, node.memberMap(second).size(), "a later attempt keeps its rows");
+        parent.discard("exposure", 2);
+        assertEquals(0, node.memberMap(second).size());
+        assertEquals(300, node.memberMap(parent.output("exposure")).size());
+
+        // A copy that lost one entry is never given as whole.
+        var rows = node.memberMap(parent.rows(published));
+        assertEquals(300, rows.size());
+        rows.remove(rows.keySet().iterator().next());
+        var lost = assertThrows(MissingArtifactException.class, () -> other.rows(published));
+        assertTrue(lost.getMessage().contains("has 299 of its 300 entries"), lost.getMessage());
     }
 
     @Test

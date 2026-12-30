@@ -1,6 +1,7 @@
 package io.fginc.legio.batch;
 
 import io.fginc.legio.JobReceipt;
+import io.fginc.legio.MemberContext;
 import io.fginc.legio.batch.internal.CodeLoader;
 import io.fginc.legio.batch.internal.ParentAccess;
 import io.fginc.legio.batch.protocol.ParentBatches;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.Callable;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -26,6 +28,11 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
         @Override
         public List<String> parents(DurableBatches batches) {
             return batches.store().parents();
+        }
+
+        @Override
+        public <T> T confirmed(Callable<T> action) throws Exception {
+            return Blobs.confirmedCall(action);
         }
     };
 
@@ -65,6 +72,11 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
     @Override
     public ClassLoader loader(FrozenCode code) {
         return batches.loader(code, packages);
+    }
+
+    @Override
+    public MemberContext.Formats formats(ClassLoader classes) {
+        return batches.formats((CodeLoader) classes);
     }
 
     @Override
@@ -120,6 +132,39 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
     public Snapshot published(String name) {
         var header = batches.store().header(snapshot(name));
         return header == null ? null : header.snapshot();
+    }
+
+    @Override
+    public String rows(Snapshot snapshot) {
+        return batches.store().whole(snapshot);
+    }
+
+    @Override
+    public long attempt(String id) throws InterruptedException {
+        return Blobs.soonConfirmed(() -> batches.store().attempt(id));
+    }
+
+    @Override
+    public long attempts(String id) {
+        return batches.store().attempts(id);
+    }
+
+    @Override
+    public String rows(String id, long attempt) {
+        return output(id) + "/" + attempt;
+    }
+
+    @Override
+    public void expose(Snapshot snapshot, String id, UnaryOperator<byte[]> keys) throws InterruptedException {
+        Blobs.soonConfirmed(() -> {
+            batches.store().expose(snapshot, output(id), keys);
+            return null;
+        });
+    }
+
+    @Override
+    public void discard(String id, long attempt) {
+        for (long number = 1; number <= attempt; number++) batches.store().clear(rows(id, number));
     }
 
     @Override

@@ -3,6 +3,8 @@ package io.fginc.legio.workflow;
 import static io.fginc.legio.workflow.Definition.refused;
 
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.dataset.api.DataSink;
+import io.fginc.legio.dataset.api.DataSource;
 import io.fginc.legio.workflow.Workflow.Kind;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -96,6 +98,7 @@ final class Tasks {
         try {
             return member.decodeTask(step.task(), object -> {
                 if (object != null) requireVisible(object.getClass(), classes);
+                requireInside(object);
                 if (object instanceof Output<?, ?> handle) handles.add(handle);
                 return object;
             });
@@ -119,6 +122,15 @@ final class Tasks {
             // refused below
         }
         throw new IllegalArgumentException(type.getName() + " is not in the frozen code: add its JAR");
+    }
+
+    /// Refuses what reads or writes outside the cluster: the definition of a workflow is kept on disk, and
+    /// these objects often hold the address and the password they use.
+    private static void requireInside(Object object) {
+        if (!(object instanceof DataSource || object instanceof DataSink)) return;
+        throw new IllegalArgumentException("a " + object.getClass().getName()
+                + " would be kept on disk with its credentials: load the data in a map before the workflow, freeze"
+                + " it and read it as an input, or write the output of the step once the workflow succeeded");
     }
 
     private static Class<?> contract(Kind kind) {
@@ -255,6 +267,7 @@ final class Tasks {
             }
             started = true;
             if (object instanceof Output<?, ?> handle) handles.add(handle);
+            requireInside(object);
             if (unordered(object)) throw unstable(object);
             boolean value = object instanceof String
                     || object instanceof Number

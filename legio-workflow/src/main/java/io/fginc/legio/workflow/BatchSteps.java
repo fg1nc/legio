@@ -28,8 +28,7 @@ record BatchSteps(
         Definition definition,
         ClassLoader classes,
         Map<String, String> keys,
-        BooleanSupplier conducting)
-        implements Conductor.Work {
+        BooleanSupplier conducting) {
     private static final int KEY_CHARACTERS = 16;
     private static final Duration FIRST_PAUSE = Duration.ofMillis(50);
     private static final Duration LAST_PAUSE = Duration.ofSeconds(1);
@@ -42,28 +41,27 @@ record BatchSteps(
         return workflow + "." + step + "." + key.substring(0, KEY_CHARACTERS);
     }
 
-    private String child(BatchStep step) {
+    String child(Definition.Task step) {
         return child(definition.id(), step.name(), keys.get(step.name()));
     }
 
     /// Name of the published output of a step. Another definition of the step would have another one.
-    private String published(String step) {
+    String published(String step) {
         return step + "." + keys.get(step).substring(0, KEY_CHARACTERS);
     }
 
-    private void pause(int turn) throws InterruptedException {
+    void pause(int turn) throws InterruptedException {
         long millis = FIRST_PAUSE.toMillis() << Math.min(turn, 10);
         member.scheduler().sleep(Duration.ofMillis(Math.min(millis, LAST_PAUSE.toMillis())));
     }
 
-    private void requireConducting() throws InterruptedException {
+    void requireConducting() throws InterruptedException {
         if (!conducting.getAsBoolean()) throw new InterruptedException("This member stops conducting");
     }
 
     // --- running
 
-    @Override
-    public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+    Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
         String id = child(step);
         long idle = member.clock().nanos();
         int refused = 0;
@@ -125,7 +123,7 @@ record BatchSteps(
         var sources = new TreeMap<String, Snapshot>();
         for (var node : definition.nodes()) {
             if (!step.dependsOn().contains(node.name())) continue;
-            sources.put(node.name(), node instanceof Definition.Input input ? input.snapshot() : output(node.name()));
+            sources.put(node.name(), source(node));
         }
         var task = (BatchTask<?>) Tasks.read(member, classes, step);
         var batch = new DurableBatch<>(
@@ -144,17 +142,19 @@ record BatchSteps(
         }
     }
 
-    private Snapshot output(String step) {
-        var snapshot = batches.published(published(step));
-        if (snapshot == null) throw new LegioException("The output of step '" + step + "' cannot be read");
+    /// {@return what gives this input, or this step once it succeeded}
+    Snapshot source(Definition.Node node) {
+        if (node instanceof Definition.Input input) return input.snapshot();
+        var snapshot = batches.published(published(node.name()));
+        if (snapshot == null) throw new LegioException("The output of step '" + node.name() + "' cannot be read");
         return snapshot;
     }
 
-    private static Progress.Step failed(long attempts, String error) {
+    static Progress.Step failed(long attempts, String error) {
         return new Progress.Step(StepState.FAILED, attempts, error == null ? "Its batch failed" : error);
     }
 
-    private static String message(Throwable failure) {
+    static String message(Throwable failure) {
         return failure.getMessage() == null ? failure.toString() : failure.getMessage();
     }
 
@@ -172,8 +172,7 @@ record BatchSteps(
 
     // --- stopping
 
-    @Override
-    public long settle(BatchStep step) throws InterruptedException {
+    long settle(BatchStep step) throws InterruptedException {
         String id = child(step);
         for (int turn = 0; ; turn++) {
             requireConducting();

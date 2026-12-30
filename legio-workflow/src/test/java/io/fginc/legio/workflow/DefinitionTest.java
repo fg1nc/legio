@@ -210,6 +210,10 @@ class DefinitionTest {
         assertTaskRefused(new Counted(1), "app.flow.Counted", "named record implementing DatasetTask");
         assertTaskRefused(null, "no task");
         assertTaskRefused(new OpenDataset<>(new Output<>("aa", null)), "component 'from'");
+        assertTaskRefused(
+                new WorkflowTest.Reads(new WorkflowTest.Table("jdbc:somewhere", "s3cret")),
+                "cannot be read",
+                "credentials");
         assertTaskRefused(new Exposure(1, null), "component 'positions'", "give it a handle");
         assertTaskRefused(new Exposure(1, new Output<>(null, null)), "reads 'null'");
     }

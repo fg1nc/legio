@@ -37,7 +37,7 @@ io.fginc.legio.collections          Réplication intégrale, compteurs, ensemble
 io.fginc.legio.compute              Module facultatif legio-compute, exécution et tentatives
 io.fginc.legio.coordination         Module legio-coordination, mandats et validation exclusive
 io.fginc.legio.dataset              Module facultatif legio-dataset, placement, échanges et résultats
-io.fginc.legio.workflow             Module facultatif legio-workflow, workflows durables d’étapes Batch
+io.fginc.legio.workflow             Module facultatif legio-workflow, workflows durables d’étapes Batch et Dataset
 io.fginc.legio.stream               Module facultatif legio-stream, exécution des flux et checkpoints
 io.fginc.legio.files                Module facultatif legio-files, arborescences, blocs et système de fichiers `legio:`
 io.fginc.legio.internal.crypto      Adaptateur Maps vers ValueCipherProvider, opérations conditionnelles sur octets scellés
@@ -1934,6 +1934,8 @@ coordonne le job, et un autre membre le reprend s'il disparaît.
   (`ShuffleOutput` ou `ResultOutput`, toujours la dernière) et un **pipeline opaque** : les opérations
   Java fusionnées de l'étage, sérialisées par `TaskCodec`. `legio-dataset` ne lit jamais ce
   pipeline ; il le passe au `DatasetRuntime` (Java : `JavaDatasetRuntime`). `explain()` affiche les étages.
+  Une étape Dataset d'un workflow joint à chaque pipeline un `StageCode`, la référence de son code figé : chaque
+  membre l'ouvre pour décoder et calculer l'étage avec ces classes, au lieu des siennes.
 - **Tâches.** Le coordinateur envoie les partitions manquantes du premier étage incomplet, regroupées
   en tâches de calcul (`Compute.submit` sur un membre, section 9). `JavaTaskRuntime` appelle le contrat
   `MemberContext.BinaryTask`. Son implémentation `JavaDatasetRuntime.Task` appelle `DatasetEngine.execute`, qui rend un `TaskOutcome` par
