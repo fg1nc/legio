@@ -3707,6 +3707,10 @@ pas la cohérence de toutes les répliques.
 
 ## Dépendance Gradle et publication
 
+Pour les versions également publiées sur le [dépôt Maven public de Community](scripts/release/MAVEN-R2.md#vérifier-laccès-anonyme-après-publication),
+Gradle et Maven peuvent télécharger les modules sans compte GitHub. Vérifiez la présence de votre version
+dans l'index du module avant de choisir ce dépôt.
+
 Les modules sont publiés dans GitHub Packages. GitHub demande un compte et un jeton même pour lire un paquet
 public : créez un [jeton personnel classique](https://github.com/settings/tokens) avec le seul droit `read:packages`.
 Placez votre nom d’utilisateur dans `GITHUB_ACTOR` et le jeton dans `GITHUB_TOKEN`. Dans le `gradle.properties` de
