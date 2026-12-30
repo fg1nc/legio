@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /// One mandate against the registry, with batches that are plain Java.
 @Timeout(30)
@@ -63,7 +65,7 @@ class ConductorTest {
         }
     }
 
-    private static final class Threads implements ServiceScheduler {
+    private static class Threads implements ServiceScheduler {
         @Override
         public void execute(String name, Runnable task) {
             Thread.ofVirtual().name(name).start(task);
@@ -93,6 +95,30 @@ class ConductorTest {
         public <T> T await(CompletableFuture<T> future, Duration timeout)
                 throws ExecutionException, TimeoutException, InterruptedException {
             return future.get(timeout.dividedBy(20).toMillis(), TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /// Waits on the clock of the test only: nothing that sleeps goes on before the test moves it.
+    private final class Clocked extends Threads {
+        private final AtomicInteger sleeping = new AtomicInteger();
+
+        @Override
+        public void sleep(Duration duration) throws InterruptedException {
+            long until = nanos.get() + duration.toNanos();
+            sleeping.incrementAndGet();
+            while (nanos.get() < until) Thread.sleep(1);
+            sleeping.decrementAndGet();
+        }
+
+        @Override
+        public <T> T await(CompletableFuture<T> future, Duration timeout)
+                throws ExecutionException, TimeoutException, InterruptedException {
+            long until = nanos.get() + timeout.toNanos();
+            while (!future.isDone()) {
+                if (nanos.get() >= until) throw new TimeoutException();
+                Thread.sleep(1);
+            }
+            return future.get();
         }
     }
 
@@ -153,7 +179,12 @@ class ConductorTest {
     }
 
     private Conductor conductor(Mandates mandates, Mandates.Entry entry, Conductor.Work work) {
-        return new Conductor(mandates, new Threads(), clock, DEFINITION, work, entry, () -> true);
+        return conductor(mandates, new Threads(), entry, work);
+    }
+
+    private Conductor conductor(
+            Mandates mandates, ServiceScheduler scheduler, Mandates.Entry entry, Conductor.Work work) {
+        return new Conductor(mandates, scheduler, clock, DEFINITION, work, entry, () -> true);
     }
 
     private Progress progress() {
@@ -257,6 +288,43 @@ class ConductorTest {
         assertFalse(a.read("test").active());
         assertEquals(State.FAILED, progress().state(false));
         assertEquals(StepState.BLOCKED, progress().steps().getLast().state());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anUnexpectedErrorIsTriedAgainOncePerTick(boolean whileStopping) throws Exception {
+        var calls = new AtomicInteger();
+        var work = new Fake() {
+            @Override
+            public Progress.Step run(BatchStep step, Consumer<String> waiting) {
+                if (whileStopping) return new Progress.Step(StepState.FAILED, 1, "No price");
+                calls.incrementAndGet();
+                throw new StackOverflowError();
+            }
+
+            @Override
+            public long settle(BatchStep step) {
+                calls.incrementAndGet();
+                throw new IllegalStateException("not yet");
+            }
+        };
+        var scheduler = new Clocked();
+        var conductor = conductor(a, scheduler, created(), work);
+        var thread = Thread.ofVirtual().start(conductor::run);
+        for (int tick = 1; tick <= 10; tick++) {
+            while (calls.get() < tick || scheduler.sleeping.get() == 0) {
+                assertTrue(calls.get() <= tick, "called again although no time passed");
+                Thread.sleep(1);
+            }
+            assertEquals(tick, calls.get());
+            nanos.addAndGet(Conductor.TICK.toNanos());
+            while (calls.get() == tick) Thread.sleep(1);
+        }
+        assertTrue(a.read("test").active());
+        assertTrue(conductor.conducting(), "it keeps its mandate meanwhile");
+        conductor.stop();
+        nanos.addAndGet(Conductor.TICK.toNanos());
+        thread.join();
     }
 
     @Test

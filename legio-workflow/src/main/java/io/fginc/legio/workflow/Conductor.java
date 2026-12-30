@@ -31,7 +31,8 @@ final class Conductor {
     /// Below the time after which the others take over, see [Conductors#LEASE].
     static final Duration RENEWAL = Duration.ofSeconds(3);
 
-    private static final Duration TICK = Duration.ofSeconds(1);
+    /// Time between two looks at the steps, and before a step that failed unexpectedly is driven again.
+    static final Duration TICK = Duration.ofSeconds(1);
     private static final Duration RETRY = Duration.ofMillis(200);
     private static final System.Logger LOG = System.getLogger(Workflows.class.getName());
 
@@ -237,14 +238,23 @@ final class Conductor {
             }
         } catch (InterruptedException stopping) {
             Thread.currentThread().interrupt();
-        } catch (RuntimeException failure) {
-            // Driven again on the next turn.
+        } catch (RuntimeException | Error failure) {
             if (conducting()) {
                 LOG.log(System.Logger.Level.WARNING, "Step " + step.name() + " of workflow " + id, failure);
+                sleepBeforeRetry();
             }
         } finally {
-            driven.remove(position);
+            driven.remove(position); // driven again if it has no end
             wake();
+        }
+    }
+
+    /// The end of a step wakes the conductor at once: a cause that lasts would keep both busy.
+    private void sleepBeforeRetry() {
+        try {
+            scheduler.sleep(TICK);
+        } catch (InterruptedException stopping) {
+            Thread.currentThread().interrupt();
         }
     }
 
