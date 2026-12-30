@@ -40,6 +40,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | `watch`, `nextId` | oui | oui | oui |
 | Vues typées des files, ensembles, topics et maps CP, par un `Codec` | oui | oui | oui |
 | Session CP : verrous, sémaphores, compteurs, maps, `transact` | oui | oui | oui, réservée à l'opérateur |
+| Session CP : `drainPermits`, `increasePermits`, `reducePermits` | oui | oui | capacité `cp-semaphore-permits/1`, réservée à l'opérateur |
 | Tâches : `execute` sur un membre quelconque, sur tous, sur un membre ou sur une clé, `submit`, `submitDetached`, `schedule`, `service` | oui | oui | oui, réservées à l'opérateur |
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
 | `memberQueue` : `put` et `take` sans limite, `drainTo`, parcours, `remainingCapacity` | oui | oui | non |
@@ -143,7 +144,8 @@ Une attente occupe une requête HTTP du serveur. Nuntius laisse au réseau 30 se
 
 Les opérations qui ont une capacité ont été ajoutées après le protocole de base. Comme pour les
 [maps](maps.fr.md#capacités-dun-serveur), un serveur plus ancien les refuse sans rien exécuter, et un client
-avec plusieurs serveurs en choisit un qui les propose.
+avec plusieurs serveurs en choisit un qui les propose. Une session CP reste sur le serveur qui l'a ouverte : si ce serveur est
+plus ancien, les opérations sur les [permis des sémaphores](cluster.fr.md#permis-des-sémaphores) sont refusées, quoi que proposent les autres.
 
 ```java
 boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
@@ -156,7 +158,7 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Nom, valeur, capacité ou attente de file invalide | `IllegalArgumentException` ou `NullPointerException` | les mêmes, avant tout envoi |
 | Opération inconnue du serveur | n'arrive pas | `UnsupportedCapabilityException`, rien n'a changé |
 | Session de compteur : aucune copie n'en a vu autant | `StaleReplicaException`, par `read` et `add` seulement | `StaleReplicaException`, rien n'a changé |
-| Refus : droits, verrou non tenu, élément qui n'est pas du texte | `IllegalMonitorStateException`, `ClassCastException`… | `HttpStatusException` avec un statut 4xx, rien n'a changé |
+| Refus : droits, verrou non tenu, permis hors bornes, élément qui n'est pas du texte | `IllegalMonitorStateException`, `IllegalStateException`, `ClassCastException`… | `HttpStatusException` avec un statut 4xx, rien n'a changé |
 | Cluster indisponible, réponse perdue | `LegioException`, `UnknownOutcomeException` | `IOException`, ou `HttpStatusException` avec un statut 5xx : l'issue d'une écriture est inconnue |
 | Session expirée | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrompu | `InterruptedException` ou `LegioException` | `InterruptedException` |
@@ -176,6 +178,7 @@ ou que le client retrouve un serveur. Aucune opération n'est rejouée à votre 
 | Compteur, ensemble | Un client qui change de serveur lit la copie du nouveau, qui peut avoir un peu de retard. Une [session de compteur](#compteurs-et-sessions) refuse de reculer |
 | Topic | Un flux se reconnecte à son propre serveur et continue après le dernier message reçu. Si ce serveur a disparu, ouvrez un autre flux avec `subscribe(curseur)` |
 | Session CP | Elle appartient au serveur qui l'a ouverte. Après un redémarrage de ce serveur ou la fin du bail, ouvrez-en une nouvelle : les verrous et les permis sont libres, les données CP restent |
+| Session CP, `drainPermits` à la réponse perdue | La session tient peut-être les permis. Fermez-la : ils reviennent |
 | Tâche | `execute` ne rend sa réponse qu'à l'appelant. `submitDetached` garde le résultat : redemandez-le avec le même identifiant |
 
 Un message `Kind.LOST` dans un flux dit que des messages ont été écrasés avant d'être lus.

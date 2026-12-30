@@ -74,6 +74,23 @@ bord. Aucune copie du groupe ne l’exécute.
 La [référence](../docs/reference/cluster.fr.md#compteurs-atomiques) détaille le coût, les échecs, les
 bornes des appels asynchrones et l’accès par HTTP.
 
+## Permis des sémaphores
+
+```java
+CpSemaphore connexions = node.cp().semaphore("connexions");
+connexions.init(10);
+connexions.reducePermits(6);          // 4 à la fois, dès qu’assez sont rendus
+connexions.increasePermits(6);        // ceux qui attendent repartent
+int pris = connexions.drainPermits(); // prend ce qui est libre, sans attendre
+connexions.release(pris);
+```
+
+Une réduction ne reprend rien à ceux qui tiennent un permis : `availablePermits()` passe sous 0, et les permis
+rendus comblent d’abord ce manque. Un changement qui sortirait le total de 0 à `Integer.MAX_VALUE` est refusé.
+
+La [référence](../docs/reference/cluster.fr.md#permis-des-sémaphores) détaille les bornes, les attentes, les échecs
+et l’accès par HTTP.
+
 ## Groupes et reprise
 
 Le fournisseur `MemberConsensus` enregistre `cp-structures` et `legio.cp.maps`

@@ -252,6 +252,17 @@ final class CpStructuresProtocol {
         return new byte[] {status};
     }
 
+    /** The {@link #OK} answer of a {@link #SEMAPHORE_DRAIN} that took {@code permits}. */
+    static byte[] drained(int permits) {
+        return new Out(OK).writeInt(permits).toBytes();
+    }
+
+    /** The permits taken by the {@link #SEMAPHORE_DRAIN} answered {@code answer}, 0 if it took none. */
+    static int drained(byte[] answer) {
+        In in = new In(answer);
+        return in.readByte() == OK && in.available() == Integer.BYTES ? in.readInt() : 0;
+    }
+
     /** An {@link #OK} answer carrying {@code value}. */
     static byte[] ok(long value) {
         return new Out(OK).writeLong(value).toBytes();
@@ -275,17 +286,6 @@ final class CpStructuresProtocol {
             throw new IllegalArgumentException("A CP name takes at most 65535 bytes", tooLong);
         }
         return name;
-    }
-
-    /** The {@link #OK} answer of a {@link #SEMAPHORE_DRAIN} that took {@code permits}. */
-    static byte[] drained(int permits) {
-        return new Out(OK).writeInt(permits).toBytes();
-    }
-
-    /** The permits taken by the {@link #SEMAPHORE_DRAIN} answered {@code answer}, 0 if it took none. */
-    static int drained(byte[] answer) {
-        In in = new In(answer);
-        return in.readByte() == OK && in.available() == Integer.BYTES ? in.readInt() : 0;
     }
 
     /** The header of a command of {@code session}. */

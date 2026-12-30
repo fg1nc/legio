@@ -8,6 +8,7 @@ from threading import Event, Thread
 
 from legio_client import (
     COUNTER_SESSION,
+    CP_SEMAPHORE_PERMITS,
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
@@ -28,6 +29,7 @@ from legio_client import (
     MapEvent,
     Nuntius,
     Processor,
+    SessionLost,
     StaleReplica,
     SubmissionUnknown,
     Task,
@@ -538,6 +540,51 @@ class ClientTest(unittest.TestCase):
             with self.assertRaises(StaleReplica):
                 session.get()
             self.assertEqual(1, len(self.server.requests))
+
+    def test_a_session_changes_the_permits_of_a_semaphore(self):
+        opened = 200, b"+MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAx\n", {}
+        with Nuntius(self.url) as client:
+            self.server.reply = opened
+            session = client.open_session()
+            self.server.reply = 200, b"+Mw\n", {}
+            self.assertEqual(3, session.drain_permits("seats"))
+            self.server.reply = 200, b"+dHJ1ZQ\n", {}
+            self.assertTrue(session.try_acquire("seats", timeout_millis=5))
+            self.server.reply = 200, b"", {}
+            session.increase_permits("seats", 2)
+            session.reduce_permits("seats", 0)
+            session.release("seats")
+            sent = len(self.server.requests)
+            for change in (session.increase_permits, session.reduce_permits):
+                with self.assertRaises(ValueError):
+                    change("seats", -1)
+            self.assertEqual(sent, len(self.server.requests))
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for call in (
+                    lambda: session.drain_permits("seats"),
+                    lambda: session.increase_permits("seats", 1),
+                    lambda: session.reduce_permits("seats", 1),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(CP_SEMAPHORE_PERMITS, refused.exception.capability)
+            self.server.reply = 409, b"", {}
+            with self.assertRaises(LegioError):
+                session.reduce_permits("seats", 9)
+            self.server.reply = 410, b"", {}
+            with self.assertRaises(SessionLost):
+                session.drain_permits("seats")
+        self.assertEqual(
+            [
+                ("/portable/cp-semaphore/drain", b"+c2VhdHM"),
+                ("/portable/cp/try-acquire", b"+c2VhdHM.+MQ.+NQ"),
+                ("/portable/cp-semaphore/increase", b"+c2VhdHM.+Mg"),
+                ("/portable/cp-semaphore/reduce", b"+c2VhdHM.+MA"),
+                ("/portable/cp/release", b"+c2VhdHM.+MQ"),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests[1:6]],
+        )
 
     def test_codecs_translate_the_elements_of_services(self):
         with Nuntius(self.url) as client:

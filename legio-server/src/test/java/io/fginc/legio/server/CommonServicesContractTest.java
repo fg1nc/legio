@@ -16,6 +16,7 @@ import io.fginc.legio.api.LegioFeed;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.internal.net.TcpTransport;
+import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.spi.Address;
 import io.fginc.legio.spi.RequestHandler;
@@ -577,6 +578,69 @@ class CommonServicesContractTest {
             assertThrows(IllegalArgumentException.class, accounts::keys);
             assertThrows(NullPointerException.class, () -> accounts.put(1, null));
             assertThrows(IllegalArgumentException.class, () -> session.map("__legio.files", Codec.TEXT, Codec.TEXT));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aSessionChangesTheNumberOfPermits(Mode mode) throws Exception {
+        String seats = name();
+        try (var mine = legio(mode).openSession(LEASE);
+                var other = third.openSession(LEASE)) {
+            assertRefused(mode, () -> mine.increasePermits(seats, 1));
+            assertRefused(mode, () -> mine.reducePermits(seats, 0));
+            assertEquals(0, mine.drainPermits(seats));
+
+            assertTrue(mine.initSemaphore(seats, 2));
+            assertTrue(mine.tryAcquire(seats, Duration.ZERO));
+            var waiting = CompletableFuture.supplyAsync(() -> acquired(other, seats, 2));
+            // One permit is free: drained while nobody waits, kept for the demand of the other once it does.
+            await(() -> {
+                int drained = mine.drainPermits(seats);
+                if (drained > 0) mine.release(seats, drained);
+                return drained == 0;
+            });
+            assertEquals(1, mine.availablePermits(seats));
+            mine.increasePermits(seats, 1);
+            assertTrue(waiting.get(LONG_ENOUGH.toSeconds(), TimeUnit.SECONDS));
+            assertEquals(0, mine.availablePermits(seats));
+
+            mine.reducePermits(seats, 2);
+            assertEquals(-2, mine.availablePermits(seats));
+            assertFalse(mine.tryAcquire(seats, Duration.ZERO));
+            other.release(seats, 2);
+            assertEquals(0, mine.availablePermits(seats));
+            mine.release(seats);
+            assertEquals(1, mine.availablePermits(seats));
+
+            assertRefused(mode, () -> mine.reducePermits(seats, 2));
+            assertRefused(mode, () -> mine.increasePermits(seats, Integer.MAX_VALUE));
+            assertThrows(IllegalArgumentException.class, () -> mine.increasePermits(seats, -1));
+            assertThrows(IllegalArgumentException.class, () -> mine.reducePermits(seats, -1));
+            assertEquals(1, mine.availablePermits(seats));
+
+            mine.increasePermits(seats, 4);
+            assertEquals(5, mine.drainPermits(seats));
+            assertEquals(0, other.availablePermits(seats));
+            mine.release(seats);
+            assertEquals(1, other.availablePermits(seats));
+        }
+        try (var next = third.openSession(LEASE)) {
+            assertEquals(5, next.availablePermits(seats));
+        }
+    }
+
+    /** The semaphore refuses the change: its exception on a member, status 409 through a server. */
+    private static void assertRefused(Mode mode, org.junit.jupiter.api.function.Executable change) {
+        if (mode == Mode.MEMBER || mode == Mode.LITE) assertThrows(IllegalStateException.class, change);
+        else assertEquals(409, assertThrows(HttpStatusException.class, change).statusCode());
+    }
+
+    private static boolean acquired(Coordination session, String name, int permits) {
+        try {
+            return session.tryAcquire(name, permits, LONG_ENOUGH);
+        } catch (IOException | InterruptedException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 

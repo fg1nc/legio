@@ -416,6 +416,14 @@ class ServerTest(unittest.TestCase):
                     owner.renew()
             self.assertGreater(other.try_lock("stock"), fence)
             self.assertEqual(1, other.available_permits("seats"))
+            other.increase_permits("seats", 2)
+            self.assertEqual(3, other.drain_permits("seats"))
+            other.reduce_permits("seats", 1)
+            self.assertEqual(-1, other.available_permits("seats"))
+            other.release("seats", 3)
+            self.assertEqual(2, other.available_permits("seats"))
+            with self.assertRaises(LegioError):
+                other.reduce_permits("seats", 3)
             self.assertEqual(2, other.add_and_get("count", 2))
             changes = [Update("m", "k", None, "Paris"), Update("n", "clé", None, "")]
             self.assertTrue(other.transact(changes))
