@@ -14,6 +14,7 @@ from pathlib import Path
 from legio_client import (
     INTEGER,
     LONG,
+    MAP_PUT_IF_ABSENT_TTL,
     TEXT,
     Legio,
     LegioError,
@@ -104,6 +105,10 @@ class ServerTest(unittest.TestCase):
             cities = client.map("cities", "AVAILABLE")
             self.assertTrue(cities.put_if_absent(key, "Paris"))
             self.assertFalse(cities.put_if_absent(key, "Lyon"))
+            self.assertIn(MAP_PUT_IF_ABSENT_TTL, client.capabilities())
+            self.assertFalse(cities.put_if_absent(key, "Lyon", 60_000))
+            self.assertTrue(cities.put_if_absent("brief", "Lyon", 60_000))
+            self.assertEqual("Lyon", cities.remove("brief"))
             self.assertEqual("Paris", v1.get("cities", key, consistency="AVAILABLE"))
             self.assertTrue(cities.contains_key(key))
             self.assertEqual("Paris", v1.put("cities", key, ""))

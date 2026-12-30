@@ -1,6 +1,6 @@
 """Synchronous Legio clients using the Python standard library."""
 
-from ._http import LegioError
+from ._http import LegioError, UnsupportedCapability
 from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapPage
 from ._v1 import Legio
 from .compute import (
@@ -21,12 +21,13 @@ from .compute import (
     Task,
     Update,
 )
-from .nuntius import MapView, Nuntius, ReplicatedMap
+from .nuntius import MAP_PUT_IF_ABSENT_TTL, MapView, Nuntius, ReplicatedMap
 from .services import Event, Target
 
 __all__ = [
     "INTEGER",
     "LONG",
+    "MAP_PUT_IF_ABSENT_TTL",
     "TEXT",
     "UUID_TEXT",
     "BatchRow",
@@ -53,5 +54,6 @@ __all__ = [
     "SubmissionUnknown",
     "Target",
     "Task",
+    "UnsupportedCapability",
     "Update",
 ]

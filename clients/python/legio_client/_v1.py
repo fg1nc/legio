@@ -5,6 +5,15 @@ from __future__ import annotations
 from ._http import _HEADER, Consistency, LegioError, Transport, _error_code, _segment
 
 
+_TTL = "X-Legio-Ttl-Millis"
+
+
+def _ttl(millis: int) -> str:
+    if type(millis) is not int or not 0 <= millis < 2**63:
+        raise ValueError("Invalid TTL")
+    return str(millis)
+
+
 class EntryTransport(Transport):
     def _entry(
         self,
@@ -26,9 +35,7 @@ class EntryTransport(Transport):
             body = value.encode("utf-8")
             headers["Content-Type"] = "text/plain; charset=utf-8"
         if ttl_millis is not None:
-            if type(ttl_millis) is not int or not 0 <= ttl_millis < 2**63:
-                raise ValueError("Invalid TTL")
-            headers["X-Legio-Ttl-Millis"] = str(ttl_millis)
+            headers[_TTL] = _ttl(ttl_millis)
         if consistency is not None:
             if consistency not in ("ONE", "QUORUM", "ALL", "AVAILABLE"):
                 raise ValueError("Unknown consistency level")

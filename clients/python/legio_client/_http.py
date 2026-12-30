@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 
 Consistency = Literal["ONE", "QUORUM", "ALL", "AVAILABLE"]
 _HEADER = "X-Legio-Consistency"
+_CAPABILITIES = "X-Legio-Capabilities"
 
 
 class _Unavailable(ConnectionError):
@@ -26,6 +27,19 @@ class LegioError(Exception):
         self.status = status
         self.code = code
         super().__init__(f"Legio HTTP {status}" + (f" ({code})" if code else ""))
+
+
+class UnsupportedCapability(Exception):
+    """The server does not know the operation, usually because it is older. Nothing was changed."""
+
+    def __init__(self, capability: str):
+        self.capability = capability
+        super().__init__(f"The server does not offer {capability}: update it. Nothing was changed")
+
+
+def _capabilities(response: HTTPResponse) -> frozenset[str]:
+    values = response.headers.get_all(_CAPABILITIES, [])
+    return frozenset(name.strip() for value in values for name in value.split(",") if name.strip())
 
 
 def _error_code(body: bytes) -> str | None:
@@ -94,13 +108,14 @@ class Transport:
 
         self._closed = False
 
-    def _select(self) -> _Origin:
+    def _select(self, capability: str | None = None) -> _Origin:
+        """With several servers, one that offers the capability. A single server refuses by itself."""
         if self._closed:
             raise RuntimeError("Client is closed")
         if not self._checked:
             return self._origins[0]
         start = self._preferred
-        incompatible = False
+        incompatible = lacking = False
         last: Exception | None = None
         for offset in range(len(self._origins)):
             index = (start + offset) % len(self._origins)
@@ -117,12 +132,17 @@ class Transport:
                     if response.getheader("X-Legio-Protocol") != "nuntius/1":
                         incompatible = True
                         continue
+                    if capability is not None and capability not in _capabilities(response):
+                        lacking = True
+                        continue
                     self._preferred = index
                     return origin
             except (OSError, HTTPException) as error:
                 last = error
             finally:
                 http.close()
+        if lacking and capability is not None:
+            raise UnsupportedCapability(capability) from last
         if incompatible:
             raise _Unavailable("Incompatible Nuntius protocol, expected nuntius/1") from last
         raise _Unavailable("No ready Legio server") from last
@@ -137,13 +157,14 @@ class Transport:
         owner: _Origin | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
+        capability: str | None = None,
     ) -> Iterator[HTTPResponse]:
         if self._closed:
             raise RuntimeError("Client is closed")
         fields = dict(headers or {})
         if self._token:
             fields["Authorization"] = f"Bearer {self._token}"
-        http = self._connection(*(owner or self._select()), timeout=timeout or self._timeout)
+        http = self._connection(*(owner or self._select(capability)), timeout=timeout or self._timeout)
         try:
             http.request(method, path, body, fields)
             with http.getresponse() as response:

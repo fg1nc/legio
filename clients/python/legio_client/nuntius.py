@@ -16,6 +16,8 @@ from ._http import (
     _HEADER,
     Consistency,
     LegioError,
+    UnsupportedCapability,
+    _capabilities,
     _check,
     _encode,
     _option,
@@ -23,7 +25,7 @@ from ._http import (
     _text,
 )
 from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapPage, V, field, records
-from ._v1 import EntryTransport
+from ._v1 import _TTL, EntryTransport, _ttl
 from .compute import Compute, Coordination
 from .services import (
     Administration,
@@ -40,6 +42,7 @@ from .services import (
 
 _UNSET = object()
 _LONG = 3600
+MAP_PUT_IF_ABSENT_TTL = "map-put-if-absent-ttl/1"
 Output = Callable[[str], None]
 
 
@@ -70,6 +73,22 @@ class Nuntius(EntryTransport):
         self._closed = True
         for stream in self._feeds.copy():
             stream.close()
+
+    def capabilities(self) -> frozenset[str]:
+        """Optional operations of the server, asked without the token on each call.
+
+        Empty for a server older than the capabilities. Ignore unknown names, from a newer server.
+        """
+        http = self._connection(*self._select(), timeout=min(5, self._timeout))
+        try:
+            http.request("GET", "/health/ready", headers={"Cache-Control": "no-cache"})
+            with http.getresponse() as response:
+                # A server that is joining or in maintenance answers 503, with its capabilities.
+                if response.status not in (200, 503):
+                    raise LegioError(response.status, "readiness_denied")
+                return _capabilities(response)
+        finally:
+            http.close()
 
     def _request(
         self,
@@ -337,19 +356,45 @@ class _Entries(Generic[K, V]):
             raise ValueError("Codec returned None")
         return result
 
-    def _operation(self, method: str, path: str, body: str | None, *, scoped: bool = True) -> str:
+    def _operation(
+        self,
+        method: str,
+        path: str,
+        body: str | None,
+        *,
+        scoped: bool = True,
+        ttl_millis: int | None = None,
+        capability: str | None = None,
+    ) -> str:
         level = self._consistency if scoped else None
         headers: dict[str, str] = {_HEADER: level} if level else {}
+        if ttl_millis is not None:
+            headers[_TTL] = _ttl(ttl_millis)
         data = body.encode() if body is not None else None
-        with self._client._open(method, self._base + "/" + path, data, headers=headers) as response:
+        with self._client._open(
+            method, self._base + "/" + path, data, headers=headers, capability=capability
+        ) as response:
+            # An optional operation has a route of its own: a server that ignores it did nothing.
+            if capability is not None and response.status in (404, 405):
+                raise UnsupportedCapability(capability)
             _check(response, 200)
             if level and response.getheader(_HEADER) != level:
                 raise LegioError(response.status, "consistency_not_confirmed")
             return _text(response)
 
-    def _flag(self, action: str, key: K, value: str | None = None) -> bool:
+    def _flag(
+        self,
+        action: str,
+        key: K,
+        value: str | None = None,
+        ttl_millis: int | None = None,
+        capability: str | None = None,
+    ) -> bool:
         method = "GET" if action == "contains" else "PUT"
-        result = self._operation(method, action + "/" + _encode(self._key(key)), value)
+        path = action + "/" + _encode(self._key(key))
+        result = self._operation(
+            method, path, value, ttl_millis=ttl_millis, capability=capability
+        )
         if result not in ("true", "false"):
             raise ValueError(f"Expected a boolean for {action}")
         return result == "true"
@@ -414,8 +459,16 @@ class MapView(_Entries[K, V]):
             self._client._entry("DELETE", self._name, self._key(key), self._consistency)
         )
 
-    def put_if_absent(self, key: K, value: V) -> bool:
-        return self._flag("putIfAbsent", key, self._value(value))
+    def put_if_absent(self, key: K, value: V, ttl_millis: int | None = None) -> bool:
+        """True if inserted. An existing value keeps its own lifetime.
+
+        With `ttl_millis`, raises UnsupportedCapability if the server lacks MAP_PUT_IF_ABSENT_TTL.
+        """
+        if ttl_millis is None:
+            return self._flag("putIfAbsent", key, self._value(value))
+        return self._flag(
+            "putIfAbsentTtl", key, self._value(value), ttl_millis, MAP_PUT_IF_ABSENT_TTL
+        )
 
     def replace(self, key: K, value: V, new_value: object = _UNSET) -> bool:
         if new_value is _UNSET:
