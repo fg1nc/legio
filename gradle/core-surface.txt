@@ -368,7 +368,12 @@ io.fginc.legio.api.LegioMap
 io.fginc.legio.api.LegioQueue
 io.fginc.legio.api.LegioSet
 io.fginc.legio.api.LegioTopic
+io.fginc.legio.api.MapEvent
+io.fginc.legio.api.MapEvent$Type
+io.fginc.legio.api.MapListener
 io.fginc.legio.api.MapPage
+io.fginc.legio.api.MapPredicate
+io.fginc.legio.api.MapRegistration
 io.fginc.legio.api.Observation
 io.fginc.legio.api.Observation$Catalog
 io.fginc.legio.api.Observation$Columns
