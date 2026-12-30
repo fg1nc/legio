@@ -177,5 +177,6 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | comprendre la conception | [Architecture](ARCHITECTURE.md) |
 | voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
 | construire depuis les sources et contribuer | [Contribuer](CONTRIBUTING.fr.md) |
+| signaler un problème de sécurité | [Politique de sécurité](SECURITY.fr.md) |
 
 Legio est publié sous [licence Apache 2.0](LICENSE).
