@@ -647,8 +647,16 @@ class CommonServicesContractTest {
             // What follows a publication may take its time: the next ones leave.
             var gate = new CountDownLatch(1);
             try {
-                var slow = topic.publishAsync(103).thenAccept(sequence -> awaitGate(gate));
-                assertEquals(104, topic.publishAsync(104).get(30, TimeUnit.SECONDS));
+                // A publication that is over too soon runs what follows on this thread: take the next one.
+                var caller = Thread.currentThread();
+                int next = 103;
+                CompletableFuture<Void> slow;
+                do {
+                    slow = topic.publishAsync(next++).thenAccept(sequence -> {
+                        if (Thread.currentThread() != caller) awaitGate(gate);
+                    });
+                } while (slow.isDone() && next < 500);
+                assertEquals(next, topic.publishAsync(next).get(30, TimeUnit.SECONDS));
                 assertFalse(slow.isDone());
             } finally {
                 gate.countDown();
