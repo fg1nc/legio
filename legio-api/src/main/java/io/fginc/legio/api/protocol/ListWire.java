@@ -32,8 +32,11 @@ public final class ListWire {
         if (dot > 0) {
             try {
                 var position = new Position(
-                        Integer.parseInt(cursor, 0, dot, 10), Long.parseUnsignedLong(cursor, dot + 1, cursor.length(), 16));
-                if (position.index() > 0 && position.order() != 0 && position.cursor().equals(cursor)) return position;
+                        Integer.parseInt(cursor, 0, dot, 10),
+                        Long.parseUnsignedLong(cursor, dot + 1, cursor.length(), 16));
+                if (position.index() > 0
+                        && position.order() != 0
+                        && position.cursor().equals(cursor)) return position;
             } catch (NumberFormatException e) {
                 // refused below
             }
@@ -61,7 +64,8 @@ public final class ListWire {
     }
 
     public static IllegalStateException tooManyBytes() {
-        return new IllegalStateException("The elements would exceed " + LegioList.MAX_BYTES + " bytes, the most a list keeps");
+        return new IllegalStateException(
+                "The elements would exceed " + LegioList.MAX_BYTES + " bytes, the most a list keeps");
     }
 
     public static ConcurrentModificationException moved(String list) {
@@ -81,8 +85,7 @@ public final class ListWire {
         var fields = ServiceWire.parse(line);
         if (fields.isEmpty()) throw new IllegalArgumentException("Invalid list page");
         List<String> elements = fields.subList(1, fields.size());
-        if (elements.contains(null))
-            throw new IllegalArgumentException("Missing list element");
+        if (elements.contains(null)) throw new IllegalArgumentException("Missing list element");
         return new Page<>(elements, fields.get(0));
     }
 }
