@@ -197,6 +197,10 @@ public final class Demos {
                     "cp-semaphore",
                     "CP semaphore: a shared limit raised, lowered and suspended while jobs use it",
                     io.fginc.legio.examples.cp.SemaphorePermitsDemo::run),
+            new Demo(
+                    "cp-reference",
+                    "CP atomic reference: concurrent publications of a price grid, a single one accepted",
+                    io.fginc.legio.examples.cp.AtomicReferenceDemo::run),
             new Demo("metrics", "JMX, Prometheus and OpenTelemetry traces", MetricsDemo::run),
             new Demo("files", "Shared files: streams, Files.copy to legio:/, move, list", FilesDemo::run),
             new Demo(

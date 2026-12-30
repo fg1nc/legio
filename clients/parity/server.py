@@ -402,6 +402,13 @@ class ServerTest(unittest.TestCase):
     def test_cp_session(self):
         url, _ = self._cluster()
         with Nuntius(url, token=self.operator) as client, client.open_session() as other:
+            reference = client.atomic_reference("été/version", LONG)
+            self.assertIsNone(reference.get())
+            self.assertTrue(reference.compare_and_set(None, 7))
+            self.assertFalse(reference.compare_and_set(None, 8))
+            self.assertEqual(7, reference.get_and_set(None))
+            reference.set(-9)
+            self.assertEqual(-9, reference.get())
             with client.open_session(lease_millis=2000) as owner:
                 fence = owner.try_lock("stock")
                 self.assertGreater(fence, 0)
