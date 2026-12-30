@@ -5,13 +5,16 @@ Build from repository root with Python 3.11 or 3.12:
 Output directory: public-docs
 Production branch: main. Attach docs.getlegio.dev in Pages before adding its CNAME.
 The site holds only the pages listed below, named by their path under docs/. A guide keeps
-its file name as address, an example is served under examples/. The site is in French: a page
-that has a French translation next to it (<name>.fr.md) is published from that file, under <name>.
+its file name as address, an example is served under examples/ and a reference page under
+reference/. The site is in French: a page that has a French translation next to it (<name>.fr.md)
+is published from that file, under <name>. The images a page shows are copied from docs/images. A link to a
+file the site does not hold, a module README for instance, leads to that file on GitHub.
 """
 
 import json
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 from markdown.extensions.toc import slugify
@@ -20,6 +23,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT / "docs"
+REPOSITORY = "https://github.com/fg1nc/legio"
 SECTIONS = {
     "Découvrir Legio": {
         "Premier cluster": "guides/getting-started.md",
@@ -37,12 +41,41 @@ SECTIONS = {
         "Nœuds de confiance": "guides/trusted-nodes.md",
         "Kubernetes": "guides/kubernetes.md",
         "Maintenance": "guides/maintenance.md",
-        "Diagnostic": "guides/operations.md"
+        "Simuler un retrait": "guides/maintenance-simulation.md",
+        "Redémarrage un par un": "guides/rolling-restart.md",
+        "Diagnostic": "guides/operations.md",
+        "Interventions passées": "guides/audit.md"
     },
     "Superviser": {
         "Métriques": "guides/metrics-grafana.md",
         "Journaux": "guides/logs-grafana.md",
         "Traces": "guides/traces-grafana.md"
+    },
+    "Observatory": {
+        "Diagnostiquer un membre": "guides/doctor.md",
+        "Retrouver un incident": "guides/incidents.md",
+        "Retrouver un calcul": "guides/compute-history.md",
+        "Comparer les maps": "guides/map-explorer.md",
+        "Ressources d’une JVM": "guides/observatory-jvm.md",
+        "Partition très sollicitée": "guides/observatory-partitions.md",
+        "Liaison TCP": "guides/observatory-network.md",
+        "Clés et flux TCP": "guides/observatory-flux.md",
+        "Consensus et verrous": "guides/observatory-cp.md",
+        "Lectures et écritures": "guides/observatory-http.md",
+        "Ajouter une vue": "guides/observatory-views.md"
+    },
+    "Référence": {
+        "Configuration": "reference/configuration.md",
+        "Maps": "reference/maps.md",
+        "Sérialiseurs": "reference/serialization.md",
+        "Sécurité et chiffrement": "reference/security.md",
+        "Cluster": "reference/cluster.md",
+        "Métriques, traces et console web": "reference/observability.md",
+        "Calcul": "reference/compute.md",
+        "Datasets": "reference/datasets.md",
+        "Streaming": "reference/streaming.md",
+        "Fichiers": "reference/files.md",
+        "Capacités des membres": "reference/member-capabilities.md"
     }
 }
 # Source path under docs/ -> address of the page on the site.
@@ -62,32 +95,54 @@ Legio est une grille de données et de calcul distribuée pour la JVM. Pour l’
 - **Développer une application** — [Partager des données](data.md) puis [distribuer un calcul](compute.md).
 - **Déployer un cluster** — [Définir les nœuds de confiance](trusted-nodes.md) puis [installer Legio sur Kubernetes](kubernetes.md).
 - **Préparer une reprise** — [Sauvegarder et restaurer les données](persistence.md) et [diagnostiquer un incident](operations.md).
+- **Surveiller un cluster** — [Diagnostiquer un membre](doctor.md) et [retrouver un incident](incidents.md) dans la console web, Observatory.
+- **Vérifier un réglage ou une garantie** — La référence, par exemple la [configuration](reference/configuration.md) ou les [maps](reference/maps.md).
 - **Voir Legio à l’œuvre** — [Lancer une démo par fonction](examples/demos.md) ou [appeler un serveur en HTTP depuis six langages](examples/http-clients.md).
 
 [Site de Legio](https://getlegio.dev/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/CHANGELOG.md)
 """
 
 
-def public_links(body, source):
-    """Rewrites the links of the page read from `source` (a path under docs/) for the site."""
+def public_links(body, source, images):
+    """Rewrites the links of the page read from `source` (a path under docs/) for the site.
+
+    The images the page shows are added to `images`, as paths under docs/.
+    """
     here = posixpath.dirname(PAGES[source])
 
+    def anchor_of(github):
+        # GitHub keeps a dash for each space around a dropped character, the site does not.
+        return slugify(github, "-").strip("-")
+
     def public_link(match):
-        label, target = match.groups()
+        image, label, target = match.groups()
+        if image:
+            path = posixpath.normpath(posixpath.join(posixpath.dirname(source), target))
+            if not path.startswith("images/"):
+                raise ValueError(f"{source}: {target}")
+            images.add(path)
+            return f"![{label}]({posixpath.relpath(path, here or '.')})"
         if target.startswith("#"):
-            return f"[{label}](#{slugify(target[1:], '-')})"
+            return f"[{label}](#{anchor_of(target[1:])})"
         if target.startswith(("https:", "http:", "mailto:")):
             return match.group()
         path, _, anchor = target.partition("#")
         path = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
         page = PAGES.get(path.removesuffix(".fr.md") + ".md" if path.endswith(".fr.md") else path)
+        if path == "README.md":
+            return f"[{label}]({posixpath.relpath('index.md', here or '.')})"
         if page:
             page = posixpath.relpath(page, here or ".")
-            return f"[{label}]({page}#{slugify(anchor, '-')})" if anchor else f"[{label}]({page})"
-        # Keep references to unpublished repository files as plain text.
-        return label
+            return f"[{label}]({page}#{anchor_of(anchor)})" if anchor else f"[{label}]({page})"
+        # A file of the repository that the site does not hold is read on GitHub.
+        file = posixpath.normpath(posixpath.join("docs", path))
+        if file.startswith("../") or not (ROOT / file).exists():
+            return label
+        kind = "tree" if (ROOT / file).is_dir() else "blob"
+        return f"[{label}]({REPOSITORY}/{kind}/main/{file}{'#' + anchor if anchor else ''})"
 
-    return re.sub(r"\[([^\]\n]+)\]\(([^)\n]+)\)", public_link, body)
+    # The text of a link may run over two lines.
+    return re.sub(r"(!?)\[([^\]\n]+(?:\n[^\]\n]+)?)\]\(([^)\n]+)\)", public_link, body)
 
 
 def build():
@@ -95,6 +150,7 @@ def build():
         docs = Path(temp) / "docs"
         docs.mkdir()
         home = INTRO
+        images = set()
         nav = [{"Accueil": "index.md"}]
         for section, pages in SECTIONS.items():
             home += f"\n## {section}\n\n"
@@ -110,9 +166,12 @@ def build():
                 body = file.read_text(encoding="utf-8")
                 body = re.sub(r"^\[Guide de Legio\].*?\n\n", "", body)
                 (docs / page).parent.mkdir(exist_ok=True)
-                (docs / page).write_text(public_links(body, source), encoding="utf-8")
+                (docs / page).write_text(public_links(body, source, images), encoding="utf-8")
                 home += f"- [{title}]({page})\n"
         (docs / "index.md").write_text(home, encoding="utf-8")
+        (docs / "images").mkdir()
+        for image in images:
+            shutil.copyfile(SOURCE / image, docs / image)
         config = {
             "site_name": "Legio · Documentation",
             "site_url": "https://docs.getlegio.dev/",
