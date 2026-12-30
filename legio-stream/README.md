@@ -1,6 +1,6 @@
 # legio-stream
 
-Importez `io.fginc.legio.stream.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/CAPACITES-DES-MEMBRES.md#façades-et-contrats).
+Importez `io.fginc.legio.stream.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.md#façades-et-contrats).
 
 Ajoutez `io.fginc.legio:legio-stream` à la version du cœur sur chaque membre qui
 coordonne ou exécute un flux. L’appel `service(Streams.SERVICE)` annonce

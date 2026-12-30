@@ -224,7 +224,7 @@ Ces commandes sont communes au [client HTTP](legio-cli/README.md) et à la
 ## Modules Java
 
 Sur le chemin des modules, déclarez `requires io.fginc.legio;`. Le cœur exporte `io.fginc.legio`,
-`io.fginc.legio.spi` et les contrats communs `io.fginc.legio.engine`. Voir aussi les [façades facultatives et leurs imports](docs/CAPACITES-DES-MEMBRES.md#façades-et-contrats). Pour les records privés sérialisés par réflexion,
+`io.fginc.legio.spi` et les contrats communs `io.fginc.legio.engine`. Voir aussi les [façades facultatives et leurs imports](docs/reference/member-capabilities.md#façades-et-contrats). Pour les records privés sérialisés par réflexion,
 ouvrez leur paquet avec `opens mon.paquet to io.fginc.legio;`. Le JDK découvre le
 fournisseur NIO `legio:` via `provides` quand `legio-files` est présent. Le cœur découvre aussi par `ServiceLoader` les
 fournisseurs de stockage hors tas, de chiffrement applicatif, de cache local et
@@ -483,6 +483,7 @@ et les limites y sont complets.
 | [Datasets](docs/reference/datasets.md) | Lire, transformer et écrire des données en parallèle |
 | [Streaming](docs/reference/streaming.md) | [Streaming](docs/reference/streaming.md#streaming) · [Sources et destinations des streams](docs/reference/streaming.md#sources-et-destinations-des-streams) |
 | [Fichiers](docs/reference/files.md) | Fichiers répartis en blocs, stockage sur disque, déduplication, copies |
+| [Services et capacités des membres](docs/reference/member-capabilities.md) | Services activés par membre, contrats entre modules, reprise d’un travail |
 
 <!-- Anciennes ancres de cette page : un lien venu d’ailleurs vers l’une de ces sections arrive sur ce tableau. -->
 <a id="configuration"></a><a id="logs"></a><a id="cohérence-par-opération"></a><a id="parcours-et-écritures-en-lot"></a>

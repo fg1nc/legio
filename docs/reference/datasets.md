@@ -13,7 +13,7 @@ peuvent conserver les maps sans moteur. Le [premier comptage à trois JVM](../..
 fonctionne avec un seul exécuteur sans partition. Pour la reprise des jobs suivis,
 activez encore Dataset sur tous les membres de données.
 
-Chaque étape utilise les exécuteurs qui réunissent ses [capacités requises](../CAPACITES-DES-MEMBRES.md#capacités-fournies-par-les-connecteurs).
+Chaque étape utilise les exécuteurs qui réunissent ses [capacités requises](member-capabilities.md#capacités-fournies-par-les-connecteurs).
 Par exemple, une lecture Parquet sur `legio:` nécessite Parquet et Fichiers sur
 le même exécuteur. Les autres membres Dataset restent disponibles pour le calcul
 sur les maps. Voir [l’essai à cinq JVM](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm).

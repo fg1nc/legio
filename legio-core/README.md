@@ -2,7 +2,7 @@
 
 Le cœur démarre un membre et réplique les maps entre JVM. Avec la configuration
 par défaut, la dépendance `io.fginc.legio:legio` suffit. Pour utiliser Dataset, Streaming
-ou les fichiers partagés, [choisissez les modules du membre](../docs/CAPACITES-DES-MEMBRES.md#façades-et-contrats)
+ou les fichiers partagés, [choisissez les modules du membre](../docs/reference/member-capabilities.md#façades-et-contrats)
 et activez les services correspondants.
 
 - **Artefact** : `io.fginc.legio:legio` (le dossier s'appelle `legio-core`, le jar `legio`).
@@ -94,7 +94,7 @@ var readers = node.serviceDirectory().targets(
 
 Chaque cible réunit les exigences sur le même processus. Le redémarrage du membre
 invalide sa cible et l’exécuteur vérifie les exigences avant de lancer sa tâche.
-Un connecteur ne reçoit pas d’appels directs. Voir les [contrats fournis](../docs/CAPACITES-DES-MEMBRES.md#capacités-fournies-par-les-connecteurs).
+Un connecteur ne reçoit pas d’appels directs. Voir les [contrats fournis](../docs/reference/member-capabilities.md#capacités-fournies-par-les-connecteurs).
 
 ## Configuration
 

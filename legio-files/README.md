@@ -1,6 +1,6 @@
 # Fichiers partagés
 
-Importez `io.fginc.legio.files.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/CAPACITES-DES-MEMBRES.md#façades-et-contrats).
+Importez `io.fginc.legio.files.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.md#façades-et-contrats).
 
 Ajouter `legio-files` à l’exécution sur les membres qui ouvrent des fichiers. Ils peuvent être légers et ne détenir aucune partition. Sélectionner le service avant de démarrer le membre.
 

@@ -384,7 +384,13 @@ Dans l’onglet **Fichiers**, **Interroger en SQL** prépare une requête sur le
 - **Colonnes.** Une colonne d’un [type non pris en charge](../legio-sql/README.md#sources), comme un horodatage ou une liste, est
   signalée et absente des requêtes, `SELECT *` compris. Le résultat nomme les colonnes ainsi ignorées. Le résultat affiche le type de chaque colonne, même sans aucune ligne.
 - **SQL.** Lecture seule, avec la [syntaxe de `legio-sql`](../legio-sql/README.md#sql-accepté).
-- **Droits.** La session voit toutes les arborescences, comme le terminal de la page.
+- **Droits.** La session voit toutes les arborescences, comme le terminal de la page. Celui qui prépare la requête est un
+  membre du cluster : il lui faut le secret du cluster et il a accès à toutes les données. Il n’existe pas d’accès SQL
+  restreint à quelques tables.
+- **Depuis un poste qui n’atteint pas les membres.** Lancez la console sur une machine du réseau des membres avec
+  `--ui --ui-port 8090 --no-browser`. Ouvrez un tunnel (`ssh -L 8090:127.0.0.1:8090 machine`), puis l’adresse affichée.
+- **Depuis une application.** `LegioSql.on(DatasetClient.connect(node))`
+  [prépare la requête](../docs/guides/modules.md#exemple--du-sql-dans-une-application) chez elle et la fait exécuter par les serveurs.
 - **Plusieurs consoles.** Chacune a sa session et sa requête : une autre console ne peut ni lire son résultat ni l’annuler. Elle
   voit le job dans la liste, sans le texte de la requête.
 - **Session expirée.** Une console redémarrée ne reconnaît plus la page ouverte. La page le dit et garde votre requête : copiez-la,

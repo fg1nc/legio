@@ -61,6 +61,7 @@ Les réglages, les garanties et les limites de chaque fonction, sans parcours gu
 | lire, transformer et écrire des données en parallèle | [Datasets](reference/datasets.md) |
 | fenêtres, sources, destinations, checkpoints | [Streaming](reference/streaming.md) |
 | fichiers répartis en blocs | [Fichiers](reference/files.md) |
+| services activés par membre, contrats et reprise d’un travail | [Services et capacités des membres](reference/member-capabilities.md) |
 
 La [référence du projet](../REFERENCE.md) garde la vue d’ensemble : fonctionnalités, modules, installation et limites connues.
 
@@ -83,4 +84,3 @@ les guides du tag correspondant.
 - **Comprendre les choix techniques** avec l’[architecture](../ARCHITECTURE.md) et les
   [mesures de performances](../scripts/performance/README.md).
 - **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularity.md).
-- **Choisir les services par membre** avec le [guide des capacités](CAPACITES-DES-MEMBRES.md).

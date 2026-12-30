@@ -106,5 +106,5 @@ autre membre. Les tâches Java restent soumises au filtre de désérialisation.
 
 Les jobs nommés, les services singleton et les tâches planifiées utilisent
 encore les primaires de leur registre. Pour ces usages, activez le calcul sur
-tous les membres de données. Le [scénario de reprise par mandat](../docs/CAPACITES-DES-MEMBRES.md#qui-reprend-un-travail)
+tous les membres de données. Le [scénario de reprise par mandat](../docs/reference/member-capabilities.md#qui-reprend-un-travail)
 reste à réaliser.

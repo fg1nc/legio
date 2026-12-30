@@ -83,7 +83,7 @@ legio-files, legio-dataset, legio-stream → legio-operations-api → legio-api
 - `io.fginc.legio` (l'API) ne voit que `internal.node` et, dans `internal.data`,
   l'interface `Maps` et les opérations `MapOperation` dont `LegioMap` a besoin.
   Le membre assemble les moteurs via `EngineHost`. Chaque service publie ses vues locales
-  avant l’adhésion. Les [contrats métier](docs/CAPACITES-DES-MEMBRES.md#façades-et-contrats) résident dans les modules facultatifs.
+  avant l’adhésion. Les [contrats métier](docs/reference/member-capabilities.md#façades-et-contrats) résident dans les modules facultatifs.
   `net` partage les primitives d’encodage `Fields` avec ces contrats.
   Les paquets internes ne
   voient de l'API que les types valeur (`Member`, `MapStats`, `MapTraffic`, `KeyActivity`, `TcpStats`, et les records de l'état
