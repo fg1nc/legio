@@ -34,7 +34,7 @@ Seuls les deux serveurs stockent les données.
 ### 2. Ajouter le client Java
 
 Dans un dossier vide, utilisez un JDK 17 ou plus récent et choisissez Gradle ou Maven 3.9.9+.
-Les deux exemples utilisent Nuntius 0.9.0 depuis [le dépôt Maven public](https://maven.getlegio.dev/io/fginc/legio/legio-nuntius/maven-metadata.xml), sans jeton GitHub.
+Les deux exemples utilisent Nuntius 0.9.0 depuis [le dépôt Maven public](https://maven.getlegio.dev/index.html#legio-nuntius/0.9.0), sans jeton GitHub.
 
 **Gradle** · `build.gradle.kts`
 

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4051b5">
+  <title>Legio · Dépôt Maven</title>
+  <style>/* STYLE */</style>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="package" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5V13"/></symbol>
+  </svg>
+  <template id="down-icon"><svg aria-hidden="true"><use href="#down"/></svg></template>
+  <header>
+    <div class="frame bar">
+      <button id="menu" aria-label="Parcourir les modules" aria-expanded="false" aria-controls="sidebar">
+        <svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+      </button>
+      <a class="brand" href="#">
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="3"/><path d="M12 11.6Q8 8 3 8v11q5 0 9 3.6Q16 19 21 19V8q-5 0-9 3.6"/></svg>
+        Legio · Dépôt Maven
+      </a>
+      <a class="docs" href="https://docs.getlegio.dev/">Documentation <svg><use href="#arrow"/></svg></a>
+      <a href="https://github.com/fg1nc/legio" aria-label="GitHub" title="GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 .7a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.2.8-.6v-2.2c-3.3.8-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.1 0 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.2 4.9 18.2 5.2 18.2 5.2c.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .4.2.7.8.6A11.5 11.5 0 0 0 12 .7"/></svg>
+      </a>
+      <button id="theme" aria-label="Mode sombre">
+        <svg viewBox="0 0 24 24"><path class="moon" d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/>
+          <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></g>
+        </svg>
+      </button>
+    </div>
+  </header>
+  <div class="frame layout">
+    <div id="overlay" hidden></div>
+    <nav id="sidebar" aria-label="Modules">
+      <div class="heading">Modules <span id="count" aria-live="polite"></span></div>
+      <label class="search">
+        <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input type="search" id="search" placeholder="Rechercher un module" aria-label="Rechercher un module">
+        <kbd>/</kbd>
+      </label>
+      <div id="groups"></div>
+      <a class="mobile-docs" href="https://docs.getlegio.dev/">Documentation ↗</a>
+    </nav>
+    <main id="main" tabindex="-1">
+      <noscript>Activez JavaScript pour parcourir les modules ou consultez le <a href="https://docs.getlegio.dev/modules/">guide des modules</a>.</noscript>
+      <div class="trail"><svg><use href="#package"/></svg> io.fginc.legio <span>/</span> <span id="category"></span></div>
+      <div class="title">
+        <h1 id="name"></h1>
+        <label class="version">Version <select id="versions"></select></label>
+      </div>
+      <p id="description"></p>
+      <div class="meta"><span id="jdk"></span><span id="published"></span><a id="notes">Notes de version <svg><use href="#arrow"/></svg></a></div>
+      <div class="content">
+        <div>
+          <h2>Installation</h2>
+          <div class="examples">
+            <div class="tabs" role="group" aria-label="Outil de compilation">
+              <button>Gradle Kotlin</button><button>Gradle Groovy</button><button>Maven</button>
+            </div>
+            <div class="filename"><span id="file"></span>
+              <button id="clipboard" aria-label="Copier la configuration"><svg><use href="#copy"/></svg><span aria-live="polite">Copier</span></button>
+            </div>
+            <pre tabindex="0"><code id="snippet"></code></pre>
+          </div>
+          <h2>Dépendances</h2>
+          <div id="dependencies"></div>
+        </div>
+        <aside>
+          <h2>Téléchargements</h2>
+          <div id="downloads"></div>
+          <h2>Ressources</h2>
+          <div class="links">
+            <a href="https://docs.getlegio.dev/modules/">Guide des modules <svg><use href="#arrow"/></svg></a>
+            <a id="source">Code source <svg><use href="#arrow"/></svg></a>
+            <a id="metadata">Historique XML <svg><use href="#arrow"/></svg></a>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <script type="application/json" id="catalog"><!-- DATA --></script>
+  <script>/* SCRIPT */</script>
+</body>
+</html>
