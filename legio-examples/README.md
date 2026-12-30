@@ -9,7 +9,7 @@ cluster à elle), montre une fonction, vérifie ce qu'elle affiche, puis arrête
 ./gradlew demo -Pdemo=redundancy    # lance une démo
 ./gradlew demo -Pdemo=all           # les lance toutes
 ./gradlew demo -Pdemo=map -Plogs=info   # avec tous les logs des nœuds (avertissements seuls par défaut)
-legio-demo redundancy               # même chose sans Gradle, après ./gradlew devInstall (voir REFERENCE.md)
+legio-demo redundancy               # même chose sans Gradle, après ./gradlew devInstall (voir CONTRIBUTING.fr.md)
 ```
 
 Tout passe par le logger (slf4j, rendu par Logback selon `src/main/resources/legio-examples-logback.xml`) : ce que montre la démo, en lignes

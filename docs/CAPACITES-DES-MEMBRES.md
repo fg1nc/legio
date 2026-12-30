@@ -1,6 +1,6 @@
 # Services et capacités des membres
 
-Pour lancer deux membres, suivez le [guide de démarrage](guides/demarrage.md).
+Pour lancer deux membres, suivez le [guide de démarrage](guides/getting-started.fr.md).
 
 **Première réalisation.** Le [service d’écho](../legio-service-test/README.md)
 met en œuvre la découverte par membre et l’aller-retour entre deux JVM. Les services

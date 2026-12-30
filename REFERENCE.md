@@ -6,7 +6,7 @@
 
 *Divide et impera.*
 
-**[Documentation en ligne](https://docs.getlegio.dev/)** · [Index du dépôt](docs/README.md) · [Premier cluster local](docs/guides/demarrage.md) · [Calcul en Java](docs/guides/calcul.md) · [Sauvegarde et restauration](docs/guides/persistance.md)
+**[Documentation en ligne](https://docs.getlegio.dev/)** · [Index du dépôt](docs/README.md) · [Premier cluster](docs/guides/getting-started.fr.md) · [Calcul en Java](docs/guides/calcul.md) · [Sauvegarde et restauration](docs/guides/persistance.md)
 
 Legio est une grille de données et de calcul distribuée pour la JVM. Le cœur fonctionne avec
 un JDK 25 sans dépendance externe. Les connecteurs et intégrations sont des [modules](#modules) séparés.
@@ -28,7 +28,7 @@ Les deux implémentent [`io.fginc.legio.api.Legio`](legio-api/README.md). Utilis
 
 [Configuration](#configuration) · [Maps](#cohérence-par-opération) · [Calcul](#calcul-distribué) ·
 [Datasets](#datasets) · [Streaming](#streaming) · [CLI](#ligne-de-commande) ·
-[Diagnostic](docs/guides/exploitation.md) · [Contribuer](#contribuer)
+[Diagnostic](docs/guides/exploitation.md) · [Contribuer](CONTRIBUTING.fr.md)
 
 ```java
 import io.fginc.legio.LegioNode;
@@ -45,9 +45,9 @@ class Hello {
 }
 ```
 
-Ce programme affiche `world` puis ferme le membre. Pour observer la réplication, gardez
-[deux consoles ouvertes](docs/guides/demarrage.md) et attendez l’état `SAFE` avant d’arrêter
-un membre. Le guide utilise un point de contact explicite et fonctionne même sans multicast.
+Ce programme affiche `world` puis ferme le membre. Pour observer la réplication, suivez le
+[guide du premier cluster](docs/guides/getting-started.fr.md) : deux serveurs, une valeur écrite
+sur l’un et lue sur l’autre, puis l’arrêt d’un serveur.
 
 Par défaut, un nœud écoute sur `127.0.0.1`. Comme les membres peuvent exécuter du code chez leurs
 pairs, réservez le cluster à des machines de confiance. Pour plusieurs machines, générez **une seule
@@ -243,11 +243,14 @@ java.net.http en plus de java.base. JMH ne produit aucun jar applicatif.
 
 ## Essayer
 
-Prérequis : un JDK 25 ou plus récent.
+Le [démarrage rapide](README.fr.md#démarrer) lance deux serveurs avec Docker Compose. Le
+[guide du premier cluster](docs/guides/getting-started.fr.md) en détaille chaque étape.
+
+Cette section décrit la console et les serveurs lancés sans Docker. Elle suppose les lanceurs
+`legio-server` et `legio-console` dans le `PATH`. Ils viennent des [paquets avec Java inclus](#paquets-avec-java-inclus)
+ou, depuis une copie du dépôt, de [`./gradlew devInstall`](CONTRIBUTING.fr.md#lanceurs-dans-le-path).
 
 ```bash
-./gradlew build                       # compile et lance les tests de cluster (réels, et simulés sur les graines 1 à 5)
-./gradlew devInstall                  # une fois : met legio-console, legio-server… dans le PATH
 export LEGIO_CLUSTER_SECRET=…         # le même partout, pour plusieurs machines (voir Sécurité)
 legio-console --data                  # sur chaque machine de cet exemple sans serveur
 ```
@@ -278,8 +281,8 @@ lors d’un essai sans serveur, ajoutez `--data` avant la commande, par exemple 
 | | Édition de ligne | Usage |
 |---|---|---|
 | `legio` ou `legio shell` | oui, dans un terminal | client HTTP sans rejoindre le cluster |
-| `legio-console` (après `./gradlew devInstall`) dans un terminal | oui : flèches, historique dans `~/.legio_history`, Ctrl-R, Tab | la console complète |
-| `./gradlew console` | non : Gradle passe l'entrée par un tuyau, lignes lues telles quelles | essai rapide sans installation |
+| `legio-console` dans un terminal | oui : flèches, historique dans `~/.legio_history`, Ctrl-R, Tab | la console complète |
+| `./gradlew console` | non : Gradle passe l'entrée par un tuyau, lignes lues telles quelles | essai rapide depuis une copie du dépôt, sans installation |
 | `legio-console < commandes.txt` | non | script : les résultats seuls sur la sortie standard |
 | `legio-console --ui` | oui, plus une page web locale | la console dans le navigateur, en membre lite ([détails](legio-console/README.md#interface-web)) |
 
@@ -359,69 +362,32 @@ dans `nodes`. Avec `--data`, elle stocke les partitions et exécute aussi les t�
 Dans une application Java, `LegioConfig.builder().computeWorker(false)` permet de soumettre
 sans exécuter, indépendamment du stockage des données.
 
-**Lanceurs dans le PATH (développement).** `./gradlew devInstall` fait l'`installDist` des
-applications et les relie (liens symboliques, macOS et Linux) dans `~/.local/bin`, ou dans le
-répertoire donné par `-PbinDir=<répertoire>` ; un avertissement s'affiche s'il n'est pas dans le PATH.
-
-| Commande | Module | Rôle |
-|---|---|---|
-| `legio-server` | `legio-server` | un nœud serveur, API HTTP |
-| `legio-console` | `legio-console` | la console interactive (un nœud elle aussi) |
-| `legio-demo [<nom>\|all\|--web]` | `legio-examples` | liste ou lance les démos ou leur galerie locale |
-| `legio put\|get\|del\|info …` | `legio-cli` | la [ligne de commande](#ligne-de-commande), en JVM (le binaire natif se construit à part) |
-| `legio-chaos <scénario> <durée> <graine>` | `legio-chaos` | scénarios de chaos ; l'image `legio-server` doit exister (`./gradlew :legio-server:jibDockerBuild`) |
-
-Les liens pointent vers le checkout où la tâche a été lancée : après un `git pull`, `./gradlew
-devInstall` (ou un simple `installDist`) suffit ; lancée depuis un autre worktree, elle repointe les
-liens vers lui. Un fichier du même nom qui n'est pas un lien n'est jamais remplacé (la tâche échoue).
-`./gradlew devUninstall` retire les liens. `./gradlew devInstall -Pnative` relie à la place les
-programmes d'une release : le binaire natif de `legio` (il faut une GraalVM, voir
-[`legio-cli`](legio-cli/README.md)), `legio-server` et `legio-console` avec leur propre Java.
-
-Un nœud serveur, sans Docker :
+Un nœud serveur :
 
 ```bash
-./gradlew :legio-server:run                 # API HTTP sur 8080, ou le port libre suivant
+legio-server                                # API HTTP sur 8080, ou le port libre suivant
 curl -X PUT --data monde localhost:8080/maps/demo/bonjour
 curl localhost:8080/maps/demo/bonjour
+curl -X PUT --data 42 "localhost:8080/maps/demo/jeton?ttl=30"   # expire dans 30 s
+curl localhost:8080/stats/demo                                  # statistiques de la map
 ```
 
-Plusieurs nœuds sur la même machine : `legio-server` (après `./gradlew devInstall`) dans plusieurs
-terminaux. Les ports du
+Plusieurs nœuds sur la même machine : `legio-server` dans plusieurs terminaux. Les ports du
 cluster (5701, 5702…) et de l'API (8080, 8081…) se décalent tout seuls ; le port pris est écrit
 dans le log.
 
-**Sous Windows** (`devInstall` demande des liens symboliques), les scripts de `scripts\windows\`
-compilent ce qu'il faut au premier lancement et trouvent un JDK installé si `JAVA_HOME` est vide :
-
-| Script | Rôle |
-|---|---|
-| `legio-server.bat` | un nœud serveur dans la fenêtre courante (Ctrl-C l'arrête proprement) |
-| `legio-cluster.bat [N] [console]` | N serveurs (3 par défaut), chacun dans sa fenêtre, puis la console si demandée |
-| `legio-console.bat` | la console interactive |
-
-`set LEGIO_BUILD=1` recompile avant le lancement ; les autres `LEGIO_*` s'appliquent comme ailleurs.
-Windows réserve au démarrage des plages de ports UDP (Hyper-V, WSL, Docker :
+**Sous Windows.** Le système réserve au démarrage des plages de ports UDP (Hyper-V, WSL, Docker :
 `netsh int ipv4 show excludedportrange protocol=udp`) et le port multicast 54327 y tombe souvent :
-le nœud s'arrête alors sur `Cannot start discovery: Address already in use`. Les scripts
-choisissent dans ce cas un autre port, le même pour tous les nœuds de la machine ; un nœud d'une
-autre machine doit recevoir le même `LEGIO_MULTICAST_PORT` (ou passer par `LEGIO_SEEDS`).
+le nœud s'arrête alors sur `Cannot start discovery: Address already in use`. Donnez dans ce cas le
+même `LEGIO_MULTICAST_PORT` libre à tous les nœuds, ou passez par `LEGIO_SEEDS`.
 
-Avec Docker :
-
-```bash
-./gradlew :legio-server:jibDockerBuild
-export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"   # exigé : les nœuds sont sur un réseau Docker
-docker compose -f docker/compose.yaml up -d          # 3 nœuds
-curl -X PUT --data monde localhost:<port>/maps/demo/bonjour
-curl localhost:<port d'un autre nœud>/maps/demo/bonjour
-curl -X PUT --data 42 "localhost:<port>/maps/demo/jeton?ttl=30"   # expire dans 30 s
-curl localhost:<port>/stats/demo                                  # statistiques de la map
-```
-
-L'image tourne en uid/gid 1000 ; compose la lance en lecture seule, sans capability, et ne publie
-l'API que sur `127.0.0.1` (`docker compose -f docker/compose.yaml port --index 1 node 8080` donne le
-port).
+**Avec Docker.** [`docker/quickstart.yaml`](docker/quickstart.yaml) lance les deux serveurs du
+démarrage rapide à partir de l'image publiée `ghcr.io/fg1nc/legio`. [`docker/compose.yaml`](docker/compose.yaml)
+sert de base à un déploiement : trois nœuds, un secret de cluster exigé et un port choisi par Docker
+pour chaque nœud. Il utilise l'image `legio-server:latest`,
+[construite depuis les sources](CONTRIBUTING.fr.md#image-docker-et-cluster-de-trois-nœuds).
+Dans les deux fichiers, le conteneur tourne en lecture seule, sans capability, et l'API n'est publiée
+que sur `127.0.0.1`. L'image tourne en uid/gid 1000.
 
 ### Kubernetes
 
@@ -487,9 +453,7 @@ Le fichier `SOURCE` indique le tag et le commit utilisés, y compris si le workf
 `main` après un échec. Vérifiez-le avec la même commande et comparez ces deux valeurs à la version visée.
 Pour les publications antérieures, comparez l’empreinte de votre archive à celle de `SHA256SUMS`.
 
-`./gradlew :legio-server:packageArchive :legio-console:packageArchive` construit les archives du système
-courant dans `build/package`. Le JDK qui lance Gradle est celui du paquet, avec tous ses modules sauf `jdk.jlink`
-et `jdk.jpackage` : une application déployée peut ainsi utiliser tout Java.
+Pour construire ces archives vous-même, voir [Archives avec Java inclus](CONTRIBUTING.fr.md#archives-avec-java-inclus).
 
 ## Exemples
 
@@ -3266,10 +3230,10 @@ legio apps                                  # applications déployées ; legio u
 legio backup nightly                        # sauvegarde des maps persistantes ; legio restore nightly la restaure
 ```
 
-`./gradlew devInstall` met la version JVM dans le PATH. Le binaire natif (~10 ms par
-commande) se construit avec [GraalVM](legio-cli/README.md). La commande
+Les releases GitHub incluent le binaire natif de `legio` (~10 ms par commande) pour macOS, Linux
+et Windows. Depuis une copie du dépôt, `./gradlew devInstall` met la version JVM dans le PATH. Le
+binaire natif se construit avec [GraalVM](legio-cli/README.md) : la commande
 `GRAALVM_HOME=<graalvm> ./gradlew devInstall -Pnative` le compile et le relie dans le PATH.
-Les releases GitHub incluent les binaires pour macOS, Linux et Windows.
 Consultez [`legio-cli`](legio-cli/README.md) pour les options et les codes de sortie.
 
 ## Protocole client HTTP v1
@@ -3523,126 +3487,13 @@ précisent la machine et les paramètres. Le build normal ne lance aucune mesure
 
 ## Contribuer
 
-Il faut un JDK 25 et Git. Docker sert seulement au [banc de pannes](#banc-de-pannes-réelles).
-Pour un défaut ou une idée, ouvrez d’abord une issue. Signalez une faille de sécurité par
-l’onglet Security du dépôt, sans issue publique.
+Le [guide de contribution](CONTRIBUTING.fr.md) explique comment construire Legio depuis les sources,
+lancer les contrôles et proposer une PR.
 
-Utilisez des données fictives dans les exemples. Avant de publier un extrait de journal ou une capture,
-masquez les identifiants, les adresses internes et les chemins personnels. Gardez les jetons et les
-clés hors du dépôt, y compris dans les exemples de configuration.
+<a id="rejouer-une-simulation"></a>
 
-1. Créez une branche depuis `main`.
-2. Écrivez le changement avec un test qui échoue sans lui.
-3. Lancez les contrôles ci-dessous.
-4. Ouvrez une PR et remplissez le [modèle](.github/pull_request_template.md).
-
-```sh
-./gradlew spotlessApply   # met le code au format
-./gradlew build           # compile, teste et lance les contrôles
-```
-
-`build` joue aussi les simulations sur les graines 1 à 5. Le code Java est formaté par
-[Spotless](https://github.com/diffplug/spotless) avec Palantir Java Format (indentation de 4 espaces,
-120 colonnes). Un code non formaté fait échouer `build`.
-
-### Contrôles d’une PR
-
-Ils tournent sur les machines de GitHub.
-
-| Contrôle | Ce qu’il vérifie |
-| --- | --- |
-| [`build`](.github/workflows/build.yml) | La compilation et les tests, sans les simulations, les démos ni le TCK JCache. D’autres contrôles s’ajoutent selon les fichiers modifiés. |
-| [`modularity-review`](.github/workflows/modularity-review.yml) | Les cinq réponses du modèle de PR quand le cœur ou l’API change |
-
-Une fois la PR approuvée, elle passe par la file de fusion : GitHub la recompile sur la dernière version
-de `main`. Si elle sort de la file, son historique en donne la raison.
-
-### Rejouer une simulation
-
-Les simulations font tomber des membres et coupent le réseau de façon reproductible. [Nightly](.github/workflows/nightly.yml)
-en joue davantage sur `main`, avec des graines fixes et des graines tirées de la date.
-Un échec donne sa graine et la commande qui la rejoue seule, par exemple
-
-```sh
-./gradlew :legio-core:simTest --tests 'io.fginc.legio.sim.MapRetrySimulationTest.xxx' -Dlegio.sim.seed=20261223417
-```
-
-`-Dlegio.sim.firstSeed=F -Dlegio.sim.seeds=N` relance toute une plage, de F à F + N − 1.
-Pour rejouer les tests de redémarrage sur disque et de reprise, lancez
-`python3 -B scripts/ci/recovery.py` sur Linux avec Java 25.
-
-### Dépendances
-
-`./gradlew dependencyUpdates` recherche les versions stables de tous les modules. Le
-[plugin Gradle Versions](https://plugins.gradle.org/plugin/io.github.ben-manes.versions) produit
-`build/dependencyUpdates/report.txt` et `build/dependencyUpdates/report.json`, sans modifier de
-dépendance. Pour rafraîchir les métadonnées en cache, ajoutez `--refresh-dependencies`.
-
-Pour comparer les dépendances d’exécution et de test aux avis de sécurité connus, suivez le
-[contrôle local avec OSV](scripts/ci/OSV.md). Il inclut les versions transitives résolues par Gradle.
-
-Les actions GitHub sont épinglées par SHA. Le wrapper Gradle vérifie l’empreinte SHA-256 de sa
-distribution et l’image de base de `legio-server` est désignée par son empreinte. Dependabot propose
-les mises à jour chaque semaine, sauf celle de l’image de base (commande en commentaire dans
-`legio-server/build.gradle.kts`).
-
-### Community sans rien de privé
-
-`./gradlew checkCommunity`, lancé par `check`, refuse une dépendance prise ailleurs que sur un dépôt public et un
-module absent de [Community](docs/COMMUNITY.md#modules). Après un changement du build ou avant une livraison,
-`python3 -B scripts/ci/community.py` refait la preuve entière depuis un dossier vierge, puis sans réseau. Comptez
-quelques minutes et l’espace de toutes les dépendances, libéré à la fin.
-
-### Modularité
-
-`./gradlew checkModularity` applique les [règles communes](gradle/modularity.gradle.kts) à chaque
-sous-projet Java, y compris les nouveaux. La tâche fait partie de `check`, donc aussi de `build`.
-Elle analyse avec [ArchUnit](https://www.archunit.org/) les classes compilées de `main`. Les autres
-jeux de sources, dont les tests et les bancs de mesure, restent hors de ce contrôle.
-
-- Seul `legio-core` peut définir ou utiliser des classes sous `io.fginc.legio.internal`.
-- Sur les chemins de compilation et d’exécution de production de `legio-core` et `legio-api`,
-  une seule dépendance est admise, de `legio-core` vers `legio-api`. Les artefacts transitifs
-  et les dépendances locales sont également vérifiés.
-- La [liste de référence](gradle/core-surface.txt) recense les types publics, y compris les types
-  imbriqués, de `io.fginc.legio`, `io.fginc.legio.api`, `io.fginc.legio.spi`, `io.fginc.legio.engine` et `io.fginc.legio.api.protocol`.
-  Elle suit les méthodes publiques déclarées dans les trois derniers paquets et sur `LegioNode`,
-  `Legio`, `Services`, `MemberContext` et ses types imbriqués, `MemberStructures`, `MemberConsensus`,
-  `MapQueries`, `MapQueries.Client`,
-  `CpSnapshot.Monitor`, `ServiceMaps`, `TypeChecks`, `ClusterInfo.Renderer`, `JvmInfo.Sampler` et les contrats
-  `Option`, `Options`, `ServiceEnvironment` et `StoragePolicy` de `LegioConfig`. Le relevé inclut
-  les paramètres et le retour, avec leurs arguments génériques.
-- Le contrôle recense aussi les types de premier niveau des paquets `io.fginc.legio.engine`,
-  `io.fginc.legio.api.protocol` et des couches internes `collections`, `compute`, `crypto`, `dataset`, `files`,
-  `nearcache`, `persistence`, `query`, `raft` et `stream`, ainsi que les accès directs aux API HTTP, JDBC
-  et de gestion JVM surveillées du JDK.
-
-Un ajout ou une entrée périmée fait échouer le contrôle. Chaque module écrit son relevé dans
-`build/reports/modularity/surface.txt` sous son propre répertoire. Pour examiner les deux relevés
-même si le contrôle échoue, lancer depuis la racine du dépôt
-
-```sh
-./gradlew --continue :legio-core:checkModularity :legio-api:checkModularity
-cat legio-core/build/reports/modularity/surface.txt legio-api/build/reports/modularity/surface.txt \
-  | LC_ALL=C sort | diff -u gradle/core-surface.txt -
-```
-
-Retirer les entrées supprimées pour empêcher leur retour. Avant tout ajout, privilégier un
-module séparé et justifier chaque exception selon le [guide de modularité](docs/guidelines/modularite.md).
-Le contrôle ne modifie jamais la référence. Les tests d’architecture du cœur complètent ce contrôle
-en vérifiant les couches, les cycles et les types internes dans les signatures, y compris dans les
-génériques. Voir la [section 2 de l’architecture](ARCHITECTURE.md#2-couches-et-paquets).
-
-Le contrôle [modularity-review](.github/workflows/modularity-review.yml) vérifie que les cinq
-réponses du [modèle de PR](.github/pull_request_template.md) sont présentes pour les changements
-de `legio-core` ou `legio-api`, tests et documentation compris, et pour un nouveau module.
-Une modification de la description relance le contrôle sans nécessiter de commit. La revue
-humaine évalue les garanties, la décision d’emplacement et les résultats des tests.
-Après le commit, vérifier localement une description enregistrée dans `pr.md` avec la commande suivante.
-
-```sh
-python3 -B scripts/ci/modularity_review.py --base "$(git merge-base origin/main HEAD)" --body pr.md
-```
+Une simulation en échec donne sa graine et la commande qui la rejoue seule. Voir
+[Rejouer une simulation](CONTRIBUTING.fr.md#rejouer-une-simulation).
 
 ## Banc de pannes réelles
 

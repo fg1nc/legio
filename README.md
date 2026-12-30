@@ -15,7 +15,7 @@ The core runs on a JDK 25 with no external dependency.
 
 ![Legio Observatory, the web console served by every server](docs/images/observatory-clair.jpg)
 
-> **Public beta 0.9.0.** APIs and formats can still change. The guides and Observatory are in French for now.
+> **Public beta 0.9.0.** APIs and formats can still change. Most guides and Observatory are in French for now.
 
 ## Get started
 
@@ -165,6 +165,7 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 
 | I want to… | Read |
 | --- | --- |
+| go through the first cluster step by step | [Getting started](docs/guides/getting-started.md) |
 | follow the guides | [docs.getlegio.dev](https://docs.getlegio.dev/) or the [guide index](docs/README.md) |
 | run the demos | [Examples](legio-examples/README.md) |
 | pick the modules my application needs | [Modules](docs/guides/modules.md) |
@@ -173,6 +174,6 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 | look up an option or a command | [Reference](REFERENCE.md) |
 | understand the design | [Architecture](ARCHITECTURE.md) |
 | see what changed and what comes next | [Changelog](CHANGELOG.md) and [Roadmap](ROADMAP.md) |
-| contribute | [Contributing](REFERENCE.md#contribuer) |
+| build from source and contribute | [Contributing](CONTRIBUTING.md) |
 
 Legio is released under the [Apache 2.0 licence](LICENSE).
