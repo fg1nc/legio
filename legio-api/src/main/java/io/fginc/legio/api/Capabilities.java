@@ -50,6 +50,12 @@ public final class Capabilities {
     /** Every operation of {@link LegioMultiMap}. */
     public static final String MULTIMAP = "multimap/1";
 
+    /** {@link LegioMap#removeAll(MapPredicate)}. */
+    public static final String MAP_REMOVE_ALL_PREDICATE = "map-remove-all-predicate/1";
+
+    /** {@link LegioMap#executeOnEntries(Compute.Processor, MapPredicate)}. */
+    public static final String MAP_EXECUTE_ON_ENTRIES = "map-execute-on-entries/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -60,5 +66,7 @@ public final class Capabilities {
             MAP_ENTRY_LISTENER,
             MAP_SET_TTL,
             MAP_MAX_IDLE,
-            MULTIMAP);
+            MULTIMAP,
+            MAP_REMOVE_ALL_PREDICATE,
+            MAP_EXECUTE_ON_ENTRIES);
 }

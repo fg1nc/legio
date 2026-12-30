@@ -114,4 +114,48 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
     default MapRegistration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
         throw new UnsupportedCapabilityException(Capabilities.MAP_ENTRY_LISTENER, null);
     }
+    /**
+     * Removes the entries that match {@code predicate}, found by the members that hold them: no key comes
+     * here. An index declared for the map is used when the predicate allows it.
+     *
+     * <pre>{@code
+     * long removed = sessions.removeAll(new MapPredicate("this = 'closed'"));
+     * }</pre>
+     *
+     * Each removal is atomic, and the condition holds at that moment; the call as a whole is not atomic.
+     * An entry present during the whole call is examined once. One that starts to match meanwhile may or may
+     * not be removed. A matching entry that is not text stays.
+     *
+     * @return how many entries were removed
+     * @throws IllegalArgumentException if the predicate cannot be read: nothing was removed
+     * @throws ClassCastException once the others are removed, if a matching entry is not text
+     * @throws UnknownOutcomeException if the call stopped after it removed, or may have removed, some of them.
+     *         Calling again is safe: it removes what matches then
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_REMOVE_ALL_PREDICATE}
+     */
+    default long removeAll(MapPredicate predicate) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_REMOVE_ALL_PREDICATE, null);
+    }
+
+    /**
+     * Applies {@code processor} to each entry that matches {@code predicate}, with the same guarantees as
+     * {@link #removeAll(MapPredicate)}, and at most once per entry.
+     *
+     * <pre>{@code
+     * long closed = orders.executeOnEntries(
+     *         new Compute.Processor(Compute.Mutation.SET, "closed"), new MapPredicate("this = 'paid'"));
+     * }</pre>
+     *
+     * The processor's value is the stored text, as the map's value codec writes it. A processor that is not
+     * one of the {@link Compute.Mutation}s, or needs its results, is Java code: it runs with the map of a
+     * member.
+     *
+     * @return how many entries the processor ran on
+     * @throws UnknownOutcomeException if the call stopped after it changed, or may have changed, some entries.
+     *         Nothing was sent twice. Calling again runs the processor again on the entries that still match
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_EXECUTE_ON_ENTRIES}
+     */
+    default long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_EXECUTE_ON_ENTRIES, null);
+    }
 }

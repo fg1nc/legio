@@ -1,6 +1,7 @@
 package io.fginc.legio.nuntius;
 
 import io.fginc.legio.api.Capabilities;
+import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioEntries;
@@ -16,6 +17,7 @@ import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.MapWire;
 import io.fginc.legio.api.protocol.ServiceWire;
+import io.fginc.legio.operations.ComputeWire;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -543,6 +545,35 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         @Override
+        public long removeAll(MapPredicate predicate) {
+            return matching("removeAllWhere", predicate.where(), Capabilities.MAP_REMOVE_ALL_PREDICATE);
+        }
+
+        @Override
+        public long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
+            if (processor.value() != null) TextEntries.value(processor.value());
+            String body = ServiceWire.fields(predicate.where(), ComputeWire.encode(processor));
+            return matching("executeOnEntries", body, Capabilities.MAP_EXECUTE_ON_ENTRIES);
+        }
+
+        /** Runs as long as the map needs: only the connection, never a delay, ends it early. */
+        private long matching(String action, String body, String capability) {
+            try {
+                return Long.parseLong(
+                        super.operation("POST", action, body, true, false, null, null, capability, LONG_TIMEOUT));
+            } catch (NumberFormatException error) {
+                throw super.failure("POST", error);
+            } catch (LegioException refused) {
+                if (!(refused.getCause() instanceof HttpStatusException status) || status.statusCode() != 400)
+                    throw refused;
+                // an older server refuses the consistency header before it looks at the operation
+                if (pool == null && !capabilities().contains(capability))
+                    throw new UnsupportedCapabilityException(capability, status);
+                throw new IllegalArgumentException("Invalid predicate or processor", status);
+            }
+        }
+
+        @Override
         public String put(String key, String value, Duration ttl) {
             return super.entry("PUT", key, TextEntries.value(value), TextEntries.ttlMillis(ttl));
         }
@@ -657,18 +688,24 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 Long ttlMillis,
                 Long idleMillis,
                 String capability) {
+            return operation(
+                    method, path, body, scoped, read, ttlMillis, idleMillis, capability, Duration.ofSeconds(30));
+        }
+
+        private String operation(
+                String method,
+                String path,
+                String body,
+                boolean scoped,
+                boolean read,
+                Long ttlMillis,
+                Long idleMillis,
+                String capability,
+                Duration timeout) {
             if (closed) throw new IllegalStateException("Client is closed");
             String level = scoped ? consistency : null;
             try {
-                var response = send(
-                        method,
-                        base + "/" + path,
-                        body,
-                        Duration.ofSeconds(30),
-                        level,
-                        ttlMillis,
-                        idleMillis,
-                        capability);
+                var response = send(method, base + "/" + path, body, timeout, level, ttlMillis, idleMillis, capability);
                 checkCapability(response, capability);
                 if (response.statusCode() == 409) {
                     var mismatch = new ClassCastException("Not a string in " + name);

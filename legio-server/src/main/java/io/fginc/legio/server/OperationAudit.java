@@ -86,7 +86,9 @@ final class OperationAudit {
             "page",
             "setTtl",
             "putMaxIdle",
-            "putIfAbsentMaxIdle");
+            "putIfAbsentMaxIdle",
+            "removeAllWhere",
+            "executeOnEntries");
 
     private OperationAudit() {}
 

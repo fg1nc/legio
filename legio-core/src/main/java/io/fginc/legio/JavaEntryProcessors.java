@@ -28,6 +28,15 @@ final class JavaEntryProcessors implements Maps.Processors {
         }
     }
 
+    /** The same change, for a caller that only counts: no previous value leaves the primary. */
+    record SilentTextEdit(Compute.Mutation operation, String value) implements EntryProcessor<String, String, String> {
+        @Override
+        public String process(Entry<String, String> entry) {
+            new TextEdit(operation, value).process(entry);
+            return null;
+        }
+    }
+
     private final java.util.function.Supplier<Applications> applications;
     private final Serializer serializer;
     private final io.fginc.legio.internal.serial.SerialFilter filter;

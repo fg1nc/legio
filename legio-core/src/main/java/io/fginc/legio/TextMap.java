@@ -1,5 +1,6 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.MapEvent;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
@@ -173,6 +174,19 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
             MapPredicate predicate, MapListener<String, String> listener, boolean includeValue) {
         EntryPredicate<String, String> condition = QuerySupport.require().where(predicate.where());
         return entries.addEntryListener(condition, new Texts(listener), includeValue)::close;
+    }
+
+    @Override
+    public long removeAll(MapPredicate predicate) {
+        return entries.removeText(QuerySupport.require().where(predicate.where()));
+    }
+
+    @Override
+    public long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
+        EntryPredicate<String, String> condition = QuerySupport.require().where(predicate.where());
+        if (processor.value() != null) TextEntries.value(processor.value());
+        return entries.executeOnText(
+                new JavaEntryProcessors.SilentTextEdit(processor.mutation(), processor.value()), condition);
     }
 
     /** A change of an entry that is not text is reported lost: the map may also hold Java objects. */

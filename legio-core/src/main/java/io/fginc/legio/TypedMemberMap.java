@@ -1,6 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -191,5 +192,15 @@ record TypedMemberMap<K, V>(
     @Override
     public MapRegistration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
         return common.addEntryListener(predicate, listener, includeValue);
+    }
+
+    @Override
+    public long removeAll(MapPredicate predicate) {
+        return common.removeAll(predicate);
+    }
+
+    @Override
+    public long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
+        return common.executeOnEntries(processor, predicate);
     }
 }

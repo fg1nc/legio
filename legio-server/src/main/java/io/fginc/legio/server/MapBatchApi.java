@@ -48,13 +48,13 @@ record MapBatchApi(LegioMap<String, String> map, HttpKeyLimit keys) {
             Http.send(ex, 200, Boolean.toString(map.replace(key, pair[0], pair[1])));
     }
 
-    private static boolean allowed(HttpExchange ex, String value) throws IOException {
+    static boolean allowed(HttpExchange ex, String value) throws IOException {
         if (value.getBytes(StandardCharsets.UTF_8).length <= ClientApi.MAX_BYTES) return true;
         Http.sendError(ex, 413, "value_too_large");
         return false;
     }
 
-    private static String read(HttpExchange ex) throws IOException {
+    static String read(HttpExchange ex) throws IOException {
         byte[] bytes = ex.getRequestBody().readNBytes(MapWire.MAX_REQUEST + 1);
         if (bytes.length > MapWire.MAX_REQUEST) {
             Http.sendError(ex, 413, "request_too_large");

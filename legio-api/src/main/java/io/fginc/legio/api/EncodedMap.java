@@ -102,6 +102,14 @@ final class EncodedMap<K, V> extends EncodedEntries<K, V> implements LegioMap<K,
         return text.addEntryListener(predicate, decoding(listener), includeValue);
     }
 
+    public long removeAll(MapPredicate predicate) {
+        return text.removeAll(predicate);
+    }
+
+    public long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
+        return text.executeOnEntries(processor, predicate);
+    }
+
     private MapListener<String, String> decoding(MapListener<K, V> listener) {
         Objects.requireNonNull(listener, "listener");
         return new MapListener<>() {

@@ -17,7 +17,7 @@ import java.util.Objects;
  * as text ({@code '9' > '10'}). Other names are attributes of values stored as Java objects.
  *
  * @param where at most {@value #MAX_LENGTH} characters; its syntax is checked by the member that
- *              registers the listener
+ *              registers the listener or starts the operation
  */
 public record MapPredicate(String where) {
     public static final int MAX_LENGTH = 4096;
