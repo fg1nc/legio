@@ -619,11 +619,21 @@ comptes.transact(tx -> {                     // several keys, all or nothing
     tx.put("alice", a - 10);
     tx.put("bob", tx.get("bob") + 10);
 });
+
+Long deja = comptes.putIfAbsent("carol", 50L); // null: this call opened the account, otherwise its balance
+comptes.set("carol", 60L);                   // like put, without bringing back the old value
+comptes.delete("carol");                     // like remove, without bringing back the old value
 ```
 
 - **Operations.** `get`, `containsKey`, `size` and `keySet` are linearizable reads (ReadIndex,
-  without a log entry); `put`, `remove` and `compareAndSet` are writes. Keys and values
+  without a log entry); `put`, `putIfAbsent`, `set`, `remove`, `delete` and `compareAndSet` are writes,
+  one Raft command each. Keys and values
   go through the serializer of the node; two values are equal when their bytes are.
+- **One creator per key.** `putIfAbsent` writes only an absent key and returns `null`. If the key is present, it
+  changes nothing and returns the value it has. The group decides when it applies the command, there is no read before: among
+  concurrent calls, from any members, exactly one gets `null`. A removed key is absent again.
+- **Writes without an answer.** `set` and `delete` do what `put` and `remove` do, and the old value does not
+  travel: the group answers one byte. Prefer them when the values are large and the old one is of no use.
 - **Optimistic transactions.** Each read of a transaction brings back the value and the version of
   the key (the log index that wrote it); the writes stay in the transaction. At the end,
   a single command carries the versions read and the writes: the group applies it whole if
@@ -637,11 +647,19 @@ comptes.transact(tx -> {                     // several keys, all or nothing
 - **Several maps.** All CP maps live in the same Raft group (`legio.cp.maps`):
   `tx.on(autreMap)` extends the transaction to another map, validated with it.
 - **Idempotence.** Each write carries a transaction identifier. Without a response in time, it
-  is submitted again with the same identifier (3 times) and the group applies it only once;
-  it keeps the response for 5 minutes, within the limit of 10,000 responses and 4 MiB (the response of a `put`
+  is submitted again with the same identifier (3 times) and the group applies it only once, with the
+  response of the first time: a `putIfAbsent` whose response was lost still returns `null`, never its own value.
+  The group keeps the response for 5 minutes, within the limit of 10,000 responses and 4 MiB (the response of a `put`
   contains the replaced value). Beyond that, the oldest ones are forgotten: a repeated submission
-  whose response may have been forgotten applies nothing. In that case, and if no submission gets
-  a response, the `LegioException` says that the write may or may not have been applied: read again before
-  you retry.
+  whose response may have been forgotten applies nothing.
+- **Unknown outcome.** In that case, and if no submission gets a response, the write throws
+  `UnknownOutcomeException`: it is applied once or not at all, possibly shortly after. Read the key before you
+  call again: a second call is a new write, and a second `putIfAbsent` can find the value of the first.
+  A value of its own for each caller (a name, a UUID) tells them apart.
+- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+  reads and writes the maps that hold text, or a type that a `Codec` writes as text. `putIfAbsent`, `set` and `delete` need a server
+  with the capability `cp-map-writes/1`. A transaction is written as a list of expected and new values.
+- **Upgrade from 0.9.0.** The log and the snapshots on disk open unchanged. `putIfAbsent` needs this version on
+  every CP member, since an older one does not return the value present: upgrade them all before calling it.
 
 Demo: `./gradlew demo -Pdemo=cp-transactions`.

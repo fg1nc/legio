@@ -273,6 +273,18 @@ static boolean virer(Coordination session, int de, int vers, long montant) throw
 }
 ```
 
+`putIfAbsent` écrit une clé absente en une étape atomique : `null` signifie que cet appel l’a créée, sinon la réponse
+est la valeur présente. `set` et `delete` écrivent sans lire ni renvoyer l’ancienne valeur. Ce sont des
+[opérations facultatives](../docs/reference/services.fr.md#capacités-et-erreurs), aussi présentes sur la session
+(`mapPutIfAbsent`, `mapSet`, `mapDelete`). La [référence](../docs/reference/cluster.fr.md#maps-cp-et-transactions) décrit
+les réponses perdues.
+
+```java
+var reglages = session.map("reglages", Codec.TEXT, Codec.INTEGER);
+Integer present = reglages.putIfAbsent("jour-de-cloture", 5);
+int jour = present == null ? 5 : present; // le même pour tous
+```
+
 ## Services
 
 Une application qui reçoit un `Legio` peut utiliser les mêmes opérations sur un membre complet,

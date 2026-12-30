@@ -45,6 +45,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |
 | CP session: `drainPermits`, `increasePermits`, `reducePermits` | yes | yes | capability `cp-semaphore-permits/1`, for the operator only |
+| CP session: `putIfAbsent`, `set` and `delete` on a CP map | yes | yes | capability `cp-map-writes/1`, for the operator only |
 | [Atomic reference](cluster.md#atomic-references), without a session | yes | yes | capability `atomic-reference/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
@@ -259,7 +260,8 @@ A wait holds one HTTP request on the server. Nuntius gives the network 30 more s
 The operations with a capability were added after the base protocol. As for the
 [maps](maps.md#capabilities-of-a-server), an older server refuses them without running anything, and a client
 with several servers picks one that offers them. A CP session stays with the server that opened it: if that server is
-older, the operations on [semaphore permits](cluster.md#semaphore-permits) are refused, whatever the others offer.
+older, the operations on [semaphore permits](cluster.md#semaphore-permits) and the
+[writes of a CP map](cluster.md#cp-maps-and-transactions) that need a capability are refused, whatever the others offer.
 
 ```java
 boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)

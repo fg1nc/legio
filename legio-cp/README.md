@@ -103,6 +103,19 @@ La valeur est un texte de 64 Kio au plus, ou un type métier avec un `Codec`. La
 octets encodés. Le même contrat sert aussi par Nuntius. La
 [référence](../docs/reference/cluster.fr.md#références-atomiques) détaille `null`, les codecs et les échecs.
 
+## Maps CP
+
+```java
+CpMap<String, String> reglages = node.cp().map("reglages");
+String present = reglages.putIfAbsent("jour-de-cloture", "5"); // null : cet appel a créé la clé
+reglages.set("jour-de-cloture", "6");                          // sans rapporter l’ancienne valeur
+reglages.delete("jour-de-cloture");
+```
+
+`putIfAbsent` est décidé par le groupe en une seule commande : parmi des appels concurrents, un seul crée la clé et les
+autres reçoivent sa valeur. Si aucune réponse n’arrive, l’écriture lève `UnknownOutcomeException` : relisez la clé avant de recommencer.
+La [référence](../docs/reference/cluster.fr.md#maps-cp-et-transactions) décrit aussi les transactions sur plusieurs clés.
+
 ## Groupes et reprise
 
 Le fournisseur `MemberConsensus` enregistre `cp-structures` et `legio.cp.maps`

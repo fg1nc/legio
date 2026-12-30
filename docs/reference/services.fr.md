@@ -45,6 +45,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Vues typées des files, ensembles, topics et maps CP, par un `Codec` | oui | oui | oui |
 | Session CP : verrous, sémaphores, compteurs, maps, `transact` | oui | oui | oui, réservée à l'opérateur |
 | Session CP : `drainPermits`, `increasePermits`, `reducePermits` | oui | oui | capacité `cp-semaphore-permits/1`, réservée à l'opérateur |
+| Session CP : `putIfAbsent`, `set` et `delete` sur une map CP | oui | oui | capacité `cp-map-writes/1`, réservée à l'opérateur |
 | [Référence atomique](cluster.fr.md#références-atomiques), sans session | oui | oui | capacité `atomic-reference/1`, réservée à l'opérateur |
 | Tâches : `execute` sur un membre quelconque, sur tous, sur un membre ou sur une clé, `submit`, `submitDetached`, `schedule`, `service` | oui | oui | oui, réservées à l'opérateur |
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
@@ -259,7 +260,8 @@ Une attente occupe une requête HTTP du serveur. Nuntius laisse au réseau 30 se
 Les opérations qui ont une capacité ont été ajoutées après le protocole de base. Comme pour les
 [maps](maps.fr.md#capacités-dun-serveur), un serveur plus ancien les refuse sans rien exécuter, et un client
 avec plusieurs serveurs en choisit un qui les propose. Une session CP reste sur le serveur qui l'a ouverte : si ce serveur est
-plus ancien, les opérations sur les [permis des sémaphores](cluster.fr.md#permis-des-sémaphores) sont refusées, quoi que proposent les autres.
+plus ancien, les opérations sur les [permis des sémaphores](cluster.fr.md#permis-des-sémaphores) et les
+[écritures d'une map CP](cluster.fr.md#maps-cp-et-transactions) qui demandent une capacité sont refusées, quoi que proposent les autres.
 
 ```java
 boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)

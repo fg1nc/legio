@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Bank transfers in a CP map: clients on two members move money between accounts with multi-key
+ * Bank transfers in a CP map: two members open the accounts together, then clients on both move money between accounts with multi-key
  * transactions, without a pause, while the Raft leader of the maps is killed; the total stays exact.
  *
  * <p>Five nodes. The three CP members, which keep the maps with Raft, each run in a JVM of their own
@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * send every operation to the leader. Each transfer reads two balances and a counter, then writes the
  * three in one transaction: it applies whole, only if none of them changed meanwhile, or runs again.
  *
- * <p>What you should see: four clients transferring; the leader killed; the transfers stalled for
+ * <p>What you should see: each account opened by one of the two members, which both tried; four clients
+ * transferring; the leader killed; the transfers stalled for
  * about one election (1 to 2 seconds), then going on through the new leader; at the end, the total
  * of the accounts exactly what it was, and the counter equal to the transfers acknowledged.
  *
@@ -67,14 +68,18 @@ public final class CpTransactionsDemo {
             LegioNode node5 = cluster.start(4, c -> c.cpMemberCount(3));
             cluster.awaitMembers(5, node4, node5);
 
-            out.step("3 CP members (other JVMs) and 2 other members; node 4 opens " + ACCOUNTS + " accounts");
+            out.step("3 CP members (other JVMs) and 2 other members; nodes 4 and 5 both open " + ACCOUNTS
+                    + " accounts with putIfAbsent");
             CpMap<String, Long> accounts = node4.cp().map("accounts");
-            accounts.transact(tx -> {
-                for (int i = 0; i < ACCOUNTS; i++) {
-                    tx.put("acc" + i, BALANCE);
-                }
-                tx.put(COUNT, 0L);
-            });
+            accounts.set(COUNT, 0L); // set, not put: the previous value is of no use
+            AtomicInteger openedBy5 = new AtomicInteger();
+            Thread second = Thread.ofPlatform()
+                    .name("opener")
+                    .start(() -> openedBy5.set(open(node5.cp().map("accounts"), true)));
+            int openedBy4 = open(accounts, false);
+            second.join();
+            out.printf("opened by node 4: %d, by node 5: %d", openedBy4, openedBy5.get());
+            Expect.that(openedBy4 + openedBy5.get() == ACCOUNTS, "each account opened once");
             long total = total(accounts);
             out.printf("%d accounts of %d: total %d", ACCOUNTS, BALANCE, total);
             Expect.that(total == ACCOUNTS * BALANCE, "every account opened");
@@ -138,6 +143,17 @@ public final class CpTransactionsDemo {
                     count >= tally.committed.get() && count <= tally.committed.get() + tally.unknown.get(),
                     "every acknowledged transfer applied once");
         }
+    }
+
+    /** Opens the accounts that are not open yet, from either end; returns how many this member opened. */
+    private static int open(CpMap<String, Long> accounts, boolean backwards) {
+        int opened = 0;
+        for (int i = 0; i < ACCOUNTS; i++) {
+            if (accounts.putIfAbsent("acc" + (backwards ? ACCOUNTS - 1 - i : i), BALANCE) == null) {
+                opened++;
+            }
+        }
+        return opened;
     }
 
     /** Random transfers until {@code stop}. */

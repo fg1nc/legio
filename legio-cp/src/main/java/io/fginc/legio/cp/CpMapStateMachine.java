@@ -32,9 +32,10 @@ import java.util.function.Supplier;
  * under its id for {@link #DONE_RETENTION_MILLIS} of log time, so that a submit retried after a lost
  * answer gets the first answer instead of applying again. The answers kept are bounded, at most
  * {@link #MAX_DONE} of them and {@link #MAX_DONE_BYTES} bytes (the answer of a {@code put} holds the
- * value it replaced, that of a {@code putIfAbsent} the value it found): past either, the oldest are forgotten early. A transaction sent again whose
- * answer is not known, while an answer of the retention was forgotten early, may have applied: it
- * applies nothing and answers {@link CpMapProtocol#UNKNOWN}.
+ * value it replaced, that of a {@code putIfAbsent} the value it found): past either, the oldest are
+ * forgotten early. A transaction sent again whose answer is not known, while an answer of the
+ * retention was forgotten early, may have applied: it applies nothing and answers {@link
+ * CpMapProtocol#UNKNOWN}.
  *
  * <p>Everything is ordered (maps by name, keys by their bytes, answers by arrival), so that the
  * snapshot is the same on every member.

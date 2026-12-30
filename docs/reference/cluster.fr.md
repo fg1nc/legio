@@ -620,11 +620,21 @@ comptes.transact(tx -> {                     // plusieurs clés, tout ou rien
     tx.put("alice", a - 10);
     tx.put("bob", tx.get("bob") + 10);
 });
+
+Long deja = comptes.putIfAbsent("carol", 50L); // null : cet appel a ouvert le compte, sinon son solde
+comptes.set("carol", 60L);                   // comme put, sans rapporter l'ancienne valeur
+comptes.delete("carol");                     // comme remove, sans rapporter l'ancienne valeur
 ```
 
 - **Opérations.** `get`, `containsKey`, `size` et `keySet` sont des lectures linéarisables (ReadIndex,
-  sans entrée de journal) ; `put`, `remove` et `compareAndSet` sont des écritures. Clés et valeurs
+  sans entrée de journal) ; `put`, `putIfAbsent`, `set`, `remove`, `delete` et `compareAndSet` sont des écritures,
+  une commande Raft chacune. Clés et valeurs
   passent par le sérialiseur du nœud ; deux valeurs sont égales quand leurs octets le sont.
+- **Un seul créateur par clé.** `putIfAbsent` n'écrit qu'une clé absente et rend `null`. Si la clé est présente,
+  il ne change rien et rend la valeur en place. Le groupe décide au moment d'appliquer la commande, sans lecture préalable : parmi
+  des appels concurrents, de n'importe quels membres, un seul reçoit `null`. Une clé retirée est de nouveau absente.
+- **Écritures sans réponse.** `set` et `delete` font ce que font `put` et `remove`, et l'ancienne valeur ne
+  voyage pas : le groupe répond un octet. À préférer quand les valeurs sont grosses et que l'ancienne ne sert à rien.
 - **Transactions optimistes.** Chaque lecture d'une transaction rapporte la valeur et la version de
   la clé (l'index du journal qui l'a écrite) ; les écritures restent dans la transaction. À la fin,
   une seule commande porte les versions lues et les écritures : le groupe l'applique entière si
@@ -638,11 +648,19 @@ comptes.transact(tx -> {                     // plusieurs clés, tout ou rien
 - **Plusieurs maps.** Toutes les maps CP vivent dans le même groupe Raft (`legio.cp.maps`) :
   `tx.on(autreMap)` étend la transaction à une autre map, validée avec elle.
 - **Idempotence.** Chaque écriture porte un identifiant de transaction. Sans réponse à temps, elle
-  est soumise de nouveau avec le même identifiant (3 fois) et le groupe ne l'applique qu'une fois ;
-  il garde la réponse 5 minutes, dans la limite de 10 000 réponses et 4 Mio (la réponse d'un `put`
+  est soumise de nouveau avec le même identifiant (3 fois) et le groupe ne l'applique qu'une fois, avec la
+  réponse de la première : un `putIfAbsent` dont la réponse s'est perdue rend quand même `null`, jamais sa propre valeur.
+  Le groupe garde la réponse 5 minutes, dans la limite de 10 000 réponses et 4 Mio (la réponse d'un `put`
   contient la valeur remplacée). Au-delà, les plus anciennes sont oubliées : une soumission répétée
-  dont la réponse a pu être oubliée n'applique rien. Dans ce cas, et si aucune soumission n'obtient
-  de réponse, la `LegioException` dit que l'écriture a pu être appliquée ou non : relire avant de
-  recommencer.
+  dont la réponse a pu être oubliée n'applique rien.
+- **Issue inconnue.** Dans ce cas, et si aucune soumission n'obtient de réponse, l'écriture lève
+  `UnknownOutcomeException` : elle est appliquée une fois ou pas du tout, peut-être peu après. Relire la clé avant
+  d'appeler de nouveau : un second appel est une nouvelle écriture, et un second `putIfAbsent` peut trouver la valeur du premier.
+  Une valeur propre à chaque appelant (un nom, un UUID) les distingue.
+- **Depuis Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+  lit et écrit les maps qui contiennent du texte, ou un type qu'un `Codec` écrit en texte. `putIfAbsent`, `set` et `delete` demandent un serveur
+  qui a la capacité `cp-map-writes/1`. Une transaction s'écrit comme une liste de valeurs attendues et nouvelles.
+- **Mise à jour depuis la 0.9.0.** Le journal et les instantanés sur disque s'ouvrent tels quels. `putIfAbsent` demande cette version sur
+  chaque membre CP, car un plus ancien ne rend pas la valeur présente : les mettre tous à jour avant de l'appeler.
 
 Démo : `./gradlew demo -Pdemo=cp-transactions`.

@@ -18,6 +18,8 @@ package io.fginc.legio.api;
  * <p>So does a change of a consensus-backed counter or reference that got no answer from a majority
  * in time, or whose caller was interrupted: it is applied once or not at all, possibly shortly after
  * this failure. {@link #map()} is {@code null} there too.
+ *
+ * <p>A write of a consensus-backed map or a transaction ends this way in the same cases.
  */
 public final class UnknownOutcomeException extends LegioException {
 

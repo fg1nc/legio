@@ -277,9 +277,10 @@ public final class RaftMessages {
      * The answer to a {@link SubmitRequest}, a {@link QueryRequest} or a {@link WatchRequest}: {@link #DONE} with the
      * state machine's answer, {@link #NOT_LEADER} with the leader as the member knows it (null when
      * it does not) and no command appended, {@link #TIMEOUT} when the leader could not finish in time or
-     * stopped leading meanwhile, then with the next leader if known (a command may still be applied), or {@link #REJECTED} with the reason (UTF-8) when the leader refused the command
-     * or the query (its bytes are not one of the group's state machine) or the state machine failed
-     * on the command. Status 3 is no longer used.
+     * stopped leading meanwhile, then with the next leader if known (a command may still be applied), or
+     * {@link #REJECTED} with the reason (UTF-8) when the leader refused the command or the query (its
+     * bytes are not one of the group's state machine) or the state machine failed on the command. Status
+     * 3 is no longer used.
      */
     public record ForwardResponse(byte status, Member leader, byte[] result) implements Message {
         public static final byte DONE = 0;

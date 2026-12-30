@@ -3213,8 +3213,11 @@ dans ce groupe : `TreeMap` des maps par nom, chacune `TreeMap` des clés par oct
 vers valeur et version, la version étant l'index du journal qui a écrit la clé (0 : absente). Tout
 est ordonné, le snapshot est donc le même partout. Le protocole (`CpMapProtocol`) n'a qu'une
 commande, `TRANSACTION` : identifiant, renvoi ou non, versions lues, valeurs attendues (pour `compareAndSet`),
-écritures (valeur ou suppression), et si la réponse rend les valeurs remplacées. `apply` vérifie
-toutes les versions et valeurs puis applique toutes les écritures, ou aucune (`CONFLICT`). Chaque
+écritures (valeur ou suppression), et si la réponse rend des valeurs. `apply` vérifie
+toutes les versions et valeurs puis applique toutes les écritures, ou aucune (`CONFLICT`). Une réponse
+avec valeurs porte celles que les écritures ont remplacées, ou, en conflit, celles des clés attendues :
+`putIfAbsent` est une telle commande (clé attendue absente, une écriture) et y trouve la valeur présente.
+`set` et `delete` ne demandent aucune valeur : leur réponse est l'octet de statut. Chaque
 écriture de l'API, un simple `put` compris, est une telle commande : la réponse est gardée sous
 l'identifiant 5 minutes de temps du journal (purge dans `apply`, par le temps de l'entrée, donc
 déterministe), et une commande soumise de nouveau après une réponse perdue reçoit la même réponse
@@ -3222,7 +3225,11 @@ sans être appliquée deux fois. Les réponses gardées sont bornées (`MAX_DONE
 `MAX_DONE_BYTES` = 4 Mio, la réponse d'un `put` portant la valeur remplacée) : au-delà, les plus
 anciennes sont oubliées et la machine retient le temps de la plus récente ainsi oubliée. Un renvoi
 dont la réponse est inconnue alors qu'une réponse de la période a été oubliée n'applique rien et
-répond `UNKNOWN` : le client lève l'exception « appliquée ou non ». Les requêtes (`READ` de plusieurs clés d'un coup, `VALIDATE`,
+répond `UNKNOWN` : le client lève `UnknownOutcomeException`. Pour que la machine reconnaisse tout renvoi,
+celui de `CpMaps` comme celui de la couche Raft portent la marque « renvoi » : `ConsensusGroup.submit(commande, renvoi)`
+reçoit les deux formes, et `RaftService` passe à la seconde dès qu'une tentative a pu être appliquée (délai dépassé,
+connexion perdue après l'envoi, leader déchu après l'ajout au journal). `NOT_LEADER` garantit que rien n'a été ajouté.
+`CpMaps` ne renvoie plus rien quand la réponse a pu dépasser sa durée de garde. Les requêtes (`READ` de plusieurs clés d'un coup, `VALIDATE`,
 `SIZE`, `KEYS`) passent par `query`. Les transactions sont optimistes, côté client : lectures
 mémorisées avec leur version, écritures en tampon, une commande à la fin ; en conflit la fonction
 recommence (pause aléatoire de 1 à 50 ms, 20 essais par défaut, puis `CpConflictException`). Une
@@ -3230,7 +3237,9 @@ transaction sans écriture se valide par `VALIDATE`, sans entrée de journal. La
 les versions lues au moment de l'application : chaque transaction est sérialisée à l'index de sa
 commande. Simulation : `SimulatedCpMapTest` (virements concurrents pendant un crash du leader, une
 coupure avec le leader du côté minoritaire, des pertes de messages : total exact et compteur égal
-aux virements acquittés).
+aux virements acquittés ; un seul créateur par clé pendant la mort du leader ; réponse oubliée avant le
+renvoi : issue inconnue, jamais sa propre valeur). `CpMapStateMachineTest` relit un journal et un
+instantané écrits par la 0.9.0.
 
 ## Passage depuis la 0.1
 

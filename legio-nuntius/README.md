@@ -115,6 +115,11 @@ Elle change aussi les [permis d’un sémaphore](../docs/reference/cluster.fr.md
 `UnsupportedCapabilityException`, et rien ne change. Un changement hors bornes donne une `HttpStatusException` 409.
 Après une réponse perdue, relisez `availablePermits`, ou fermez la session s’il s’agissait de `drainPermits`.
 
+Elle écrit aussi dans les [maps CP](../docs/reference/cluster.fr.md#maps-cp-et-transactions) sans les lire d’abord, par
+`putIfAbsent`, `set` et `delete` sur `session.map(…)`. Un serveur sans la capacité `cp-map-writes/1` fait lever
+`UnsupportedCapabilityException`, et rien ne change. Après une réponse perdue, relisez la clé : un second `putIfAbsent`
+peut trouver la valeur du premier.
+
 ### Référence atomique
 
 `client.atomicReference(nom, codec)` donne la même [référence atomique](../docs/reference/cluster.fr.md#références-atomiques)
