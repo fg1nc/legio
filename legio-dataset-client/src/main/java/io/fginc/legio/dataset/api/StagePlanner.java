@@ -36,7 +36,8 @@ final class StagePlanner {
 
     /**
      * Whether two jobs of this plan must spread the elements the same way: no stage that reads only shuffles is
-     * reshaped by their sizes, which would change the ranks a round-robin shuffle goes by.
+     * reshaped by their sizes, which would change the ranks a round-robin shuffle goes by, and what an operation on
+     * a whole partition sees.
      */
     private final boolean exact;
 
@@ -80,32 +81,17 @@ final class StagePlanner {
             Function<String, DatasetCache.Use> caches,
             boolean fallback,
             Set<Capability> requirements) {
-        StagePlanner planner = new StagePlanner(caches, true, fallback, exact(root, action), requirements);
+        StagePlanner planner = new StagePlanner(caches, true, fallback, exact(action), requirements);
         planner.finish(root, action);
         return new JobPlan(planner.stages, planner.descriptions);
     }
 
     /**
-     * Whether {@code action} may be finished by another job of {@code root}, in which the partition of an element
-     * depends on its rank: this job must then neither adapt its stages nor read caches, stored by a job that could.
+     * Whether {@code action} may be finished by another job of the same plan, which must put the same elements in the
+     * same partitions: neither job then adapts its stages, nor reads caches, stored by a job that could.
      */
-    static boolean exact(DatasetPlan root, StagePipeline.Sink action) {
-        return action instanceof StagePipeline.Write write && write.chosen() && spreadsByRank(root);
-    }
-
-    private static boolean spreadsByRank(DatasetPlan plan) {
-        return switch (plan) {
-            case DatasetPlan.Redistribute move -> true;
-            case DatasetPlan.Union union -> true;
-            case DatasetPlan.BroadcastJoin join -> spreadsByRank(join.left()) || spreadsByRank(join.right());
-            case DatasetPlan.Join join -> spreadsByRank(join.left()) || spreadsByRank(join.right());
-            case DatasetPlan.Narrow narrow -> spreadsByRank(narrow.parent());
-            case DatasetPlan.Exchange exchange -> spreadsByRank(exchange.parent());
-            case DatasetPlan.Cached cached -> spreadsByRank(cached.parent());
-            case DatasetPlan.MapSource source -> false;
-            case DatasetPlan.SliceSource source -> false;
-            case DatasetPlan.SourceRead source -> false;
-        };
+    static boolean exact(StagePipeline.Sink action) {
+        return action instanceof StagePipeline.Write write && write.chosen();
     }
 
     /** One line per stage, in the order they run, the caches used as {@code caches} says. */
@@ -114,7 +100,7 @@ final class StagePlanner {
     }
 
     static String explain(DatasetPlan root, StagePipeline.Sink action, Function<String, DatasetCache.Use> caches) {
-        StagePlanner planner = new StagePlanner(caches, false, false, exact(root, action), Set.of());
+        StagePlanner planner = new StagePlanner(caches, false, false, exact(action), Set.of());
         planner.finish(root, action);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < planner.stages.size(); i++) {

@@ -86,8 +86,7 @@ class PartFilesTest {
         PartFiles.prepare(dir, "w", 1, EXTENSION, true);
         attempt("w", "legio");
         PartFiles.finish(dir, "w", 1, EXTENSION);
-        assertEquals(
-                List.of(dir.resolve("notes.txt"), dir.resolve("part-00000.txt")), PartFiles.files(dir, EXTENSION));
+        assertEquals(List.of(dir.resolve("notes.txt"), dir.resolve("part-00000.txt")), PartFiles.files(dir, EXTENSION));
         assertEquals("w 1 .txt written\n", Files.readString(dir.resolve("_SUCCESS")));
     }
 

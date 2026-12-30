@@ -998,8 +998,8 @@ public final class Dataset<T> {
     /// are kept as they are, so the inputs must not have changed, and the functions must give the same
     /// result for the same input. Read a fixed snapshot, not a map being written. With other elements, the
     /// destination would hold a mix of both runs: nothing detects it. Another number of partitions is
-    /// refused by the sinks of Legio. After [#repartition(int)] or a union, the job neither reads the
-    /// caches nor groups small partitions, which could place the elements differently.
+    /// refused by the sinks of Legio. So that two runs place the elements alike, the job reads no cache and
+    /// neither groups nor cuts partitions by their size.
     ///
     /// @param writeId name of the export, new for each distinct export to a destination: 1 to 128 letters,
     ///                digits, `-` or `_`

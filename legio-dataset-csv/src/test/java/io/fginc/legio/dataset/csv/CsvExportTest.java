@@ -214,10 +214,7 @@ class CsvExportTest {
     }
 
     private static List<Row> read(Path out) {
-        return Datasets.on(a)
-                .read(CsvSource.of(out.toUri().toString()).type("id", CsvType.LONG))
-                .collect()
-                .stream()
+        return Datasets.on(a).read(CsvSource.of(out.toUri().toString()).type("id", CsvType.LONG)).collect().stream()
                 .sorted(Comparator.comparing(row -> (Long) row.get("id")))
                 .toList();
     }

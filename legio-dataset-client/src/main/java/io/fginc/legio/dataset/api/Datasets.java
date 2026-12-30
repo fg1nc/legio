@@ -649,7 +649,7 @@ public final class Datasets {
         CompletableFuture<JobResult> running;
         Map<String, DatasetCache.Use> uses;
         try {
-            uses = StagePlanner.exact(plan, action) ? Map.of() : cacheUses(plan, restore);
+            uses = StagePlanner.exact(action) ? Map.of() : cacheUses(plan, restore);
             JobPlan job = StagePlanner.plan(
                     plan, action, id -> uses.getOrDefault(id, DatasetCache.Use.NONE), fallback, requirements);
             if (!uses.containsValue(DatasetCache.Use.STORE)) job = declarePurity(job, action);

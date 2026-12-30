@@ -12,8 +12,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * Two runs of one export put the same elements in the same partitions: where the rank of an element decides, no
- * stage is left for the engine to reshape, which it does only to stages whose inputs are all shuffles.
+ * Two runs of one export put the same elements in the same partitions: no stage is left for the engine to
+ * reshape, which it does only to stages whose inputs are all shuffles.
  */
 class RepeatedWritePlanTest {
 
@@ -41,24 +41,21 @@ class RepeatedWritePlanTest {
     }
 
     @Test
-    void aStageBeforeARoundRobinShuffleKeepsItsPartitionsWhenTheIdIsChosen() {
+    void aStageThatReadsShufflesKeepsItsPartitionsWhenTheIdIsChosen() {
         for (DatasetPlan root : List.of(
                 new DatasetPlan.Redistribute(REDUCED, 4),
                 new DatasetPlan.Union(REDUCED, REDUCED),
+                new DatasetPlan.Exchange(REDUCED, Partitioning.hash(3), 3, new DatasetPlan.Keep()),
                 new DatasetPlan.Cached(new DatasetPlan.Redistribute(REDUCED, 4), "c"))) {
             assertFalse(adaptable(root, write(false)).isEmpty(), "an ordinary write adapts");
-            assertTrue(StagePlanner.exact(root, write(true)));
             assertEquals(Set.of(), adaptable(root, write(true)));
-            assertFalse(StagePlanner.exact(root, write(false)));
-            assertFalse(StagePlanner.exact(root, new StagePipeline.Collect()));
         }
     }
 
     @Test
-    void aPlanSpreadByKeyOnlyStillAdapts() {
-        DatasetPlan twice = new DatasetPlan.Exchange(REDUCED, Partitioning.hash(3), 3, new DatasetPlan.Keep());
-        assertFalse(StagePlanner.exact(twice, write(true)));
-        assertEquals(adaptable(twice, write(false)), adaptable(twice, write(true)));
-        assertEquals(Set.of(1), adaptable(twice, write(true)));
+    void onlyAWriteWithAChosenIdIsExact() {
+        assertTrue(StagePlanner.exact(write(true)));
+        assertFalse(StagePlanner.exact(write(false)));
+        assertFalse(StagePlanner.exact(new StagePipeline.Collect()));
     }
 }
