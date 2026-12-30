@@ -62,7 +62,7 @@ défaut, et les rattacher à la trace de l’appelant HTTP.
 en lecture seule. Le jar contient aussi les styles, les scripts et les icônes. Avec
 `LEGIO_UI=false`, la page et ses mesures locales sont désactivées.
 
-![Legio Observatory sur trois serveurs et une console](../images/observatory-clair.jpg)
+![Legio Observatory sur un cluster de trois serveurs](../images/observatory-clair.jpg)
 
 Le menu de gauche a six entrées, identiques sur le serveur et sur la console.
 

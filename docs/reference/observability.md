@@ -62,7 +62,7 @@ default, and attach them to the trace of the HTTP caller.
 read-only. The jar also contains the styles, the scripts and the icons. With
 `LEGIO_UI=false`, the page and its local measurements are disabled.
 
-![Legio Observatory on three servers and one console](../images/observatory-clair.jpg)
+![Legio Observatory on a cluster of three servers](../images/observatory-clair.jpg)
 
 The left menu has six entries, identical on the server and on the console.
 
