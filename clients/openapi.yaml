@@ -479,20 +479,6 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
-  /metrics:
-    get:
-      summary: Mesures locales du membre au format texte Prometheus 0.0.4
-      description: |
-        Jeton opérateur, ou client avec le droit metrics de LEGIO_HTTP_CLIENTS. Ce droit seul
-        n’ouvre aucune autre route de ce contrat (403).
-      responses:
-        '200':
-          description: Une cible par membre. Aucun nom de map ni clé.
-          content:
-            text/plain:
-              schema: {type: string}
-        '401': {description: Jeton absent ou invalide.}
-        '403': {description: Jeton connu sans le droit metrics.}
   /info:
     get:
       summary: Rapport du cluster
@@ -530,9 +516,12 @@ paths:
         X-Legio-Generation et X-Legio-Sampled-At nomment le processus mesuré et l’heure du relevé.
         Ils n’accompagnent que le statut 200, en GET comme en HEAD. Un serveur antérieur
         à la 0.10.0 ne les envoie pas et le corps reste le même.
+
+        Jeton opérateur, ou client avec le droit metrics de LEGIO_HTTP_CLIENTS. Ce droit seul
+        n’ouvre aucune autre route de ce contrat (403).
       responses:
         '200':
-          description: Séries de ce membre
+          description: Séries de ce membre. Une cible par membre, aucun nom de map ni clé.
           headers:
             X-Legio-Member:
               description: Identifiant du membre qui a répondu, conservé après un redémarrage.
@@ -553,6 +542,8 @@ paths:
           content:
             text/plain:
               schema: {type: string}
+        '401': {description: Jeton absent ou invalide.}
+        '403': {description: Jeton connu sans le droit metrics.}
         default: {$ref: '#/components/responses/ServiceFailure'}
   /cluster/metrics:
     get:
