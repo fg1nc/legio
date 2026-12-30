@@ -161,9 +161,8 @@ public final class Workflows {
         return acceptance.receipt(entry.id(), false);
     }
 
-    /// A member that computes without this service or destination would fail the first packet it receives, or could not
-    /// take
-    /// the workflow over.
+    /// A member that computes without this service or destination would fail the first packet it receives,
+    /// or could not take the workflow over.
     private void requireService(String id, Capability needed, String advice) throws InterruptedException {
         var host = provider.host();
         long deadline = host.clock().nanos() + PATIENCE.toNanos();
