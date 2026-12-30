@@ -152,7 +152,12 @@ class SimulatedCollectionListenerTest {
             map.put("k", "2");
             map.remove("k");
             map.put("t", "12", seconds(1));
-            sim.await("the expiry", () -> big.size() == 5 && keysOnly.size() == 5, SOON);
+            sim.await(
+                    "the expiry",
+                    () -> big.size() == 5
+                            && keysOnly.size() == 5
+                            && refused.lost().size() == 7,
+                    SOON);
             assertEquals(
                     List.of(
                             event(Type.ADDED, "k", null, "10"),
