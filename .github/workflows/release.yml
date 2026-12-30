@@ -347,6 +347,9 @@ jobs:
           cp LICENSE NOTICE release-assets/
           # A recovery runs the workflow from main. Bind the actual checkout to the same attestation.
           printf 'tag=%s\ncommit=%s\n' "$TAG" "$REVISION" > release-assets/SOURCE
+          if [[ "$TAG" == v0.9.0 && "$REVISION" == 9817d87d5fe4197968487fe933c13563b93dcd5d ]]; then
+            echo 'macos_packaging_git_blob=0489bce2337e81769ffef1522ead5cd7a4a21254' >> release-assets/SOURCE
+          fi
           (cd release-assets && sha256sum "${files[@]}" LICENSE NOTICE SOURCE > SHA256SUMS)
       - name: Attest the GitHub release files including the checksum manifest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4

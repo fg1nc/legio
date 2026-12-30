@@ -46,6 +46,14 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: ${{ matrix.os == 'macos' && inputs.revision == '9817d87d5fe4197968487fe933c13563b93dcd5d' && '0' || '1' }}
+      # The first 0.x tag predates the macOS build-number fix. Recover with just the
+      # reviewed packaging script from this PR, pinned by its Git blob, never a moving ref.
+      - name: Use the corrected macOS packaging script for the original v0.9.0
+        if: matrix.os == 'macos' && inputs.revision == '9817d87d5fe4197968487fe933c13563b93dcd5d' && inputs.version == '0.9.0'
+        run: |
+          set -euo pipefail
+          git cat-file blob 0489bce2337e81769ffef1522ead5cd7a4a21254 > gradle/app-package.gradle.kts
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           # The Java shipped in every archive: the same vendor on the four systems.
@@ -101,6 +109,13 @@ jobs:
             if [[ "$SUFFIX" == *.zip ]]; then
               powershell -NoProfile -Command "Expand-Archive 'dist/$archive' -DestinationPath extracted"
             else tar -xzf "dist/$archive" -C extracted; fi
+            if [[ "$SUFFIX" == macos-* ]]; then
+              bundle="extracted/$program.app"
+              plist="$bundle/Contents/Info.plist"
+              [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == "${VERSION%%-*}" ]]
+              [[ "$(plutil -extract CFBundleVersion raw "$plist")" =~ ^[1-9][0-9]*\. ]]
+              codesign --verify "$bundle"
+            fi
           done
           java scripts/release/CheckPackages.java extracted "legio-core/build/libs/legio-$VERSION.jar" "$VERSION"
           ls -l dist
