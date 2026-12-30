@@ -543,7 +543,7 @@ class MapRegistration:
         path: str,
         capability: str,
         receive: Callable[[Event[str]], None],
-        on_end: Callable[[Exception], None] | None,
+        on_end: Callable[[Exception], object] | None,
     ):
         self.cursor = -1
         self.stopped = threading.Event()
@@ -580,7 +580,7 @@ class MapRegistration:
             self._call(self._receive, event)
 
     @staticmethod
-    def _call(callback: Callable[[Any], None], argument: object) -> None:
+    def _call(callback: Callable[[Any], object], argument: object) -> None:
         try:
             callback(argument)
         except Exception:

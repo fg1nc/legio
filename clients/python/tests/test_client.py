@@ -636,7 +636,8 @@ class ClientTest(unittest.TestCase):
         newer = 200, b"", {**older[2], "X-Legio-Capabilities": MAP_ENTRY_LISTENER}
         stream = 200, b": ready\n\n", {"Content-Type": "text/event-stream"}
         urls = [self.url, self.url.replace("127.0.0.1", "localhost")]
-        self.server.replies = [older, newer, stream, older, older, newer, stream, newer, (401, b"", {})]
+        denied = 401, b"", {}
+        self.server.replies = [older, newer, stream, older, older, newer, stream, newer, denied]
         ended = Event()
         with (
             Nuntius(urls) as client,

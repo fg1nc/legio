@@ -211,9 +211,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             }
             return remote;
         } catch (HttpStatusException refused) {
-            // An optional operation has a route of its own: an older server does not know it.
-            if (refused.statusCode() == 404 || refused.statusCode() == 405)
-                throw new UnsupportedCapabilityException(Capabilities.MAP_ENTRY_LISTENER, refused);
+            checkCapability(refused, Capabilities.MAP_ENTRY_LISTENER);
             if (refused.statusCode() == 400) throw new IllegalArgumentException("Invalid key or predicate", refused);
             throw new LegioException(refused.getMessage(), refused);
         } catch (IOException failure) {
@@ -745,9 +743,13 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     /** An optional operation has a route of its own: a server that ignores it has done nothing. */
     private static void checkCapability(HttpResponse<String> response, String capability) {
-        if (capability != null && (response.statusCode() == 404 || response.statusCode() == 405))
-            throw new UnsupportedCapabilityException(
-                    capability, new HttpStatusException(response.statusCode(), response.body()));
+        if (capability != null && response.statusCode() / 100 != 2)
+            checkCapability(new HttpStatusException(response.statusCode(), response.body()), capability);
+    }
+
+    private static void checkCapability(HttpStatusException refused, String capability) {
+        if (refused.statusCode() == 404 || refused.statusCode() == 405)
+            throw new UnsupportedCapabilityException(capability, refused);
     }
 
     @Override
