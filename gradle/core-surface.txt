@@ -176,6 +176,7 @@ io.fginc.legio.MapQueries.attribute(java.lang.String): io.fginc.legio.Projection
 io.fginc.legio.MapQueries.client(io.fginc.legio.spi.Serializer, java.util.function.Function<java.io.Serializable, java.util.List<byte[]>>): io.fginc.legio.MapQueries$Client<K, V>
 io.fginc.legio.MapQueries.dataPath(java.lang.String): java.lang.String
 io.fginc.legio.MapQueries.validate(java.lang.String): void
+io.fginc.legio.MapQueries.where(java.lang.String): io.fginc.legio.EntryPredicate<K, V>
 io.fginc.legio.MapStats
 io.fginc.legio.MapStoreConfig
 io.fginc.legio.MapStoreConfig$Builder
@@ -367,7 +368,12 @@ io.fginc.legio.api.LegioMap
 io.fginc.legio.api.LegioQueue
 io.fginc.legio.api.LegioSet
 io.fginc.legio.api.LegioTopic
+io.fginc.legio.api.MapEvent
+io.fginc.legio.api.MapEvent$Type
+io.fginc.legio.api.MapListener
 io.fginc.legio.api.MapPage
+io.fginc.legio.api.MapPredicate
+io.fginc.legio.api.MapRegistration
 io.fginc.legio.api.Observation
 io.fginc.legio.api.Observation$Catalog
 io.fginc.legio.api.Observation$Columns

@@ -9,7 +9,11 @@ import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapListener;
+import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.nuntius.Nuntius;
 import java.net.URI;
 import java.time.Duration;
@@ -19,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterAll;
@@ -279,6 +284,141 @@ class CommonMapContractTest {
         assertEquals(Map.entry(-7, Long.MAX_VALUE), map.page(null, 1).items().getFirst());
         second.map(name).put("+7", "1");
         assertThrows(IllegalArgumentException.class, () -> map.page(null, 64));
+    }
+
+    /** Collects what a listener receives, as text. */
+    private static final class Recorder<K, V> implements MapListener<K, V> {
+        final List<String> events = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onEvent(MapEvent<K, V> e) {
+            events.add(e.type() + " " + e.key() + " " + e.oldValue() + ">" + e.newValue());
+        }
+
+        @Override
+        public void onLost(int partition, long count) {
+            events.add("LOST " + count);
+        }
+
+        @Override
+        public void onEnd(LegioException cause) {
+            events.add("END " + cause);
+        }
+
+        void expect(String... expected) throws InterruptedException {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (events.size() < expected.length && System.nanoTime() < end) Thread.sleep(10);
+            assertEquals(List.of(expected), events);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerOfOneKeyFollowsItThroughEveryChange(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        var values = new Recorder<String, String>();
+        var types = new Recorder<String, String>();
+        var all = new Recorder<String, String>();
+        try (var everything = map.addEntryListener(all, true);
+                var keysOnly = map.addEntryListener("k", types, false)) {
+            var registration = map.addEntryListener("k", values, true);
+            var writer = second.map(map.name());
+            writer.put("k", "1");
+            writer.put("j", "x");
+            writer.put("k", "été");
+            writer.remove("j");
+            writer.remove("k");
+            writer.put("k", "3", Duration.ofMillis(200));
+            values.expect(
+                    "ADDED k null>1", "UPDATED k 1>été", "REMOVED k été>null", "ADDED k null>3", "EXPIRED k 3>null");
+            types.expect(
+                    "ADDED k null>null",
+                    "UPDATED k null>null",
+                    "REMOVED k null>null",
+                    "ADDED k null>null",
+                    "EXPIRED k null>null");
+            await(() -> all.events.size() == 7);
+            assertEquals(
+                    values.events,
+                    all.events.stream().filter(e -> e.contains(" k ")).toList());
+            registration.close();
+            registration.close();
+            writer.put("k", "4");
+            await(() -> types.events.size() == 6);
+            assertEquals(5, values.events.size(), "a closed listener gets nothing");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerWithAPredicateSeesTheMatchingEntriesAsAMap(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        var open = new Recorder<String, String>();
+        var types = new Recorder<String, String>();
+        var predicate = new MapPredicate("this = 'open' or this = 'late'");
+        try (var one = map.addEntryListener(predicate, open, true);
+                var two = map.addEntryListener(predicate, types, false)) {
+            var writer = second.map(map.name());
+            writer.put("k", "draft");
+            writer.put("k", "open");
+            writer.put("k", "late");
+            writer.put("k", "closed");
+            writer.remove("k");
+            writer.put("k", "open");
+            writer.remove("k");
+            open.expect(
+                    "ADDED k null>open",
+                    "UPDATED k open>late",
+                    "REMOVED k late>null",
+                    "ADDED k null>open",
+                    "REMOVED k open>null");
+            types.expect(
+                    "ADDED k null>null",
+                    "UPDATED k null>null",
+                    "REMOVED k null>null",
+                    "ADDED k null>null",
+                    "REMOVED k null>null");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
+    void aListenerReadsKeysAndValuesWithTheCodecs(Mode mode) throws Exception {
+        String name = name();
+        var numbers = legio(mode).map(name, Codec.INTEGER, Codec.LONG);
+        var one = new Recorder<Integer, Long>();
+        var some = new Recorder<Integer, Long>();
+        try (var a = numbers.addEntryListener(7, one, true);
+                var b = numbers.addEntryListener(new MapPredicate("__key = '7'"), some, true)) {
+            numbers.put(8, 1L);
+            numbers.put(7, 2L);
+            second.map(name).put("7", "not a number"); // reported, not hidden
+            first.memberMap(name).put("7", 42); // not text either
+            numbers.clear();
+            numbers.put(7, 3L);
+            one.expect("ADDED 7 null>2", "LOST 1", "LOST 1", "ADDED 7 null>3");
+            some.expect("ADDED 7 null>2", "LOST 1", "LOST 1", "ADDED 7 null>3");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void anInvalidListenerIsRefused(Mode mode) {
+        var map = legio(mode).map(name());
+        var listener = new Recorder<String, String>();
+        assertThrows(NullPointerException.class, () -> map.addEntryListener((MapListener<String, String>) null, true));
+        assertThrows(IllegalArgumentException.class, () -> map.addEntryListener("", listener, true));
+        for (String invalid : List.of("this", "this = ", "this.getClass() = 'x'", "this = 'a' and", "* or this = 'a'"))
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> map.addEntryListener(new MapPredicate(invalid), listener, true),
+                    invalid);
+        assertThrows(IllegalArgumentException.class, () -> new MapPredicate(" "));
+        assertThrows(IllegalArgumentException.class, () -> new MapPredicate("this = '" + "x".repeat(4096) + "'"));
+        assertEquals(List.of(), listener.events);
     }
 
     @ParameterizedTest

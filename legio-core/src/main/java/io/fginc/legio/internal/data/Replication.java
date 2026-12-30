@@ -29,6 +29,7 @@ import java.util.concurrent.TimeoutException;
 final class Replication {
     private final PartitionService partitions;
     private final PartitionStore store;
+    private final MapEvents events;
     private final Messenger messenger;
     private final Scheduler scheduler;
 
@@ -40,9 +41,15 @@ final class Replication {
 
     private final Hints hints = new Hints(MAX_HINTS);
 
-    Replication(PartitionService partitions, PartitionStore store, Messenger messenger, Scheduler scheduler) {
+    Replication(
+            PartitionService partitions,
+            PartitionStore store,
+            MapEvents events,
+            Messenger messenger,
+            Scheduler scheduler) {
         this.partitions = partitions;
         this.store = store;
+        this.events = events;
         this.messenger = messenger;
         this.scheduler = scheduler;
     }
@@ -254,7 +261,11 @@ final class Replication {
                 }
                 byte[] key = hint.key().array();
                 Versioned value = store.get(p, hint.map(), key);
-                return value == null ? null : new Backup(hint.map(), p, partitions.epoch(p), key, value);
+                // the write the backup missed carried the places of its event too
+                return value == null
+                        ? null
+                        : new Backup(
+                                hint.map(), p, partitions.epoch(p), key, value, events.latest(p, hint.map()), null);
             });
             if (backup != null) send(target, backup, null);
         }

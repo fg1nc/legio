@@ -6,7 +6,10 @@ import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
+import io.fginc.legio.api.MapPredicate;
+import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.api.UnknownOutcomeException;
@@ -192,6 +195,79 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 "/events/maps/" + segment(TextEntries.mapName(name)) + "?format=fields"
                         + (key == null ? "" : "&key=" + segment(TextEntries.key(key))),
                 -1);
+    }
+
+    private final Set<RemoteListener> listeners = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private MapRegistration listen(
+            String map, String filter, MapListener<String, String> listener, boolean includeValue) {
+        java.util.Objects.requireNonNull(listener, "listener");
+        String path = "/events/entries/" + segment(map) + "?format=fields&values=" + includeValue + filter;
+        try {
+            var remote = open(path, listener);
+            if (closed) {
+                remote.close();
+                throw new IllegalStateException("Client is closed");
+            }
+            return remote;
+        } catch (HttpStatusException refused) {
+            checkCapability(refused, Capabilities.MAP_ENTRY_LISTENER);
+            if (refused.statusCode() == 400) throw new IllegalArgumentException("Invalid key or predicate", refused);
+            throw new LegioException(refused.getMessage(), refused);
+        } catch (IOException failure) {
+            throw new LegioException(failure.getMessage(), failure);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new LegioException("Interrupted", stopped);
+        }
+    }
+
+    /** A server counts a stream just closed until it writes to it again: waits for its place. */
+    private static final Duration STREAM_PATIENCE = Duration.ofSeconds(6);
+
+    private RemoteListener open(String path, MapListener<String, String> listener)
+            throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + STREAM_PATIENCE.toNanos();
+        while (true) {
+            if (closed) throw new IllegalStateException("Client is closed");
+            var remote = new RemoteListener(http, new ListenerRequests(path), listener, listeners);
+            try {
+                remote.start();
+                return remote;
+            } catch (HttpStatusException refused) {
+                if (refused.statusCode() != 429 || System.nanoTime() - deadline > 0) throw refused;
+            }
+            Thread.sleep(250);
+        }
+    }
+
+    /** Each connection of a listener goes to a ready server that offers listeners, the same or another. */
+    private final class ListenerRequests implements EventStream.Requests {
+        private final String path;
+        private boolean first = true;
+
+        ListenerRequests(String path) {
+            this.path = path;
+        }
+
+        @Override
+        public HttpRequest.Builder next() throws IOException, InterruptedException {
+            URI target;
+            try {
+                target = endpoint(Capabilities.MAP_ENTRY_LISTENER);
+            } catch (LegioException unavailable) {
+                boolean denied = unavailable.getCause() instanceof HttpStatusException status
+                        && (status.statusCode() == 401 || status.statusCode() == 403);
+                if (first || denied) throw unavailable;
+                throw new IOException(unavailable); // none is ready for now: ask again later
+            }
+            first = false;
+            var request = HttpRequest.newBuilder(target.resolve(path))
+                    .timeout(Duration.ofSeconds(30))
+                    .header("Accept", "text/event-stream");
+            if (token != null) request.header("Authorization", "Bearer " + token);
+            return request;
+        }
     }
 
     String structure(String path, String body, int wait) throws IOException, InterruptedException {
@@ -438,6 +514,23 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         public String put(String key, String value, Duration ttl) {
             return super.entry("PUT", key, TextEntries.value(value), TextEntries.ttlMillis(ttl));
         }
+
+        @Override
+        public MapRegistration addEntryListener(MapListener<String, String> listener, boolean includeValue) {
+            return listen(name(), "", listener, includeValue);
+        }
+
+        @Override
+        public MapRegistration addEntryListener(
+                String key, MapListener<String, String> listener, boolean includeValue) {
+            return listen(name(), "&key=" + segment(TextEntries.key(key)), listener, includeValue);
+        }
+
+        @Override
+        public MapRegistration addEntryListener(
+                MapPredicate predicate, MapListener<String, String> listener, boolean includeValue) {
+            return listen(name(), "&where=" + segment(predicate.where()), listener, includeValue);
+        }
     }
 
     /** Operations common to partitioned and replicated maps. */
@@ -650,15 +743,20 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     /** An optional operation has a route of its own: a server that ignores it has done nothing. */
     private static void checkCapability(HttpResponse<String> response, String capability) {
-        if (capability != null && (response.statusCode() == 404 || response.statusCode() == 405))
-            throw new UnsupportedCapabilityException(
-                    capability, new HttpStatusException(response.statusCode(), response.body()));
+        if (capability != null && response.statusCode() / 100 != 2)
+            checkCapability(new HttpStatusException(response.statusCode(), response.body()), capability);
+    }
+
+    private static void checkCapability(HttpStatusException refused, String capability) {
+        if (refused.statusCode() == 404 || refused.statusCode() == 405)
+            throw new UnsupportedCapabilityException(capability, refused);
     }
 
     @Override
     public void close() {
         closed = true;
         feeds.forEach(RemoteFeed::close);
+        listeners.forEach(RemoteListener::close);
         for (var session : List.copyOf(sessions)) {
             try {
                 session.close();

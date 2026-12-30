@@ -30,6 +30,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -607,7 +608,54 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @return a registration to close when notifications are no longer needed
     /// @throws LegioException when a data member did not register the listener within `operationTimeout`
     public ListenerRegistration addEntryListener(EntryListener<K, V> listener, boolean includeValue) {
-        return listen(false, listener, includeValue);
+        return listen(listener, sink -> maps.subscribe(name, false, includeValue, sink));
+    }
+
+    /// As [#addEntryListener(EntryListener, boolean)] for the changes of one key, present in the map or
+    /// not: created, removed and created again, it keeps its listener. The key's primary filters: the
+    /// changes of other keys are not sent to this member.
+    ///
+    /// ```java
+    /// try (ListenerRegistration r = orders.addEntryListener("order-7", e -> show(e.newValue()), true)) { ... }
+    /// ```
+    ///
+    /// @param key non-null key whose changes are wanted
+    /// @param listener callback receiving the changes; a loss it reports is one of this key's events
+    /// @param includeValue send the old and new values with each event (more traffic)
+    /// @return a registration to close when notifications are no longer needed
+    /// @throws LegioException when a data member did not register the listener within `operationTimeout`
+    public ListenerRegistration addEntryListener(K key, EntryListener<K, V> listener, boolean includeValue) {
+        Maps.EventFilter filter =
+                new Maps.EventFilter.Key(StoredKeys.encode(serializer, Objects.requireNonNull(key, "key")));
+        return listen(listener, sink -> maps.subscribe(name, filter, includeValue, sink));
+    }
+
+    /// As [#addEntryListener(EntryListener, boolean)] for the entries that match `predicate`, seen as a map
+    /// of their own. Each primary tests the value before and after the change and sends only what concerns
+    /// that map: an entry that starts to match is `ADDED`, one that matched and still does is `UPDATED`, one
+    /// that no longer matches is `REMOVED` (the value that does not match is not sent); a removal, an expiry
+    /// or an eviction comes when the old value matched.
+    ///
+    /// ```java
+    /// orders.addEntryListener((id, o) -> o.amount() > 1000, e -> alert(e), true);
+    /// ```
+    ///
+    /// The predicate travels as for a query ([EntryPredicate]) and runs on the primary while it makes the
+    /// change: keep it fast, and a pure function of the entry. When it throws, the change is made and
+    /// reported to the listener as one event lost.
+    ///
+    /// @param predicate condition tested by the members on the old and new values
+    /// @param listener callback receiving the changes; a loss it reports is one of matching entries, or of
+    ///     changes the predicate could not be tested on
+    /// @param includeValue send the matching values with each event (more traffic)
+    /// @return a registration to close when notifications are no longer needed
+    /// @throws LegioException when a data member did not register the listener within `operationTimeout`, or
+    ///     cannot run the predicate (its classes are missing there), or the map is encrypted
+    public ListenerRegistration addEntryListener(
+            EntryPredicate<? super K, ? super V> predicate, EntryListener<K, V> listener, boolean includeValue) {
+        Maps.EventFilter filter =
+                new Maps.EventFilter.Matching(TaskCodec.encode(Objects.requireNonNull(predicate, "predicate")));
+        return listen(listener, sink -> maps.subscribe(name, filter, includeValue, sink));
     }
 
     /// Calls `listener` for the changes of the keys this member is primary for, when it makes them: no
@@ -618,20 +666,29 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @param includeValue whether to include entry values in the delivered events
     /// @return a registration for events on partitions owned by this member
     public ListenerRegistration addLocalEntryListener(EntryListener<K, V> listener, boolean includeValue) {
-        return listen(true, listener, includeValue);
+        return listen(listener, sink -> maps.subscribe(name, true, includeValue, sink));
     }
 
-    private ListenerRegistration listen(boolean local, EntryListener<K, V> listener, boolean includeValue) {
+    private ListenerRegistration listen(
+            EntryListener<K, V> listener, Function<Maps.EventSink, Maps.Subscription> subscribe) {
         Objects.requireNonNull(listener, "listener");
-        Maps.Subscription subscription = maps.subscribe(name, local, includeValue, new Maps.EventSink() {
+        Maps.Subscription subscription = subscribe.apply(new Maps.EventSink() {
             @Override
             public void event(Maps.Event event) {
-                listener.onEvent(new EntryEvent<>(
-                        EntryEvent.Type.valueOf(event.type().name()),
-                        name,
-                        decodeKey(event.key()),
-                        decode(event.oldValue()),
-                        decode(event.newValue())));
+                EntryEvent<K, V> decoded;
+                try {
+                    decoded = new EntryEvent<>(
+                            EntryEvent.Type.valueOf(event.type().name()),
+                            name,
+                            decodeKey(event.key()),
+                            decode(event.oldValue()),
+                            decode(event.newValue()));
+                } catch (RuntimeException unreadable) {
+                    // the listener misses it: said as any other loss, then logged with its cause
+                    listener.onLost(new EventsLost(name, maps.partitionOf(name, event.key()), 1));
+                    throw unreadable;
+                }
+                listener.onEvent(decoded);
             }
 
             @Override

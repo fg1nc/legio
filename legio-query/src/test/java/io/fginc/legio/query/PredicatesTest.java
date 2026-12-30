@@ -26,6 +26,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -194,5 +195,24 @@ class PredicatesTest {
                 new IndexLookup.Equal("age", List.of(30L)),
                 JavaQueries.plan(equal("age", 30.0), indexes),
                 "constants are canonical");
+    }
+
+    @Test
+    void aConditionWrittenAsTextBindsAndBeforeOr() throws Exception {
+        record City(String name, int people) {}
+        EntryPredicate<String, City> where = Predicates.where(" name = 'Paris' or people >= 10 AND people < 20.5 ");
+        assertTrue(where.test("k", new City("Paris", 1)));
+        assertTrue(where.test("k", new City("Lyon", 20)));
+        assertFalse(where.test("k", new City("Lyon", 21)));
+        assertTrue(Predicates.<String, String>where("__key != 'a' and this = 'x y'")
+                .test("b", "x y"));
+        assertTrue(Predicates.<String, String>where("*").test("b", "anything"));
+        String longest = String.join(" or ", Collections.nCopies(32, "this = 1"));
+        assertTrue(Predicates.<String, Integer>where(longest).test("k", 1));
+        for (String invalid :
+                List.of("", "this", "this = 'a' and", "toString() = 'a'", "* and this = 1", longest + " or this = 1"))
+            assertThrows(IllegalArgumentException.class, () -> Predicates.where(invalid), invalid);
+        assertThrows(IllegalArgumentException.class, () -> Predicates.where(null));
+        assertThrows(IllegalArgumentException.class, () -> Predicates.where("this = '" + "x".repeat(4096) + "'"));
     }
 }

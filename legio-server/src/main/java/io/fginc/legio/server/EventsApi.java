@@ -5,6 +5,7 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.LocalEvents;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.ServiceLines;
 import io.fginc.legio.reports.HttpLimits;
@@ -69,7 +70,7 @@ final class EventsApi {
         String[] parts = ex.getRequestURI().getRawPath().split("/", -1);
         if (parts.length != 4
                 || !parts[1].equals("events")
-                || !(parts[2].equals("maps") || parts[2].equals("topics"))) {
+                || !(parts[2].equals("maps") || parts[2].equals("entries") || parts[2].equals("topics"))) {
             Http.sendError(ex, 404, "Unknown event stream");
             return;
         }
@@ -104,7 +105,20 @@ final class EventsApi {
             if (ids != null && ids.size() != 1) throw new IllegalArgumentException();
             cursor = ids == null ? 0 : Long.parseLong(ids.getFirst());
             if (cursor < 0) throw new IllegalArgumentException();
-            if (parts[2].equals("maps")) {
+            if (parts[2].equals("entries")) {
+                // The listeners of the common contract. A route of its own: an older server refuses it,
+                // where it would ignore a parameter it does not know and send every change.
+                if (bound != null || "".equals(key)) throw new IllegalArgumentException();
+                String where = Http.queryParameter(ex, "where");
+                boolean values = switch (Http.queryParameter(ex, "values")) {
+                    case null -> true;
+                    case "true" -> true;
+                    case "false" -> false;
+                    default -> throw new IllegalArgumentException();
+                };
+                source = LocalEvents.watch(
+                        node.memberMap(name), key, where == null ? null : new MapPredicate(where), values, ids != null);
+            } else if (parts[2].equals("maps")) {
                 if (bound != null || "".equals(key)) throw new IllegalArgumentException();
                 source = LocalEvents.watch(node.memberMap(name), key, ids != null);
             } else {

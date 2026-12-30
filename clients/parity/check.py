@@ -177,7 +177,7 @@ class Fixture(BaseHTTPRequestHandler):
         if headers[1]:
             extra["X-Legio-Consistency"] = headers[1]
         if self.path == "/health/ready":
-            extra["X-Legio-Capabilities"] = "map-put-if-absent-ttl/1, later/2"
+            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, later/2"
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
@@ -276,6 +276,9 @@ def cases(local):
     yield "map.put", "clé", "Paris", 0
     yield "map.put", "clé", "Paris", 1234
     yield "watch", name, "clé"
+    yield "map.addEntryListener", {}, True
+    yield "map.addEntryListener", {"key": "clé +"}, False
+    yield "map.addEntryListener", {"where": "this = 'é' or __key >= 'a~*'"}, True
     yield "counter", name
     yield "crdtSet", name
     yield "queue", name
@@ -595,8 +598,14 @@ def run(server, local):
             types[-1] = "Restore"
         if method == "changeIndex":
             types[-1] = "IndexType"
+        wire = args
+        if method == "addEntryListener":
+            selected, include = args
+            types = [{"key": "String", "where": "MapPredicate"}[k] for k in selected]
+            types += ["MapListener", "boolean"]
+            wire = [*selected.values(), "listener", include]
         fields = [kind or "client", method + "(" + ",".join(types) + ")"]
-        for arg in args:
+        for arg in wire:
             if dataclasses.is_dataclass(arg):
                 arg = arg._wire()
             if method == "transact":
@@ -646,6 +655,8 @@ def run(server, local):
                     result = function(args[0], *args[3:], keys=INTEGER, values=TEXT)
                 elif types and types[-1] == "Codec":
                     result = function(*args[:-1], codec=INTEGER)
+                elif method == "addEntryListener":
+                    result = function(events.append, include_value=include, **selected)
                 else:
                     result = function(*(events.append if a is print else a for a in args))
                 # Client shutdown is best effort. A close failure must fail the parity check.

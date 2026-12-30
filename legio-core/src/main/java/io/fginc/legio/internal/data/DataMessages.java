@@ -437,12 +437,12 @@ public final class DataMessages {
 
     /**
      * A write the primary copies to a backup, stamped with the primary's epoch of the partition and
-     * the mark of the event it gave out for the write ({@link EventMark#NONE} for a repair), and the
+     * the places of the event it gave out for the write ({@link EventStamp#NONE} for a repair), and the
      * receipt of the write the backup records ({@link WriteReceipts}; {@code null} for none);
      * answered by a {@link BackupAck}.
      */
     public record Backup(
-            String map, int partition, long epoch, byte[] key, Versioned value, EventMark event, WriteReceipt receipt)
+            String map, int partition, long epoch, byte[] key, Versioned value, EventStamp event, WriteReceipt receipt)
             implements Message {
         public static final MessageType<Backup> TYPE = new MessageType<>(
                 52,
@@ -453,12 +453,25 @@ public final class DataMessages {
                         in.readLong(),
                         Wire.readBytes(in),
                         Wire.readVersioned(in),
-                        EventMark.read(in),
-                        in.readBoolean() ? WriteReceipt.read(in) : null));
+                        EventStamp.of(EventMark.read(in)),
+                        in.readBoolean() ? WriteReceipt.read(in) : null,
+                        Wire.appended(in, EventStamp::readFiltered, List.of())));
+
+        private Backup(
+                String map,
+                int partition,
+                long epoch,
+                byte[] key,
+                Versioned value,
+                EventStamp event,
+                WriteReceipt receipt,
+                List<EventStamp.Place> filtered) {
+            this(map, partition, epoch, key, value, event.with(filtered), receipt);
+        }
 
         /** A copy without event nor receipt: a repair, a hint. */
         public Backup(String map, int partition, long epoch, byte[] key, Versioned value) {
-            this(map, partition, epoch, key, value, EventMark.NONE, null);
+            this(map, partition, epoch, key, value, EventStamp.NONE, null);
         }
 
         @Override
@@ -468,9 +481,10 @@ public final class DataMessages {
             out.writeLong(epoch);
             Wire.writeBytes(out, key);
             Wire.writeVersioned(out, value);
-            event.write(out);
+            event.mark().write(out);
             out.writeBoolean(receipt != null);
             if (receipt != null) receipt.write(out);
+            event.writeFiltered(out);
         }
     }
 
@@ -648,14 +662,15 @@ public final class DataMessages {
                         in.readLong(),
                         in.readUTF(),
                         in.readBoolean(),
-                        EventMark.NONE));
+                        EventStamp.NONE));
             }
             List<EventMark> events = Wire.appended(in, Discard::readEvents, List.of());
             if (!events.isEmpty() && events.size() != n) {
                 throw new IOException("Discard of " + n + " entries carries " + events.size() + " events");
             }
             for (int i = 0; i < events.size(); i++) {
-                entries.set(i, entries.get(i).withEvent(events.get(i)));
+                List<EventStamp.Place> filtered = Wire.appended(in, EventStamp::readFiltered, List.of());
+                entries.set(i, entries.get(i).withEvent(new EventStamp(events.get(i), filtered)));
             }
             return new Discard(partition, epoch, entries);
         });
@@ -675,7 +690,10 @@ public final class DataMessages {
             }
             out.writeInt(entries.size());
             for (Dropped d : entries) {
-                d.event().write(out);
+                d.event().mark().write(out);
+            }
+            for (Dropped d : entries) {
+                d.event().writeFiltered(out);
             }
         }
 
@@ -693,15 +711,15 @@ public final class DataMessages {
      * One dropped entry: the version that was dropped, and why.
      *
      * @param expired true: expired, the copies keep a removal marker; false: evicted, the copies forget it
-     * @param event   the event the primary gave out for it, {@link EventMark#NONE} for none
+     * @param event   the places of the event the primary gave out for it, {@link EventStamp#NONE} for none
      */
-    public record Dropped(String map, byte[] key, long timestamp, String writer, boolean expired, EventMark event) {
-        static Dropped of(String map, byte[] key, Versioned version, boolean expired, EventMark event) {
+    public record Dropped(String map, byte[] key, long timestamp, String writer, boolean expired, EventStamp event) {
+        static Dropped of(String map, byte[] key, Versioned version, boolean expired, EventStamp event) {
             return new Dropped(map, key, version.timestamp(), version.writer(), expired, event);
         }
 
-        Dropped withEvent(EventMark mark) {
-            return new Dropped(map, key, timestamp, writer, expired, mark);
+        Dropped withEvent(EventStamp stamp) {
+            return new Dropped(map, key, timestamp, writer, expired, stamp);
         }
 
         Versioned marker() {

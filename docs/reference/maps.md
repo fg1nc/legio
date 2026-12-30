@@ -40,9 +40,10 @@ Three types share the name “map”. Choose by what the code needs:
 | `put` with a lifetime | yes | yes | yes |
 | `putIfAbsent` with a lifetime | yes | yes | capability `map-put-if-absent-ttl/1` |
 | `getAll`, `putAll`, `removeAll`, `page` | yes | yes | yes |
+| `addEntryListener` on the map, a key or a `MapPredicate` | yes | yes | capability `map-entry-listener/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | yes | yes, empty | no |
 | `partitionOf`, `ownerOf` | yes | yes | no, see `observe().route` |
-| `memberMap`: `compute`, `merge`, processors, queries, `addEntryListener` | yes | yes | no, see `compute()` and `watch` |
+| `memberMap`: `compute`, `merge`, processors, queries, `addEntryListener` on Java objects | yes | yes | no, see `compute()` and `watch` |
 
 **Limits and guarantees.** They are the same in every mode, unless the table says otherwise.
 
@@ -894,7 +895,83 @@ stock.addLocalEntryListener(e -> recompute(e.key()), false);  // the keys of whi
 - **Limits.** `clear()` does not publish an event per entry. A partition that changes primary
   while the listener is being registered starts at its first received event. An expired entry
   noticed by a copy during a synchronization, or purged by a backup copy, publishes
-  nothing. No filter by predicate yet (with the queries).
+  nothing. An event whose key or value cannot be read here is logged and reported by `onLost`.
+
+### One key or a predicate
+
+With a key or a predicate, the primary tests each change and sends only the selected ones: the others
+use no queue and no network.
+
+```java
+LegioMap<String, Order> orders = node.memberMap("orders");
+orders.addEntryListener("order-7", e -> show(e.newValue()), true);               // one key, present or not
+orders.addEntryListener(Predicates.where("status = 'late'"), e -> alert(e.key()), false);   // the late orders
+```
+
+A key can be absent when you register it. The listener follows it when it is created, removed and created
+again. A predicate sees the matching entries as a map of their own:
+
+| Old value | New value | Event | Values sent with `includeValue` |
+|---|---|---|---|
+| absent or does not match | matches | `ADDED` | the new one |
+| matches | matches | `UPDATED` | both |
+| matches | does not match | `REMOVED` | the old one |
+| matches | none: removed, expired or evicted | `REMOVED`, `EXPIRED` or `EVICTED` | the old one |
+| does not match | does not match, or none | nothing | |
+
+The events are the same without `includeValue`. A value that does not match is never sent, so a `REMOVED`
+does not mean that the entry has left the map: read the key to know.
+
+- **Losses.** A filtered listener has its own numbered stream. A change it did not select is never reported
+  lost, and a loss it does report counts selected changes only. The copies receive this number with
+  the writes: a new primary knows how many selected events are missing. The count is -1 when the listener
+  stayed cut off long enough for the members to forget it.
+- **Which predicates.** On a member, any `EntryPredicate`, sent with Java serialization as for a query.
+  Registering throws a `LegioException` if a member cannot read it. It runs on the primary
+  during the write, under the lock of the partition: keep it fast, and a pure function of the entry. If it throws,
+  the write succeeds and the listener receives one event lost.
+- **Cost.** Each write tests every filtered listener of its map. For several keys, one predicate such as
+  `__key = 'a' or __key = 'b'` costs less than one listener per key.
+- **Encrypted map.** A listener on a key works. A predicate is refused, because the members only have
+  sealed values.
+- **Rolling upgrade.** A member of an earlier version ignores the filter. Register predicate listeners once
+  every data member has been upgraded.
+
+### Listen from a client
+
+The common contract has the same three forms, on the map, on a key and on a `MapPredicate`. They work
+on a member and with Nuntius:
+
+```java
+LegioMap<String, String> cities = legio.map("cities");           // a member, or Nuntius.connect(uri, token)
+MapRegistration paris = cities.addEntryListener(new MapPredicate("this = 'Paris'"), new MapListener<>() {
+    @Override
+    public void onEvent(MapEvent<String, String> e) {
+        show(e.type(), e.key(), e.newValue());
+    }
+
+    @Override
+    public void onLost(int partition, long count) {              // -1: unknown, also after a reconnection
+        reload();
+    }
+}, true);
+paris.close();
+```
+
+- **Predicate as text.** A client sends no code: a `MapPredicate` holds the `where` of a
+  [query](#queries), at most 4,096 characters and 32 comparisons. `__key` and `this` are the texts written by
+  the codecs. Quote their constants: `this = '42'`.
+- **Older server.** Without the capability `map-entry-listener/1`, the call throws an
+  `UnsupportedCapabilityException`.
+- **Reconnection.** The events made while the client is disconnected are not kept. Nuntius connects
+  again, to another server if needed, and calls `onLost(-1, -1)`: read again the entries you follow. If the server refuses
+  for good, for example because the token was withdrawn, `onEnd` is called and nothing comes after.
+- **Limits.** Each listener is one open stream. A server accepts 8 per identity and drops the oldest
+  events of a client more than 256 events behind, which is reported by `onLost`.
+- **Not a durable subscription.** A listener lives as long as its member or client. A reader that must
+  catch up on what it missed can use a topic, which keeps its last messages.
+
+`watch(map, key)` uses the same filter: only the changes of that key reach the server and the client.
 
 ## Near cache
 

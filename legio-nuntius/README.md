@@ -183,7 +183,12 @@ si `count()` vaut `-1`. Une map s’écoute avec `client.watch("cities", "FR")`.
 Une clé `null` suit toute la map. Après une première connexion, une coupure réseau, dix secondes
 sans ligne ou une réponse 5xx lors de la reprise déclenchent une nouvelle tentative avec un délai
 croissant de 250 ms à 5 s. Un refus 401 ou 403 interrompt la lecture. Le client reprend à la
-dernière trame complète. Voir [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
+dernière trame complète.
+
+`client.map("cities").addEntryListener(...)` appelle un écouteur pour toute la map, pour une clé ou pour un
+`MapPredicate`, avec les codecs de la vue. C’est la même méthode que sur un membre. Voir
+[Écouter depuis un client](../docs/reference/maps.fr.md#écouter-depuis-un-client). Chaque écouteur occupe
+un flux et un thread jusqu’à `close()`, ou jusqu’à la fermeture du client. Voir aussi [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
 
 ## Configuration
 

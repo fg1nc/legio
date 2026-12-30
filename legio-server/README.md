@@ -235,13 +235,14 @@ utilise ces routes en mode ponctuel et dans le shell.
 ## Événements en direct
 
 Chaque requête exige le droit de lecture sur le nom exact quand les jetons sont configurés.
-Les noms et clés sont encodés en UTF-8 dans l’URL. Les deux routes renvoient un flux
+Les noms et clés sont encodés en UTF-8 dans l’URL. Ces routes renvoient un flux
 `text/event-stream` avec une ligne `data:` par événement, en JSON par défaut ou avec
 `?format=text` pour le texte. Désactivez la mise en tampon du proxy.
 
 | Route GET | Effet |
 |---|---|
 | `/events/maps/<nom>?key=<clé>` | Écoute les modifications futures. Sans `key`, écoute toutes les clés. |
+| `/events/entries/<nom>?key=<clé>&values=false` | Même écoute, pour les écouteurs du contrat commun. `where=<prédicat>` remplace `key` et ne garde que les entrées qui le vérifient. `values` vaut `true` par défaut. |
 | `/events/topics/<nom>?capacity=128` | Lit les messages retenus, puis les suivants. La capacité se fixe au premier accès. |
 
 ```bash
@@ -262,8 +263,10 @@ alors par `EventsLost` avec un nombre inconnu. Une file locale de 256 lignes pro
 des lecteurs lents. Son débordement et les pertes signalées par le primaire sont aussi indiqués.
 
 Exemple de perte sur un topic, `{"type":"EventsLost","partition":-1,"count":3}`.
-Le nombre ou la partition valent -1 quand ils sont inconnus. Le filtre sur la clé ne permet pas
-de déterminer si les événements perdus par une partition concernaient cette clé.
+Le nombre ou la partition valent -1 quand ils sont inconnus. Avec `key` ou `where`, le membre primaire
+filtre : les autres changements n’arrivent pas à ce serveur et ne sont pas signalés comme perdus.
+Un prédicat illisible donne 400. Une map chiffrée refuse `where` avec 503. Les [règles d’entrée et de
+sortie du prédicat](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat) sont celles des écouteurs d’un membre.
 
 ## Configuration
 

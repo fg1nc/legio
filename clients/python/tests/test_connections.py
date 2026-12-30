@@ -17,6 +17,7 @@ from unittest import mock
 
 from legio_client import Legio, LegioError, Nuntius
 from legio_client._http import _Idle
+from legio_client.compute import _record
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -31,6 +32,9 @@ class Handler(BaseHTTPRequestHandler):
         if drop:  # applied, but the answer is lost
             self.close_connection = True
             return
+        if self.path.startswith("/events/"):
+            self.stream()
+            return
         if server.barrier:
             server.barrier.wait(5)
         status, content = server.answer(self.command, self.path, body)
@@ -44,6 +48,18 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     do_GET = do_PUT = do_POST = do_DELETE = respond
+
+    def stream(self):
+        """The same event again and again, until the client leaves."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        frame = b"data: " + _record(0, "ADDED", "FR", None, "Paris", -1, 0).encode() + b"\n\n"
+        self.close_connection = True
+        with suppress(OSError):
+            while not self.server.released.wait(0.02):
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(frame), frame))
 
     def finish(self):
         super().finish()
@@ -85,6 +101,8 @@ class ConnectionTest(unittest.TestCase):
         server.lock, server.closed = Lock(), Event()
         server.requests, server.drop, server.barrier = [], set(), None
         server.answer, server.hang_up = answer, False
+        server.released = Event()
+        self.addCleanup(server.released.set)
         thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
@@ -202,6 +220,31 @@ class ConnectionTest(unittest.TestCase):
             del client
             gc.collect()
             self.assertTrue(self.server.closed.wait(5))
+
+    def test_a_listener_has_its_own_connection_and_closing_it_leaves_the_others(self):
+        with Nuntius(self.url, timeout=5) as client:
+            cities = client.map("cities")
+            cities.get("FR")
+            first, second = Event(), Event()
+            one = cities.add_entry_listener(lambda event: first.set(), "FR")
+            with cities.add_entry_listener(lambda event: second.set(), where="this = 'Paris'"):
+                self.assertTrue(first.wait(5) and second.wait(5))
+                self.assertEqual("FR", cities.get("FR"))
+                self.server.closed.clear()
+                one.close()
+                self.assertTrue(self.server.closed.wait(5))
+                second.clear()
+                self.assertTrue(second.wait(5))
+                for _ in range(3):
+                    self.assertEqual("FR", cities.get("FR"))
+        streams = [
+            i for i, request in enumerate(self.server.requests) if request[2].startswith("/events/")
+        ]
+        self.assertEqual(2, len(streams))
+        for i in streams:
+            port = self.server.requests[i][0]
+            self.assertNotIn(port, [request[0] for request in self.server.requests[i + 1 :]])
+        self.assertEqual(3, self.connections())
 
     def test_a_copy_opens_its_own_connection(self):
         with Legio(self.url, timeout=5) as client:

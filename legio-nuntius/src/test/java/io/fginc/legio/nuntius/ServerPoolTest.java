@@ -317,6 +317,25 @@ class ServerPoolTest {
     }
 
     @Test
+    void aListenerGoesToAServerThatOffersThem() throws Exception {
+        try (var older = new Node("Unknown event stream");
+                var newer = new Node("not a stream");
+                var one = Nuntius.connect(older.uri);
+                var pool = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            older.status = 404;
+            var refused = assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> one.map("cities").addEntryListener("FR", event -> {}, true));
+            assertEquals(Capabilities.MAP_ENTRY_LISTENER, refused.capability());
+            older.calls.clear();
+            newer.capabilities = Capabilities.MAP_ENTRY_LISTENER;
+            assertThrows(LegioException.class, () -> pool.map("cities").addEntryListener("FR", event -> {}, true));
+            assertTrue(older.calls.isEmpty());
+            assertEquals(List.of("/events/entries/cities"), newer.calls);
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {

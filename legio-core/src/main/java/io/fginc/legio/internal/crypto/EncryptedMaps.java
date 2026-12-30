@@ -246,7 +246,13 @@ public final class EncryptedMaps implements Maps {
         if (encryption == null) {
             return maps.subscribe(map, local, includeValues, sink);
         }
-        return maps.subscribe(map, local, includeValues || encryption.protectsKeys(), new EventSink() {
+        return maps.subscribe(
+                map, local, includeValues || encryption.protectsKeys(), opening(encryption, includeValues, sink));
+    }
+
+    /** Hands to {@code sink} what it receives, opened. */
+    private static EventSink opening(Entries encryption, boolean includeValues, EventSink sink) {
+        return new EventSink() {
             @Override
             public void event(Event event) {
                 var change = encryption.change(event.key(), event.oldValue(), event.newValue(), includeValues);
@@ -262,7 +268,26 @@ public final class EncryptedMaps implements Maps {
             public void reset(int partition, long epoch) {
                 sink.reset(partition, epoch);
             }
-        });
+        };
+    }
+
+    /** One key is recognised by its stored form; a predicate would only see sealed values, and is refused. */
+    @Override
+    public Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return maps.subscribe(map, filter, includeValues, sink);
+        }
+        if (!(filter instanceof EventFilter.Key one)) {
+            throw new LegioException("Map '" + map + "' is encrypted: the predicate of a listener runs on the members,"
+                    + " which only hold sealed values; not supported. Listen to the map, or to one key, and filter"
+                    + " in this JVM.");
+        }
+        return maps.subscribe(
+                map,
+                new EventFilter.Key(encryption.bind(one.key()).storedKey()),
+                includeValues || encryption.protectsKeys(),
+                opening(encryption, includeValues, sink));
     }
 
     /** The store's keys are already in their stored form (HMAC or serialized key) and its values sealed: nothing to protect. */

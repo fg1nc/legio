@@ -2,6 +2,7 @@
 
 import json
 import os
+import queue
 import re
 import secrets
 import subprocess
@@ -14,6 +15,7 @@ from pathlib import Path
 from legio_client import (
     INTEGER,
     LONG,
+    MAP_ENTRY_LISTENER,
     MAP_PUT_IF_ABSENT_TTL,
     TEXT,
     Legio,
@@ -180,6 +182,42 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(copy.put(42, -7))
             self.assertEqual("-7", client.replicated_map("ids").get("42"))
             self.assertEqual(-7, copy.remove(42))
+
+    def test_map_listeners(self):
+        with Nuntius([self.url], token=self.writer) as client:
+            self.assertIn(MAP_ENTRY_LISTENER, client.capabilities())
+            stock = client.map("ids", keys=INTEGER, values=LONG)
+            one, few, lost = queue.Queue(), queue.Queue(), []
+
+            def next_change(events):
+                event = events.get(timeout=10)
+                return event.kind, event.key, event.old_value, event.value
+
+            with (
+                stock.add_entry_listener(one.put, 7, on_lost=lambda *loss: lost.append(loss)),
+                stock.add_entry_listener(few.put, where="this = '1' or this = '2'"),
+            ):
+                stock.put(8, 1)
+                stock.put(7, 5)
+                stock.put(8, 2)
+                stock.put(8, 3)
+                stock.put(7, 6)
+                stock.remove(8)
+                stock.remove(7)
+                self.assertEqual(("ADDED", 7, None, 5), next_change(one))
+                self.assertEqual(("UPDATED", 7, 5, 6), next_change(one))
+                self.assertEqual(("REMOVED", 7, 6, None), next_change(one))
+                self.assertEqual(("ADDED", 8, None, 1), next_change(few))
+                self.assertEqual(("UPDATED", 8, 1, 2), next_change(few))
+                self.assertEqual(("REMOVED", 8, 2, None), next_change(few))
+                self.assertTrue(one.empty() and few.empty())
+                self.assertEqual([], lost)
+            with self.assertRaises(LegioError) as invalid:
+                stock.add_entry_listener(one.put, where="this =")
+            self.assertEqual(400, invalid.exception.status)
+            with self.assertRaises(LegioError) as denied:
+                client.map("private").add_entry_listener(one.put)
+            self.assertEqual(403, denied.exception.status)
 
     def test_portable_compute(self):
         with Nuntius(self.url, token=self.writer) as client:

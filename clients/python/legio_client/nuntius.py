@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from http.client import HTTPException
@@ -26,15 +27,17 @@ from ._http import (
     _segment,
     _text,
 )
-from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapPage, V, field, records
+from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, records
 from ._v1 import _TTL, EntryTransport, _ttl
 from .compute import Compute, Coordination
 from .services import (
     COUNTER_SESSION,
     Administration,
     Counter,
+    Event,
     Feed,
     Files,
+    MapRegistration,
     Observation,
     OperatorReports,
     Queue,
@@ -46,6 +49,7 @@ from .services import (
 _UNSET = object()
 _LONG = 3600
 MAP_PUT_IF_ABSENT_TTL = "map-put-if-absent-ttl/1"
+MAP_ENTRY_LISTENER = "map-entry-listener/1"
 Output = Callable[[str], None]
 
 
@@ -60,7 +64,7 @@ class Nuntius(EntryTransport):
         timeout: float = 30,
     ):
         super().__init__(url, token=token, timeout=timeout)
-        self._feeds: set[Feed[Any]] = set()
+        self._feeds: set[Feed[Any] | MapRegistration] = set()
         self._sessions: set[Coordination] = set()
 
     def close(self) -> None:
@@ -283,15 +287,24 @@ class Nuntius(EntryTransport):
                 temp.replace(target)
                 return size
 
-    def _follow(self, path: str, output: Output, feed: Feed[Any]) -> None:
+    def _follow(
+        self,
+        path: str,
+        output: Output,
+        feed: Feed[Any] | MapRegistration,
+        capability: str | None = None,
+    ) -> None:
+        """With a capability, each connection goes to a ready server that offers it."""
         headers = {"Accept": "text/event-stream"}
         if feed.cursor >= 0:
             headers["Last-Event-ID"] = str(feed.cursor)
-        owner = self._select()
+        owner = self._select(capability)
         connected = False
         delay = 0.25
         while not self._closed and not feed.stopped.is_set():
             try:
+                if connected and capability is not None:
+                    owner = self._select(capability)
                 with self._open("GET", path, owner=owner, headers=headers, timeout=10) as response:
                     _check(response, 200)
                     if response.headers.get_content_type() != "text/event-stream":
@@ -323,9 +336,10 @@ class Nuntius(EntryTransport):
                         elif line.startswith("data:"):
                             data.append(line[5:].removeprefix(" "))
             except LegioError as error:
-                if not connected or error.status // 100 != 5:
+                # 429: the server may not have noticed yet that the previous connection is gone.
+                if not connected or (error.status // 100 != 5 and error.status != 429):
                     raise
-            except (OSError, HTTPException):
+            except (OSError, HTTPException, UnsupportedCapability):
                 if not connected:
                     raise
             if not self._closed:
@@ -548,3 +562,63 @@ class MapView(_Entries[K, V]):
         reply = self._operation("POST", f"page?limit={limit}", cursor or "", scoped=False)
         continuation, body = reply.split("\n", 1)
         return MapPage(tuple(self._pairs(records(body, limit))), continuation or None)
+
+    def add_entry_listener(
+        self,
+        on_event: Callable[[MapEvent[K, V]], object],
+        key: K | None = None,
+        *,
+        where: str | None = None,
+        include_value: bool = True,
+        on_lost: Callable[[int, int], object] | None = None,
+        on_end: Callable[[Exception], object] | None = None,
+    ) -> MapRegistration:
+        """Call `on_event` for each later change of the map, of one key, or of what `where` selects.
+
+        `where` is the text of Query. An entry that starts to match is ADDED, one that no longer
+        matches is REMOVED. The servers filter: nothing else is sent. Callbacks run one at a time on
+        a thread of the registration. `on_lost(partition, count)` tells that changes were lost, or
+        may have been (-1 when unknown), also after a reconnection: read the entries again. `on_end`
+        receives a final refusal. Raises UnsupportedCapability without MAP_ENTRY_LISTENER.
+        """
+        if key is not None and where is not None:
+            raise ValueError("Expected a key or a predicate, not both")
+        if where is not None and (where.isspace() or not 0 < len(where) <= 4096):
+            raise ValueError("Expected a predicate of 1 to 4096 characters")
+
+        def lost(partition: int, count: int) -> None:
+            if on_lost is not None:
+                on_lost(partition, count)
+
+        def receive(event: Event[str]) -> None:
+            if event.kind not in ("ADDED", "UPDATED", "REMOVED", "EXPIRED", "EVICTED"):
+                lost(event.partition, event.count)
+                return
+            try:
+                if event.key is None:
+                    raise ValueError("Missing key")
+                change = MapEvent(
+                    event.kind,
+                    self._keys.decode(event.key),
+                    self._decode(event.old_value),
+                    self._decode(event.value),
+                )
+            except Exception:  # noqa: BLE001 - any failure of a codec
+                lost(-1, 1)
+                return
+            on_event(change)
+
+        path = f"/events/entries/{_encode(self._name)}?format=fields&values={str(include_value).lower()}"
+        path += _option("key", None if key is None else self._key(key)) + _option("where", where)
+        # A server counts a stream just closed until it writes to it again: wait for its place.
+        deadline = time.monotonic() + 6
+        while True:
+            try:
+                return MapRegistration(self._client, path, MAP_ENTRY_LISTENER, receive, on_end)
+            except LegioError as error:
+                # An optional operation has a route of its own: an older server does not know it.
+                if error.status in (404, 405):
+                    raise UnsupportedCapability(MAP_ENTRY_LISTENER) from error
+                if error.status != 429 or time.monotonic() > deadline:
+                    raise
+            time.sleep(0.25)

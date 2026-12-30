@@ -243,6 +243,11 @@ public final class NearCachedMaps implements Maps {
     }
 
     @Override
+    public Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
+        return maps.subscribe(map, filter, includeValues, sink);
+    }
+
+    @Override
     public QueryResult query(String map, byte[] query) {
         return maps.query(map, query);
     }

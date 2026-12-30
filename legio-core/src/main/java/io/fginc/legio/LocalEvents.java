@@ -1,18 +1,41 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.Services.Event;
 import io.fginc.legio.api.Services.Kind;
 import java.util.ArrayDeque;
 import java.util.Queue;
+import java.util.function.Function;
 
 /** Local source used by the member, CLI and HTTP event stream. */
 public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
     @Override
     Event poll() throws InterruptedException;
 
+    /** The changes of one key, filtered by its primary, or of the whole map with a null key. */
     static MapWatch watch(LegioMap<String, String> map, String key, boolean reconnect) {
-        if (key != null) io.fginc.legio.api.TextEntries.key(key);
-        return new MapWatch(map, key, reconnect);
+        return watch(map, key, null, true, reconnect);
+    }
+
+    /**
+     * The changes of one key, of the entries that match a predicate, or of the whole map when both are
+     * null. Either is applied by the primaries.
+     *
+     * @param includeValue whether the events carry the old and new values
+     * @param reconnect    announce first that events may have been lost since an earlier stream
+     */
+    static MapWatch watch(
+            LegioMap<String, String> map, String key, MapPredicate where, boolean includeValue, boolean reconnect) {
+        if (key != null && where != null) throw new IllegalArgumentException("Expected a key or a predicate");
+        if (key != null) {
+            io.fginc.legio.api.TextEntries.key(key);
+            return new MapWatch(reconnect, watch -> map.addEntryListener(key, watch, includeValue));
+        }
+        if (where != null) {
+            EntryPredicate<String, String> condition = QuerySupport.require().where(where.where());
+            return new MapWatch(reconnect, watch -> map.addEntryListener(condition, watch, includeValue));
+        }
+        return new MapWatch(reconnect, watch -> map.addEntryListener(watch, includeValue));
     }
 
     /** First pause of a topic stream with nothing new; doubled after each empty read, up to {@link #IDLE_MAX_MS}. */
@@ -87,20 +110,16 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
     final class MapWatch implements LocalEvents, EntryListener<String, String> {
         private final Queue<Event> lines = new ArrayDeque<>();
         private long dropped;
-        private final String key;
         private boolean closed;
         private final ListenerRegistration registration;
 
-        private MapWatch(LegioMap<String, String> map, String key, boolean reconnect) {
-            this.key = key;
-
+        private MapWatch(boolean reconnect, Function<MapWatch, ListenerRegistration> register) {
             if (reconnect) lines.add(Event.lost(0, -1, -1));
-            registration = map.addEntryListener(this, true);
+            registration = register.apply(this);
         }
 
         @Override
         public void onEvent(EntryEvent<String, String> event) {
-            if (key != null && !key.equals(event.key())) return;
             EntryEvent<?, ?> raw = event;
             if (!(raw.key() instanceof String) || !printable(raw.oldValue()) || !printable(raw.newValue())) {
                 enqueue(Event.lost(0, -1, 1), true);

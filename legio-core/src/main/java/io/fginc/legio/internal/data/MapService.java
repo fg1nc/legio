@@ -50,7 +50,6 @@ import io.fginc.legio.internal.net.MessageTooLarge;
 import io.fginc.legio.internal.net.Messenger;
 import io.fginc.legio.internal.net.Undelivered;
 import io.fginc.legio.internal.partition.Conflicts;
-import io.fginc.legio.internal.partition.EventMark;
 import io.fginc.legio.internal.partition.Handover;
 import io.fginc.legio.internal.partition.PartitionService;
 import io.fginc.legio.internal.partition.PartitionService.BackupVerdict;
@@ -256,7 +255,7 @@ public final class MapService implements Maps, LocalPartitions {
         this.indexes = store instanceof QueryStore<?> indexed ? indexed : null;
         this.messenger = messenger;
         this.events = events;
-        this.replication = new Replication(partitions, store, messenger, scheduler);
+        this.replication = new Replication(partitions, store, events, messenger, scheduler);
         this.quorums = new Quorums(config, membership, this::settings);
         this.writeBehind = new WriteBehind(
                 partitions,
@@ -689,6 +688,16 @@ public final class MapService implements Maps, LocalPartitions {
     @Override
     public Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink) {
         return events.subscribe(map, local, includeValues, sink);
+    }
+
+    @Override
+    public Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
+        return events.subscribe(map, filter, includeValues, sink);
+    }
+
+    /** Installs the runtime of the listeners' predicates; set once, before the node starts. */
+    public void runEventPredicatesWith(EventPredicates runtime) {
+        events.runPredicatesWith(runtime);
     }
 
     @Override
@@ -1833,15 +1842,15 @@ public final class MapService implements Maps, LocalPartitions {
         record Decision(
                 Outcome outcome,
                 Versioned repair,
-                EventMark event,
+                EventStamp event,
                 Versioned queued,
                 String refusal,
                 WriteReceipt receipt) {
-            Decision(Outcome outcome, Versioned repair, EventMark event) {
+            Decision(Outcome outcome, Versioned repair, EventStamp event) {
                 this(outcome, repair, event, null, null, null);
             }
 
-            Decision(Outcome outcome, Versioned repair, EventMark event, Versioned queued, String refusal) {
+            Decision(Outcome outcome, Versioned repair, EventStamp event, Versioned queued, String refusal) {
                 this(outcome, repair, event, queued, refusal, null);
             }
         }
@@ -1874,7 +1883,7 @@ public final class MapService implements Maps, LocalPartitions {
             }
             servedEpoch[0] = partitions.lastEvent(p, map).mark().epoch();
             if (quorums.refusal(map, operation.isRead()) != null) {
-                return new Decision(QUORUM_LOST, null, EventMark.NONE);
+                return new Decision(QUORUM_LOST, null, EventStamp.NONE);
             }
             long now = clock.millis();
             primarySince(p, now);
@@ -1930,20 +1939,20 @@ public final class MapService implements Maps, LocalPartitions {
                 Lookup known = ownership[p].receipts.lookup(attempt, named);
                 if (known instanceof Applied applied) {
                     // applied already, maybe replaced since: answer as then, write nothing
-                    return new Decision(new Outcome(null, null, applied.flag()), repair, EventMark.NONE);
+                    return new Decision(new Outcome(null, null, applied.flag()), repair, EventStamp.NONE);
                 }
-                if (known == Lookup.UNKNOWN) return new Decision(null, null, EventMark.NONE);
+                if (known == Lookup.UNKNOWN) return new Decision(null, null, EventStamp.NONE);
             }
             if (stored != null
                     && stored.timestamp() > issuedAt
                     && now - HybridClock.physicalMillis(issuedAt)
-                            >= config.callTimeout().toMillis()) return new Decision(null, null, EventMark.NONE);
+                            >= config.callTimeout().toMillis()) return new Decision(null, null, EventStamp.NONE);
             boolean expired = stored != null && !stored.removed() && isExpired(p, map, key, stored, now);
             Versioned current = expired ? stored.asRemoved() : stored;
             // The clock is normally past the stored entry already; it is not when the entry's writer
             // had a clock beyond the maximum drift, and a write must still supersede the entry.
             if (liveOnly && (current == null || current.removed())) {
-                return new Decision(SKIP, repair, EventMark.NONE);
+                return new Decision(SKIP, repair, EventStamp.NONE);
             }
             Versioned base = stored;
             Versioned fetched = null;
@@ -1956,11 +1965,11 @@ public final class MapService implements Maps, LocalPartitions {
                 } else if (loaded != null && loaded.matches(original, ownership[p].removals)) {
                     value = loaded.value();
                 } else {
-                    return new Decision(LOAD_AGAIN, null, EventMark.NONE);
+                    return new Decision(LOAD_AGAIN, null, EventStamp.NONE);
                 }
                 if (value != null) {
                     String refusal = sizeRefusal(key, value);
-                    if (refusal != null) return new Decision(REFUSE, null, EventMark.NONE, null, refusal);
+                    if (refusal != null) return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
                     long at = Math.max(hybridClock.now(), stored == null ? 0 : stored.timestamp() + 1);
                     fetched = new Stamp(
                                     at,
@@ -1994,7 +2003,7 @@ public final class MapService implements Maps, LocalPartitions {
             Versioned written = result.written();
             if (written != null) {
                 String refusal = sizeRefusal(key, written.value());
-                if (refusal != null) return new Decision(REFUSE, null, EventMark.NONE, null, refusal);
+                if (refusal != null) return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
             }
             if (written != null && writeThrough) {
                 // before anything changes in memory: a failure leaves the map as it was
@@ -2005,12 +2014,12 @@ public final class MapService implements Maps, LocalPartitions {
                         external.store(key, written.value());
                     }
                 } catch (Exception | LinkageError e) {
-                    return new Decision(REFUSE, null, EventMark.NONE, null, "MapStore of " + map + " failed: " + e);
+                    return new Decision(REFUSE, null, EventStamp.NONE, null, "MapStore of " + map + " failed: " + e);
                 }
             }
             if (expired) {
                 count.expirations.increment();
-                EventMark expiry = publish(count, p, map, EventType.EXPIRED, key, stored.value(), null);
+                EventStamp expiry = publish(count, p, map, EventType.EXPIRED, key, stored.value(), null);
                 if (written == null && fetched == null) {
                     store.put(p, map, key, current);
                     if (reconcile) repair = current;
@@ -2025,7 +2034,7 @@ public final class MapService implements Maps, LocalPartitions {
                 // Before the event: a write the store cannot keep publishes nothing.
                 String refusal = keep(p, map, key, written, mapConfig, now, count, dropped);
                 if (refusal != null) {
-                    return new Decision(REFUSE, null, EventMark.NONE, null, refusal);
+                    return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
                 }
                 if (attempt != null) {
                     receipt[0] = attempt.receipt(batched, result.flag());
@@ -2035,7 +2044,7 @@ public final class MapService implements Maps, LocalPartitions {
                     partitions.known(p, map, key);
                 }
             }
-            EventMark event = EventMark.NONE;
+            EventStamp event = EventStamp.NONE;
             if (written != null) {
                 byte[] before = current == null ? null : current.value();
                 if (!written.removed()) {
@@ -2303,7 +2312,7 @@ public final class MapService implements Maps, LocalPartitions {
             if (victim == null) {
                 return;
             }
-            EventMark event;
+            EventStamp event;
             if (expired) {
                 store.put(p, map, victim.key(), victim.value().asRemoved());
                 count.expirations.increment();
@@ -2373,7 +2382,8 @@ public final class MapService implements Maps, LocalPartitions {
             long tombstoneLimit = clock.millis() - config.tombstoneTtl().toMillis();
             store.inBatch(p, () -> {
                 for (Dropped d : discard.entries()) {
-                    partitions.noteEvent(p, d.map(), d.event());
+                    partitions.noteEvent(p, d.map(), d.event().mark());
+                    events.note(p, d.event());
                     Versioned stored = store.get(p, d.map(), d.key());
                     Versioned marker = d.marker();
                     if (stored == null || stored.supersedes(marker)) {
@@ -2411,12 +2421,23 @@ public final class MapService implements Maps, LocalPartitions {
             if (p < 0 || p >= ownership.length) {
                 // no such partition: refused as such, nothing to record
                 verdict = partitions.applyBackup(
-                        p, backup.map(), backup.key(), backup.value(), backup.epoch(), backup.event());
+                        p,
+                        backup.map(),
+                        backup.key(),
+                        backup.value(),
+                        backup.epoch(),
+                        backup.event().mark());
             } else {
                 // Under one lock with the copy: once primary, this member answers an attempt sent again.
                 verdict = partitions.withLock(p, () -> {
                     BackupVerdict v = partitions.applyBackup(
-                            p, backup.map(), backup.key(), backup.value(), backup.epoch(), backup.event());
+                            p,
+                            backup.map(),
+                            backup.key(),
+                            backup.value(),
+                            backup.epoch(),
+                            backup.event().mark());
+                    if (v == BackupVerdict.ACCEPTED) events.note(p, backup.event());
                     WriteReceipt receipt = backup.receipt();
                     if (v == BackupVerdict.ACCEPTED && receipt != null) {
                         ownership[p].receipts.remember(receipt, receipt.keyed() ? backup.key() : null, clock.millis());
@@ -2742,7 +2763,7 @@ public final class MapService implements Maps, LocalPartitions {
             if (primary) {
                 MapCounters count = counters(v.map());
                 count.expirations.increment();
-                EventMark event = EventMark.NONE;
+                EventStamp event = EventStamp.NONE;
                 if (serving) {
                     // the value is read only for the event: a version scan never loads it
                     Versioned current = store.get(p, v.map(), v.key());
@@ -2767,10 +2788,9 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     /** Gives out the event of a change and counts the subscriptions it goes to. Caller holds the lock. */
-    private EventMark publish(
+    private EventStamp publish(
             MapCounters count, int p, String map, EventType type, byte[] key, byte[] oldValue, byte[] newValue) {
-        count.events.add(events.subscriptions(map));
-        return events.publish(p, map, type, key, oldValue, newValue);
+        return events.publish(count.events, p, map, type, key, oldValue, newValue);
     }
 
     /** The map whose write-behind queue {@code map} is; {@code null} when it is no such queue. */

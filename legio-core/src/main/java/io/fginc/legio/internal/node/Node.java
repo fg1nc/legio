@@ -994,6 +994,11 @@ public final class Node {
         maps.runProcessorsWith(runtime);
     }
 
+    /** Installs the runtime that tests the predicates of listeners on this member; once, before {@link #start}. */
+    public void runEventPredicatesWith(Maps.EventPredicates runtime) {
+        maps.runEventPredicatesWith(runtime);
+    }
+
     /** The configuration this node was built with. */
     public LegioConfig config() {
         return config;

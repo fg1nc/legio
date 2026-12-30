@@ -260,6 +260,54 @@ public interface Maps {
      */
     Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink);
 
+    /**
+     * Listens, map-wide, to the changes {@code filter} selects, as {@link #subscribe(String, boolean,
+     * boolean, EventSink)} does for all of them. Each primary applies the filter before it queues an
+     * event: what it leaves out is neither sent nor reported lost.
+     *
+     * @throws io.fginc.legio.api.LegioException also when a data member cannot run the filter
+     */
+    default Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
+        throw new LegioException("Map '" + map + "' takes no filtered listener here");
+    }
+
+    /** Which changes of a map a subscription gets, decided by the primary of each key. */
+    sealed interface EventFilter {
+
+        /** The changes of one key, given as the members store it. */
+        record Key(byte[] key) implements EventFilter {}
+
+        /**
+         * The changes of the set of entries that match a predicate, seen as a map of its own: an entry
+         * that starts to match is {@link EventType#ADDED}, one that no longer matches is
+         * {@link EventType#REMOVED}, and the value that does not match is left out.
+         *
+         * @param predicate serialized, read by {@link EventPredicates#prepare}
+         */
+        record Matching(byte[] predicate) implements EventFilter {}
+    }
+
+    /**
+     * Turns the serialized predicates of {@link EventFilter.Matching} into code on this member; the
+     * API installs it. The keys and values are decoded once per change, whatever the number of
+     * predicates tested on it.
+     */
+    interface EventPredicates {
+
+        /** Deserializes a predicate once, for every change it will be tested on. */
+        EventPredicate prepare(byte[] predicate) throws Exception;
+
+        Object key(byte[] key) throws Exception;
+
+        Object value(byte[] value) throws Exception;
+    }
+
+    /** Called under the partition lock: it must not wait or call the cluster. */
+    @FunctionalInterface
+    interface EventPredicate {
+        boolean test(Object key, Object value) throws Exception;
+    }
+
     /** Kinds of map events. */
     enum EventType {
         ADDED,

@@ -284,7 +284,7 @@ panneaux avec le `Display` de JLine à partir de `ClusterInfo` et des statistiqu
 réutilise l'historique, l'analyseur et la complétion du lecteur du shell.
 
 **Événements de la console.** `LiveEvents` fournit les mêmes lignes à `EmbeddedClient` et à
-`EventsApi`. Un écouteur de map dépose ses changements dans une file de 256 lignes. Le lecteur
+`EventsApi`. Un écouteur de map, filtré par le primaire s’il suit une clé ou un prédicat, dépose ses changements dans une file de 256 lignes. Le lecteur
 vide les lignes antérieures avant de signaler un débordement. La fermeture désinscrit l’écouteur.
 Pour un topic, `ReliableTopic.read` lit un lot sur un instantané du tampon répliqué. Le client
 garde la position sans créer de curseur permanent dans le cluster. Nuntius valide l’identifiant
@@ -1173,8 +1173,8 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
 
 ### Événements de map (écouteurs)
 
-`internal.data.MapEvents` porte les deux bouts. Messages 90–93 (`EventMessages`) : `Subscribe`,
-`Unsubscribe`, `Events` (un lot), `EventsAck`.
+`internal.data.MapEvents` porte les deux bouts. Messages 90–94 (`EventMessages`) : `Subscribe`,
+`Unsubscribe`, `Events` (un lot), `EventsAck`, `SubscribeRefused`.
 
 - **Numérotation.** Chaque changement fait par un primaire (écriture, suppression, expiration,
   éviction) reçoit, sous le verrou de partition, une place `EventMark(époque, numéro)` dans le flux
@@ -1204,6 +1204,15 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   donne une copie y joint ses abonnements (`partition.Handover`, items opaques pour la couche
   partition) : un membre qui arrive les a avant de servir. Un membre qui part en douceur envoie ses
   derniers événements après l'annonce de son départ, avant de fermer (`MapEvents.drain`).
+- **Filtres.** `Subscribe.filter` (`Maps.EventFilter`) porte une clé stockée ou un prédicat sérialisé. Le primaire
+  choisit sous le verrou de partition, avant la file : `Outbound.transition` compare l'ancienne et la nouvelle valeur au
+  prédicat et donne `ADDED`, `UPDATED`, `REMOVED` ou rien. Les places du flux général auraient des trous pour un
+  abonné filtré : il a donc **son propre flux** par partition (`EventStamp.Place`). Sa place part vers les copies avec
+  chaque écriture (`Backup`, `Discard`) à côté de la place générale, et avec les copies de partition, donc un nouveau primaire
+  compte les événements choisis qui manquent, pas les autres. `Item.START` ouvre ce flux, `Item.GAP` l'ouvre quand un
+  écart de taille inconnue est possible (abonné oublié puis revenu). Un prédicat qui échoue consomme une place sans événement
+  (`MARK`) : l'abonné signale une perte. `SubscribeRefused` arrête l'inscription d'un prédicat illisible sur un membre.
+  L'abonné d'une clé écarte les autres clés reçues d'un membre de la génération précédente, qui ignore le filtre.
 - **Locaux.** Un écouteur local est appelé par son nœud quand il est primaire, sans réseau ni
   numérotation.
 - **Remises à zéro.** Ce que l'abonné sait d'une partition peut devenir faux sans trou visible : il
