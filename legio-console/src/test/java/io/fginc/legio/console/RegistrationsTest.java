@@ -9,6 +9,7 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.LinkCutter;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.api.Schedule;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -50,6 +51,13 @@ class RegistrationsTest {
             east.jobs().submitDetached("lisible", held.readableBy("west"));
             east.jobs().submitDetached("cache", held);
             west.jobs().schedule("purge", "0 3 1 1 *", ctx -> null);
+            var hour = Duration.ofHours(1);
+            west.jobs().schedule("cours", Schedule.fixedRate(hour, Duration.ofSeconds(90)), ctx -> null);
+            west.jobs().schedule("tri", Schedule.fixedDelay(hour, Duration.ofMinutes(5)), ctx -> null);
+            west.jobs().service("veille", ctx -> {
+                GATE.await();
+                return null;
+            });
             await(() -> west.jobs().status("cloture").completedSteps() == 1
                     && west.jobs().status("lisible").completedSteps() == 1);
 
@@ -65,7 +73,10 @@ class RegistrationsTest {
             assertEquals(403, denied.statusCode(), denied.body());
             assertEquals(
                     400,
-                    send(web, Registrations.CANCEL, web.token(), "id=purge").statusCode());
+                    send(web, Registrations.CANCEL, web.token(), "id=veille").statusCode());
+            assertEquals(
+                    200, send(web, Registrations.CANCEL, web.token(), "id=tri").statusCode());
+            assertEquals(State.CANCELLED, east.jobs().status("tri").state());
 
             var executable = HeadlessBrowser.find();
             Assumptions.assumeTrue(executable.isPresent(), "Headless browser unavailable");
@@ -76,6 +87,7 @@ class RegistrationsTest {
                 String panel = "(document.querySelector('aside.side')?.innerText ?? '')";
                 String view = "document.querySelector('#view').innerText";
                 expect(browser, view + ".includes('1 étape sur 2') && " + view + ".includes('0 3 1 1 * (UTC)')");
+                expect(browser, view + ".includes('période de 1 min 30 s') && " + view + ".includes('pause de 5 min')");
                 browser.eval(
                         "[...document.querySelectorAll('#view button.name')].find(b => b.innerText === 'cloture').click()");
                 expect(browser, panel + ".includes('1 sur 2') && !" + button("Annuler le calcul") + ".disabled");

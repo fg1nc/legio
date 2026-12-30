@@ -297,6 +297,31 @@ public final class ComputeWire {
                 f.get(9));
     }
 
+    public static String encode(ScheduledRun v) {
+        return fields(
+                v.attempt(),
+                v.dueMillis(),
+                v.startedMillis(),
+                v.endedMillis(),
+                v.member(),
+                v.result(),
+                v.resultOmitted(),
+                v.error());
+    }
+
+    public static ScheduledRun scheduledRun(String line) {
+        var f = read(line, 8);
+        return new ScheduledRun(
+                Long.parseLong(f.get(0)),
+                Long.parseLong(f.get(1)),
+                Long.parseLong(f.get(2)),
+                Long.parseLong(f.get(3)),
+                Objects.requireNonNull(f.get(4)),
+                f.get(5),
+                ServiceWire.flag(f.get(6)),
+                f.get(7));
+    }
+
     public static String encode(Count v) {
         return fields(v.id(), v.count());
     }

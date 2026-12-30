@@ -22,6 +22,9 @@ if TYPE_CHECKING:
     from .nuntius import Nuntius
 
 CP_SEMAPHORE_PERMITS = "cp-semaphore-permits/1"
+SCHEDULE = "schedule/1"
+SCHEDULE_RUNS = "schedule-runs/1"
+_LONGEST_DELAY = 3650 * 86_400_000
 
 
 def _record(*values: object) -> str:
@@ -398,6 +401,83 @@ class Job:
         )
 
 
+def _duration(millis: int, least: int) -> str:
+    """The text of java.time.Duration."""
+    if type(millis) is not int or not least <= millis <= _LONGEST_DELAY:
+        raise ValueError(f"Expected {least} to {_LONGEST_DELAY} ms")
+    minutes, rest = divmod(millis, 60_000)
+    hours, minutes = divmod(minutes, 60)
+    text = f"{hours}H" if hours else ""
+    text += f"{minutes}M" if minutes else ""
+    if rest or not text:
+        text += f"{rest // 1000}.{rest % 1000:03d}".rstrip("0").rstrip(".") + "S"
+    return "PT" + text
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """When the cluster runs a deployed task. Durations are in milliseconds."""
+
+    text: str
+
+    @staticmethod
+    def after(delay_millis: int) -> Schedule:
+        """One run, once the delay has passed."""
+        return Schedule("@once " + _duration(delay_millis, 0))
+
+    @staticmethod
+    def cron(expression: str) -> Schedule:
+        """A UTC calendar: five or six numeric fields, with optional seconds first."""
+        if not expression.strip() or expression.startswith("@"):
+            raise ValueError("Expected a cron expression")
+        return Schedule(expression)
+
+    @staticmethod
+    def fixed_rate(period_millis: int, initial_delay_millis: int = 0) -> Schedule:
+        """One run per period, 1 s at least. Missed due times run in order."""
+        return Schedule._repeated("@rate", period_millis, initial_delay_millis)
+
+    @staticmethod
+    def fixed_delay(delay_millis: int, initial_delay_millis: int = 0) -> Schedule:
+        """A pause of 1 s at least between the end of a run and the next one."""
+        return Schedule._repeated("@delay", delay_millis, initial_delay_millis)
+
+    @staticmethod
+    def _repeated(mode: str, interval: int, initial: int) -> Schedule:
+        return Schedule(f"{mode} {_duration(interval, 1000)} {_duration(initial, 0)}")
+
+    def _wire(self) -> str:
+        return self.text
+
+
+@dataclass(frozen=True)
+class ScheduledRun:
+    """One run of a recurring schedule. ended_millis is zero while it runs."""
+
+    attempt: int
+    due_millis: int
+    started_millis: int
+    ended_millis: int
+    member: str
+    result: str | None
+    result_omitted: bool
+    error: str | None
+
+    @staticmethod
+    def _read(line: str) -> ScheduledRun:
+        f = _read(line, 8)
+        return ScheduledRun(
+            int(_required(f[0])),
+            int(_required(f[1])),
+            int(_required(f[2])),
+            int(_required(f[3])),
+            _required(f[4]),
+            f[5],
+            _boolean(_required(f[6])),
+            f[7],
+        )
+
+
 @dataclass(frozen=True)
 class Count:
     id: str
@@ -499,6 +579,10 @@ class Compute:
     def _call(self, operation: str, body: str) -> str:
         return self._client._request("POST", "/portable/compute/" + operation, body, timeout=3600)
 
+    def _planned(self, operation: str, body: str, capability: str) -> str:
+        path = "/portable/schedule/" + operation
+        return self._client._request("POST", path, body, timeout=3600, capability=capability)
+
     def query(self, plan: Query, cursor: str | None = None, limit: int = 64) -> Table:
         raw = self._call("query", _record(plan._wire(), cursor, limit))
         return Table._read(raw)
@@ -594,10 +678,23 @@ class Compute:
             request.id, lambda: self._client._send_form("/batches/submit?format=fields", form)
         )
 
-    def schedule(self, id: str, cron: str, task: Task) -> bool:
-        raw = self._call("schedule", _record(id, cron, task._wire()))
+    def schedule(self, id: str, when: str | Schedule, task: Task) -> bool:
+        """Run a deployed task on a UTC cron expression, or on a Schedule.
+
+        True if this call registered the task, False if the ID is taken. A Schedule raises
+        UnsupportedCapability if the server lacks SCHEDULE.
+        """
+        if isinstance(when, Schedule):
+            raw = self._planned("add", _record(id, when._wire(), task._wire()), SCHEDULE)
+        else:
+            raw = self._call("schedule", _record(id, when, task._wire()))
         value = _read(raw, 1)[0]
         return _boolean(_required(value))
+
+    def runs(self, id: str) -> list[ScheduledRun]:
+        """The last 10 runs of a recurring schedule, oldest first."""
+        raw = self._planned("runs", _record(id), SCHEDULE_RUNS)
+        return [ScheduledRun._read(item) for item in _required(raw).splitlines()]
 
     def service(self, id: str, task: Task) -> bool:
         raw = self._call("service", _record(id, task._wire()))

@@ -10,6 +10,7 @@ import io.fginc.legio.api.Compute.*;
 import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.BatchOperations;
@@ -67,6 +68,8 @@ final class PortableApi implements AutoCloseable {
             else if (permits) result = inSession(ex, session -> permits(ex, session, path.substring(13), body));
             else if (reference) result = reference(ex, path.substring(10), body);
             else if (path.startsWith("compute/")) result = compute(ex, path.substring(8), body);
+            else if (path.equals("schedule/add") || path.equals("schedule/runs"))
+                result = schedule(ex, path.substring(9), body);
             else {
                 Http.sendError(ex, 404, "Unknown operation");
                 return;
@@ -473,6 +476,20 @@ final class PortableApi implements AutoCloseable {
                 yield null;
             }
         };
+    }
+
+    private String schedule(HttpExchange ex, String operation, String body) throws IOException, InterruptedException {
+        operator(ex, true);
+        var target = node.compute();
+        if (operation.equals("runs")) {
+            var f = ComputeWire.read(body, 1);
+            return lines(target.runs(Objects.requireNonNull(f.getFirst())), ComputeWire::encode);
+        }
+        var f = ComputeWire.read(body, 3);
+        return fields(target.schedule(
+                Objects.requireNonNull(f.get(0)),
+                Schedule.parse(Objects.requireNonNull(f.get(1))),
+                ComputeWire.task(f.get(2))));
     }
 
     private String coordinate(HttpExchange ex, Coordination target, String operation, String body)

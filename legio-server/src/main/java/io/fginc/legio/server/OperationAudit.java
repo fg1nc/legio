@@ -42,6 +42,7 @@ final class OperationAudit {
             "streams",
             "stream",
             "cancel-stream");
+    private static final Set<String> SCHEDULE = Set.of("add", "runs");
     private static final Set<String> CP = Set.of(
             "open",
             "close",
@@ -125,7 +126,9 @@ final class OperationAudit {
                                 ? named("data.cp.semaphore.", path, "/portable/cp-semaphore/", CP_SEMAPHORE)
                                 : path.startsWith("/portable/reference/")
                                         ? named("data.reference.", path, "/portable/reference/", REFERENCE)
-                                        : named("compute.portable.", path, "/portable/compute/", PORTABLE);
+                                        : path.startsWith("/portable/schedule/")
+                                                ? named("compute.schedule.", path, "/portable/schedule/", SCHEDULE)
+                                                : named("compute.portable.", path, "/portable/compute/", PORTABLE);
             default -> null;
         };
     }

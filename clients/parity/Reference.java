@@ -18,6 +18,7 @@ import io.fginc.legio.api.LegioSet;
 import io.fginc.legio.api.LegioTopic;
 import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicRegistration;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.SessionMap;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
@@ -48,6 +49,7 @@ class Reference {
         if (type == io.fginc.legio.operations.StreamingOperations.Pipeline.class) return ComputeWire.pipeline(value);
         if (type == Compute.Destination.class) return ComputeWire.destination(value);
         if (type == Compute.Task.class) return ComputeWire.task(value);
+        if (type == Schedule.class) return Schedule.parse(value);
         if (type == io.fginc.legio.operations.BatchOperations.Action.class) return io.fginc.legio.operations.BatchOperations.Action.valueOf(value);
         if (type == Observation.Target.class) return new Observation.Target(value,7);
         if (type == Administration.State.class) return Administration.State.valueOf(value);

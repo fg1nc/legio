@@ -1784,9 +1784,17 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   suivante ensemble. Le changement de génération écarte les réponses tardives après suppression.
   La disparition du propriétaire rend l'étape à nouveau exécutable. L'inscription porte aussi la
   génération de son processus : redémarré sous la même identité, il reste dans la vue mais n'exécute
-  plus rien, et sa réservation tombe. Pour cron, la réservation
+  plus rien, et sa réservation tombe. Pour une tâche périodique, la réservation
   consomme l'échéance. Un service qui perd sa partition reçoit une interruption et libère sa
   réservation à la sortie du code. Ces garanties sont celles des maps en mode AP.
+- **Tâches différées et périodiques.** Cron, délai, fréquence fixe et délai fixe passent par ce même examen des
+  clés primaires : il n'y a qu'un planificateur. Une tâche différée est un `JOB` dont l'échéance est future. Une
+  tâche périodique est un `CRON` dont le champ `cron` garde le texte du `Schedule` (`@rate PT30S PT0S` par exemple), et
+  dont le champ `result` garde les dix dernières exécutions (`Runs`). `Timing` calcule l'échéance suivante : depuis
+  l'échéance précédente pour cron et la fréquence, ce qui rattrape les retards dans l'ordre, depuis la fin de
+  l'exécution pour le délai. La structure de l'inscription n'a pas changé depuis la 0.9.0, car une réservation compare
+  les octets stockés à l'inscription réécrite : un champ de plus ferait échouer toute réservation d'une inscription
+  antérieure. À la réconciliation de deux copies de la même inscription périodique, une annulation l'emporte.
 - **Calcul détaché.** `submitDetached` écrit la même inscription, plus le soumetteur, les droits et
   l'empreinte SHA-256 de la définition (`JobDefinition.Encoded`). L'écriture demande `QUORUM` depuis un
   membre de données (au moins deux copies dès qu'il y a une copie de secours) et `AVAILABLE` depuis un
@@ -1802,7 +1810,7 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   jusqu’à `remove` afin que rejouer une soumission ne relance jamais un calcul expiré.
 - **Un seul côté d'une coupure** (`internal/cluster/Majority`). Seul le côté qui voit **plus de la moitié
   des membres de référence** poursuit les calculs détachés. Rien d'autre ne dépend de cette règle : ni
-  `submit` et `submitPlan`, ni cron et services, ni datasets, streams et maps.
+  `submit` et `submitPlan`, ni tâches périodiques et services, ni datasets, streams et maps.
   - *Référence.* La liste des processus de données (identité et génération) sur lesquels le cluster compte,
     avec un numéro de version. Chaque membre de données publie la sienne dans l'attribut réservé
     `legio.cluster.reference` ; la version la plus haute l'emporte. Un membre en maintenance compte, un
@@ -1836,13 +1844,13 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
     isolé fonde son propre cluster, et une majorité de membres redémarrés pendant la coupure puis passés de
     l'autre côté peut laisser deux côtés actifs. Un job dont toutes les copies sont du côté suspendu est
     inconnu de l'autre côté, qui accepterait un nouveau job sous le même identifiant.
-- **Réservation orpheline.** Pour tous les calculs nommés : jobs attachés ou détachés, cron et services
+- **Réservation orpheline.** Pour tous les calculs nommés : jobs attachés ou détachés, tâches périodiques et services
   lancés par `ClusterJobs.service` (et non les services de membre). Après une coupure, une ancienne
   copie peut réapparaître et désigner un membre vivant qui n'exécute plus rien. Le membre qui détient
   l'inscription interroge ce propriétaire toutes les 5 s (`JobClaim`) et libère la réservation s'il ne
   la reconnaît pas. La question nomme la soumission, la tentative et le propriétaire : deux côtés d'une
   coupure peuvent faire la même tentative. Un silence ne libère rien. Un job reprend à l'étape en cours,
-  un service redémarre, et un cron attend son premier déclenchement à venir, car les précédents ont
+  un service redémarre, et une tâche périodique attend sa première échéance à venir, car les précédents ont
   peut-être eu lieu.
 - **Observabilité.** Les métadonnées de corrélation sont ajoutées en fin de `TaskRequest`.
   Un ancien appel sans métadonnées reste exécutable. Les messages 82 et 83 de `TaskMonitor`

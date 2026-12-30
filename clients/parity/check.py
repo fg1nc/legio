@@ -24,6 +24,7 @@ from legio_client import (
     Processor,
     Query,
     ReplicatedMap,
+    Schedule,
     SessionMap,
     Target,
     Task,
@@ -124,6 +125,11 @@ def portable_reply(path):
         return fields("id", "a" * 64, "2026-01-02T03:04:05Z", "false")
     if op in ("batch", "batch-control"):
         return fields("PAUSED", "v2", 5, 8, nested("worker PAUSE"))
+    if op == "add":
+        return fields("true")
+    if op == "runs":
+        ended = fields(3, 1000, 1200, 1300, "uuid", "42", "false", None)
+        return ended + b"\n" + fields(4, 2000, 0, 2500, "uuid", None, "true", "é")
     if op == "durable-progress":
         protection = nested(2, 1, 3, nested("node-c"), 2)
         counts = (2, 5, 1005, 600, 180, 12, 436, 0, 1767225600000)
@@ -483,6 +489,15 @@ def cases(local):
     )
     yield "compute.service", "id", task
     yield "compute.schedule", "id", "0 1 * * *", task
+    for when in (
+        Schedule.after(0),
+        Schedule.after(1500),
+        Schedule.cron("30 0 1 * * *"),
+        Schedule.fixed_rate(60_000),
+        Schedule.fixed_delay(3_661_020, 90_000),
+    ):
+        yield "compute.schedule", "id", when, task
+    yield "compute.runs", "id"
     for op in ("jobs", "datasets", "streams", "applications"):
         yield ("compute." + op,)
     for op in (

@@ -15,6 +15,7 @@ io.fginc.legio.ClusterJobs$ExecutionEvent
 io.fginc.legio.ClusterJobs$Kind
 io.fginc.legio.ClusterJobs$MapOutput
 io.fginc.legio.ClusterJobs$Registration
+io.fginc.legio.ClusterJobs$ScheduledRun
 io.fginc.legio.ClusterJobs$State
 io.fginc.legio.ClusterJobs$Status
 io.fginc.legio.ClusterJobs$Step
@@ -342,6 +343,7 @@ io.fginc.legio.api.Compute$Processor
 io.fginc.legio.api.Compute$Query
 io.fginc.legio.api.Compute$Receipt
 io.fginc.legio.api.Compute$Row
+io.fginc.legio.api.Compute$ScheduledRun
 io.fginc.legio.api.Compute$Table
 io.fginc.legio.api.Compute$Target
 io.fginc.legio.api.Compute$Task
@@ -404,6 +406,8 @@ io.fginc.legio.api.Observation$Route
 io.fginc.legio.api.Observation$Snapshot
 io.fginc.legio.api.Observation$Storage
 io.fginc.legio.api.Observation$Target
+io.fginc.legio.api.Schedule
+io.fginc.legio.api.Schedule$Mode
 io.fginc.legio.api.Services
 io.fginc.legio.api.Services$Counter
 io.fginc.legio.api.Services$Event

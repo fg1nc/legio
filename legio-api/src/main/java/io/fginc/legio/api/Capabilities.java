@@ -68,6 +68,12 @@ public final class Capabilities {
     /** {@link LegioTopic#publishAll(java.util.List)} and {@link LegioTopic#publishAllAsync(java.util.List)}. */
     public static final String TOPIC_PUBLISH_ALL = "topic-publish-all/1";
 
+    /** {@link Compute#schedule(String, Schedule, Compute.Task)}. */
+    public static final String SCHEDULE = "schedule/1";
+
+    /** {@link Compute#runs(String)}. */
+    public static final String SCHEDULE_RUNS = "schedule-runs/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -83,5 +89,7 @@ public final class Capabilities {
             MAP_EXECUTE_ON_ENTRIES,
             CP_SEMAPHORE_PERMITS,
             ATOMIC_REFERENCE,
-            TOPIC_PUBLISH_ALL);
+            TOPIC_PUBLISH_ALL,
+            SCHEDULE,
+            SCHEDULE_RUNS);
 }

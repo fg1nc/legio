@@ -206,6 +206,8 @@ class MetricsAccessTest {
                 "POST /portable/compute/batch",
                 "POST /portable/compute/jobs",
                 "POST /portable/compute/unknown",
+                "POST /portable/schedule/add",
+                "POST /portable/schedule/runs",
                 "POST /portable/cp/open",
                 "POST /portable/cp-semaphore/drain",
                 "POST /portable/reference/get",

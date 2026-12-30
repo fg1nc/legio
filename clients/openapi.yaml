@@ -1301,6 +1301,56 @@ paths:
         '504': {description: Issue de la soumission inconnue. Répéter la même demande avec le même identifiant.}
         '413': {description: Corps dépassant 4 Mio}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/schedule/add:
+    post:
+      summary: Planifier une tâche déjà déployée, une fois ou de façon répétée
+      description: |
+        Capacité schedule/1. Corps au format fields : add(String id, Schedule when, Task task) → boolean.
+        Un serveur antérieur répond 404 et n’enregistre rien.
+
+        Schedule est un texte, avec des durées ISO-8601 en millisecondes entières, la première attente en dernier :
+        `@once PT10M` (une fois), `@rate PT30S PT0S` (fréquence fixe), `@delay PT5M PT0S` (délai après la fin),
+        ou une expression cron en UTC de cinq ou six champs. Période et délai de 1 s à 3 650 jours.
+
+        true signale une nouvelle inscription, false un identifiant déjà pris. @once crée une inscription de
+        type JOB, les autres une inscription de type CRON dont le champ cron reprend ce texte. Les suivre avec
+        les opérations job, jobs, result, cancel et remove-job de /portable/compute.
+      security: [{bearer: []}]
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Booléen au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '413': {description: Corps dépassant 4 Mio}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/schedule/runs:
+    post:
+      summary: Lire les dernières exécutions d’une planification répétée
+      description: |
+        Capacité schedule-runs/1. Corps au format fields : runs(String id) → List<ScheduledRun>, 10 au plus, la
+        plus ancienne d’abord. 400 pour un identifiant inconnu, un job ou un service.
+
+        ScheduledRun(long attempt, long dueMillis, long startedMillis, long endedMillis, String member, String? result, boolean resultOmitted, String? error)
+
+        endedMillis vaut 0 pendant l’exécution. resultOmitted signale une valeur de plus de 4 Kio, non conservée.
+      security: [{bearer: []}]
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Une ligne au format fields par exécution
+          content:
+            text/plain:
+              schema: {type: string}
+        '413': {description: Corps dépassant 4 Mio}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /portable/cp/{operation}:
     post:
       summary: Gérer une session CP avec le jeton opérateur
