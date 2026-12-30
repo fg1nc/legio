@@ -2,7 +2,7 @@
 
 Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, il vous faut Docker. Deux serveurs démarrent sur votre machine. Vous écrivez une valeur sur l’un, vous la lisez sur l’autre et vous observez ce qui se passe quand un serveur s’arrête.
 
-Ces guides sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
+Ces guides et la référence par sujet sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
 
 **[Lancer un premier cluster →](guides/getting-started.fr.md)** ([English](guides/getting-started.md)) · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Exemples](examples/demos.fr.md) · [Contribuer](../CONTRIBUTING.fr.md)
 
