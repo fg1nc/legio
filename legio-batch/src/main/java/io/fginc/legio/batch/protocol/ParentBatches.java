@@ -1,0 +1,147 @@
+package io.fginc.legio.batch.protocol;
+
+import io.fginc.legio.ClusterJobs;
+import io.fginc.legio.ClusterJobs.MapOutput;
+import io.fginc.legio.JobReceipt;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.batch.DurableBatch;
+import io.fginc.legio.batch.DurableBatches;
+import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.Snapshot;
+import io.fginc.legio.batch.internal.ParentAccess;
+import java.util.Collection;
+import java.util.List;
+
+/// The durable batches of one parent, for the module that chains them. Not an API for applications.
+///
+/// The batches belong to the name of the parent, not to a member. Any member that takes the parent over
+/// builds this object again with the same name, then follows, cancels and forgets the same batches. The
+/// parent decides which member does so: nothing here chooses between two members that act at once, but each
+/// call can be repeated, and a late one cannot undo a cancellation nor replace what is published.
+///
+/// ```java
+/// var parent = ParentBatches.on(node, "risk-objects", "close-2026-12-24", "io.fginc.legio.workflow");
+/// parent.keep(List.of(code), List.of(positions));
+/// parent.submit("close-2026-12-24.losses", batch);
+/// // Later, maybe on another member
+/// var losses = parent.child("close-2026-12-24.losses");
+/// if (losses.state() == ClusterJobs.State.SUCCEEDED && losses.failed() == 0) {
+///     var published = parent.publish("losses", losses.output());
+/// }
+/// ```
+public interface ParentBatches {
+    /// @param node member with [io.fginc.legio.batch.Batch#COORDINATION] and the compute service enabled
+    /// @param objects prefix of the maps keeping frozen objects, as in [DurableBatches#on]
+    /// @param parent name of the parent, unique among the parents of `objects`: 1 to 200 ASCII letters,
+    ///     digits, dots, underscores or hyphens
+    /// @param packages packages of Legio the frozen code of this parent sees, besides those every batch
+    ///     sees. Each name stands for one package, without those below it. They are part of the definition of
+    ///     a batch: give the same ones to find it again. Every member that computes must have them
+    /// @throws IllegalArgumentException if a package is not one of Legio
+    static ParentBatches on(LegioNode node, String objects, String parent, String... packages) {
+        var batches = DurableBatches.on(node, objects);
+        return ParentAccess.get().of(batches, parent, List.of(packages));
+    }
+
+    /// {@return the parents that keep something in `objects`} A parent no longer known to its module, for
+    /// instance because a late member registered it again, is to be [released][#release].
+    static List<String> parents(LegioNode node, String objects) {
+        var batches = DurableBatches.on(node, objects);
+        return ParentAccess.get().parents(batches);
+    }
+
+    /// Classes and resources of this code, with the packages of this parent. Each call loads them again.
+    /// @throws io.fginc.legio.batch.MissingArtifactException if the code is absent or altered
+    /// @throws IllegalArgumentException if the code defines a class of one of the packages
+    ClassLoader loader(FrozenCode code);
+
+    // --- objects
+
+    /// Registers this parent if it is not, and adds these objects to what [DurableBatches#clean] leaves in
+    /// place until [#release]. Once it returns, no cleaning can delete them, even one already running.
+    /// Batches keep what they use by themselves: name here what the parent needs before or between them.
+    ///
+    /// @throws io.fginc.legio.batch.MissingArtifactException if one is already gone. The parent stays
+    ///     registered: restore the object and call again, or release
+    void keep(Collection<FrozenCode> codes, Collection<Snapshot> snapshots);
+
+    /// Stops keeping the objects, published ones included. The next [DurableBatches#clean] deletes those no
+    /// batch uses and nobody else keeps. A late [#publish] is then refused. Safe to repeat.
+    void release();
+
+    /// Copies a map under a name of this parent. The first call that names its copy wins: any other one,
+    /// from any member and any map, gets the same snapshot. This parent then keeps it.
+    ///
+    /// Functions read it as `sources.map(snapshot.map())`, a name that depends on neither the map copied nor
+    /// the attempt. Nobody may write to the map meanwhile.
+    ///
+    /// @param name name chosen by the parent, unique for it, that says which definition produced the data
+    /// @param rows map to copy, such as [Child#output()], and the exact number of its entries. An empty map
+    ///     cannot be published
+    /// @throws IllegalStateException if the parent never called [#keep] or was released, or if nothing is
+    ///     published yet and the map changed during the copy or has another number of entries
+    /// @throws io.fginc.legio.api.LegioException if the cluster cannot keep the copy on disk
+    Snapshot publish(String name, MapOutput rows) throws InterruptedException;
+
+    /// {@return what [#publish] named, or null if nothing has this name yet}
+    Snapshot published(String name);
+
+    // --- batches
+
+    /// As [DurableBatches#submit], for this parent. Members get no right from it, not even this one: grant
+    /// some with [DurableBatch#readableBy] and [DurableBatch#controlledBy].
+    ///
+    /// A batch [cancelled][#cancel] stays so, even if it was cancelled before this call: the receipt is
+    /// given and [#child] says `CANCELLED`. [Forget][#forget] it to start it again.
+    ///
+    /// @throws io.fginc.legio.JobRefusedException also `CONFLICT` when the identifier belongs to a member or
+    ///     to another parent, even with the same definition
+    JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException;
+
+    /// {@return the batch as the disk and its job show it, or null if it was never submitted} It stays
+    /// readable after the stop of every member, until [#forget].
+    /// @throws SecurityException if the batch does not belong to this parent
+    Child child(String id);
+
+    /// Stops a batch for good. Works too while no job runs it, after the stop of every member or before it
+    /// is submitted: it will not start.
+    ///
+    /// @return false if the batch succeeded or failed first
+    /// @throws SecurityException if the batch does not belong to this parent
+    boolean cancel(String id);
+
+    /// As [DurableBatches#forget], for this parent. What it published stays.
+    boolean forget(String id);
+
+    /// A batch of a parent.
+    ///
+    /// @param state `SUSPENDED` when paused, or when this side of a network cut may not run it. `WAITING`
+    ///     also after the stop of every member, until the batch resumes by itself. `SUCCEEDED` says that
+    ///     every index has a row, not that every index has a value
+    /// @param error last error of the job, or null
+    /// @param fromInclusive first index
+    /// @param toExclusive upper bound, excluded
+    /// @param saved indices whose result is committed on disk
+    /// @param failed exact number of those whose computation threw. An index computed again after an
+    ///     interruption counts once. The count only grows, and is final once `state` is `SUCCEEDED`: compare
+    ///     it with the number of failures the parent tolerates, during the batch to stop it early
+    /// @param outputMap map receiving the rows
+    record Child(
+            String id,
+            ClusterJobs.State state,
+            String error,
+            long fromInclusive,
+            long toExclusive,
+            long saved,
+            long failed,
+            String outputMap) {
+        /// The rows, one [io.fginc.legio.batch.Batch.Result] per index.
+        /// @throws IllegalStateException if the batch has not succeeded
+        public MapOutput output() {
+            if (state != ClusterJobs.State.SUCCEEDED) {
+                throw new IllegalStateException("Batch " + id + " has no complete output: " + state);
+            }
+            return new MapOutput(outputMap, toExclusive - fromInclusive);
+        }
+    }
+}

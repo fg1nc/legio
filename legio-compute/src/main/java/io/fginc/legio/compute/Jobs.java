@@ -607,12 +607,17 @@ final class Jobs implements ClusterJobs {
 
     @Override
     public boolean cancel(String id) {
+        return cancel(id, node.self().uuid());
+    }
+
+    /** @param who holder of the rights to use, a member or another submitter */
+    boolean cancel(String id, String who) {
         long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
         boolean recorded = false;
         while (true) {
             Entry entry = current(id);
             if (entry == null) return false;
-            check(id, entry, true);
+            check(id, entry, true, who);
             if (entry.kind() != Kind.JOB) throw new IllegalArgumentException("Not a finite job: " + id);
             if (entry.status().state().terminal()) {
                 if (recorded) settle(id, entry);
@@ -644,12 +649,19 @@ final class Jobs implements ClusterJobs {
     }
 
     private boolean allowed(Entry entry, boolean control) {
-        return entry.detachment() == null
-                || entry.detachment().allows(node.self().uuid(), control);
+        return allowed(entry, control, node.self().uuid());
+    }
+
+    private static boolean allowed(Entry entry, boolean control, String who) {
+        return entry.detachment() == null || entry.detachment().allows(who, control);
     }
 
     private void check(String id, Entry entry, boolean control) {
-        if (!allowed(entry, control)) {
+        check(id, entry, control, node.self().uuid());
+    }
+
+    private static void check(String id, Entry entry, boolean control, String who) {
+        if (!allowed(entry, control, who)) {
             throw new SecurityException("Member cannot " + (control ? "control" : "read") + " detached job " + id);
         }
     }
@@ -806,9 +818,14 @@ final class Jobs implements ClusterJobs {
 
     @Override
     public Status status(String id) {
+        return status(id, node.self().uuid());
+    }
+
+    /** @param who holder of the rights to use, a member or another submitter */
+    Status status(String id, String who) {
         Entry entry = current(id);
         if (entry == null) return null;
-        check(id, entry, false);
+        check(id, entry, false, who);
         return visible(entry).status();
     }
 
@@ -855,11 +872,16 @@ final class Jobs implements ClusterJobs {
 
     @Override
     public boolean remove(String id) {
+        return remove(id, node.self().uuid());
+    }
+
+    /** @param who holder of the rights to use, a member or another submitter */
+    boolean remove(String id, String who) {
         long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
         while (true) {
             Entry entry = current(id);
             if (entry == null) return false;
-            check(id, entry, true);
+            check(id, entry, true, who);
             if (entry.detachment() == null) {
                 if (queue.remove(id, entry)) {
                     if (!entry.status().state().terminal()) outcome(entry, ExecutionEvent.UNKNOWN);

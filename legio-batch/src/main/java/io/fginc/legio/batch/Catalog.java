@@ -1,5 +1,6 @@
 package io.fginc.legio.batch;
 
+import io.fginc.legio.ClusterJobs.State;
 import io.fginc.legio.JobDefinition;
 import io.fginc.legio.JobReceipt;
 import io.fginc.legio.JobRefusedException;
@@ -14,6 +15,7 @@ import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.batch.internal.BatchLog;
 import io.fginc.legio.batch.internal.BatchProvider;
 import io.fginc.legio.batch.internal.DiskAnswer;
+import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.compute.protocol.DurableJobs;
 import io.fginc.legio.compute.protocol.DurableJobs.Decision;
 import io.fginc.legio.coordination.Mandates;
@@ -60,7 +62,7 @@ final class Catalog {
     ///
     /// @param digest plan of the batch
     /// @param environment versions that compute it
-    /// @param submitter member that keeps the rights of the submitter
+    /// @param submitter member that keeps the rights of the submitter, or [Parent#owner]
     /// @param objects map of the frozen objects
     record Acceptance(String digest, long millis, String environment, String submitter, String objects) {
         String encode() {
@@ -75,7 +77,8 @@ final class Catalog {
 
     // --- acceptance
 
-    JobReceipt accept(String id, Plan plan, String digest) {
+    /// @param owner parent that owns the batch, as [Parent#owner] gives it, or null when this member submits it
+    JobReceipt accept(String id, Plan plan, String digest, String owner) {
         Mandates.Entry entry;
         try {
             entry = registry.read(key(id));
@@ -93,8 +96,8 @@ final class Catalog {
         }
         boolean created = false;
         if (entry == null) {
-            String self = local.self().uuid();
-            var offered = new Acceptance(digest, local.clock().millis(), DiskAnswer.running(), self, objects);
+            String submitter = owner == null ? local.self().uuid() : owner;
+            var offered = new Acceptance(digest, local.clock().millis(), DiskAnswer.running(), submitter, objects);
             try {
                 entry = registry.create(
                         key(id), offered.encode(), Manifest.first(plan).encode());
@@ -106,6 +109,10 @@ final class Catalog {
             if (entry == null) throw new JobRefusedException(id, Reason.UNAVAILABLE, "deleted meanwhile", null);
         }
         var acceptance = Acceptance.decode(entry.plan());
+        // The same definition does not lend its batch: a parent only gets its own, nobody else gets a parent's.
+        if (owner == null ? Parent.owns(acceptance.submitter()) : !owner.equals(acceptance.submitter())) {
+            throw new JobRefusedException(id, Reason.CONFLICT, "this identifier belongs to someone else", null);
+        }
         if (!acceptance.digest().equals(digest) || !acceptance.objects().equals(objects)) {
             throw new JobRefusedException(id, Reason.CONFLICT, "this identifier has another definition", null);
         }
@@ -120,23 +127,31 @@ final class Catalog {
         try {
             log.accept(id, entry.plan());
             var asked = log.asked(id);
+            // A parent cancels for good, even before a former coordinator submits.
+            if (owner != null && asked == Decision.CANCEL) return receipt(id, acceptance, created);
             boolean paused = asked == Decision.PAUSE;
             boolean lost = jobs.state(id) == null;
             // Read before asking again, which erases what was asked.
             boolean continues = !lost || !created && interrupted(id, asked);
             if (!paused && lost) {
                 // Asked again: neither a former cancellation nor the attempts already made hold it back.
-                log.ask(id, Decision.RUN);
+                // For a parent, nothing to erase means nothing to write: it may be cancelling right now.
+                if (owner == null || asked != Decision.RUN) log.ask(id, Decision.RUN);
                 if (!created && entry.active())
                     registry.claim(entry, Manifest.of(entry).renewed().encode());
             }
             // A finished batch submitted again after its job was removed only publishes its results again.
             submit(id, plan, acceptance, paused, execution(id, continues));
+            stopIfCancelled(id, acceptance);
         } catch (LegioException lost) {
             if (lost instanceof JobRefusedException refused && refused.reason() == Reason.CONFLICT) throw refused;
             throw unknown(id, lost);
         }
-        return new JobReceipt(id, digest, Instant.ofEpochMilli(acceptance.millis()), created);
+        return receipt(id, acceptance, created);
+    }
+
+    private static JobReceipt receipt(String id, Acceptance acceptance, boolean created) {
+        return new JobReceipt(id, acceptance.digest(), Instant.ofEpochMilli(acceptance.millis()), created);
     }
 
     private static UnknownOutcomeException unknown(String id, LegioException cause) {
@@ -244,6 +259,7 @@ final class Catalog {
         boolean paused = asked == Decision.PAUSE;
         boolean created =
                 submit(id, plan, acceptance, paused, execution(id, true)).created();
+        stopIfCancelled(id, acceptance);
         if (created) {
             LOG.log(System.Logger.Level.INFO, "Durable batch " + id + (paused ? " is back, paused" : " resumes"));
         }
@@ -274,17 +290,106 @@ final class Catalog {
         return registry.read(key(id));
     }
 
-    // --- cleaning
+    // --- batches of a parent
 
-    boolean forget(String id) {
+    /// {@return the acceptance of a batch of `owner`, or null if the batch is unknown}
+    /// @throws SecurityException if it belongs to someone else
+    private Acceptance owned(String id, String owner) {
         var entry = registry.read(key(id));
         String accepted = entry == null ? log.acceptance(id) : entry.plan();
-        if (accepted == null) return false;
+        if (accepted == null) return null;
+        var acceptance = Acceptance.decode(accepted);
+        if (!acceptance.submitter().equals(owner) || !acceptance.objects().equals(objects)) {
+            throw new SecurityException("Batch " + id + " belongs to someone else");
+        }
+        return acceptance;
+    }
+
+    /// The decision is on disk first. Whoever starts the job then reads it, and this call then reads whether
+    /// a job started: one of the two sees the other.
+    ///
+    /// @return false if the batch finished or failed first
+    boolean cancel(String id, String owner) {
+        while (true) {
+            var acceptance = owned(id, owner);
+            if (jobs.state(id) != null) {
+                if (acceptance == null && owned(id, owner) == null) {
+                    throw new SecurityException("Another job uses the identifier " + id);
+                }
+                if (jobs.cancel(id, owner)) return true;
+                if (jobs.state(id) != null) return false;
+                continue; // its copies were lost meanwhile
+            }
+            if (acceptance != null) {
+                var progress = log.progress(id);
+                if (progress != null && progress.finished()) return false;
+            }
+            log.ask(id, Decision.CANCEL);
+            if (jobs.state(id) == null) return true;
+        }
+    }
+
+    /// Call it after giving a job back to a batch, which a parent may have cancelled when there was none.
+    private void stopIfCancelled(String id, Acceptance acceptance) {
+        if (Parent.owns(acceptance.submitter()) && log.asked(id) == Decision.CANCEL) {
+            jobs.cancel(id, acceptance.submitter());
+        }
+    }
+
+    /// {@return what is on disk about a batch of `owner`, completed by its job when there is one, or null if
+    /// the batch is unknown}
+    ParentBatches.Child child(String id, String owner) {
+        var acceptance = owned(id, owner);
+        if (acceptance == null) return null;
+        var status = jobs.status(id, owner);
+        var progress = log.progress(id);
+        // Read last: what the job says is over, the registry has already counted.
+        var entry = registry.read(key(id));
+        var plan = Plan.decode(store.get(Plan.KIND, acceptance.digest()));
+        var root = entry != null
+                ? Manifest.of(entry)
+                : progress != null ? Manifest.decode(progress.root()) : Manifest.first(plan);
+        return new ParentBatches.Child(
+                id,
+                status == null ? withoutJob(id, progress) : lasting(status.state()),
+                status == null ? null : status.error(),
+                plan.start(),
+                plan.end(),
+                root.next() - plan.start(),
+                root.counts().failed(),
+                plan.output());
+    }
+
+    /// The retention of the job limits its reference to the results, not the results.
+    private static State lasting(State state) {
+        return state == State.EXPIRED ? State.SUCCEEDED : state;
+    }
+
+    private State withoutJob(String id, BatchLog.Progress progress) {
+        if (progress != null && progress.finished()) return State.SUCCEEDED;
+        return switch (log.asked(id)) {
+            case CANCEL, REMOVE -> State.CANCELLED;
+            case PAUSE -> State.SUSPENDED;
+            case RUN -> State.WAITING;
+        };
+    }
+
+    // --- cleaning
+
+    /// @param who member, or parent, whose rights to use
+    boolean forget(String id, String who) {
+        var entry = registry.read(key(id));
+        String accepted = entry == null ? log.acceptance(id) : entry.plan();
+        if (accepted == null) {
+            // What a parent cancelled before submitting it.
+            if (Parent.owns(who) && log.asked(id) == Decision.CANCEL) log.ask(id, Decision.RUN);
+            return false;
+        }
         var acceptance = Acceptance.decode(accepted);
         if (!acceptance.objects().equals(objects)) {
             throw new IllegalArgumentException("Batch " + id + " belongs to '" + acceptance.objects() + "'");
         }
-        requireControl(id, acceptance);
+        requireControl(id, acceptance, who);
         var state = jobs.state(id);
         var progress = log.progress(id);
         var asked = log.asked(id);
@@ -295,7 +400,7 @@ final class Catalog {
 
         // From here on nothing restarts it, and a call interrupted halfway can be repeated.
         log.ask(id, Decision.REMOVE);
-        if (state != null) node.jobs().remove(id);
+        if (state != null) jobs.remove(id, who);
         while (entry != null && !registry.forget(entry)) entry = registry.read(key(id));
         node.<String, byte[]>memberMap(ObjectStore.pages(objects, id))
                 .withConsistency(Consistency.QUORUM)
@@ -304,18 +409,17 @@ final class Catalog {
         return true;
     }
 
-    private void requireControl(String id, Acceptance acceptance) {
-        String self = local.self().uuid();
-        if (acceptance.submitter().equals(self)) return;
+    private void requireControl(String id, Acceptance acceptance, String who) {
+        if (acceptance.submitter().equals(who)) return;
         var plan = Plan.decode(store.get(Plan.KIND, acceptance.digest()));
-        if (!plan.controllers().contains(self)) throw new SecurityException("Member cannot control batch " + id);
+        if (!plan.controllers().contains(who)) throw new SecurityException("Member cannot control batch " + id);
     }
 
     List<String> clean(long limit) {
         return store.clean(limit, this::used);
     }
 
-    /// Objects the known batches need, by key. Fails rather than forget one.
+    /// Objects the known batches need and those a parent keeps, by key. Fails rather than forget one.
     private Set<String> used() {
         var digests = new TreeSet<String>();
         for (String key : registry.ids(false)) {
@@ -330,7 +434,7 @@ final class Catalog {
             String accepted = log.acceptance(id);
             if (accepted != null) digests.add(Acceptance.decode(accepted).digest());
         }
-        var used = new TreeSet<String>();
+        var used = new TreeSet<>(store.kept());
         for (String digest : digests) {
             var plan = Plan.decode(store.get(Plan.KIND, digest));
             used.add(Plan.KIND + "/" + digest);

@@ -28,6 +28,8 @@ import java.util.function.Supplier;
 
 /// Everything a durable batch depends on, by value or by digest. Two equal submissions encode to the
 /// same bytes, whose SHA-256 is the definition of the batch.
+///
+/// @param packages packages of Legio the code sees besides those of every batch, see [CodeLoader]
 record Plan(
         long start,
         long end,
@@ -39,12 +41,15 @@ record Plan(
         String output,
         List<String> readers,
         List<String> controllers,
-        long retentionMillis) {
+        long retentionMillis,
+        List<String> packages) {
     private static final int FORMAT = 0x4c445001;
+    /// The same, followed by the packages. A batch without any keeps the former bytes, hence its digest.
+    private static final int WITH_PACKAGES = 0x4c445002;
     static final String KIND = "plan";
     static final String CODE = "code";
 
-    static Plan of(DurableBatch<?> batch, byte[] function, Formats formats) {
+    static Plan of(DurableBatch<?> batch, byte[] function, Formats formats, Collection<String> packages) {
         return new Plan(
                 batch.fromInclusive(),
                 batch.toExclusive(),
@@ -58,7 +63,8 @@ record Plan(
                 batch.outputMap(),
                 List.copyOf(new TreeSet<>(batch.readers())),
                 List.copyOf(new TreeSet<>(batch.controllers())),
-                batch.resultRetention().toMillis());
+                batch.resultRetention().toMillis(),
+                List.copyOf(new TreeSet<>(packages)));
     }
 
     Duration retention() {
@@ -67,7 +73,7 @@ record Plan(
 
     byte[] encode() {
         return Codec.encode(out -> {
-            out.writeInt(FORMAT);
+            out.writeInt(packages.isEmpty() ? FORMAT : WITH_PACKAGES);
             out.writeLong(start);
             out.writeLong(end);
             Fields.writeBytes(out, function);
@@ -88,12 +94,14 @@ record Plan(
             write(out, readers);
             write(out, controllers);
             out.writeLong(retentionMillis);
+            if (!packages.isEmpty()) write(out, packages);
         });
     }
 
     static Plan decode(byte[] bytes) {
         return Codec.decodeExact(bytes, in -> {
-            if (in.readInt() != FORMAT) throw new IOException("Unsupported durable batch format");
+            int format = in.readInt();
+            if (format != FORMAT && format != WITH_PACKAGES) throw new IOException("Unsupported durable batch format");
             return new Plan(
                     in.readLong(),
                     in.readLong(),
@@ -105,7 +113,8 @@ record Plan(
                     in.readUTF(),
                     names(in),
                     names(in),
-                    in.readLong());
+                    in.readLong(),
+                    format == FORMAT ? List.of() : names(in));
         });
     }
 
@@ -179,7 +188,7 @@ record Plan(
     @SuppressWarnings("unchecked")
     <T> Opened<T> open(LegioNode node, ObjectStore store) {
         var local = MemberContext.of(node);
-        var loader = new CodeLoader(ObjectStore.decodeFiles(store.get(CODE, code)));
+        var loader = new CodeLoader(ObjectStore.decodeFiles(store.get(CODE, code)), packages);
         try {
             return loader.run(() -> {
                 Object decoded = local.decodeTask(function, object -> {

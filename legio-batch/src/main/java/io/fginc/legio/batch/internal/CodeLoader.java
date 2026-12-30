@@ -9,12 +9,14 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.regex.Pattern;
 
 /// Classes and resources of one frozen application. Beyond them it only reaches the JDK and the
 /// packages an application programs against. A dependency left out of the frozen files is an error
@@ -27,26 +29,57 @@ public final class CodeLoader extends ClassLoader {
             "io.fginc.legio.batch",
             "io.fginc.legio.spi");
 
+    private static final Pattern LEGIO = Pattern.compile("io\\.fginc\\.legio(\\.[a-z][a-z0-9_]*)+");
+
     static {
         registerAsParallelCapable();
     }
 
     private final Map<String, byte[]> files;
+    /// Packages the member provides besides [#SHARED].
+    private final Set<String> added;
 
     /// @param files contents by path, as in a JAR
     public CodeLoader(Map<String, byte[]> files) {
+        this(files, List.of());
+    }
+
+    /// @param files contents by path, as in a JAR
+    /// @param added packages of Legio these files also see, as the member has them. Each name stands for one
+    ///     package, without those below it. A class the member lacks is reported by name when it is needed
+    /// @throws IllegalArgumentException if a package is not one of Legio, or if the files define one of its
+    ///     classes
+    public CodeLoader(Map<String, byte[]> files, Collection<String> added) {
         super("legio-frozen", getPlatformClassLoader());
         this.files = Map.copyOf(files);
+        this.added = Set.copyOf(added);
+        for (String name : added) {
+            if (!LEGIO.matcher(name).matches()) {
+                throw new IllegalArgumentException("Frozen code sees packages of Legio only, not '" + name + "'");
+            }
+        }
+        if (added.isEmpty()) return;
+        for (String path : files.keySet()) {
+            if (!path.endsWith(".class")) continue;
+            String name = path.substring(0, path.length() - 6).replace('/', '.');
+            if (this.added.contains(packageOf(name))) {
+                throw new IllegalArgumentException("The frozen code defines " + name + ", which the member provides");
+            }
+        }
     }
 
     /// Whether a class name belongs to the JDK core or to Legio, so that no application may define it.
     public static boolean reserved(String name) {
-        return name.startsWith("java.") || shared(name);
+        return name.startsWith("java.") || SHARED.contains(packageOf(name));
     }
 
-    private static boolean shared(String name) {
-        int dot = name.lastIndexOf('.');
-        return dot > 0 && SHARED.contains(name.substring(0, dot));
+    private static String packageOf(String name) {
+        return name.substring(0, Math.max(0, name.lastIndexOf('.')));
+    }
+
+    private boolean shared(String name) {
+        String owner = packageOf(name);
+        return SHARED.contains(owner) || added.contains(owner);
     }
 
     /// Whether the frozen files, the JDK or Legio provide `type`.
