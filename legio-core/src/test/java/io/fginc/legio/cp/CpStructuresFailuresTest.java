@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.Member;
+import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.internal.time.Scheduler;
 import io.fginc.legio.internal.time.SystemClock;
@@ -23,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +45,8 @@ class CpStructuresFailuresTest {
         volatile boolean thenDown;
 
         volatile boolean down;
+        /** Watches are never answered, as on a member whose timers stopped. */
+        volatile boolean deaf;
         /** Commands of this type are kept, neither applied nor answered, until {@link #release}. */
         volatile byte hold;
 
@@ -94,6 +98,9 @@ class CpStructuresFailuresTest {
 
         @Override
         public CompletableFuture<byte[]> watch(byte[] query, Duration wait) {
+            if (deaf) {
+                return new CompletableFuture<>();
+            }
             if (down) {
                 return CompletableFuture.failedFuture(new LegioException("no majority"));
             }
@@ -385,5 +392,113 @@ class CpStructuresFailuresTest {
         assertTrue(
                 b.isLocked("l"),
                 "a.lock() returned token " + token + " and the group's time did not move, yet the lock is free");
+    }
+
+    /** Every kind of wait of {@code member} for the lock l and the semaphore s, both taken. */
+    private List<CompletableFuture<?>> waits(CpStructures member) {
+        Duration hour = Duration.ofHours(1);
+        return List.of(
+                CompletableFuture.supplyAsync(() -> member.lock("l", 1, null), threads),
+                CompletableFuture.supplyAsync(() -> member.lock("l", 2, hour), threads),
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return member.lockInterruptibly("l", 3);
+                            } catch (InterruptedException e) {
+                                throw new AssertionError(e);
+                            }
+                        },
+                        threads),
+                CompletableFuture.supplyAsync(() -> member.acquire("s", 1, null), threads),
+                CompletableFuture.supplyAsync(() -> member.acquire("s", 1, hour), threads));
+    }
+
+    private static void await(String what, BooleanSupplier condition) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < end, what);
+            Thread.sleep(5);
+        }
+    }
+
+    private static <T extends Throwable> void assertAllFail(Class<T> with, List<CompletableFuture<?>> waits) {
+        for (CompletableFuture<?> wait : waits) {
+            ExecutionException e = assertThrows(ExecutionException.class, () -> wait.get(10, TimeUnit.SECONDS));
+            assertEquals(with, e.getCause().getClass());
+        }
+    }
+
+    private CpStructures holderOfBoth(Duration ttl, Duration op) {
+        CpStructures holder = member(group.view(), scheduler, ttl, op);
+        assertTrue(holder.lock("l", 1, null) > 0);
+        assertTrue(holder.initSemaphore("s", 1));
+        assertTrue(holder.acquire("s", 1, null));
+        return holder;
+    }
+
+    /** Neither the group nor the timers of the member answer any more: closing it ends its waits. */
+    @Test
+    void theWaitsOfAMemberThatClosesEndWhateverTheGroupAnswers() throws Exception {
+        Duration ttl = Duration.ofSeconds(30);
+        CpStructures holder = holderOfBoth(ttl, Duration.ofSeconds(8));
+        Gate gate = new Gate(group);
+        ThreadScheduler own = new ThreadScheduler();
+        CpStructures closing = member(gate, own, ttl, Duration.ofSeconds(8));
+        List<CompletableFuture<?>> queued = waits(closing);
+        await("the watches", () -> group.watching() == queued.size());
+        gate.down = true;
+        List<CompletableFuture<?>> notQueued = waits(closing);
+        Thread.sleep(100); // their commands are sent again and again
+        own.close();
+
+        long before = System.nanoTime();
+        closing.close();
+        assertTrue(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(1), "it waits for none of them");
+        assertAllFail(LegioException.class, queued);
+        assertAllFail(LegioException.class, notQueued);
+        assertAllFail(LegioException.class, waits(closing)); // nor does a later call wait
+        assertTrue(holder.isLocked("l"), "the others keep what they hold");
+    }
+
+    /**
+     * A grant that comes once the member closed goes to nobody, and leaves with its session: nothing is
+     * cancelled in the group.
+     */
+    @Test
+    void aGrantThatComesAfterTheCloseIsHeldByNobody() throws Exception {
+        Duration ttl = Duration.ofSeconds(30);
+        CpStructures other = member(group.view(), scheduler, ttl, Duration.ofSeconds(8));
+        FakeStructuresGroup.View view = group.view();
+        CpStructures closing = member(view, scheduler, ttl, Duration.ofSeconds(8));
+        closing.addAndGet("n", 1); // its session is open
+        view.hold = CpStructuresProtocol.LOCK;
+        CompletableFuture<Long> wait = CompletableFuture.supplyAsync(() -> closing.lock("l", 1, null), threads);
+        await("the lock is on its way", view::holding);
+        closing.close();
+        assertAllFail(LegioException.class, List.of(wait));
+        view.letGo();
+        assertEquals(null, view.byType.get(CpStructuresProtocol.CANCEL));
+        assertTrue(other.lock("l", 1, Duration.ZERO) > 0, "the lock is free");
+    }
+
+    /** A portable lease whose session is lost is closed already when its member stops. */
+    @Test
+    void theWaitsOfALeaseThatLostItsSessionEndAtTheCloseToo() throws Exception {
+        Duration ttl = Duration.ofMillis(600);
+        CpStructures holder = holderOfBoth(Duration.ofHours(1), Duration.ofSeconds(8));
+        Gate gate = new Gate(group);
+        gate.deaf = true;
+        CpStructures lease = member(gate, scheduler, ttl, Duration.ofSeconds(8));
+        lease.failOnSessionLoss();
+        List<CompletableFuture<?>> waits = waits(lease);
+        Thread.sleep(100); // queued
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!lease.isClosed()) { // until its heartbeat learns that the session expired
+            assertTrue(System.nanoTime() < end, "the session does not expire");
+            group.advance(ttl.toMillis() / 2); // the group sets a longer silence aside
+            holder.addAndGet("n", 1);
+        }
+        lease.close();
+        assertAllFail(Coordination.Lost.class, waits);
     }
 }

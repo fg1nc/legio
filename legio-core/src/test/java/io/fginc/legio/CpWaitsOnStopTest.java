@@ -71,9 +71,7 @@ class CpWaitsOnStopTest {
 
         nodes.get(0).node().crash();
         nodes.get(2).node().crash();
-        long before = System.nanoTime();
         leaving.shutdown();
-        System.out.println("shutdown " + (System.nanoTime() - before) / 1_000_000 + " ms");
 
         assertEnded(waits);
     }
@@ -150,9 +148,11 @@ class CpWaitsOnStopTest {
             nodes.add(LegioNode.start(builder.build()));
         }
         await("three members", () -> nodes.stream().allMatch(n -> n.members().size() == 3));
-        await("a leader", () -> nodes.stream()
-                .allMatch(n -> n.cp().groups().stream()
-                        .anyMatch(g -> g.name().equals("cp-structures") && g.leader() != null)));
+        await(
+                "a leader",
+                () -> nodes.stream()
+                        .allMatch(n -> n.cp().groups().stream()
+                                .anyMatch(g -> g.name().equals("cp-structures") && g.leader() != null)));
     }
 
     private static void await(String what, BooleanSupplier condition) {

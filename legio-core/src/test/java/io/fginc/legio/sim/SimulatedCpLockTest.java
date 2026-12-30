@@ -14,6 +14,7 @@ import io.fginc.legio.raft.RaftProbe;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -244,6 +245,74 @@ class SimulatedCpLockTest {
             assertEquals(second, onNext.getFence());
             onNext.unlock();
             assertStaysFree(sim, holder);
+        });
+    }
+
+    /** Every kind of wait of {@code node} for the lock l and the semaphore s, both taken. */
+    private static List<CompletableFuture<Object>> waits(SimNode node) {
+        Duration hour = Duration.ofHours(1);
+        List<Callable<Object>> calls = List.of(
+                () -> node.cp().lock("l").lock(),
+                () -> node.cp().lock("l").lockInterruptibly(),
+                () -> node.cp().lock("l").tryLock(hour),
+                () -> {
+                    node.cp().semaphore("s").acquire();
+                    return true;
+                },
+                () -> node.cp().semaphore("s").tryAcquire(hour));
+        List<CompletableFuture<Object>> waits = new ArrayList<>();
+        for (Callable<Object> call : calls) {
+            CompletableFuture<Object> wait = new CompletableFuture<>();
+            waits.add(wait);
+            node.run("waiter", () -> {
+                try {
+                    wait.complete(call.call());
+                } catch (Throwable e) {
+                    wait.completeExceptionally(e);
+                }
+            });
+        }
+        return waits;
+    }
+
+    /** At any moment of the waits and of an election, on the leader or not, with a majority or not. */
+    @Test
+    void aMemberThatStopsEndsItsWaits() {
+        Seeds.check(CP, sim -> {
+            long pick = Math.floorMod(sim.seed() * 7919, 4_000);
+            List<SimNode> nodes = fiveNodes(sim);
+            SimNode leader = leader(nodes);
+            List<SimNode> rest = nodes.stream().filter(n -> n != leader).toList();
+            boolean leaderLeaves = pick % 3 == 0;
+            boolean majority = pick % 2 == 0;
+            SimNode leaving = leaderLeaves ? leader : rest.get(0);
+            SimNode holder = rest.get(1);
+            assertTrue(holder.cp().lock("l").lock() > 0);
+            assertTrue(holder.cp().semaphore("s").init(1));
+            holder.cp().semaphore("s").acquire();
+
+            List<CompletableFuture<Object>> waits = waits(leaving);
+            sim.runFor(Duration.ofMillis(pick % 5 * 200)); // queued, or on their way
+            if (!majority) {
+                nodes.stream().filter(n -> n != leaving).forEach(SimNode::crash);
+                sim.runFor(Duration.ofMillis(pick));
+            }
+            Duration start = sim.scheduler().elapsed();
+            leaving.run("stop", leaving::shutdown);
+            sim.await("the waits end", () -> waits.stream().allMatch(CompletableFuture::isDone), WITHIN);
+            assertTrue(sim.scheduler().elapsed().minus(start).compareTo(Duration.ofSeconds(2)) <= 0, "at once");
+            waits.forEach(w -> assertInstanceOf(LegioException.class, w.exceptionNow()));
+
+            if (majority) {
+                sim.runFor(Duration.ofSeconds(5));
+                assertTrue(holder.cp().lock("l").isLocked());
+                assertEquals(0, holder.cp().semaphore("s").availablePermits());
+                holder.cp().lock("l").unlock(); // no caller that is gone gets them
+                holder.cp().semaphore("s").release();
+                SimNode next = rest.get(2);
+                assertTrue(next.cp().lock("l").tryLock(TTL.plus(WITHIN)) > 0);
+                assertTrue(next.cp().semaphore("s").tryAcquire(TTL.plus(WITHIN)));
+            }
         });
     }
 }

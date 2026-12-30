@@ -90,7 +90,8 @@ import java.util.function.Supplier;
  * grants them to the first in the queue. Meanwhile the member watches its queued command on the
  * leader ({@link ConsensusGroup#watch}, no log entry), which answers as soon as the grant is applied;
  * the waiting thread blocks on a future. A timed wait that ends first gives its place up with a
- * {@code CANCEL}. A lock taken with no wait ({@code tryLock}) never queues.
+ * {@code CANCEL}. A lock taken with no wait ({@code tryLock}) never queues. A member that closes ends
+ * its waits itself, whatever the group answers: its caller holds nothing, since the session ends too.
  *
  * <p><b>Latches.</b> A wait needs no session and no command: it reads the open round, then watches its
  * end by its number, so an end that comes between the two is not missed, nor one followed at once by
@@ -156,8 +157,8 @@ public final class CpStructures {
     /** The lock holds given to the callers of the current session and not released yet. */
     private final Map<Holder, Hold> holds = new HashMap<>();
 
-    /** The latch waits in progress: closing this member ends them. */
-    private final Set<CompletableFuture<Boolean>> latchWaits = new HashSet<>();
+    /** The waits in progress for a lock, permits or the end of a round: closing this member ends them. */
+    private final Set<CompletableFuture<?>> waits = new HashSet<>();
 
     private long lastUse;
     private ServiceScheduler.Cancellable heartbeat;
@@ -545,20 +546,9 @@ public final class CpStructures {
             return true;
         }
         CompletableFuture<Boolean> over = new CompletableFuture<>();
-        synchronized (this) {
-            if (closed) {
-                throw new LegioException("The CP structures of this member are closed");
-            }
-            latchWaits.add(over);
-        }
-        try {
-            new LatchWait(name, open.number(), deadline, over).watch(clock.millis());
-            return awaitInterruptibly(over);
-        } finally {
-            synchronized (this) {
-                latchWaits.remove(over);
-            }
-        }
+        endOnClose(over);
+        new LatchWait(name, open.number(), deadline, over).watch(clock.millis());
+        return awaitInterruptibly(over);
     }
 
     /** A round of a latch and what is left to count; both 0 when none is open. */
@@ -631,18 +621,16 @@ public final class CpStructures {
 
     /**
      * Closes the session of this member, which frees its locks and permits now; waits up to two
-     * seconds for the group, after which the session expires by itself. Idempotent.
+     * seconds for the group, after which the session expires by itself. The callers that wait for a
+     * lock, permits or a latch fail at once. Idempotent.
      */
     public void close() {
         long id;
         long key;
-        List<CompletableFuture<Boolean>> waits;
+        List<CompletableFuture<?>> ending;
         synchronized (this) {
-            if (closed) {
-                return;
-            }
-            closed = true;
-            waits = List.copyOf(latchWaits);
+            closed = true; // already so after a loss of the session (failOnLoss), which ends no wait
+            ending = List.copyOf(waits);
             id = session;
             key = secret;
             session = 0;
@@ -651,8 +639,9 @@ public final class CpStructures {
                 heartbeat.cancel();
             }
         }
-        // the timers that would end them stop with the member
-        waits.forEach(wait -> wait.completeExceptionally(new LegioException("This member stops")));
+        // The timers that would end them stop with the member. Nothing is cancelled in the group: a place
+        // in a queue, or a grant on its way, goes with the session.
+        ending.forEach(wait -> wait.completeExceptionally(stops()));
         if (id == 0) {
             return;
         }
@@ -671,6 +660,30 @@ public final class CpStructures {
         } catch (ExecutionException | TimeoutException e) {
             LOG.log(System.Logger.Level.DEBUG, "CP session {0} not closed, it expires after its TTL", id);
         }
+    }
+
+    /** Fails {@code wait} when this member closes, or now if it is closed, unless it is over before. */
+    private void endOnClose(CompletableFuture<?> wait) {
+        boolean late;
+        synchronized (this) {
+            late = closed;
+            if (!late) {
+                waits.add(wait);
+            }
+        }
+        if (late) {
+            wait.completeExceptionally(stops());
+            return;
+        }
+        wait.whenComplete((value, failure) -> {
+            synchronized (this) {
+                waits.remove(wait);
+            }
+        });
+    }
+
+    private static LegioException stops() {
+        return new LegioException("This member stops: the wait ended, and its caller holds nothing");
     }
 
     // --- commands ---
@@ -872,10 +885,11 @@ public final class CpStructures {
 
     /**
      * Takes a lock or permits, waiting in the group's queue until {@code waitDeadline}; completes
-     * with the grant, or {@code WAIT} once the deadline passed.
+     * with the grant, or {@code WAIT} once the deadline passed. Fails when this member closes.
      */
     private CompletableFuture<byte[]> wait(byte type, Consumer<Out> fields, int grants, long waitDeadline) {
         CompletableFuture<byte[]> result = new CompletableFuture<>();
+        endOnClose(result);
         enqueue(type, fields, grants, waitDeadline, result);
         return result;
     }

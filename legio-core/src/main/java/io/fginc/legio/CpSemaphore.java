@@ -35,7 +35,8 @@ import java.util.Objects;
  * permits in its turn: first come first served, a later acquire never passes an earlier one that
  * waits for more permits. {@link #availablePermits()} is a
  * linearizable read with no log entry. The operations throw {@link LegioException} when no majority
- * of the CP members answers within the operation timeout.
+ * of the CP members answers within the operation timeout, and a thread that waits for permits gets
+ * one, holding nothing, when its member stops.
  */
 public abstract class CpSemaphore {
 
