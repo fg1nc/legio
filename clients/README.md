@@ -6,80 +6,16 @@ d’une bibliothèque HTTP. En Python, utilisez [legio-client](python/README.md)
 pour manipuler les entrées sans construire les requêtes. Pour une intégration directe,
 consultez le [contrat OpenAPI](openapi.yaml) ou les exemples autonomes en
 [Python](example.py), [Go](example.go), [JavaScript](example.mjs), [C#](example.cs),
-[Ruby](example.rb) et [Swift](example.swift).
+[Ruby](example.rb) et [Swift](example.swift). Cette page décrit le contrat.
 
-## Essayer en local
+## Essayer
 
-Depuis la racine du dépôt, démarrer un serveur de test avec un compte qui
-peut lire et écrire dans la seule map `cities`. Utiliser un jeton unique en
-dehors de cette démonstration et HTTPS pour les connexions distantes.
+La page [Clients HTTP](../docs/examples/http-clients.fr.md) lance les six exemples et la bibliothèque
+Python contre un cluster local, avec ou sans jeton.
 
-```sh
-mkdir -p build
-(umask 077 && openssl rand -hex 32 > build/demo.token) || exit 1
-LEGIO_MULTICAST=false LEGIO_HTTP_PORT=8080 LEGIO_HTTP_CLIENTS="demo:$(cat build/demo.token):rw=cities" ./gradlew :legio-server:run
-```
+## Jetons et droits
 
-Dans un autre terminal à la racine du dépôt, lancer un ou plusieurs clients. Chacun écrit
-`Paris` suivi d’un saut de ligne sous une clé unique, vérifie la valeur,
-supprime l’entrée et affiche `Legio v1 OK`.
-
-```sh
-export LEGIO_URL=http://127.0.0.1:8080
-export LEGIO_HTTP_TOKEN="$(cat build/demo.token)"
-```
-
-### Avec la bibliothèque Python
-
-Depuis la racine du dépôt, avec Python 3.10+ et les variables ci-dessus, installez
-le paquet local puis lancez [l’exemple](example_client.py).
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install ./clients/python
-.venv/bin/python -I clients/example_client.py
-```
-
-Le client gère l’authentification, l’encodage et les statuts HTTP. Voici comment
-lire une entrée avec les mêmes variables d’environnement.
-
-```python
-import os
-from legio_client import Legio
-
-client = Legio(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"])
-ville = client.get("cities", "FR")  # None si la clé est absente
-```
-
-Pour retrouver les fonctionnalités du client HTTP Java, importez
-[`Nuntius`](python/README.md#nuntius) depuis le même paquet. Par exemple,
-`client.map("cities").remove("FR")` renvoie la valeur retirée. Le client
-`Legio` de la v1 renvoie un booléen avec `delete`.
-
-Après le test, arrêtez le serveur, effacez `build/demo.token` et exécutez `unset LEGIO_HTTP_TOKEN` dans le terminal client.
-
-### Avec les bibliothèques standard
-
-Choisissez la commande correspondant à votre langage. Ces exemples fonctionnent
-sans installer le paquet Python.
-
-```sh
-python3 -I clients/example.py
-go run clients/example.go
-node clients/example.mjs  # Node.js 20+
-dotnet run --file clients/example.cs  # SDK .NET 10+
-ruby clients/example.rb
-swift clients/example.swift  # macOS 13+, Swift 6
-```
-
-### Configuration commune
-
-| Variable des exemples | Défaut | Rôle |
-| --- | --- | --- |
-| `LEGIO_URL` | `http://127.0.0.1:8080` | Origine HTTP ou HTTPS du serveur, sans chemin |
-| `LEGIO_HTTP_TOKEN` | absent | Jeton du client à envoyer dans `Authorization: Bearer <jeton>` |
-
-Côté **serveur**, `LEGIO_HTTP_TOKEN` désigne le jeton opérateur avec accès
+Un client envoie son jeton dans `Authorization: Bearer <jeton>`. Côté serveur, `LEGIO_HTTP_TOKEN` désigne le jeton opérateur avec accès
 complet. Garder les environnements séparés. Déclarer les comptes limités avec
 `LEGIO_HTTP_CLIENTS`. Sans ces deux réglages, le serveur autorise les accès
 anonymes. Une autorisation `read=cities` suffit pour GET, `rw=cities` couvre

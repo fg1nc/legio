@@ -22,7 +22,7 @@ final class DemoCatalog {
 
     static Map<String, Entry> read() throws IOException {
         var entries = new LinkedHashMap<String, Entry>();
-        var rows = ROW.matcher(resource("README.md"));
+        var rows = ROW.matcher(resource("demos.fr.md"));
         while (rows.find()) {
             var entry = new Entry(rows.group(1), rows.group(2), rows.group(3).replace("\\|", "|"), rows.group(4));
             if (entries.put(entry.id(), entry) != null) {
@@ -30,7 +30,7 @@ final class DemoCatalog {
             }
         }
         if (!entries.keySet().equals(Demos.ALL.stream().map(Demo::name).collect(Collectors.toSet()))) {
-            throw new IOException("The demo table in legio-examples/README.md must match Demos.ALL");
+            throw new IOException("The demo table in docs/examples/demos.fr.md must match Demos.ALL");
         }
         return entries;
     }
