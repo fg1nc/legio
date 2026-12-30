@@ -728,6 +728,47 @@ class ServerPoolTest {
     }
 
     @Test
+    void aListOnlyTalksToAServerThatOffersIt() throws Exception {
+        try (var older = new Node("7");
+                var newer = new Node("7");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.LIST;
+            assertEquals(7, client.list("a/b").add("x"));
+            assertEquals(List.of("/structures/list/a/b/add"), newer.calls);
+            newer.ready = 503;
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> client.list("a/b").add("x"));
+            assertTrue(older.calls.isEmpty());
+            var alone = single.list("steps");
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                for (Executable call : List.<Executable>of(
+                        () -> alone.add("x"),
+                        () -> alone.add(0, "x"),
+                        () -> alone.get(0),
+                        () -> alone.set(0, "x"),
+                        () -> alone.remove(0),
+                        alone::size,
+                        () -> alone.page(null, 1)))
+                    assertEquals(
+                            Capabilities.LIST,
+                            assertThrows(UnsupportedCapabilityException.class, call)
+                                    .capability());
+            }
+            older.status = 503;
+            assertThrows(UnknownOutcomeException.class, () -> alone.remove(0));
+            assertFalse(assertThrows(LegioException.class, () -> alone.get(0)) instanceof UnknownOutcomeException);
+        }
+        try (var strange = new Node("not a number");
+                var client = Nuntius.connect(strange.uri)) {
+            assertThrows(
+                    UnknownOutcomeException.class, () -> client.list("steps").add("x"));
+        }
+    }
+
+    @Test
     void aRingBufferOnlyTalksToAServerThatOffersIt() throws Exception {
         try (var older = new Node("7");
                 var newer = new Node("7");
