@@ -194,9 +194,16 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     private String structure(String path, String body, int wait) throws IOException, InterruptedException {
+        return structure(path, body, wait, null);
+    }
+
+    private String structure(String path, String body, int wait, String capability)
+            throws IOException, InterruptedException {
         if (closed) throw new IllegalStateException("Client is closed");
+        var timeout = Duration.ofMillis(30000L + wait);
         var response =
-                send(body == null ? "GET" : "POST", "/structures/" + path, body, Duration.ofMillis(30000L + wait));
+                send(body == null ? "GET" : "POST", "/structures/" + path, body, timeout, null, null, capability);
+        checkCapability(response, capability);
         checkStatus(response);
         if (response.statusCode() == 204) return null;
         return text(response);
@@ -241,6 +248,16 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 return flag(structure(base + "remove", TextEntries.value(value), 0));
             }
 
+            @Override
+            public boolean contains(String value) throws IOException, InterruptedException {
+                return flag(structure(base + "contains", TextEntries.value(value), 0, Capabilities.SET_CONTAINS));
+            }
+
+            @Override
+            public int size() throws IOException, InterruptedException {
+                return Integer.parseInt(structure(base + "size", null, 0, Capabilities.SET_SIZE));
+            }
+
             public List<String> values() throws IOException, InterruptedException {
                 return ServiceWire.parse(structure(base + "list?format=fields", null, 0));
             }
@@ -252,6 +269,15 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new Queue() {
             public boolean offer(String value) throws IOException, InterruptedException {
                 return flag(structure(base + "offer" + options, TextEntries.value(value), 0));
+            }
+
+            @Override
+            public boolean offer(String value, Duration timeout) throws IOException, InterruptedException {
+                TextEntries.value(value);
+                int wait = io.fginc.legio.api.Services.waitMillis(timeout);
+                if (Thread.interrupted()) throw new InterruptedException();
+                String path = base + "offerWait" + options + "&timeoutMillis=" + wait;
+                return flag(structure(path, value, wait, Capabilities.QUEUE_OFFER_WAIT));
             }
 
             public String peek() throws IOException, InterruptedException {
@@ -488,10 +514,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             try {
                 var response =
                         send(method, base + "/" + path, body, Duration.ofSeconds(30), level, ttlMillis, capability);
-                // An optional operation has a route of its own: a server that ignores it has done nothing.
-                if (capability != null && (response.statusCode() == 404 || response.statusCode() == 405))
-                    throw new UnsupportedCapabilityException(
-                            capability, new HttpStatusException(response.statusCode(), response.body()));
+                checkCapability(response, capability);
                 if (response.statusCode() == 409) {
                     var mismatch = new ClassCastException("Not a string in " + name);
                     mismatch.initCause(new HttpStatusException(409, response.body()));
@@ -604,6 +627,13 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     private static void checkStatus(HttpResponse<String> response) throws HttpStatusException {
         if (response.statusCode() / 100 != 2) throw new HttpStatusException(response.statusCode(), response.body());
+    }
+
+    /** An optional operation has a route of its own: a server that ignores it has done nothing. */
+    private static void checkCapability(HttpResponse<String> response, String capability) {
+        if (capability != null && (response.statusCode() == 404 || response.statusCode() == 405))
+            throw new UnsupportedCapabilityException(
+                    capability, new HttpStatusException(response.statusCode(), response.body()));
     }
 
     @Override

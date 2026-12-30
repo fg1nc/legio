@@ -38,8 +38,10 @@ record StructuresApi(LegioNode node) {
             String name = ClientApi.segment(parts[3]);
             if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
                 throw new IllegalArgumentException("Invalid name");
-            if (!MapAccess.allow(ex, name, !method.equals("GET"))) return;
             String operation = method + " " + parts[2] + "/" + parts[4];
+            // The element travels in the body: it may exceed the length of a URL.
+            boolean read = method.equals("GET") || operation.equals("POST set/contains");
+            if (!MapAccess.allow(ex, name, !read)) return;
             boolean queue = parts[2].equals("queue");
             int capacity = number(ex, "capacity", queue ? Integer.MAX_VALUE : 128, 1, Integer.MAX_VALUE);
             int wait = number(ex, "wait", 0, 0, 300) * 1000;
@@ -74,11 +76,17 @@ record StructuresApi(LegioNode node) {
                 }
                 case "POST set/add" -> scalar(ex, node.crdtSet(name).add(value), json);
                 case "POST set/remove" -> scalar(ex, node.crdtSet(name).remove(value), json);
+                case "POST set/contains" -> scalar(ex, node.crdtSet(name).contains(value), json);
+                case "GET set/size" -> scalar(ex, node.crdtSet(name).size(), json);
                 case "GET queue/size" -> scalar(ex, node.queue(name, capacity).size(), json);
                 case "GET queue/peek" -> string(ex, node.queue(name, capacity).peek(), json);
                 case "POST queue/poll" ->
                     string(ex, node.queue(name, capacity).poll(java.time.Duration.ofMillis(wait)), json);
                 case "POST queue/offer" -> scalar(ex, node.queue(name, capacity).offer(value), json);
+                case "POST queue/offerWait" -> {
+                    var timeout = java.time.Duration.ofMillis(number(ex, "timeoutMillis", 0, 0, 300000));
+                    scalar(ex, node.queue(name, capacity).offer(value, timeout), json);
+                }
                 case "POST topic/publish" ->
                     scalar(ex, node.topic(name, capacity).publish(value), json);
                 default -> Http.sendError(ex, 405, "Unsupported structure operation");
