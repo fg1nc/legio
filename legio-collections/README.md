@@ -41,6 +41,23 @@ périodiques à la première utilisation ou à la réception de changements.
 Une coupure peut retarder la convergence. Une modification peut disparaître
 si son auteur tombe avant de la transmettre.
 
+### Durée de vie d'une entrée répliquée
+
+```java
+ReplicatedMap<String, String> sessions = node.memberReplicatedMap("sessions");
+sessions.put("s-1", "alice", Duration.ofMinutes(30));  // Duration.ZERO : jamais
+sessions.put("s-1", "alice");                          // retire l'échéance
+```
+
+L'échéance est la date de l'écriture plus la durée. Elle voyage avec l'entrée et chaque membre la
+compare à son horloge. Gardez les horloges synchronisées bien en deçà du plus petit TTL. Une durée
+négative est refusée, une durée inférieure à la milliseconde compte pour une milliseconde.
+La purge regarde chaque seconde les seules entrées échues. Sans aucune durée de vie, elle ne démarre pas.
+Les règles de conflit, la mémoire et les limites sont dans la
+[référence](../docs/reference/maps.fr.md#durée-de-vie-dans-une-map-répliquée).
+
+## Files et topics
+
 Les files et les topics utilisent les sauvegardes des partitions. Le client
 transmet uniquement l’opération et les éléments concernés. Le primaire
 réplique encore la valeur complète vers ses sauvegardes à chaque modification.
@@ -50,4 +67,5 @@ Choisissez la même capacité sur tous les membres. En maintenance, les nouvelle
 Les [simulations](../legio-core/src/test/java/io/fginc/legio/sim/CollectionsSimulationTest.java)
 vérifient la perte d’une réponse après retrait et mesurent le trafic entre un
 membre léger et les primaires. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
-couvrent pertes de messages, coupures et redémarrages.
+couvrent pertes de messages, coupures et redémarrages. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
+couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente.

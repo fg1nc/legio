@@ -306,6 +306,44 @@ files.
   events sent to listeners, registered listeners. The counters are kept by the primary
   that executes the operation, since the node started.
 
+### Time to live in a replicated map
+
+A [replicated map](../../REFERENCE.md#distributed-structures) also accepts a lifetime per entry. It has no
+`MapConfig`: without a duration, an entry never expires.
+
+```java
+ReplicatedMap<String, Rate> rates = legio.memberReplicatedMap("rates");
+rates.put("EUR/USD", rate, Duration.ofSeconds(30));     // gone from every member in 30 s
+rates.put("EUR/USD", newer, Duration.ofSeconds(30));    // a new deadline, 30 s after this write
+rates.put("EUR/USD", fixed);                            // no more deadline
+rates.putChecked("EUR/GBP", other, Rate.class, Duration.ofMinutes(5));
+```
+
+| Duration | Effect |
+|---|---|
+| `Duration.ZERO` | The entry never expires, as with `put(k, v)` |
+| Less than a millisecond | Counts as one millisecond |
+| Negative | `IllegalArgumentException`, nothing is written |
+
+- **Deadline.** The date of the write plus the duration, fixed by the member that writes. The entry carries it
+  to every member: one that joins or reconnects applies what is left of the lifetime, never a new one.
+- **Rewrite.** The latest write decides both the value and the deadline. Any write without a duration makes the
+  entry permanent: `put(k, v)`, but also `replace`, `compute`, `merge` or `Entry.setValue`.
+- **Clocks.** Each member compares the deadline to its own clock. If two clocks are one second apart, the entry
+  disappears one second apart. Keep the clocks synchronized (NTP) well within the smallest TTL in use: a
+  rewrite made after the expiration on a member further behind than the TTL could lose.
+- **Expiration and concurrent rewrite.** An expiration is not a write: it never erases a later write, on
+  whichever side of a network cut that write was made. An expired value never comes back, even from a
+  member cut off for a long time or stopped with old data.
+- **Memory.** An expired entry is invisible at once to every read. Within about a second, a sweep that only looks at the
+  due entries frees its value. A small marker stays for 11 minutes, then nothing is left of the key. If the
+  key once held a value without a TTL, the marker stays, as after a removal: a member still cut off could otherwise bring that value back.
+- **Long cuts.** If two sides of a cut longer than 10 minutes write the same key, one of them without a TTL and the other, later,
+  with a TTL that has expired since, the value without a TTL can appear when the cut heals.
+- **Remote access.** A TTL is only available on a member, in Java. The HTTP routes `/replicated` ignore `?ttl=`, and the
+  `replicatedMap` view of Nuntius has no write with a duration. Both see an entry disappear at its deadline, and
+  their `put` makes it permanent.
+
 ## Type-checked writes
 
 A map shared by several applications or languages can hold, for the same key, a
@@ -327,7 +365,7 @@ labels.removeChecked("k", String.class);
 - **Refusal.** `ClassCastException`, without writing anything, when the value in place is of another type
   or cannot be read in this JVM (missing class, Java serialization disabled).
 - **Cost.** One more round trip than a `put` to modify an existing value.
-- `ReplicatedMap` has `putChecked` and `removeChecked`, checked on the local copy.
+- `ReplicatedMap` has `putChecked`, with or without a TTL, and `removeChecked`, checked on the local copy.
 
 The text routes of the server (`/maps`, `/map-ops`, `/replicated`) and the consoles use them with
 `String.class` (see [`legio-server`](../../legio-server/README.md)).

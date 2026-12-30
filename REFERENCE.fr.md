@@ -202,6 +202,7 @@ Les copies locales (map, compteur et ensemble) convergent après une coupure. Un
 d’arriver peut lire une copie encore vide. Une écriture locale peut être perdue si son auteur tombe
 avant toute transmission. Les clés et éléments doivent avoir un encodage déterministe. Réservez ces
 structures aux petits volumes, car chaque membre conserve aussi les marques de suppression.
+Une entrée de map répliquée peut avoir une [durée de vie](docs/reference/maps.fr.md#durée-de-vie-dans-une-map-répliquée).
 
 Files et topics utilisent les sauvegardes des maps. Choisissez la même capacité sur chaque membre.
 Pour un retrait, le primaire renvoie uniquement la tête de la file au client. Une modification

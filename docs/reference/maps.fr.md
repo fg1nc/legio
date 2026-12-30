@@ -306,6 +306,44 @@ fichiers.
   événements envoyés aux écouteurs, écouteurs enregistrés. Les compteurs sont tenus par le primaire
   qui exécute l'opération, depuis le démarrage du nœud.
 
+### Durée de vie dans une map répliquée
+
+Une [map répliquée](../../REFERENCE.fr.md#structures-distribuées) accepte aussi une durée de vie par entrée. Elle n'a
+pas de `MapConfig` : sans durée, une entrée n'expire jamais.
+
+```java
+ReplicatedMap<String, Rate> rates = legio.memberReplicatedMap("rates");
+rates.put("EUR/USD", rate, Duration.ofSeconds(30));     // disparaît de chaque membre dans 30 s
+rates.put("EUR/USD", newer, Duration.ofSeconds(30));    // nouvelle échéance, 30 s après cette écriture
+rates.put("EUR/USD", fixed);                            // plus d'échéance
+rates.putChecked("EUR/GBP", other, Rate.class, Duration.ofMinutes(5));
+```
+
+| Durée | Effet |
+|---|---|
+| `Duration.ZERO` | L'entrée n'expire jamais, comme avec `put(k, v)` |
+| Moins d'une milliseconde | Compte pour une milliseconde |
+| Négative | `IllegalArgumentException`, rien n'est écrit |
+
+- **Échéance.** La date de l'écriture plus la durée, fixée par le membre qui écrit. L'entrée la porte vers
+  chaque membre : celui qui arrive ou se reconnecte applique ce qui reste de la durée de vie, jamais une nouvelle.
+- **Réécriture.** La dernière écriture décide de la valeur et de l'échéance. Toute écriture sans durée rend
+  l'entrée permanente : `put(k, v)`, mais aussi `replace`, `compute`, `merge` ou `Entry.setValue`.
+- **Horloges.** Chaque membre compare l'échéance à sa propre horloge. Si deux horloges ont une seconde d'écart, l'entrée
+  disparaît à une seconde d'écart. Gardez les horloges synchronisées (NTP), bien en deçà du plus petit TTL utilisé : une
+  réécriture faite après l'expiration sur un membre dont le retard dépasse le TTL pourrait perdre.
+- **Expiration et réécriture concurrente.** Une expiration n'est pas une écriture : elle n'efface jamais une écriture
+  plus récente, de quelque côté d'une coupure qu'elle ait été faite. Une valeur expirée ne revient jamais, même depuis un
+  membre coupé longtemps ou arrêté avec d'anciennes données.
+- **Mémoire.** Une entrée expirée est invisible tout de suite pour toutes les lectures. En une seconde environ, une purge qui ne regarde
+  que les entrées échues libère sa valeur. Une petite marque reste 11 minutes, puis plus rien ne subsiste de la clé. Si la
+  clé a porté une valeur sans TTL, la marque reste, comme après une suppression : un membre encore coupé pourrait sinon ramener cette valeur.
+- **Longues coupures.** Si les deux côtés d'une coupure de plus de 10 minutes écrivent la même clé, l'un sans TTL et l'autre, plus tard,
+  avec un TTL expiré depuis, la valeur sans TTL peut apparaître au rétablissement.
+- **Accès distant.** Le TTL n'est disponible que sur un membre, en Java. Les routes HTTP `/replicated` ignorent `?ttl=`, et la
+  vue `replicatedMap` de Nuntius n'a pas d'écriture avec durée. Toutes deux voient une entrée disparaître à son échéance, et
+  leur `put` la rend permanente.
+
 ## Écritures vérifiées par type
 
 Une map partagée par plusieurs applications ou langages peut contenir, pour une même clé, une
@@ -327,7 +365,7 @@ labels.removeChecked("k", String.class);
 - **Refus.** `ClassCastException`, sans rien écrire, quand la valeur en place est d'un autre type
   ou ne peut pas être lue dans cette JVM (classe absente, sérialisation Java désactivée).
 - **Coût.** Un aller-retour de plus qu'un `put` pour modifier une valeur existante.
-- `ReplicatedMap` a `putChecked` et `removeChecked`, vérifiés sur la copie locale.
+- `ReplicatedMap` a `putChecked`, avec ou sans TTL, et `removeChecked`, vérifiés sur la copie locale.
 
 Les routes texte du serveur (`/maps`, `/map-ops`, `/replicated`) et les consoles s'en servent avec
 `String.class` (voir [`legio-server`](../../legio-server/README.md)).

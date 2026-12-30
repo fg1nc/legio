@@ -7,12 +7,14 @@ import io.fginc.legio.engine.Codec;
 import io.fginc.legio.engine.Fields;
 import io.fginc.legio.engine.PeerReplication;
 import io.fginc.legio.spi.BoundedInput;
+import io.fginc.legio.spi.Expiry;
 import io.fginc.legio.spi.Versioned;
 import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -27,7 +29,12 @@ import java.util.function.Function;
  * single-writer running total per process: a member restarted under the same identity starts a
  * new total and never overwrites the one of its earlier process. An observed-remove set has one
  * register per (element, process): removal invalidates only the exact additions observed locally.
- * No removal marker can be discarded safely while a disconnected member may still return.
+ * No removal marker can be discarded safely while a disconnected member may still return, unless
+ * everything it hides had a deadline ({@link Registers}).
+ *
+ * <p>A map write may carry a deadline: the date of the write plus its time to live. Every member holds
+ * the same instant and compares it to its own clock. Once a second, a member that holds deadlines frees
+ * the values that expired and the markers no longer needed; it looks only at those that are due.
  *
  * <p>Each named structure has its own lock and index, so an operation costs what its own
  * structure holds, never what the others hold. Changes are pushed to every member as they happen;
@@ -38,15 +45,24 @@ import java.util.function.Function;
 final class Replicas implements PeerReplication {
     private static final int PIECE_BYTES = 1 << 20;
 
-    private record Slot(String name, ByteBuffer key, String owner) {}
+    record Slot(String name, ByteBuffer key, String owner) {}
 
-    private record Change(Slot slot, Versioned version) {}
+    /** @param hiddenUntil see {@link Registers}; travels with the versions that have a deadline and with removals */
+    record Change(Slot slot, Versioned version, long hiddenUntil) {
+        private static boolean carriesHiddenUntil(Versioned version) {
+            return version.removed() || !version.expiry().none();
+        }
+    }
 
     /** Fewest encoded bytes of a {@link Change}: its four lengths, stamp and flags. */
     private static final int CHANGE_BYTES = 25;
 
     /** Parts of a structure that are compared, and resent, separately. */
     static final int BUCKETS = 64;
+
+    private static final Duration EXPIRY_PERIOD = Duration.ofSeconds(1);
+    /** Entries expired per hold of a structure's lock. */
+    private static final int EXPIRY_CHUNK = 1_000;
 
     record Batch(List<Change> changes) implements Codec.Writer {
         static Batch read(DataInput in) throws IOException {
@@ -57,7 +73,14 @@ final class Replicas implements PeerReplication {
                         new String(Fields.readBytes(in), StandardCharsets.UTF_8),
                         ByteBuffer.wrap(Fields.readBytes(in)),
                         in.readUTF());
-                changes.add(new Change(slot, Fields.readVersioned(in)));
+                Versioned version = Fields.readVersioned(in);
+                if (version.expiry().maxIdleMillis() != 0
+                        || version.expiry().expiresAtMillis() != 0 && !slot.owner.isEmpty())
+                    throw new IOException("Malformed message: unexpected expiry");
+                long hiddenUntil = Change.carriesHiddenUntil(version) ? in.readLong() : Registers.NEVER;
+                if (hiddenUntil < 0 || hiddenUntil != Registers.NEVER && !slot.owner.isEmpty())
+                    throw new IOException("Malformed message: unexpected deadline");
+                changes.add(new Change(slot, version, hiddenUntil));
             }
             return new Batch(changes);
         }
@@ -70,6 +93,7 @@ final class Replicas implements PeerReplication {
                 Fields.writeBytes(out, c.slot.key.array());
                 out.writeUTF(c.slot.owner);
                 Fields.writeVersioned(out, c.version);
+                if (Change.carriesHiddenUntil(c.version)) out.writeLong(c.hiddenUntil);
             }
         }
     }
@@ -88,6 +112,8 @@ final class Replicas implements PeerReplication {
 
     /**
      * The non-empty parts its sender holds, by name then bucket, and the identity of that sender.
+     * Hashes leave out the markers no longer needed at {@code horizon}, the sender's clock when it
+     * computed them: the receiver leaves out the same ones, whether or not it dropped them.
      * A digest covers the parts from its first to its last one, and from the very first part when
      * {@code first}, up to the very last one when {@code last}: a part of that range it does not list
      * is empty at its sender. Parts out of order only make the receiver push more, or less, this
@@ -95,9 +121,10 @@ final class Replicas implements PeerReplication {
      * otherwise to the sender, and answers with the listed parts among them, with its own hashes; the
      * sender then pushes its contents of those parts in turn.
      */
-    record Digest(String sender, boolean first, boolean last, List<Part> parts) implements Codec.Writer {
+    record Digest(String sender, long horizon, boolean first, boolean last, List<Part> parts) implements Codec.Writer {
         static Digest read(DataInput in) throws IOException {
             String sender = in.readUTF();
+            long horizon = in.readLong();
             boolean first = in.readBoolean();
             boolean last = in.readBoolean();
             int n = BoundedInput.count(in, PART_BYTES);
@@ -108,12 +135,12 @@ final class Replicas implements PeerReplication {
                 if (bucket < 0 || bucket >= BUCKETS) throw new IOException("Malformed message: bucket " + bucket);
                 parts.add(new Part(name, bucket, in.readLong()));
             }
-            return new Digest(sender, first, last, parts);
+            return new Digest(sender, horizon, first, last, parts);
         }
 
         /** An answer: the listed parts its sender holds otherwise, covering nothing else. */
-        static Digest answer(String sender, List<Part> parts) {
-            return new Digest(sender, false, false, parts);
+        static Digest answer(String sender, long horizon, List<Part> parts) {
+            return new Digest(sender, horizon, false, false, parts);
         }
 
         /** Whether this digest covers part {@code bucket} of {@code name}. */
@@ -126,6 +153,7 @@ final class Replicas implements PeerReplication {
         @Override
         public void write(DataOutput out) throws IOException {
             out.writeUTF(sender);
+            out.writeLong(horizon);
             out.writeBoolean(first);
             out.writeBoolean(last);
             out.writeInt(parts.size());
@@ -137,82 +165,7 @@ final class Replicas implements PeerReplication {
         }
     }
 
-    /** The versions of one key, one per owner: a single one ({@code ""}) for a map key. */
-    private static final class Cell {
-        String[] owners = new String[0];
-        Versioned[] versions = new Versioned[0];
-
-        Versioned get(String owner) {
-            for (int i = 0; i < owners.length; i++) if (owners[i].equals(owner)) return versions[i];
-            return null;
-        }
-
-        /** Stores {@code version}; returns the one it replaced, or null. */
-        Versioned put(String owner, Versioned version) {
-            for (int i = 0; i < owners.length; i++) {
-                if (owners[i].equals(owner)) {
-                    Versioned old = versions[i];
-                    versions[i] = version;
-                    return old;
-                }
-            }
-            owners = Arrays.copyOf(owners, owners.length + 1);
-            versions = Arrays.copyOf(versions, versions.length + 1);
-            owners[owners.length - 1] = owner;
-            versions[versions.length - 1] = version;
-            return null;
-        }
-
-        Versioned live() {
-            for (Versioned v : versions) if (!v.removed()) return v;
-            return null;
-        }
-    }
-
-    /** One named map, counter or set, with its own lock and a hash per bucket of its keys. */
-    private static final class Structure {
-        final String name;
-        final Map<ByteBuffer, Cell> keys = new LinkedHashMap<>();
-        final long[] hashes = new long[BUCKETS];
-        final int[] counts = new int[BUCKETS];
-
-        Structure(String name) {
-            this.name = name;
-        }
-
-        Versioned get(ByteBuffer key, String owner) {
-            Cell cell = keys.get(key);
-            return cell == null ? null : cell.get(owner);
-        }
-
-        void put(ByteBuffer key, String owner, Versioned version) {
-            Cell cell = keys.computeIfAbsent(key, k -> new Cell());
-            Versioned old = cell.put(owner, version);
-            int bucket = bucket(key);
-            if (old == null) counts[bucket]++;
-            else hashes[bucket] -= hash(key, owner, old);
-            hashes[bucket] += hash(key, owner, version);
-        }
-
-        /** Keeps whichever of the held and the received version wins. */
-        void merge(ByteBuffer key, String owner, Versioned next) {
-            Versioned old = get(key, owner);
-            if (old == null || next.supersedes(old) || (next.removed() && !old.supersedes(next))) put(key, owner, next);
-        }
-
-        /** The contents of {@code buckets}, in changes. */
-        List<Change> contents(BitSet buckets) {
-            List<Change> changes = new ArrayList<>();
-            keys.forEach((key, cell) -> {
-                if (!buckets.get(bucket(key))) return;
-                for (int i = 0; i < cell.owners.length; i++)
-                    changes.add(new Change(new Slot(name, key, cell.owners[i]), cell.versions[i]));
-            });
-            return changes;
-        }
-    }
-
-    private final Map<String, Structure> state = new ConcurrentHashMap<>();
+    private final Map<String, Registers> state = new ConcurrentHashMap<>();
     private final MemberContext member;
     private final Channel channel;
     private final java.util.concurrent.atomic.AtomicBoolean active = new java.util.concurrent.atomic.AtomicBoolean();
@@ -220,6 +173,7 @@ final class Replicas implements PeerReplication {
     /** Owner of this process's counter totals and set additions, and writer of its map versions. */
     private final String process;
 
+    private final java.util.concurrent.atomic.AtomicBoolean expiring = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean stopped;
 
     Replicas(MemberContext member, Channel channel) {
@@ -256,18 +210,40 @@ final class Replicas implements PeerReplication {
         if (channel.inMaintenance()) throw new LegioException("Member in maintenance");
     }
 
-    private Structure structure(String name) {
-        return state.computeIfAbsent(name, Structure::new);
+    private Registers structure(String name) {
+        // Nothing on this member listens to the values that expire.
+        return state.computeIfAbsent(name, n -> new Registers(n, (map, key, value) -> {}));
+    }
+
+    private long now() {
+        return member.clock().millis();
+    }
+
+    /** Starts the expiry of the entries, if this is the first {@code change} that needs it. */
+    private void watch(Change change) {
+        boolean ends = !change.version.expiry().none() || change.hiddenUntil != Registers.NEVER;
+        if (ends && expiring.compareAndSet(false, true)) member.scheduler().repeat(EXPIRY_PERIOD, this::expire);
+    }
+
+    private void expire() {
+        for (Registers s : state.values()) {
+            for (boolean more = true; more && !stopped; ) {
+                synchronized (s) {
+                    more = s.expire(now(), EXPIRY_CHUNK);
+                }
+            }
+        }
     }
 
     private void merge(List<Change> changes) {
-        Structure s = null;
+        Registers s = null;
         for (Change c : changes) {
             if (s == null || !s.name.equals(c.slot.name)) s = structure(c.slot.name);
             synchronized (s) {
                 channel.requireWritable();
-                s.merge(c.slot.key, c.slot.owner, c.version);
+                s.merge(c, now());
             }
+            watch(c);
         }
     }
 
@@ -281,35 +257,34 @@ final class Replicas implements PeerReplication {
         List<Part> differ = new ArrayList<>();
         List<Part> push = new ArrayList<>();
         Map<String, BitSet> listed = new LinkedHashMap<>();
+        Map<String, Registers.Parts> held = new LinkedHashMap<>();
+        for (Registers s : state.values()) {
+            synchronized (s) {
+                held.put(s.name, s.parts(digest.horizon));
+            }
+        }
         for (Part p : digest.parts) {
             listed.computeIfAbsent(p.name, n -> new BitSet(BUCKETS)).set(p.bucket);
-            Structure s = state.get(p.name);
-            long hash = 0;
-            if (s != null) {
-                synchronized (s) {
-                    hash = s.counts[p.bucket] == 0 ? 0 : s.hashes[p.bucket];
-                    if (s.counts[p.bucket] != 0 && hash == p.hash) continue;
-                }
-            }
-            differ.add(new Part(p.name, p.bucket, hash));
+            Registers.Parts own = held.get(p.name);
+            boolean empty = own == null || own.counts()[p.bucket] == 0;
+            if (!empty && own.hashes()[p.bucket] == p.hash) continue;
+            differ.add(new Part(p.name, p.bucket, empty ? 0 : own.hashes()[p.bucket]));
         }
         push.addAll(differ);
-        for (Structure s : state.values()) {
-            BitSet seen = listed.getOrDefault(s.name, new BitSet(BUCKETS));
-            synchronized (s) {
-                for (int b = 0; b < BUCKETS; b++) {
-                    if (s.counts[b] != 0 && !seen.get(b) && digest.covers(s.name, b))
-                        push.add(new Part(s.name, b, s.hashes[b]));
-                }
+        held.forEach((name, own) -> {
+            BitSet seen = listed.getOrDefault(name, new BitSet(BUCKETS));
+            for (int b = 0; b < BUCKETS; b++) {
+                if (own.counts()[b] != 0 && !seen.get(b) && digest.covers(name, b))
+                    push.add(new Part(name, b, own.hashes()[b]));
             }
-        }
+        });
         if (!push.isEmpty() && !stopped) {
             for (Member m : channel.peers()) {
 
                 if (m.uuid().equals(digest.sender)) repair(m, push);
             }
         }
-        return Digest.answer(self, differ);
+        return Digest.answer(self, digest.horizon, differ);
     }
 
     /** Pushes to {@code member} this member's contents of {@code parts}. */
@@ -320,7 +295,7 @@ final class Replicas implements PeerReplication {
             buckets.computeIfAbsent(p.name, n -> new BitSet(BUCKETS)).set(p.bucket);
         List<Change> changes = new ArrayList<>();
         buckets.forEach((name, wanted) -> {
-            Structure s = state.get(name);
+            Registers s = state.get(name);
             if (s == null) return;
             synchronized (s) {
                 changes.addAll(s.contents(wanted));
@@ -354,7 +329,7 @@ final class Replicas implements PeerReplication {
         BitSet all = new BitSet(BUCKETS);
         all.set(0, BUCKETS);
         List<Change> changes = new ArrayList<>();
-        for (Structure s : state.values()) {
+        for (Registers s : state.values()) {
             synchronized (s) {
                 changes.addAll(s.contents(all));
             }
@@ -368,20 +343,21 @@ final class Replicas implements PeerReplication {
      * nothing.
      */
     List<Digest> digests() {
+        long horizon = now();
         List<Part> parts = new ArrayList<>();
-        List<Structure> structures = new ArrayList<>(state.values());
+        List<Registers> structures = new ArrayList<>(state.values());
         structures.sort(java.util.Comparator.comparing(s -> s.name));
-        for (Structure s : structures) {
+        for (Registers s : structures) {
+            Registers.Parts own;
             synchronized (s) {
-                for (int b = 0; b < BUCKETS; b++) {
-                    if (s.counts[b] != 0) parts.add(new Part(s.name, b, s.hashes[b]));
-                }
+                own = s.parts(horizon);
             }
+            for (int b = 0; b < BUCKETS; b++) if (own.counts()[b] != 0) parts.add(new Part(s.name, b, own.hashes()[b]));
         }
         List<List<Part>> pieces = cut(parts, p -> PART_BYTES + 3L * p.name.length(), list -> list);
         List<Digest> digests = new ArrayList<>(pieces.size());
         for (int i = 0; i < pieces.size(); i++)
-            digests.add(new Digest(self, i == 0, i == pieces.size() - 1, pieces.get(i)));
+            digests.add(new Digest(self, horizon, i == 0, i == pieces.size() - 1, pieces.get(i)));
         return digests;
     }
 
@@ -450,99 +426,107 @@ final class Replicas implements PeerReplication {
 
     public byte[] get(String name, byte[] key) {
         checkRunning();
-        Structure s = state.get(name);
+        Registers s = state.get(name);
         if (s == null) return null;
         synchronized (s) {
-            Versioned v = s.get(ByteBuffer.wrap(key), "");
-            return v == null ? null : v.value();
+            return value(s.live(ByteBuffer.wrap(key), now()));
         }
     }
 
-    public byte[] put(String name, byte[] key, byte[] value) {
-        ByteBuffer k = ByteBuffer.wrap(key);
-        Structure s = structure(name);
-        Versioned previous;
-        Change change;
-        synchronized (s) {
-            checkRunning();
-            channel.requireWritable();
-            previous = s.get(k, "");
-            change = write(s, k, previous, value);
-        }
-        publish(List.of(change));
-        return previous == null ? null : previous.value();
+    private static byte[] value(Versioned live) {
+        return live == null ? null : live.value();
     }
 
     /**
-     * Writes {@code value} ({@code null}: removes) only if this member's copy holds exactly
-     * {@code expected} ({@code null}: absent), in one step on this member; returns whether it wrote.
-     * Like every write, it then competes with the other members' writes by timestamp.
+     * Writes {@code value} ({@code null}: removes), expiring {@code ttlMillis} after the date of this
+     * write (0: never); returns the value it replaces, or null.
      */
-    public boolean putIf(String name, byte[] key, byte[] expected, byte[] value) {
+    public byte[] put(String name, byte[] key, byte[] value, long ttlMillis) {
         ByteBuffer k = ByteBuffer.wrap(key);
-        Structure s = structure(name);
+        Registers s = structure(name);
+        byte[] previous;
         Change change;
         synchronized (s) {
             checkRunning();
             channel.requireWritable();
-            Versioned previous = s.get(k, "");
-            if (!Arrays.equals(previous == null ? null : previous.value(), expected)) return false;
-            change = write(s, k, previous, value);
+            long now = now();
+            previous = value(s.live(k, now));
+            change = write(s, k, value, ttlMillis, now);
         }
+        watch(change);
+        publish(List.of(change));
+        return previous;
+    }
+
+    /**
+     * Like {@link #put}, but only if this member's copy holds exactly {@code expected} ({@code null}:
+     * absent or expired), in one step on this member; returns whether it wrote. Like every write, it
+     * then competes with the other members' writes by timestamp.
+     */
+    public boolean putIf(String name, byte[] key, byte[] expected, byte[] value, long ttlMillis) {
+        ByteBuffer k = ByteBuffer.wrap(key);
+        Registers s = structure(name);
+        Change change;
+        synchronized (s) {
+            checkRunning();
+            channel.requireWritable();
+            long now = now();
+            if (!Arrays.equals(value(s.live(k, now)), expected)) return false;
+            change = write(s, k, value, ttlMillis, now);
+        }
+        watch(change);
         publish(List.of(change));
         return true;
     }
 
     /** Refuses an entry larger than one message carries ({@link Channel#maxItemBytes()}). */
-    private Change write(Structure s, ByteBuffer key, Versioned previous, byte[] value) {
+    private Change write(Registers s, ByteBuffer key, byte[] value, long ttlMillis, long now) {
         long bytes = (long) key.remaining() + (value == null ? 0 : value.length);
         if (bytes > channel.maxItemBytes()) {
             throw new IllegalArgumentException("An entry of " + bytes + " bytes (key and value) is larger than one"
                     + " message between members carries, " + channel.maxItemBytes()
                     + " bytes (maxMessageBytes, LEGIO_MAX_MESSAGE_BYTES)");
         }
+        long time = after(s.get(key, ""));
+        long written = MemberContext.physicalMillis(time);
+        Expiry expiry =
+                ttlMillis == 0 ? Expiry.NONE : new Expiry(written + Math.min(ttlMillis, Long.MAX_VALUE - written), 0);
+        return s.write(key, "", new Versioned(value, time, process, expiry), now);
+    }
+
+    /** The timestamp of a write that replaces {@code previous}, expired or not, or null. */
+    private long after(Versioned previous) {
         long time = member.timestamp();
-        if (previous != null) time = Math.max(time, previous.timestamp() + 1);
-        Versioned version = new Versioned(value, time, process);
-        s.put(key, "", version);
-        return new Change(new Slot(s.name, key, ""), version);
+        return previous == null ? time : Math.max(time, previous.timestamp() + 1);
     }
 
     /** The live keys of {@code name} and their values, in a copy. */
     public Map<ByteBuffer, byte[]> entries(String name) {
         checkRunning();
-        Map<ByteBuffer, byte[]> entries = new LinkedHashMap<>();
-        Structure s = state.get(name);
-        if (s == null) return entries;
+        Registers s = state.get(name);
+        if (s == null) return new LinkedHashMap<>();
         synchronized (s) {
-            s.keys.forEach((key, cell) -> {
-                Versioned live = cell.live();
-                if (live != null) entries.put(key, live.value());
-            });
+            return s.entries(now());
         }
-        return entries;
     }
 
     /** How many live keys {@code name} has, without copying them. */
     public int size(String name) {
         checkRunning();
-        Structure s = state.get(name);
+        Registers s = state.get(name);
         if (s == null) return 0;
-        int n = 0;
         synchronized (s) {
-            for (Cell cell : s.keys.values()) if (cell.live() != null) n++;
+            return s.size(now());
         }
-        return n;
     }
 
     /** Whether {@code key} is live in {@code name}, whoever wrote it. */
     public boolean contains(String name, byte[] key) {
         checkRunning();
-        Structure s = state.get(name);
+        Registers s = state.get(name);
         if (s == null) return false;
         synchronized (s) {
-            Cell cell = s.keys.get(ByteBuffer.wrap(key));
-            return cell != null && cell.live() != null;
+            return s.live(ByteBuffer.wrap(key), now()) != null;
         }
     }
 
@@ -550,27 +534,24 @@ final class Replicas implements PeerReplication {
 
     public long total(String name) {
         checkRunning();
-        Structure s = state.get(name);
+        Registers s = state.get(name);
         if (s == null) return 0;
         synchronized (s) {
             return sum(s);
         }
     }
 
-    private static long sum(Structure s) {
-        Cell cell = s.keys.get(TOTAL);
+    private static long sum(Registers s) {
         long sum = 0;
-        if (cell != null) {
-            for (Versioned v : cell.versions) {
-                if (v.value() != null && v.value().length == Long.BYTES)
-                    sum += ByteBuffer.wrap(v.value()).getLong();
-            }
+        for (Versioned v : s.versions(TOTAL)) {
+            if (v.value() != null && v.value().length == Long.BYTES)
+                sum += ByteBuffer.wrap(v.value()).getLong();
         }
         return sum;
     }
 
     public long add(String name, long delta) {
-        Structure s = structure(name);
+        Registers s = structure(name);
         Change change;
         long result;
         synchronized (s) {
@@ -578,12 +559,9 @@ final class Replicas implements PeerReplication {
             channel.requireWritable();
             Versioned old = s.get(TOTAL, process);
             long value = old == null ? 0 : ByteBuffer.wrap(old.value()).getLong();
-            long time = member.timestamp();
-            if (old != null) time = Math.max(time, old.timestamp() + 1);
             Versioned version = new Versioned(
-                    ByteBuffer.allocate(Long.BYTES).putLong(value + delta).array(), time, process);
-            s.put(TOTAL, process, version);
-            change = new Change(new Slot(name, TOTAL, process), version);
+                    ByteBuffer.allocate(Long.BYTES).putLong(value + delta).array(), after(old), process);
+            change = s.write(TOTAL, process, version, now());
             result = sum(s);
         }
         publish(List.of(change));
@@ -592,60 +570,25 @@ final class Replicas implements PeerReplication {
 
     public boolean updateSet(String name, byte[] key, boolean add) {
         ByteBuffer element = ByteBuffer.wrap(key);
-        Structure s = structure(name);
+        Registers s = structure(name);
         List<Change> changes = new ArrayList<>();
         boolean present = false;
         synchronized (s) {
             checkRunning();
             channel.requireWritable();
-            Cell cell = s.keys.get(element);
-            if (cell != null) {
-                for (int i = 0; i < cell.owners.length; i++) {
-                    if (cell.versions[i].removed()) continue;
-                    present = true;
-                    if (!add)
-                        changes.add(new Change(new Slot(name, element, cell.owners[i]), cell.versions[i].asRemoved()));
-                }
+            long now = now();
+            for (String owner : s.liveOwners(element)) {
+                present = true;
+                if (!add)
+                    changes.add(s.write(element, owner, s.get(element, owner).asRemoved(), now));
             }
             // Even a redundant add must survive a concurrent remove on another member.
             if (add) {
-                Versioned old = s.get(element, process);
-                long time = member.timestamp();
-                if (old != null) time = Math.max(time, old.timestamp() + 1);
-                changes.add(new Change(new Slot(name, element, process), new Versioned(new byte[0], time, process)));
+                var version = new Versioned(new byte[0], after(s.get(element, process)), process);
+                changes.add(s.write(element, process, version, now));
             }
-            for (Change c : changes) s.put(element, c.slot.owner, c.version);
         }
         publish(changes);
         return add != present;
-    }
-
-    /** Bucket of a key: where its hash puts it among the {@value #BUCKETS} parts of its structure. */
-    private static int bucket(ByteBuffer key) {
-        return (int) (mix(bytesHash(key, 0x9E3779B97F4A7C15L)) >>> 58);
-    }
-
-    private static long bytesHash(ByteBuffer key, long seed) {
-        long h = seed;
-        for (int i = key.position(); i < key.limit(); i++) h = (h ^ (key.get(i) & 0xFF)) * 0x100000001B3L;
-        return h;
-    }
-
-    /** A 64-bit hash of one version of one slot; a part's hash is the sum of its slots' hashes. */
-    private static long hash(ByteBuffer key, String owner, Versioned v) {
-        long h = mix(bytesHash(key, 0xCBF29CE484222325L));
-        h = mix(h ^ owner.hashCode());
-        h = mix(h ^ v.timestamp());
-        h = mix(h ^ (v.writer() == null ? 0 : v.writer().hashCode()));
-        return mix(h ^ (v.value() == null ? -1 : Arrays.hashCode(v.value())));
-    }
-
-    /** The finalizer of MurmurHash3: spreads every input bit over the result. */
-    private static long mix(long h) {
-        h ^= h >>> 33;
-        h *= 0xFF51AFD7ED558CCDL;
-        h ^= h >>> 33;
-        h *= 0xC4CEB9FE1A85EC53L;
-        return h ^ (h >>> 33);
     }
 }

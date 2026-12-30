@@ -2688,6 +2688,25 @@ ce qu’ont écrit ses processus précédents, jamais par-dessus, quelle que soi
 - Un ensemble conserve le dernier ajout par élément et incarnation. Un retrait invalide
   les versions observées et gagne à version égale. Un ajout concurrent reste visible.
 
+**Durée de vie d'une entrée de map** (`Registers`). L'écriture porte une échéance absolue, la partie
+physique de son HLC plus le TTL, comme pour une map partitionnée. Elle fait partie de la version et
+chaque membre la compare à sa propre horloge. L'expiration n'est pas une écriture : la valeur devient
+la marque de sa propre version, sans changer de date, donc toute réécriture plus récente gagne et
+toute version plus ancienne perd. Chaque version à échéance et chaque suppression porte aussi `hiddenUntil`, la
+plus lointaine échéance des versions qu'elle a remplacées, infinie dès que l'une d'elles n'en avait pas.
+La fusion garde la plus grande version et le plus grand `hiddenUntil`, y compris quand la version reçue perd :
+le résultat ne dépend pas de l'ordre d'arrivée. Une version dont l'échéance est passée ne peut plus se montrer
+nulle part ; sa marque ne sert plus que contre les versions qu'elle cache. Elle part donc 10 minutes
+après `hiddenUntil` et sa propre échéance, et reste pour toujours si une valeur permanente a existé dessous.
+Ce délai est une constante et non `tombstoneTtl`, car les membres doivent compter les mêmes marques.
+
+Une purge par seconde, lancée par la première échéance écrite ou reçue, prend les entrées échues dans un index trié par
+date, 1 000 par prise du verrou. Chaque expiration y passe une seule fois par membre, avec la dernière valeur
+visible (`Registers.Expirations`) : c'est le point de branchement d'un futur écouteur, sans API publique aujourd'hui.
+Les empreintes échangées ne distinguent pas une valeur échue de sa marque. Elles excluent les marques périmées à
+l'heure de l'émetteur, transmise avec elles, et chaque membre garde ces marques une minute de plus : des horloges ou des
+purges décalées ne provoquent aucun renvoi.
+
 Chaque structure nommée a son propre verrou et son index (clé, puis incarnation) : une
 opération coûte ce que contient sa structure, jamais ce que contiennent les autres. Chaque
 structure tient aussi une empreinte de 64 bits par 64e de ses clés, la somme des empreintes de
