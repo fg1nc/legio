@@ -93,6 +93,45 @@ public interface ParentBatches {
     /// batch uses and nobody else keeps. A late [#publish] is then refused. Safe to repeat.
     void release();
 
+    // --- registration
+
+    /// @param name differs each time the parent registers again. A backup keeps it
+    /// @param ending whether [#end] was called
+    /// @param definitions SHA-256 given by [#define], for all the definitions kept
+    record Registration(String name, boolean ending, List<String> definitions) {}
+
+    /// {@return the registration of this parent, or null if it keeps nothing}
+    Registration registration();
+
+    /// The same parent, for a member that may be late. Once this registration ends, each of its writes is
+    /// undone and refused with an [IllegalStateException]. Give it to whatever computes for the parent, and use
+    /// the name of the registration in the identifiers and the published names, so that two registrations never
+    /// write in the same place.
+    ParentBatches under(String registration);
+
+    /// Whether the registration goes on, the one given to [#under] if any. After writing somewhere else for this
+    /// parent, ask, and undo the write on false.
+    boolean lasts();
+
+    /// Begins to forget this parent: from here on, nothing is kept for it. Then [erase][#erase] each batch and
+    /// computation of its definitions, and call [#forgotten]. A stop in between leaves the registration as it
+    /// is: call the three again, from any member.
+    ///
+    /// @return the registration, or null if there is none
+    Registration end() throws InterruptedException;
+
+    /// Undoes [#end]. Only before anything was erased.
+    void reopen() throws InterruptedException;
+
+    /// Deletes a batch or another computation of this parent, stopped first if it runs, with its rows and its
+    /// output. Safe to repeat, and without effect on an unknown one.
+    void erase(String id) throws InterruptedException;
+
+    /// Deletes the definitions and the published copies of a registration that [ended][#end], then the
+    /// registration. What a batch or another parent still uses stays until a cleaning. The parent can then
+    /// register again.
+    void forgotten(Registration ended) throws InterruptedException;
+
     /// Writes what defines this parent, which then keeps it as with [#keep]. The same bytes give the same
     /// object.
     ///
@@ -197,9 +236,10 @@ public interface ParentBatches {
     /// @param id identifier of the batch
     String output(String id);
 
-    /// Gives a job back to the accepted batches of the cluster that lost theirs, as [DurableBatches#resume].
+    /// Gives a job back to a batch that lost its own, or that only a restored backup knows. Without effect on
+    /// any other one.
     /// @throws io.fginc.legio.api.LegioException if the voters or the maps do not answer yet: call again
-    void resume();
+    void resume(String id);
 
     /// {@return the batch as the disk and its job show it, or null if it was never submitted} It stays
     /// readable after the stop of every member, until [#forget].
@@ -217,7 +257,7 @@ public interface ParentBatches {
     ///
     /// @return false if the batch succeeded or failed first
     /// @throws SecurityException if the batch does not belong to this parent
-    boolean cancel(String id);
+    boolean cancel(String id) throws InterruptedException;
 
     /// As [DurableBatches#forget], for this parent. What it published stays.
     boolean forget(String id);

@@ -8,6 +8,7 @@ import io.fginc.legio.batch.protocol.ParentBatches;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
@@ -18,11 +19,12 @@ import java.util.regex.Pattern;
 ///
 /// @param owner what the decisions name instead of a member, see [#owner]
 /// @param packages packages of Legio the code sees besides those of every batch
-record Parent(DurableBatches batches, String owner, List<String> packages) implements ParentBatches {
+/// @param only name of the registration under which it writes, or null for any
+record Parent(DurableBatches batches, String owner, List<String> packages, String only) implements ParentBatches {
     static final ParentAccess ACCESS = new ParentAccess() {
         @Override
         public ParentBatches of(DurableBatches batches, String parent, List<String> packages) {
-            return new Parent(batches, owner(parent), List.copyOf(new TreeSet<>(packages)));
+            return new Parent(batches, owner(parent), List.copyOf(new TreeSet<>(packages)), null);
         }
 
         @Override
@@ -95,6 +97,86 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
         batches.store().release(parent());
     }
 
+    // --- registration
+
+    @Override
+    public ParentBatches under(String registration) {
+        return new Parent(batches, owner, packages, Objects.requireNonNull(registration));
+    }
+
+    @Override
+    public Registration registration() {
+        return seen(batches.store().registration(parent()));
+    }
+
+    private static Registration seen(ObjectStore.Registration known) {
+        if (known == null) return null;
+        var definitions = known.keys().stream()
+                .filter(key -> key.startsWith(DEFINITION + "/"))
+                .map(key -> key.substring(DEFINITION.length() + 1))
+                .toList();
+        return new Registration(known.name(), known.ending(), definitions);
+    }
+
+    @Override
+    public boolean lasts() {
+        var known = batches.store().registration(parent());
+        return known != null && !known.ending() && (only == null || known.name().equals(only));
+    }
+
+    @Override
+    public Registration end() throws InterruptedException {
+        return seen(Blobs.soonConfirmed(() -> batches.store().ending(parent(), true)));
+    }
+
+    @Override
+    public void reopen() throws InterruptedException {
+        Blobs.soonConfirmed(() -> batches.store().ending(parent(), false));
+    }
+
+    @Override
+    public void erase(String id) throws InterruptedException {
+        try {
+            batches.catalog().erase(id, owner);
+        } catch (SecurityException foreign) {
+            // Its identifier was taken: this parent never had this batch.
+        }
+        Blobs.soonConfirmed(() -> {
+            batches.store().erase(id, number -> rows(id, number), output(id));
+            return null;
+        });
+    }
+
+    @Override
+    public void forgotten(Registration ended) throws InterruptedException {
+        var store = batches.store();
+        Blobs.soonConfirmed(() -> {
+            var known = store.registration(parent());
+            if (known == null || !known.name().equals(ended.name())) return null;
+            var own = new TreeSet<>(known.keys());
+            own.removeIf(key -> !key.startsWith(DEFINITION + "/") && !key.startsWith(ObjectStore.key(owner + "/")));
+            try {
+                store.delete(own, () -> batches.catalog().used(ended.name()));
+            } catch (MissingArtifactException unknown) {
+                // What another batch needs cannot be read: the next cleaning decides.
+            }
+            store.forget(parent(), ended.name());
+            return null;
+        });
+    }
+
+    /// Call it after each write. Whoever ends the registration marks it before erasing: one of the two sees
+    /// the other, so nothing written late stays.
+    private void requireLasting(Undo undo) throws InterruptedException {
+        if (only == null || Blobs.soonConfirmed(this::lasts)) return;
+        undo.run();
+        throw new IllegalStateException("'" + parent() + "' was forgotten");
+    }
+
+    private interface Undo {
+        void run() throws InterruptedException;
+    }
+
     @Override
     public String define(byte[] definition) throws InterruptedException {
         return batches.define(parent(), definition);
@@ -114,7 +196,10 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
             throws InterruptedException {
         String snapshot = snapshot(name);
         var key = Set.of(ObjectStore.key(snapshot));
-        return batches.publish(snapshot, map, entries, () -> batches.store().keep(parent(), key, false), values);
+        var published =
+                batches.publish(snapshot, map, entries, () -> batches.store().keep(parent(), key, false), values);
+        requireLasting(() -> batches.store().delete(key, Set::of));
+        return published;
     }
 
     @Override
@@ -141,7 +226,9 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
 
     @Override
     public long attempt(String id) throws InterruptedException {
-        return Blobs.soonConfirmed(() -> batches.store().attempt(id));
+        long number = Blobs.soonConfirmed(() -> batches.store().attempt(id));
+        requireLasting(() -> erase(id));
+        return number;
     }
 
     @Override
@@ -160,6 +247,7 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
             batches.store().expose(snapshot, output(id), keys);
             return null;
         });
+        requireLasting(() -> erase(id));
     }
 
     @Override
@@ -169,13 +257,15 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
 
     @Override
     public JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException {
-        return batches.submit(id, batch, owner, null, packages);
+        return submit(id, batch, null);
     }
 
     @Override
     public JobReceipt submit(String id, DurableBatch<?> batch, Map<String, Snapshot> sources)
             throws InterruptedException {
-        return batches.submit(id, batch, owner, sources, packages);
+        var receipt = batches.submit(id, batch, owner, sources, packages);
+        requireLasting(() -> erase(id));
+        return receipt;
     }
 
     @Override
@@ -190,8 +280,8 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
     }
 
     @Override
-    public void resume() {
-        batches.resume();
+    public void resume(String id) {
+        batches.catalog().recover(id);
     }
 
     @Override
@@ -200,8 +290,10 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
     }
 
     @Override
-    public boolean cancel(String id) {
-        return batches.catalog().cancel(id, owner);
+    public boolean cancel(String id) throws InterruptedException {
+        boolean cancelled = batches.catalog().cancel(id, owner);
+        requireLasting(() -> erase(id));
+        return cancelled;
     }
 
     @Override

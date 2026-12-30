@@ -17,6 +17,7 @@ import java.io.DataOutput;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
@@ -29,6 +30,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -43,12 +45,14 @@ final class ObjectStore {
     /// Dates each copy of a map until a snapshot names it.
     private static final String COPY = "copy/";
     private static final String ROWS = "/rows/";
-    /// Objects a parent keeps, by parent. The hyphen sets these keys apart from those of [Blobs].
+    /// Registration of each parent. The hyphen sets these keys apart from those of [Blobs].
     private static final String KEPT = "kept-by/";
     /// Number of attempts, by computation.
     private static final String ATTEMPTS = "attempts-of/";
     /// Accepts any number of entries, except none.
     private static final long SOME = -1;
+    /// Characters of the name of a registration.
+    private static final int REGISTRATION = 8;
 
     private final LegioNode node;
     private final MemberContext local;
@@ -251,27 +255,82 @@ final class ObjectStore {
 
     // --- objects kept by a parent
 
+    /// @param name differs each time the parent registers again
+    /// @param ending whether the parent is being forgotten: nothing is added any more
+    /// @param keys objects it keeps
+    record Registration(String name, boolean ending, TreeSet<String> keys) {
+        private byte[] encode() {
+            return Codec.encode(out -> {
+                out.writeUTF(name);
+                out.writeBoolean(ending);
+                out.writeInt(keys.size());
+                for (String key : keys) out.writeUTF(key);
+            });
+        }
+
+        private static Registration decode(byte[] bytes) {
+            return Codec.decodeExact(bytes, in -> {
+                String name = in.readUTF();
+                boolean ending = in.readBoolean();
+                var keys = new TreeSet<String>();
+                for (int i = BoundedInput.count(in, 2); i > 0; i--) keys.add(in.readUTF());
+                return new Registration(name, ending, keys);
+            });
+        }
+    }
+
+    /// {@return the registration of a parent, or null}
+    Registration registration(String parent) {
+        byte[] known = objects.get(KEPT + parent);
+        return known == null ? null : Registration.decode(known);
+    }
+
     /// Adds `keys` to what a parent keeps. Call [#touch] on each object afterwards: a cleaning that did not
     /// see this record either leaves an object touched since, or has already deleted it and the call says so.
     ///
     /// @param open whether to register the parent when it is not
-    /// @throws IllegalStateException if the parent is not registered and `open` is false
+    /// @throws IllegalStateException if the parent is not registered and `open` is false, or is being forgotten
     void keep(String parent, Set<String> keys, boolean open) {
         while (true) {
             byte[] known = objects.get(KEPT + parent);
             if (known == null && !open) {
                 throw new IllegalStateException("'" + parent + "' keeps nothing: it was released, or never kept");
             }
-            var all = known == null ? new TreeSet<String>() : decodeKeys(known);
-            all.addAll(keys);
-            byte[] next = Codec.encode(out -> {
-                out.writeInt(all.size());
-                for (String key : all) out.writeUTF(key);
-            });
+            var former = known == null
+                    ? new Registration(
+                            Blobs.digest(local.newId().getBytes(StandardCharsets.UTF_8))
+                                    .substring(0, REGISTRATION),
+                            false,
+                            new TreeSet<>())
+                    : Registration.decode(known);
+            if (former.ending()) throw new IllegalStateException("'" + parent + "' is being forgotten");
+            former.keys().addAll(keys);
             if (known == null
-                    ? objects.putIfAbsent(KEPT + parent, next) == null
-                    : objects.replace(KEPT + parent, known, next)) return;
+                    ? objects.putIfAbsent(KEPT + parent, former.encode()) == null
+                    : objects.replace(KEPT + parent, known, former.encode())) return;
         }
+    }
+
+    /// Begins to forget a parent, or gives up doing so.
+    /// @return its registration, or null if it has none
+    Registration ending(String parent, boolean ending) {
+        while (true) {
+            byte[] known = objects.get(KEPT + parent);
+            if (known == null) return null;
+            var former = Registration.decode(known);
+            if (former.ending() == ending) return former;
+            var next = new Registration(former.name(), ending, former.keys());
+            if (objects.replace(KEPT + parent, known, next.encode())) return next;
+        }
+    }
+
+    /// Removes a registration being forgotten. Another one, made since, stays.
+    void forget(String parent, String registration) {
+        byte[] known = objects.get(KEPT + parent);
+        if (known == null) return;
+        var last = Registration.decode(known);
+        // Nothing is added to it any more: only the same call, from another member, can come first.
+        if (last.ending() && last.name().equals(registration)) objects.remove(KEPT + parent, known);
     }
 
     /// Leaves what a parent kept to the next cleaning.
@@ -288,21 +347,14 @@ final class ObjectStore {
     }
 
     /// Keys of the objects the registered parents keep. Fails rather than forget one.
-    Set<String> kept() {
+    /// @param except name of a registration to leave out, or null
+    Set<String> kept(String except) {
         var kept = new TreeSet<String>();
         for (String parent : parents()) {
-            byte[] keys = objects.get(KEPT + parent);
-            if (keys != null) kept.addAll(decodeKeys(keys));
+            var registration = registration(parent);
+            if (registration != null && !registration.name().equals(except)) kept.addAll(registration.keys());
         }
         return kept;
-    }
-
-    private static TreeSet<String> decodeKeys(byte[] bytes) {
-        return Codec.decodeExact(bytes, in -> {
-            var keys = new TreeSet<String>();
-            for (int i = BoundedInput.count(in, 2); i > 0; i--) keys.add(in.readUTF());
-            return keys;
-        });
     }
 
     // --- cleaning
@@ -314,23 +366,42 @@ final class ObjectStore {
     /// @param used keys the batches and the parents need, asked for once the dates are read
     /// @return objects deleted
     List<String> clean(long limit, Supplier<Set<String>> used) {
-        var frozen = blobs.unused(limit);
-        var snapshots = new TreeMap<String, byte[]>();
+        var unused = blobs.unused(limit);
         var copies = new TreeMap<String, byte[]>();
         for (String key : List.copyOf(objects.keySet())) {
             byte[] value = key.startsWith(SNAPSHOT) || key.startsWith(COPY) ? objects.get(key) : null;
             if (value == null) continue;
             if (key.startsWith(COPY)) {
                 if (ByteBuffer.wrap(value).getLong() < limit) copies.put(key, value);
-            } else if (Snapshot.Header.decode(value).used() < limit) snapshots.put(key, value);
+            } else if (Snapshot.Header.decode(value).used() < limit) unused.put(key, value);
         }
-        var kept = used.get();
+        var deleted = delete(unused, used.get());
+        if (!copies.isEmpty()) abandoned(copies);
+        blobs.sweep(limit);
+        return deleted;
+    }
+
+    /// Deletes these objects, whenever they were used, except those somebody uses or asks for meanwhile.
+    ///
+    /// @param used as in [#clean]
+    void delete(Set<String> keys, Supplier<Set<String>> used) {
+        var headers = new TreeMap<String, byte[]>();
+        for (String key : keys) {
+            byte[] header = objects.get(key);
+            if (header != null) headers.put(key, header);
+        }
+        if (!headers.isEmpty()) delete(headers, used.get());
+    }
+
+    /// @param headers header of each object, read before `kept` was known
+    private List<String> delete(Map<String, byte[]> headers, Set<String> kept) {
         var deleted = new ArrayList<String>();
-        frozen.forEach((key, header) -> {
-            if (!kept.contains(key) && blobs.delete(key, header)) deleted.add(key.replace('/', ' '));
-        });
-        snapshots.forEach((key, header) -> {
+        headers.forEach((key, header) -> {
             if (kept.contains(key)) return;
+            if (!key.startsWith(SNAPSHOT)) {
+                if (blobs.delete(key, header)) deleted.add(key.replace('/', ' '));
+                return;
+            }
             String run = Snapshot.Header.decode(header).rows().substring((name + ROWS).length());
             // An interruption between these steps leaves the copy to the next cleaning.
             objects.set(COPY + run, stamp(0));
@@ -339,8 +410,6 @@ final class ObjectStore {
                 deleted.add("snapshot " + key.substring(SNAPSHOT.length()));
             } else objects.delete(COPY + run);
         });
-        if (!copies.isEmpty()) abandoned(copies);
-        blobs.sweep(limit);
         return List.copyOf(deleted);
     }
 
@@ -434,6 +503,17 @@ final class ObjectStore {
 
     void clear(String map) {
         local.storedMap(map).clear();
+    }
+
+    /// Erases a computation: the rows of its attempts, its output, then its number of attempts.
+    void erase(String id, LongFunction<String> rows, String output) {
+        for (long number = attempts(id); number > 0; number--) erase(rows.apply(number));
+        erase(output);
+        objects.delete(ATTEMPTS + id);
+    }
+
+    void erase(String map) {
+        local.storedMap(map).withConsistency(Consistency.QUORUM).clear();
     }
 
     /// Key, date and author of every write a map holds now. Writing a value again, even the same one,

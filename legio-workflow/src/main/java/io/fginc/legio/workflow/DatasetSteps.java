@@ -137,8 +137,12 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
         return await(this.<DatasetTask<?, ?>, Long>started(step, classes, inputs, (task, in) -> {
             var result = task.plan(in);
             if (result == null) throw noDataset();
-            return write(result, rows);
+            return write(result, sink(rows));
         }));
+    }
+
+    private <K, V> StepRows.Sink<K, V> sink(String rows) {
+        return new StepRows.Sink<>(rows, batches.definition().id(), objects, batches.registration());
     }
 
     static IllegalArgumentException noDataset() {
@@ -191,8 +195,8 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
         }
     }
 
-    private static <K, V> CompletableFuture<Long> write(KeyedDataset<K, V> result, String rows) {
-        return result.entries().writeAsync(new StepRows.Sink<K, V>(rows));
+    private static <K, V> CompletableFuture<Long> write(KeyedDataset<K, V> result, StepRows.Sink<K, V> sink) {
+        return result.entries().writeAsync(sink);
     }
 
     /// The rows of an attempt cut by a stop, or whose job goes on, stay until the workflow is forgotten.

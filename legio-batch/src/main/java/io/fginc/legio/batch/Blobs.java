@@ -155,7 +155,8 @@ record Blobs(MemberContext local, LegioMap<String, byte[]> map) {
     /// Deletes an object, unless it was used since its header was read.
     boolean delete(String key, byte[] header) {
         if (!map.remove(key, header)) return false;
-        Header.decode(header).chunks(key).forEach(map::delete);
+        var known = Header.decode(header);
+        if (known != null) known.chunks(key).forEach(map::delete);
         return true;
     }
 

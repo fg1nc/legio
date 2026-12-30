@@ -9,6 +9,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.MissingArtifactException;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.coordination.Mandates;
 import io.fginc.legio.coordination.Mandates.Entry;
@@ -118,6 +119,9 @@ public final class Workflows {
             requireService(id, Destinations.capability(destination), "put the destination '" + destination + "' on");
         }
         var batches = conductors.batches(id, objects);
+        var former = batches.registration();
+        // A call to forget stopped before its end.
+        if (former != null && former.ending()) erase(id, batches, former);
         var classes = conductors.verified(definition, batches);
         batches.define(bytes);
         batches.keep(
@@ -126,7 +130,11 @@ public final class Workflows {
                         .filter(Definition.Input.class::isInstance)
                         .map(input -> ((Definition.Input) input).snapshot())
                         .toList());
-        var acceptance = new Acceptance(digest, local.clock().millis(), ParentBatches.environment(), objects);
+        var registration = batches.registration();
+        if (registration == null) throw forgotten(id);
+        batches = batches.under(registration.name());
+        var acceptance = new Acceptance(
+                digest, local.clock().millis(), ParentBatches.environment(), registration.name(), objects);
         Entry entry;
         try {
             entry = registry.create(
@@ -135,7 +143,12 @@ public final class Workflows {
                 // Another submission came first.
                 known = registry.read(id);
                 if (known != null) return known(known, digest);
-                throw new JobRefusedException(id, Reason.UNAVAILABLE, "deleted meanwhile", null);
+                throw forgotten(id);
+            }
+            // Whoever forgets ends the registration, then reads this record: one of the two sees the other.
+            if (!batches.lasts()) {
+                registry.forget(entry);
+                throw forgotten(id);
             }
         } catch (JobRefusedException refused) {
             throw refused;
@@ -143,8 +156,12 @@ public final class Workflows {
             throw new UnknownOutcomeException(
                     "Workflow " + id + " may have been accepted; send it again (" + lost.getMessage() + ")", lost);
         }
-        conductors.launch(entry, new Conductors.Loaded(definition, objects, batches, classes));
+        conductors.launch(entry, new Conductors.Loaded(definition, acceptance, batches, classes));
         return acceptance.receipt(id, true);
+    }
+
+    private static JobRefusedException forgotten(String id) {
+        return new JobRefusedException(id, Reason.UNAVAILABLE, "forgotten meanwhile: send it again", null);
     }
 
     private Entry read(String id) {
@@ -198,20 +215,27 @@ public final class Workflows {
         var progress = Progress.decode(entry.checkpoint());
         // Only its names and keys are read here: no class of the application is loaded.
         var batches = conductors.batches(id, objects);
-        var definition = Definition.decode(batches.definition(acceptance.digest()));
+        Definition definition;
+        try {
+            definition = Definition.decode(batches.definition(acceptance.digest()));
+        } catch (MissingArtifactException missing) {
+            if (registry.read(id) == null) return null; // forgotten meanwhile
+            throw missing;
+        }
         return new WorkflowStatus(
                 id,
                 acceptance.digest(),
                 Instant.ofEpochMilli(acceptance.millis()),
                 progress.state(entry.active()),
-                steps(definition, progress, batches));
+                steps(definition, acceptance.registration(), progress, batches));
     }
 
     private boolean mine(Entry entry) {
         return entry != null && Acceptance.of(entry).objects().equals(objects);
     }
 
-    private static List<WorkflowStatus.Step> steps(Definition definition, Progress progress, ParentBatches batches) {
+    private static List<WorkflowStatus.Step> steps(
+            Definition definition, String registration, Progress progress, ParentBatches batches) {
         var keys = definition.keys();
         var steps = new ArrayList<WorkflowStatus.Step>();
         // Step whose failure blocks each step that failed or is blocked.
@@ -219,7 +243,7 @@ public final class Workflows {
         for (var task : Progress.tasks(definition)) {
             var step = progress.steps().get(steps.size());
             String name = task.name();
-            String id = BatchSteps.child(definition.id(), name, keys.get(name));
+            String id = BatchSteps.child(definition.id(), name, keys.get(name), registration);
             boolean batched = task instanceof Definition.BatchStep;
             boolean exported = task instanceof Definition.ExportStep;
             String child = batched ? id : null;
@@ -289,5 +313,75 @@ public final class Workflows {
             }
             return true;
         }
+    }
+
+    // --- forgetting
+
+    /// Deletes a workflow that succeeded, failed or was cancelled: its state, its definition, the batches of
+    /// its steps, the maps given by [WorkflowStatus.Step#output] and their frozen copies. Copy first the
+    /// outputs to keep. The next [DurableBatches#clean] deletes the code and the inputs nothing else uses.
+    ///
+    /// The identifier can then serve again, with any definition, and every step is computed again. A destination
+    /// forgets nothing: an export with the same step, code, inputs and parameters keeps its identifier, so its
+    /// destination takes no row a second time.
+    ///
+    /// A call cut in the middle leaves the workflow unknown to [#status]. Call again, from any member, to delete
+    /// the rest: [#submit] does it too, before it accepts the identifier again. It also erases what a submission
+    /// cut before its receipt, or a restored backup, left under this identifier.
+    ///
+    /// @return false if there was nothing under this identifier in these objects
+    /// @throws IllegalStateException if the workflow is not over: [cancel][#cancel] it first, and wait for its end
+    /// @throws LegioException if the voters or the maps do not answer: call again
+    public boolean forget(String id) throws InterruptedException {
+        var batches = conductors.batches(id, objects);
+        var entry = registry.read(id);
+        if (entry != null && !mine(entry)) return false;
+        if (entry != null && entry.active()) throw active(id, batches);
+        // On disk first: from here on, nothing late can stay.
+        var registration = batches.end();
+        while (true) {
+            entry = registry.read(id);
+            if (entry == null) break;
+            if (registration != null && acceptedAgain(entry, registration, batches)) return true;
+            if (entry.active()) throw active(id, batches); // accepted just before the end was recorded
+            if (registry.forget(entry)) {
+                if (registration == null) return true;
+                break;
+            }
+        }
+        if (registration == null) return false;
+        erase(id, batches, registration);
+        return true;
+    }
+
+    /// Whether another call forgot this registration, and the identifier serves again since.
+    private static boolean acceptedAgain(Entry entry, ParentBatches.Registration ended, ParentBatches batches) {
+        String current = Acceptance.of(entry).registration();
+        if (current.equals(ended.name())) return false;
+        var known = batches.registration();
+        return known != null && known.name().equals(current);
+    }
+
+    private static IllegalStateException active(String id, ParentBatches batches) throws InterruptedException {
+        batches.reopen();
+        return new IllegalStateException("Workflow " + id + " is not over: cancel it first");
+    }
+
+    /// @param registration ended, and without a record any more
+    private static void erase(String id, ParentBatches batches, ParentBatches.Registration registration)
+            throws InterruptedException {
+        for (String digest : registration.definitions()) {
+            Definition definition;
+            try {
+                definition = Definition.decode(batches.definition(digest));
+            } catch (MissingArtifactException gone) {
+                continue; // it goes after what its steps left
+            }
+            var keys = definition.keys();
+            for (var step : Progress.tasks(definition)) {
+                batches.erase(BatchSteps.child(id, step.name(), keys.get(step.name()), registration.name()));
+            }
+        }
+        batches.forgotten(registration);
     }
 }

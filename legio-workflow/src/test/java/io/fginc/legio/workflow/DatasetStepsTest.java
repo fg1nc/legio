@@ -74,17 +74,21 @@ class DatasetStepsTest extends WorkflowCluster {
         return ParentBatches.on(node, "objects", workflow);
     }
 
-    private static String key(Workflow workflow, String step) {
-        return workflow.steps().stream()
-                .filter(one -> one.name().equals(step))
-                .findFirst()
-                .orElseThrow()
-                .key()
-                .substring(0, 16);
+    /// What the published output of a step is named after.
+    private static String name(LegioNode node, Workflow workflow, String step) {
+        return child(node, workflow, step).substring(workflow.id().length() + 1);
+    }
+
+    private static String child(LegioNode node, Workflow workflow, String step) {
+        return BatchSteps.child(
+                workflow.id(),
+                step,
+                workflow.definition().keys().get(step),
+                parent(node, workflow.id()).registration().name());
     }
 
     private static int rows(LegioNode node, Workflow workflow, String step, long attempt) {
-        String id = BatchSteps.child(workflow.id(), step, key(workflow, step) + "0000");
+        String id = child(node, workflow, step);
         return node.memberMap(parent(node, workflow.id()).rows(id, attempt)).size();
     }
 
@@ -230,7 +234,7 @@ class DatasetStepsTest extends WorkflowCluster {
         workflows(node).submit(workflow);
         awaitHeld();
         // What a cut attempt had time to write.
-        String id = BatchSteps.child("close", "tens", key(workflow, "tens"));
+        String id = child(node, workflow, "tens");
         node.<Long, Long>memberMap(parent(node, "close").rows(id, 1)).putAll(Map.of(3L, -1L, 77L, -1L));
 
         crashAll();
@@ -308,11 +312,11 @@ class DatasetStepsTest extends WorkflowCluster {
         workflows(node).submit(workflow);
         awaitHeld();
         // As if the first attempt had stopped just after its publication, before anything else.
-        String id = BatchSteps.child("close", "tens", key(workflow, "tens"));
+        String id = child(node, workflow, "tens");
         String rows = parent(node, "close").rows(id, 1);
         var published = Map.of(0L, 5L, 1L, 6L);
         node.<Long, Long>memberMap(rows).putAll(published);
-        parent(node, "close").publish("tens." + key(workflow, "tens"), rows, 2);
+        parent(node, "close").publish(name(nodes.getFirst(), workflow, "tens"), rows, 2);
 
         crashAll();
         startAll();
@@ -325,7 +329,7 @@ class DatasetStepsTest extends WorkflowCluster {
     }
 
     /// The step as another member would run it, without a conductor.
-    private static DatasetSteps steps(LegioNode node, Workflow workflow) {
+    static DatasetSteps steps(LegioNode node, Workflow workflow) {
         var definition = workflow.definition();
         var batches = ParentBatches.on(
                 node, "objects", workflow.id(), "io.fginc.legio.workflow", "io.fginc.legio.dataset.api");
@@ -337,6 +341,7 @@ class DatasetStepsTest extends WorkflowCluster {
                         definition,
                         batches.loader(new FrozenCode(definition.code())),
                         definition.keys(),
+                        batches.registration().name(),
                         () -> true),
                 "objects");
     }
@@ -358,16 +363,16 @@ class DatasetStepsTest extends WorkflowCluster {
         var attempts = nodes.stream()
                 .map(member -> CompletableFuture.supplyAsync(() -> run(steps(member, workflow), step)))
                 .toList();
-        await("three attempts", () -> parent(node, "close").attempts(child(workflow)) == 3);
+        await("three attempts", () -> parent(node, "close").attempts(child(node, workflow, "stamped")) == 3);
         awaitCall("stamped", 0);
         open("stamped");
         for (var attempt : attempts)
             assertEquals(StepState.SUCCEEDED, attempt.get().state());
-        var output =
-                Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow))));
+        var output = Map.copyOf(
+                node.<Long, String>memberMap(parent(node, "close").output(child(node, workflow, "stamped"))));
         assertEquals(100, output.size());
         assertEquals(1, Set.copyOf(output.values()).size(), "the entries of one attempt");
-        var published = parent(node, "close").published("stamped." + key(workflow, "stamped"));
+        var published = parent(node, "close").published(name(node, workflow, "stamped"));
         assertEquals(100, published.entries());
 
         // Someone who comes later computes nothing.
@@ -378,10 +383,11 @@ class DatasetStepsTest extends WorkflowCluster {
         assertEquals(
                 before,
                 calls("stamped").values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(published, parent(node, "close").published("stamped." + key(workflow, "stamped")));
+        assertEquals(published, parent(node, "close").published(name(node, workflow, "stamped")));
         assertEquals(
                 output,
-                Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow)))));
+                Map.copyOf(
+                        node.<Long, String>memberMap(parent(node, "close").output(child(node, workflow, "stamped")))));
     }
 
     @Test
@@ -392,6 +398,8 @@ class DatasetStepsTest extends WorkflowCluster {
         var code = code(node, "1");
         var classes = StepClasses.planning(
                 MemberContext.of(node), parent, "close", "objects", code.digest(), parent.loader(code));
+        parent.keep(List.of(code), List.of());
+        String registration = parent.registration().name();
         TestCrash.crash(nodes.remove(2));
         TestCrash.crash(nodes.remove(1));
         await("one member left", () -> node.members().size() == 1);
@@ -418,7 +426,8 @@ class DatasetStepsTest extends WorkflowCluster {
             try {
                 classes.run(() -> {
                     var rows = List.of(Map.entry(1L, 10L), Map.entry(2L, 20L)).iterator();
-                    new StepRows.Sink<Long, Long>("objects/rows").write("write", 0, rows, context);
+                    new StepRows.Sink<Long, Long>("objects/rows", "close", "objects", registration)
+                            .write("write", 0, rows, context);
                     return null;
                 });
             } catch (Exception failure) {
@@ -431,11 +440,7 @@ class DatasetStepsTest extends WorkflowCluster {
         assertEquals(Map.of(1L, 10L, 2L, 20L), Map.copyOf(node.<Long, Long>memberMap("objects/rows")));
     }
 
-    private static String child(Workflow workflow) {
-        return BatchSteps.child(workflow.id(), "stamped", key(workflow, "stamped"));
-    }
-
-    private static Progress.Step run(DatasetSteps steps, Definition.DatasetStep step) {
+    static Progress.Step run(DatasetSteps steps, Definition.DatasetStep step) {
         try {
             return steps.run(step, reason -> {});
         } catch (InterruptedException stopped) {
@@ -461,6 +466,6 @@ class DatasetStepsTest extends WorkflowCluster {
         crashAll();
         startAll();
         assertEquals(status, status(nodes.getFirst(), "close"));
-        assertNull(parent(nodes.getFirst(), "close").published("tens." + key(workflow, "tens")));
+        assertNull(parent(nodes.getFirst(), "close").published(name(nodes.getFirst(), workflow, "tens")));
     }
 }

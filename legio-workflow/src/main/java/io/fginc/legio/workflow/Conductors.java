@@ -51,15 +51,16 @@ final class Conductors implements Conducting {
     ///
     /// @param digest SHA-256 of the definition
     /// @param environment versions that compute it
+    /// @param registration under which its objects are kept, see [ParentBatches.Registration]
     /// @param objects prefix of the maps of the frozen objects
-    record Acceptance(String digest, long millis, String environment, String objects) {
+    record Acceptance(String digest, long millis, String environment, String registration, String objects) {
         String encode() {
-            return String.join("\n", digest, Long.toString(millis), environment, objects);
+            return String.join("\n", digest, Long.toString(millis), environment, registration, objects);
         }
 
         static Acceptance of(Entry entry) {
-            String[] parts = entry.plan().split("\n", 4);
-            return new Acceptance(parts[0], Long.parseLong(parts[1]), parts[2], parts[3]);
+            String[] parts = entry.plan().split("\n", 5);
+            return new Acceptance(parts[0], Long.parseLong(parts[1]), parts[2], parts[3], parts[4]);
         }
 
         WorkflowReceipt receipt(String id, boolean created) {
@@ -213,16 +214,16 @@ final class Conductors implements Conducting {
     // --- conductors
 
     /// A definition and what it takes to run it.
-    record Loaded(Definition definition, String objects, ParentBatches batches, ClassLoader classes) {}
+    record Loaded(Definition definition, Acceptance acceptance, ParentBatches batches, ClassLoader classes) {}
 
     /// @param stopping whether the steps only have to stop, without their classes
     /// @throws io.fginc.legio.batch.MissingArtifactException if the definition or the code is missing
     /// @throws IllegalArgumentException if this member refuses a task
     Loaded load(String id, Acceptance acceptance, boolean stopping) {
-        var batches = batches(id, acceptance.objects());
+        var batches = batches(id, acceptance.objects()).under(acceptance.registration());
         var definition = Definition.decode(batches.definition(acceptance.digest()));
-        if (stopping) return new Loaded(definition, acceptance.objects(), batches, null);
-        return new Loaded(definition, acceptance.objects(), batches, verified(definition, batches));
+        if (stopping) return new Loaded(definition, acceptance, batches, null);
+        return new Loaded(definition, acceptance, batches, verified(definition, batches));
     }
 
     /// {@return the frozen classes, once they were checked against the tasks}
@@ -244,8 +245,10 @@ final class Conductors implements Conducting {
                 loaded.definition(),
                 loaded.classes(),
                 loaded.definition().keys(),
+                loaded.acceptance().registration(),
                 () -> holder[0].conducting());
-        var datasets = new DatasetSteps(provider.node(), batches, loaded.objects());
+        var datasets =
+                new DatasetSteps(provider.node(), batches, loaded.acceptance().objects());
         var work = new Steps(batches, datasets, new ExportSteps(datasets));
         var conductor = new Conductor(
                 provider.mandates(), host.scheduler(), host.clock(), loaded.definition(), work, entry, this::available);
