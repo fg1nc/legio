@@ -260,6 +260,9 @@ final class MatchingEntries {
             }
         } catch (LegioException | UncheckedIOException e) {
             run.refusal = String.valueOf(e.getMessage()); // turned read-only on the way, for example
+        } catch (RuntimeException e) {
+            run.refusal = "failed on " + membership.self() + ": " + e;
+            run.applied = true; // not known: somewhere in the middle of an entry
         }
         maps.awaitBackups(run.backups);
         return run.response();
