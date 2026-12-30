@@ -254,6 +254,54 @@ Datasets.on(legio)
         .write(CsvSink.to("legio:/exports/grosses-commandes"));
 ```
 
+## Relancer un export après un arrêt
+
+`dataset.write(sink)` est un nouvel export à chaque appel. Si l’appelant s’arrête avant la fin, ou ne reçoit pas la réponse,
+un nouvel appel peut écrire les lignes deux fois. Donnez un identifiant à l’export pour le relancer sans risque :
+
+```java
+Dataset<Row> totals = Datasets.on(legio)
+        .read(ParquetSource.of("legio:/sales/2026-03-31"))
+        .where(Filter.gt("amount", 0.0));
+
+long written = totals.write("sales-2026-03-31", CsvSink.to("legio:/exports/2026-03-31"));
+```
+
+Relancez la même ligne, depuis n’importe quel membre, jusqu’à ce qu’elle rende la main. La destination contient alors chaque partition
+une fois, que l’exécution précédente se soit arrêtée pendant le job, entre deux renommages de fichiers, ou après un commit dont la réponse
+s’est perdue. Une fois l’export terminé, le relancer ne change rien et rend le même nombre. `writeAsync` et `writeTracked` prennent aussi l’identifiant.
+
+- **L’identifiant** compte 1 à 128 lettres, chiffres, `-` ou `_`. Il nomme un seul export vers une destination : le même
+  répertoire, ou la même table de suivi en JDBC. Dérivez-le de ce qui est exporté, pas de l’heure de l’appel.
+- **Les lignes doivent être les mêmes.** Les éléments sont recalculés à chaque exécution, et les partitions déjà écrites sont gardées.
+  Lisez des entrées qui ne changent plus, avec des fonctions qui donnent le même résultat pour la même entrée. Si les lignes
+  ont changé entre-temps, la destination mélange les deux exécutions, et rien ne le signale. Pour placer les lignes de la même
+  façon à chaque fois, le job ne lit pas les caches, et ne regroupe ni ne coupe les partitions selon leur taille.
+- **Ce qui est refusé.** Le même identifiant avec un autre nombre de partitions, un autre format de fichier dans le même répertoire ou,
+  en JDBC, une autre table. Un identifiant invalide, ou une destination qui n’est pas répétable, est refusé avant toute écriture.
+
+La garantie est **un seul effet visible pour une destination qui respecte le contrat**, pas pour n’importe laquelle. Les trois connecteurs de Legio le respectent :
+
+| Destination | Ce que voient les lecteurs | Ce qui se souvient de l’export |
+| --- | --- | --- |
+| `CsvSink`, `ParquetSink` | Les fichiers apparaissent un par un à la fin. L’export est complet quand `_SUCCESS` est là. | `_SUCCESS`, un fichier texte qui nomme l’export et les 1 000 précédents dans le répertoire. Gardez-le tant que l’un d’eux peut être relancé. |
+| `JdbcSink` | Les lignes apparaissent partition par partition, chacune dans une transaction. L’export est complet quand `write` rend la main. | Les lignes de la table de suivi pour cet identifiant. Gardez-les tant que l’export peut être relancé. |
+
+Un répertoire montre un export à la fois. Sans `overwriting()`, un second export est refusé. Avec, le
+second remplace le premier, et relancer le premier ne le fait pas revenir. Les exports préparés dans un répertoire avant
+qu’un autre s’y termine sont refusés, même relancés : donnez-leur un nouvel identifiant. N’exécutez pas deux exports en
+même temps dans un répertoire avec `overwriting()` : l’un des deux peut échouer.
+
+Votre propre destination participe quand elle rend `true` dans `DataSink.repeatable()`. Ses méthodes `prepare`, `write` et `commit` doivent
+alors accepter d’être rappelées avec le même identifiant, après un arrêt à n’importe quel moment. La Javadoc de `DataSink`
+donne le contrat, et `DataSinkContract`, dans les fixtures de test de `legio-dataset-client`, le vérifie :
+
+```kotlin
+dependencies {
+    testImplementation(testFixtures("io.fginc.legio:legio-dataset-client:$legioVersion"))
+}
+```
+
 ## Streams distribués sur Dataset
 
 Pour additionner les paiements positifs, partez de la source Legio. Ici, la map

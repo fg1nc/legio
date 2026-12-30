@@ -7,6 +7,7 @@ dependencies {
     implementation(libs.slf4j.api)
 
     testImplementation(project(":legio-testing"))
+    testImplementation(testFixtures(project(":legio-dataset-client")))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.archunit.junit5)

@@ -53,3 +53,21 @@ Avec des [votants fixes](../legio-dataset/README.md#reprendre-un-job-après-la-p
 l’acceptation par la majorité avant de rendre un handle. L’observation du résultat
 est un deuxième appel. Après une coupure, réutilisez la même clé et le même plan
 pour retrouver la décision. Une clé déjà liée à un autre plan est refusée.
+
+## Vérifier votre propre destination
+
+Une destination qui rend `true` dans `DataSink.repeatable()` accepte `dataset.write(identifiant, sink)`, donc d’être
+[relancée après un arrêt](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt). Les fixtures de test de ce module
+vérifient ce contrat sans cluster :
+
+```kotlin
+dependencies {
+    testImplementation(testFixtures("io.fginc.legio:legio-dataset-client:$legioVersion"))
+}
+```
+
+Étendez `io.fginc.legio.dataset.testing.DataSinkContract`. Il arrête l’export après chacun de ses effets, puis une seconde fois
+pendant la reprise, perd chaque réponse, envoie des tentatives en retard, change le nombre de partitions et lance deux
+exécutions à la fois. `InterruptedFiles` coupe les opérations d’une destination qui écrit des fichiers.
+Pour une autre technologie, appelez `Interruptions` autour de ses opérations, comme `JdbcSinkContractTest` le fait
+avec une connexion JDBC.

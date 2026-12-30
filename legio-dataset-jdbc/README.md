@@ -50,6 +50,13 @@ orders.write(JdbcSink.into(db, "big_orders"));
   tentative de la même partition annule sa transaction en cas de violation de contrainte.
   Elle ne peut conclure au succès qu’après avoir retrouvé le marqueur exact. Si la réponse au
   commit se perd, la reprise avec le même couple `(write_id, part)` ne réinsère aucune ligne.
-  Un nouvel appel à `write` crée un autre identifiant et peut donc ajouter les mêmes lignes.
-- **Limites.** Les marqueurs restent dans la table de suivi (à purger par l'application). Une valeur
+  Un nouvel appel à `write(sink)` crée un autre identifiant et peut donc ajouter les mêmes lignes.
+- **Export relancé.** `orders.write("commandes-2026-03-31", JdbcSink.into(db, "big_orders"))` se relance avec le même
+  identifiant après un arrêt : seules les partitions sans marqueur sont insérées. Les lignes apparaissent partition par partition.
+  L'export est complet quand `write` rend la main. La table de suivi reçoit une ligne de plus par export, `part` négatif
+  et `row_count` à 0, qui permet de refuser le même identifiant avec une autre table ou un autre nombre de partitions.
+  Pour ne compter que les partitions, filtrez sur `part >= 0`.
+  [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
+- **Limites.** Les marqueurs restent dans la table de suivi (à purger par l'application, une fois que
+  l'export ne sera plus relancé). Une valeur
   `null` est liée par `setObject(i, null)`, que certains pilotes refusent.

@@ -51,6 +51,9 @@ long n = Datasets.on(legio)
   `part-0000N.parquet` par partition, une seule fois (fichier caché propre à l'écriture, renommé sans
   remplacement), qui prend son nom à la validation, puis `_SUCCESS` : une tâche attardée d'une
   écriture précédente ne glisse jamais son fichier dans la suivante.
+- **Export relancé.** `sales.write("ventes-2026-03-31", ParquetSink.to(...))` se relance avec le même identifiant après
+  un arrêt à n'importe quel moment, comme en [CSV](../legio-dataset-csv/README.md).
+  [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
 - **Lecture.** `ParquetSource` : une partition par fichier, ou par row group avec `byRowGroup()`.
   Tout `Filter` est accepté : les row groups que les statistiques excluent ne sont pas lus, les
   lignes des autres sont testées. `Filter.isNull` et `isNotNull` utilisent le nombre de `null`. Une borne de texte

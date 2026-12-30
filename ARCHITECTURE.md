@@ -2046,7 +2046,13 @@ coordonne le job, et un autre membre le reprend s'il disparaît.
   codec et le moteur ne changent pas ; l'état du job grossit des splits encadrées et d'une dizaine
   d'octets par partition. Une partition pouvant tourner deux fois, un puits l'écrit **une fois** :
   fichier temporaire caché renommé sans remplacement (CSV, Parquet), ligne marqueur
-  `(write_id, part)` dans la même transaction (JDBC). `Filter` (colonne comparée à une constante
+  `(write_id, part)` dans la même transaction (JDBC). `Dataset.write(id, sink)` relance un même export : il
+  exige `DataSink.repeatable()`, dont les trois appels reprennent où l'exécution précédente s'est arrêtée
+  (l'état est dans la destination : noms cachés et `_SUCCESS` pour les fichiers, table de suivi en JDBC).
+  Deux exécutions doivent alors répartir les éléments de la même façon. Le job ne lit donc
+  pas les caches, et `StagePlanner` numérote les étages qui ne lisent que des shuffles, ce qui les exclut de
+  l'adaptation : regrouper ou couper leurs partitions changerait les rangs d'un tour de rôle et ce que voit
+  `mapPartitions`. `Filter` (colonne comparée à une constante
   ou à `null`, `and`, `or`, `not`, logique à trois valeurs) est déclaratif : `Dataset.where` donne à la source les
   conjoints qu'elle `accepts` (élagage des row groups par min/max et nombre de `null` en Parquet ; en JDBC, un `WHERE`
   au moins aussi large, retesté par le membre car la base compare selon ses collations et ses types)
@@ -2073,7 +2079,7 @@ coordonne le job, et un autre membre le reprend s'il disparaît.
 | Shuffle trié, débordement sur disque | `ShuffleStore` (`writer`, `read` d'une plage de bloc, `records` sur des `BlockSource`, `release` d'un job ou d'une sortie, `jobs`) et `ShuffleStore.Writer` (`add`, `commit`, `abort`) | Une sortie n'est visible qu'après `commit`, qui rend la taille de chaque bloc ; `records` relit des blocs dans l'ordre donné, une plage de chacun à la fois. `Node` prend `SortedShuffleStore` (trié, déborde sur disque, `records` rend des `SortedRecords`) ; `MemoryShuffleStore` (ni tri ni disque) sert aux tests. |
 | Accumulateurs | `DatasetRuntime.run(...)` rend des `sideData` | Octets libres par partition, gardés une fois par (étage, partition), ceux de la sortie retenue, rendus au soumetteur dans `JobResult.sideData`. Un accumulateur y fusionne ses valeurs, sans double compte à la reprise. |
 | Variables broadcast | Pipeline opaque, décodé par `JavaDatasetRuntime` | Une valeur partagée est écrite une fois dans une map réservée et le pipeline n'en porte que l'identifiant ; le runtime la résout au décodage et la garde par membre. `internal.dataset` n'en sait rien. |
-| Sources et puits externes | `DataSource` (`splits`, `read`, `accepts`, `describe`) et `DataSink` (`prepare`, `write`, `commit`), paquet `io.fginc.legio` | Sérialisables, voyagent dans le pipeline. Une split peut nommer ses membres préférés. `read` reçoit la part du filtre que `accepts` a prise, et doit l'appliquer ; un itérateur `AutoCloseable` est fermé à la fin de la partition. `write` peut être appelé plusieurs fois pour une partition et doit n'en garder qu'une ; `commit` tourne sur le soumetteur une fois toutes les partitions écrites. |
+| Sources et puits externes | `DataSource` (`splits`, `read`, `accepts`, `describe`) et `DataSink` (`prepare`, `write`, `commit`), paquet `io.fginc.legio` | Sérialisables, voyagent dans le pipeline. Une split peut nommer ses membres préférés. `read` reçoit la part du filtre que `accepts` a prise, et doit l'appliquer ; un itérateur `AutoCloseable` est fermé à la fin de la partition. `write` peut être appelé plusieurs fois pour une partition et doit n'en garder qu'une ; `commit` tourne sur le soumetteur une fois toutes les partitions écrites. Un puits `repeatable()` accepte que toute la séquence recommence avec le même `writeId`. Les fixtures `DataSinkContract` de `legio-dataset-client` le vérifient. |
 
 **Variables partagées.** `Broadcast` et `Accumulator` (paquet `io.fginc.legio`) sont sérialisables et
 capturés par les fonctions. `JavaDatasetRuntime` décode chaque pipeline avec un `resolveObject` :

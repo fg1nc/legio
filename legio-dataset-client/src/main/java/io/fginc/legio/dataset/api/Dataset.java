@@ -955,7 +955,9 @@ public final class Dataset<T> {
     }
 
     /// Writes every element to `sink`, each partition by the member that computes it, and returns the
-    /// number of elements written. A partition computed twice is committed once (see [DataSink]).
+    /// number of elements written. A partition computed twice is committed once (see [DataSink]). Each call
+    /// is a new export: calling it again writes the elements again. To run one export again, give it an
+    /// id: [#write(String, DataSink)].
     ///
     /// @param sink destination that stages and commits the partition outputs
     /// @return the number of elements written
@@ -976,7 +978,58 @@ public final class Dataset<T> {
     /// @param sink destination that stages and commits the partition outputs
     /// @return a handle with the job ID and a future reporting the number of elements written
     public DatasetJob.Handle<Long> writeTracked(DataSink<? super T> sink) {
-        return datasets.writeTracked(plan, Objects.requireNonNull(sink, "sink"));
+        return datasets.writeTracked(plan, Objects.requireNonNull(sink, "sink"), null);
+    }
+
+    /// Writes every element to `sink` as the export `writeId`, and returns the number of elements. Run
+    /// again with the same id, dataset and sink, for instance after the caller stopped or lost the answer,
+    /// it goes on from what the earlier runs left: the destination holds each partition once, and a
+    /// finished export changes nothing more. The elements are computed again each time.
+    ///
+    /// ```java
+    /// totals.write("daily-totals-2026-03-31", CsvSink.to("legio:/exports/2026-03-31"));
+    /// ```
+    ///
+    /// **The guarantee is the sink's.** It holds for a sink that keeps the contract of
+    /// [DataSink#repeatable()], as those of `legio-dataset-csv`, `legio-dataset-parquet` and
+    /// `legio-dataset-jdbc` do. A sink that does not declare it is refused.
+    ///
+    /// **The same export means the same elements in the same partitions.** Partitions written by an earlier run
+    /// are kept as they are, so the inputs must not have changed, and the functions must give the same
+    /// result for the same input. Read a fixed snapshot, not a map being written. With other elements, the
+    /// destination would hold a mix of both runs: nothing detects it. Another number of partitions is
+    /// refused by the sinks of Legio. So that two runs place the elements alike, the job reads no cache and
+    /// neither groups nor cuts partitions by their size.
+    ///
+    /// @param writeId name of the export, new for each distinct export to a destination: 1 to 128 letters,
+    ///                digits, `-` or `_`
+    /// @param sink destination that stages and commits the partition outputs, repeatable
+    /// @return the number of elements of the dataset, whether this run or an earlier one wrote them
+    /// @throws IllegalArgumentException if `writeId` is not valid or the sink not repeatable
+    public long write(String writeId, DataSink<? super T> sink) {
+        return datasets.await(writeAsync(writeId, sink));
+    }
+
+    /// [#write(String, DataSink)] without waiting.
+    ///
+    /// @param writeId name of the export, the same for each run of it
+    /// @param sink destination that stages and commits the partition outputs, repeatable
+    /// @return a future reporting the number of elements of the dataset
+    /// @throws IllegalArgumentException if `writeId` is not valid or the sink not repeatable
+    public CompletableFuture<Long> writeAsync(String writeId, DataSink<? super T> sink) {
+        return writeTracked(writeId, sink).result();
+    }
+
+    /// Like [#writeAsync(String, DataSink)], with the job id for [Datasets#job(String)]. Each run of
+    /// the export is a job of its own, with a new job id.
+    ///
+    /// @param writeId name of the export, the same for each run of it
+    /// @param sink destination that stages and commits the partition outputs, repeatable
+    /// @return a handle with the job ID and a future reporting the number of elements of the dataset
+    /// @throws IllegalArgumentException if `writeId` is not valid or the sink not repeatable
+    public DatasetJob.Handle<Long> writeTracked(String writeId, DataSink<? super T> sink) {
+        return datasets.writeTracked(
+                plan, Objects.requireNonNull(sink, "sink"), Objects.requireNonNull(writeId, "writeId"));
     }
 
     /** {@code plan} filtered by {@code filter}, as much of it by the source as the source accepts. */

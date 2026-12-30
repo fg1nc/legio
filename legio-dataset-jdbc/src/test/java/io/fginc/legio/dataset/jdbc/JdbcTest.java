@@ -228,7 +228,7 @@ class JdbcTest {
         }
         assertEquals(paris, written);
         assertEquals(paris, count("SELECT COUNT(*) FROM copy WHERE city = 'Paris'"));
-        assertEquals(5, count("SELECT COUNT(*) FROM legio_commits"), "a marker per partition");
+        assertEquals(5, count("SELECT COUNT(*) FROM legio_commits WHERE part >= 0"), "a marker per partition");
         assertEquals(paris, count("SELECT SUM(row_count) FROM legio_commits"));
     }
 
@@ -246,7 +246,7 @@ class JdbcTest {
         sink.write("other", 0, rows.subList(0, 1).iterator(), TASK);
 
         assertEquals(4, count("SELECT COUNT(*) FROM copy WHERE city = 'Brest'"));
-        assertEquals(2, count("SELECT COUNT(*) FROM again_commits"));
+        assertEquals(2, count("SELECT COUNT(*) FROM again_commits WHERE part >= 0"));
     }
 
     /**
@@ -314,7 +314,7 @@ class JdbcTest {
         sink.write("run1", 1, rows.iterator(), TASK);
         sink.write("run2", 0, rows.iterator(), TASK);
         assertEquals(3, count("SELECT COUNT(*) FROM copy WHERE city = 'Nice'"));
-        assertEquals(3, count("SELECT COUNT(*) FROM lost_reply"));
+        assertEquals(3, count("SELECT COUNT(*) FROM lost_reply WHERE part >= 0"));
     }
 
     @Test

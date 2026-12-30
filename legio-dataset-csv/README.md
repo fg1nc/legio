@@ -35,6 +35,11 @@ sales.write(CsvSink.to("/shared/out").overwriting());
   l'écrase pas. Les fichiers prennent leur nom à la validation, une fois toutes les partitions écrites :
   une tâche attardée d'une écriture précédente ne glisse jamais son fichier dans la suivante. Un
   répertoire qui contient déjà une écriture est refusé, sauf `overwriting()`.
+- **Export relancé.** `sales.write("ventes-2026-03-31", CsvSink.to(...))` se relance avec le même identifiant après
+  un arrêt à n'importe quel moment, même entre deux renommages : les fichiers manquants sont ajoutés, et un
+  export terminé ne change plus. `_SUCCESS` est un fichier texte qui nomme l'export affiché et les 1 000
+  précédents : gardez-le tant que l'un d'eux peut être relancé.
+  [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
 - **Emplacement.** Chemin ou URI (`legio:`, `file:`) qui désigne les mêmes fichiers sur les membres qui y accèdent.
 - **Limites.** Un fichier n'est pas découpé : un gros fichier fait une grosse partition.
 

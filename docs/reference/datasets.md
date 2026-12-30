@@ -254,6 +254,54 @@ Datasets.on(legio)
         .write(CsvSink.to("legio:/exports/grosses-commandes"));
 ```
 
+## Run an export again after a stop
+
+`dataset.write(sink)` is a new export at each call. If the caller stops before the end, or does not get the answer,
+calling it again may write the rows twice. Give the export an id to run it again safely:
+
+```java
+Dataset<Row> totals = Datasets.on(legio)
+        .read(ParquetSource.of("legio:/sales/2026-03-31"))
+        .where(Filter.gt("amount", 0.0));
+
+long written = totals.write("sales-2026-03-31", CsvSink.to("legio:/exports/2026-03-31"));
+```
+
+Run the same line again, from any member, until it returns. The destination ends up with each partition once, whether the
+previous run stopped during the job, between two renamed files, or after a commit whose answer was lost. Once the export is
+finished, running it again changes nothing and returns the same count. `writeAsync` and `writeTracked` take the id too.
+
+- **The id** has 1 to 128 letters, digits, `-` or `_`. It names one export to one destination: the same
+  directory, or the same commit table for JDBC. Derive it from what is exported, not from the time of the call.
+- **The rows must be the same.** The elements are computed again at each run, and the partitions already written are kept.
+  Read inputs that no longer change, with functions that give the same result for the same input. If the rows
+  changed in between, the destination holds a mix of both runs, and nothing reports it. To place the rows alike each
+  time, the job reads no cache and neither groups nor cuts partitions by their size.
+- **What is refused.** The same id with another number of partitions, another file format in the same directory or,
+  for JDBC, another table. An invalid id, or a sink that is not repeatable, is refused before anything is written.
+
+The guarantee is **one visible effect for a sink that keeps the contract**, not for any sink. The three connectors of Legio keep it:
+
+| Sink | What readers see | What remembers the export |
+| --- | --- | --- |
+| `CsvSink`, `ParquetSink` | The files appear one by one at the end. The export is complete when `_SUCCESS` is there. | `_SUCCESS`, a text file that names the export and the 1,000 before it in the directory. Keep it as long as one of them may run again. |
+| `JdbcSink` | The rows appear partition by partition, each in one transaction. The export is complete when `write` returns. | The rows of the commit table for this id. Keep them as long as the export may run again. |
+
+A directory shows one export at a time. Without `overwriting()`, a second export is refused. With it, the
+second replaces the first, and running the first again does not bring it back. Exports prepared in a directory before
+another one finished there are refused, even when run again: give them a new id. Do not run two exports at
+the same time in one directory with `overwriting()`: one of them may fail.
+
+Your own sink takes part when it returns `true` from `DataSink.repeatable()`. Its `prepare`, `write` and `commit` must
+then accept to be called again with the same id, after a stop at any point. The Javadoc of `DataSink`
+gives the contract, and `DataSinkContract`, in the test fixtures of `legio-dataset-client`, checks it:
+
+```kotlin
+dependencies {
+    testImplementation(testFixtures("io.fginc.legio:legio-dataset-client:$legioVersion"))
+}
+```
+
 ## Distributed streams on Dataset
 
 To add up the positive payments, start from the Legio source. Here, the map

@@ -4,6 +4,7 @@ import io.fginc.legio.TaskContext;
 import io.fginc.legio.dataset.api.DataSink;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -11,10 +12,13 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.zip.CRC32;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,6 +37,14 @@ import org.slf4j.LoggerFactory;
  * the same partition cannot insert the marker again: it rolls back, and the partition's rows are in
  * the table once. The database must be transactional, and the markers stay in the commit table
  * (delete them once no write of theirs can run any more).
+ *
+ * <p><b>Once per export.</b> The sink is {@linkplain #repeatable() repeatable}: an export
+ * {@linkplain io.fginc.legio.dataset.api.Dataset#write(String, DataSink) run again with its id} inserts the
+ * partitions that have no marker, and none once it is finished, even when the database committed and the
+ * answer was lost. Readers see the rows partition by partition: the table is complete when the write
+ * returns. {@link #prepare} adds one more row per export to the commit table, {@code part} negative and
+ * {@code row_count} 0, derived from the table's name and the number of partitions: the same id with
+ * another of these is refused. Other rows are not detected. An id is unique per commit table.
  *
  * @param connector   opens the connections, on every member
  * @param table       the table to insert into, a plain (optionally qualified) name
@@ -94,23 +106,128 @@ public record JdbcSink(JdbcConnector connector, String table, String commitTable
         return requirements();
     }
 
+    /// {@return `true`: a write run again with its id inserts the partitions that have no marker}
+    @Override
+    public boolean repeatable() {
+        return true;
+    }
+
     @Override
     public void prepare(String writeId, int partitions) throws SQLException {
         try (Connection connection = connector.connect();
                 Statement statement = connection.createStatement()) {
-            try {
-                statement
-                        .executeQuery("SELECT COUNT(*) FROM " + commitTable + " WHERE 1 = 0")
-                        .close();
-            } catch (SQLException missing) {
-                statement.executeUpdate("CREATE TABLE " + commitTable
-                        + " (write_id VARCHAR(128) NOT NULL, part INT NOT NULL, row_count BIGINT NOT NULL,"
-                        + " PRIMARY KEY (write_id, part))");
-                LOG.info("Created the commit table {}", commitTable);
-            }
+            createCommitTable(connection, statement);
+            boolean autoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            announce(connection, writeId, partitions);
+            connection.setAutoCommit(autoCommit);
+        }
+    }
+
+    private void createCommitTable(Connection connection, Statement statement) throws SQLException {
+        if (hasCommitTable(connection, statement)) {
+            return;
+        }
+        try {
+            statement.executeUpdate("CREATE TABLE " + commitTable
+                    + " (write_id VARCHAR(128) NOT NULL, part INT NOT NULL, row_count BIGINT NOT NULL,"
+                    + " PRIMARY KEY (write_id, part))");
             if (!connection.getAutoCommit()) {
                 connection.commit();
             }
+            LOG.info("Created the commit table {}", commitTable);
+        } catch (SQLException e) {
+            // Another write may have created it meanwhile, or an earlier commit answer was lost.
+            rollback(connection, e);
+            if (!hasCommitTable(connection, statement)) {
+                throw e;
+            }
+        }
+    }
+
+    private boolean hasCommitTable(Connection connection, Statement statement) throws SQLException {
+        try {
+            statement
+                    .executeQuery("SELECT COUNT(*) FROM " + commitTable + " WHERE 1 = 0")
+                    .close();
+            return true;
+        } catch (SQLException missing) {
+            // Some databases reject any statement until the failed transaction is rolled back.
+            rollback(connection, missing);
+            return false;
+        }
+    }
+
+    /**
+     * Records what {@code writeId} writes, or checks that it is what an earlier run recorded.
+     *
+     * @throws IllegalStateException when the id is that of a write to another table, or of other partitions
+     */
+    private void announce(Connection connection, String writeId, int partitions) throws SQLException {
+        int signature = signature(partitions);
+        boolean inserted = false;
+        if (announced(connection, writeId).isEmpty()) {
+            try {
+                insertMarker(connection, writeId, signature);
+                connection.commit();
+                inserted = true;
+            } catch (SQLException e) {
+                rollback(connection, e);
+                if (!announced(connection, writeId).contains(signature)) {
+                    throw e;
+                }
+            }
+        }
+        // Two callers may announce the same id for different things at the same time: at least one sees it.
+        for (int known : announced(connection, writeId)) {
+            if (known != signature) {
+                if (inserted) {
+                    try (PreparedStatement delete = connection.prepareStatement(
+                            "DELETE FROM " + commitTable + " WHERE write_id = ? AND part = ?")) {
+                        delete.setString(1, writeId);
+                        delete.setInt(2, signature);
+                        delete.executeUpdate();
+                    }
+                    connection.commit();
+                }
+                throw new IllegalStateException("Write " + writeId + " already has another table than " + table
+                        + ", or another number of partitions than " + partitions + ", in " + commitTable
+                        + ": an id names one export");
+            }
+        }
+    }
+
+    /** What the commit table says {@code writeId} writes: the {@link #signature}s, one at most once settled. */
+    private Set<Integer> announced(Connection connection, String writeId) throws SQLException {
+        Set<Integer> signatures = new HashSet<>();
+        try (PreparedStatement query =
+                connection.prepareStatement("SELECT part FROM " + commitTable + " WHERE write_id = ? AND part < 0")) {
+            query.setString(1, writeId);
+            try (ResultSet found = query.executeQuery()) {
+                while (found.next()) {
+                    signatures.add(found.getInt(1));
+                }
+            }
+        }
+        connection.commit(); // a new snapshot for the next look
+        return signatures;
+    }
+
+    /** A negative number for this table and number of partitions, never the number of a partition. */
+    private int signature(int partitions) {
+        CRC32 crc = new CRC32();
+        crc.update((partitions + " " + table.toLowerCase(Locale.ROOT)).getBytes(StandardCharsets.UTF_8));
+        return (int) crc.getValue() | Integer.MIN_VALUE;
+    }
+
+    /** Rolls back after {@code failure}, which stays the error to report when the connection is lost too. */
+    private static void rollback(Connection connection, Exception failure) {
+        try {
+            if (!connection.getAutoCommit()) {
+                connection.rollback();
+            }
+        } catch (SQLException e) {
+            failure.addSuppressed(e);
         }
     }
 
@@ -136,7 +253,7 @@ public record JdbcSink(JdbcConnector connector, String table, String commitTable
                 connection.commit();
                 LOG.debug("Inserted {} rows of partition {} on {}", count, partition, task.member());
             } catch (SQLException | RuntimeException e) {
-                connection.rollback();
+                rollback(connection, e);
                 throw e;
             }
         }
@@ -144,11 +261,8 @@ public record JdbcSink(JdbcConnector connector, String table, String commitTable
 
     /** Inserts the marker of the partition; {@code false} when another attempt holds it. */
     private boolean mark(Connection connection, String writeId, int partition) throws SQLException {
-        try (PreparedStatement marker = connection.prepareStatement(
-                "INSERT INTO " + commitTable + " (write_id, part, row_count) VALUES (?, ?, 0)")) {
-            marker.setString(1, writeId);
-            marker.setInt(2, partition);
-            marker.executeUpdate();
+        try {
+            insertMarker(connection, writeId, partition);
             return true;
         } catch (SQLException e) {
             if (e.getSQLState() == null || !e.getSQLState().startsWith("23")) {
@@ -168,6 +282,15 @@ public record JdbcSink(JdbcConnector connector, String table, String commitTable
                 }
             }
             throw e;
+        }
+    }
+
+    private void insertMarker(Connection connection, String writeId, int part) throws SQLException {
+        try (PreparedStatement marker = connection.prepareStatement(
+                "INSERT INTO " + commitTable + " (write_id, part, row_count) VALUES (?, ?, 0)")) {
+            marker.setString(1, writeId);
+            marker.setInt(2, part);
+            marker.executeUpdate();
         }
     }
 

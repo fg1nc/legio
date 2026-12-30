@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * A dataset of {@link Row}s written as CSV files, one per partition: {@code part-00000.csv},
- * {@code part-00001.csv}... in a directory, then an empty {@code _SUCCESS} file once every partition
+ * {@code part-00001.csv}... in a directory, then a {@code _SUCCESS} file once every partition
  * is written. Files are UTF-8, lines end with {@code \n}.
  *
  * <pre>{@code
@@ -39,9 +39,17 @@ import org.slf4j.LoggerFactory;
  * <p><b>Once per partition.</b> A partition is written to a hidden temporary file, then renamed to
  * the hidden file of the partition in this write only if no other attempt did it first. The files
  * show under their names at the commit, once every partition is written: a late task of an earlier
- * write never takes a partition of this one, and a write whose caller left shows no file. The directory must be empty of an earlier write's
- * files, unless {@link #overwriting()}. Like {@link CsvSource}, the directory must be the same on every
- * member: a shared disk, or a {@code legio:} URI.
+ * write never takes a partition of this one, and a write whose caller left shows no file. The
+ * directory must show no file of an earlier write, unless {@link #overwriting()}; it must be the same
+ * on every member: a shared disk, or a {@code legio:} URI.
+ *
+ * <p><b>Once per export.</b> The sink is {@linkplain #repeatable() repeatable}: an export
+ * {@linkplain io.fginc.legio.dataset.api.Dataset#write(String, DataSink) run again with its id} after a
+ * stop, even between two files shown, completes the directory; once {@code _SUCCESS} is there, it
+ * changes nothing. The same id with another number of partitions, or in the other file format, is
+ * refused; other rows are not detected. {@code _SUCCESS} is a text file that names the export and the
+ * 1000 before it in this directory: keep it as long as one of them may run again. An export refused
+ * because another one finished in the directory first stays refused, even {@link #overwriting()}.
  *
  * @param location  the directory: a path, or a URI such as {@code legio:/tree/dir}
  * @param delimiter between fields, {@code ,} by default
@@ -148,9 +156,15 @@ public record CsvSink(String location, char delimiter, boolean header, boolean o
         return requirements();
     }
 
+    /// {@return `true`: a write run again with its id goes on from the files of the directory}
+    @Override
+    public boolean repeatable() {
+        return true;
+    }
+
     @Override
     public void prepare(String writeId, int partitions) throws IOException {
-        PartFiles.prepare(PartFiles.path(location), EXTENSION, overwrite);
+        PartFiles.prepare(PartFiles.path(location), writeId, partitions, EXTENSION, overwrite);
     }
 
     @Override
@@ -158,7 +172,7 @@ public record CsvSink(String location, char delimiter, boolean header, boolean o
             throws IOException {
         Path directory = PartFiles.path(location);
         Path target = PartFiles.written(directory, writeId, partition, EXTENSION);
-        if (Files.exists(target)) {
+        if (PartFiles.isWritten(directory, writeId, partition, EXTENSION)) {
             LOG.debug("Output already written by an earlier attempt");
             return;
         }
