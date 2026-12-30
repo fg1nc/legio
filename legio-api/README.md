@@ -234,8 +234,8 @@ static boolean virer(Coordination session, int de, int vers, long montant) throw
 Une application qui reçoit un `Legio` peut utiliser les mêmes opérations sur un membre complet,
 un membre lite ou [Nuntius](../legio-nuntius/README.md#structures-distribuées).
 Les structures portables contiennent des chaînes UTF-8. Avec un [codec](#maps-typées) en dernier argument,
-`queue`, `crdtSet` et `topic` rendent une `LegioQueue`, un `LegioSet` ou un `LegioTopic` du type voulu. Les compteurs et ensembles CRDT
-lisent la copie locale du membre contacté, avec propagation asynchrone.
+`queue`, `crdtSet` et `topic` rendent une `LegioQueue`, un `LegioSet` ou un `LegioTopic` du type voulu.
+Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec propagation asynchrone.
 
 | Vue | Opérations |
 | --- | --- |

@@ -138,8 +138,7 @@ class HttpApiHardeningTest {
         String wait = "/structures/queue/jobs/offerWait?timeoutMillis=";
         assertEquals(403, send(rights, "POST", wait + "0", VIEWER, "x").statusCode());
         for (String invalid : new String[] {"-1", "300001", "soon"})
-            assertEquals(
-                    400, send(rights, "POST", wait + invalid, EDITOR, "x").statusCode(), invalid);
+            assertEquals(400, send(rights, "POST", wait + invalid, EDITOR, "x").statusCode(), invalid);
         assertEquals(405, send(rights, "GET", wait + "0", VIEWER, null).statusCode());
     }
 

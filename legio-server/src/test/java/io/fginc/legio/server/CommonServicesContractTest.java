@@ -106,6 +106,7 @@ class CommonServicesContractTest {
                 .banner(false)
                 .persistIdentity(false)
                 .liteMember(liteMember)
+                .computeWorker(!liteMember)
                 .cpMemberCount(3)
                 .service(new Capability("compute", 1))
                 .operationTimeout(Duration.ofSeconds(10))
@@ -304,6 +305,29 @@ class CommonServicesContractTest {
         assertThrows(InterruptedException.class, () -> queue.poll(Duration.ofMillis(1)));
         assertFalse(Thread.interrupted());
         assertEquals(0, queue.size());
+    }
+
+    /** A member withdraws its own wait. A client cannot: the server ends the wait it has received. */
+    @ParameterizedTest
+    @EnumSource
+    void aWaitInterruptedOnTheWayMayStillAddItsElementThroughAServer(Mode mode) throws Exception {
+        String name = name();
+        var queue = legio(mode).queue(name, 1);
+        assertTrue(queue.offer("first"));
+        var outcome = new CompletableFuture<Object>();
+        var waiting = Thread.startVirtualThread(() -> {
+            try {
+                outcome.complete(queue.offer("late", LONG_ENOUGH));
+            } catch (Exception interrupted) {
+                outcome.complete(interrupted);
+            }
+        });
+        Thread.sleep(500);
+        waiting.interrupt();
+        assertInstanceOf(InterruptedException.class, outcome.get(10, TimeUnit.SECONDS));
+        assertEquals("first", third.queue(name, 1).poll());
+        if (mode == Mode.MEMBER || mode == Mode.LITE) assertNull(queue.poll(Duration.ofMillis(300)));
+        else assertEquals("late", queue.poll(LONG_ENOUGH));
     }
 
     @ParameterizedTest
