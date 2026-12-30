@@ -21,10 +21,28 @@ import java.util.Set;
  * <p><b>Where it runs.</b> {@link #prepare} runs on the member that calls {@link Dataset#write},
  * before the job; {@link #write} on the members; {@link #commit} back on the calling member once
  * every partition is written. If that member leaves during the job, another one finishes writing
- * the partitions but {@link #commit} does not run. The sink travels with Java serialization and
+ * the partitions but {@link #commit} does not run: the export is unfinished until it is
+ * {@linkplain Dataset#write(String, DataSink) run again with its id}. The sink travels with Java serialization and
  * must be on each eligible executor's classpath. The plan captures the sink before
  * {@link #prepare} so that placement can be checked first. Mutations of the local
  * sink during preparation are not visible to remote writers.
+ *
+ * <p><b>Once per export.</b> A sink that returns {@code true} from {@link #repeatable()} accepts to see the
+ * whole sequence again, with the same {@code writeId} and number of partitions, after a stop at any point or
+ * at the same time as an earlier run believed dead. It must then guarantee:
+ * <ul>
+ *   <li>{@link #prepare} keeps what the earlier runs of this write made, committed or not. It throws when
+ *       it knows {@code writeId} with another number of partitions or another destination;
+ *   <li>{@link #write} keeps a partition an earlier run committed, also after {@link #commit}: a late
+ *       attempt changes nothing the destination shows;
+ *   <li>{@link #commit} finishes what an earlier commit left half done, whichever step it stopped after, and
+ *       does nothing when the write is finished. Its effect may have taken place although its caller
+ *       got an exception;
+ *   <li>none of the three changes what another write shows, unless the application asked to replace it. A
+ *       finished write run again never replaces a later one.
+ * </ul>
+ * The state that tells this apart (names, markers) must be in the destination, never in the sink. The test
+ * fixtures of this module check it: extend {@code io.fginc.legio.dataset.testing.DataSinkContract}.
  *
  * @param <T> type of the elements, usually {@link Row}
  */
@@ -38,6 +56,15 @@ public interface DataSink<T> extends Serializable {
     /// @return services and connectors required on the caller for preparing and committing a write
     default Set<Capability> localRequirements() {
         return Set.of();
+    }
+
+    /// Whether the sink keeps the contract of an export run again (see "Once per export" above), which
+    /// [Dataset#write(String, DataSink)] requires. A sink that wraps another one returns the other's
+    /// answer. `false` by default.
+    ///
+    /// @return `true` when the same write, run again after a stop at any point, has one visible effect
+    default boolean repeatable() {
+        return false;
     }
 
     /// Gets the destination ready (creates a directory, checks a table), before any partition is written.

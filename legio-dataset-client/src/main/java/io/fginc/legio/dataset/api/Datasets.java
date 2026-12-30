@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Where datasets start: the entries of a map, a collection, a range of numbers. See {@link Dataset}.
@@ -37,6 +38,9 @@ import java.util.function.Supplier;
  * }</pre>
  */
 public final class Datasets {
+
+    /** The ids an application can give to a write: they can be part of a file name. */
+    private static final Pattern WRITE_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
     /// Returns the local service on an executing member.
     public static Datasets on(LegioNode member) {
         return member.service(Datasets.class)
@@ -645,7 +649,7 @@ public final class Datasets {
         CompletableFuture<JobResult> running;
         Map<String, DatasetCache.Use> uses;
         try {
-            uses = cacheUses(plan, restore);
+            uses = StagePlanner.exact(plan, action) ? Map.of() : cacheUses(plan, restore);
             JobPlan job = StagePlanner.plan(
                     plan, action, id -> uses.getOrDefault(id, DatasetCache.Use.NONE), fallback, requirements);
             if (!uses.containsValue(DatasetCache.Use.STORE)) job = declarePurity(job, action);
@@ -819,14 +823,27 @@ public final class Datasets {
         return new Dataset<>(this, new DatasetPlan.SourceRead(source, records, null));
     }
 
-    /** Runs a job writing {@code plan}'s elements to {@code sink}; its result is the number of elements. */
-    DatasetJob.Handle<Long> writeTracked(DatasetPlan plan, DataSink<?> sink) {
-        String writeId = legio.nextId();
+    /**
+     * Runs a job writing {@code plan}'s elements to {@code sink}; its result is the number of elements.
+     *
+     * @param chosenId the id of the write, or {@code null} for a new one
+     */
+    DatasetJob.Handle<Long> writeTracked(DatasetPlan plan, DataSink<?> sink, String chosenId) {
+        if (chosenId != null) {
+            if (!WRITE_ID.matcher(chosenId).matches()) {
+                throw new IllegalArgumentException("A write id has 1 to 128 letters, digits, - or _: " + chosenId);
+            }
+            if (!sink.repeatable()) {
+                throw new IllegalArgumentException("The sink " + sink.getClass().getName()
+                        + " is not repeatable: a write with a chosen id needs DataSink.repeatable()");
+            }
+        }
+        String writeId = chosenId != null ? chosenId : legio.nextId();
         int partitions = plan.partitions();
         @SuppressWarnings("unchecked")
         DataSink<Object> erased = (DataSink<Object>) sink;
         Applications.Classes classes = Applications.current();
-        var action = new StagePipeline.Write(erased, writeId);
+        var action = new StagePipeline.Write(erased, writeId, chosenId != null);
         return track(
                 action,
                 id -> run(id, plan, action, null, result -> {

@@ -21,7 +21,7 @@ class PartFilesTest {
 
     @Test
     void theFirstAttemptWinsAndTheCommitShowsOnlyItsWrite() throws IOException {
-        PartFiles.prepare(dir, EXTENSION, false);
+        PartFiles.prepare(dir, "w", 1, EXTENSION, false);
         assertTrue(attempt("w", "first"));
         assertFalse(attempt("w", "second"));
         assertTrue(attempt("late", "other write"));
@@ -39,6 +39,7 @@ class PartFilesTest {
 
     @Test
     void aMissingPartitionShowsNoFile() throws IOException {
+        PartFiles.prepare(dir, "w", 2, EXTENSION, false);
         assertTrue(attempt("w", "only one"));
         assertThrows(IOException.class, () -> PartFiles.finish(dir, "w", 2, EXTENSION));
         assertEquals(List.of(), PartFiles.files(dir, EXTENSION));

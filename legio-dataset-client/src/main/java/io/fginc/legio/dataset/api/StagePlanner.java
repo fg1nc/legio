@@ -34,13 +34,24 @@ final class StagePlanner {
     /** Whether joins that may fall back from a broadcast do. */
     private final boolean fallback;
 
+    /**
+     * Whether two jobs of this plan must spread the elements the same way: no stage that reads only shuffles is
+     * reshaped by their sizes, which would change the ranks a round-robin shuffle goes by.
+     */
+    private final boolean exact;
+
     /** Runtime code shared by all stages of this job, independent of their inputs. */
     private final Set<Capability> requirements;
 
     private int shuffles;
 
     private StagePlanner(
-            Function<String, DatasetCache.Use> caches, boolean shared, boolean fallback, Set<Capability> requirements) {
+            Function<String, DatasetCache.Use> caches,
+            boolean shared,
+            boolean fallback,
+            boolean exact,
+            Set<Capability> requirements) {
+        this.exact = exact;
         this.requirements = requirements;
         this.shared = shared;
         this.caches = caches;
@@ -69,9 +80,32 @@ final class StagePlanner {
             Function<String, DatasetCache.Use> caches,
             boolean fallback,
             Set<Capability> requirements) {
-        StagePlanner planner = new StagePlanner(caches, true, fallback, requirements);
+        StagePlanner planner = new StagePlanner(caches, true, fallback, exact(root, action), requirements);
         planner.finish(root, action);
         return new JobPlan(planner.stages, planner.descriptions);
+    }
+
+    /**
+     * Whether {@code action} may be finished by another job of {@code root}, in which the partition of an element
+     * depends on its rank: this job must then neither adapt its stages nor read caches, stored by a job that could.
+     */
+    static boolean exact(DatasetPlan root, StagePipeline.Sink action) {
+        return action instanceof StagePipeline.Write write && write.chosen() && spreadsByRank(root);
+    }
+
+    private static boolean spreadsByRank(DatasetPlan plan) {
+        return switch (plan) {
+            case DatasetPlan.Redistribute move -> true;
+            case DatasetPlan.Union union -> true;
+            case DatasetPlan.BroadcastJoin join -> spreadsByRank(join.left()) || spreadsByRank(join.right());
+            case DatasetPlan.Join join -> spreadsByRank(join.left()) || spreadsByRank(join.right());
+            case DatasetPlan.Narrow narrow -> spreadsByRank(narrow.parent());
+            case DatasetPlan.Exchange exchange -> spreadsByRank(exchange.parent());
+            case DatasetPlan.Cached cached -> spreadsByRank(cached.parent());
+            case DatasetPlan.MapSource source -> false;
+            case DatasetPlan.SliceSource source -> false;
+            case DatasetPlan.SourceRead source -> false;
+        };
     }
 
     /** One line per stage, in the order they run, the caches used as {@code caches} says. */
@@ -80,7 +114,7 @@ final class StagePlanner {
     }
 
     static String explain(DatasetPlan root, StagePipeline.Sink action, Function<String, DatasetCache.Use> caches) {
-        StagePlanner planner = new StagePlanner(caches, false, false, Set.of());
+        StagePlanner planner = new StagePlanner(caches, false, false, exact(root, action), Set.of());
         planner.finish(root, action);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < planner.stages.size(); i++) {
@@ -374,10 +408,12 @@ final class StagePlanner {
     /**
      * {@code read}, plus the number of each partition as a last input when {@code sink} needs it
      * ({@link StagePipeline.Sink#numbered()}): a slice of one record per partition. A stage that
-     * stores a cache has it already.
+     * stores a cache has it already. The engine never reshapes a stage with such an input: an
+     * {@link #exact} job gives one to each stage it could reshape.
      */
-    private static Read numbered(Read read, StagePipeline.Sink sink, int partitions) {
-        if (!sink.numbered() || read.source() instanceof StagePipeline.Numbered) {
+    private Read numbered(Read read, StagePipeline.Sink sink, int partitions) {
+        boolean fixed = exact && read.inputs().stream().allMatch(JobPlan.ShuffleInput.class::isInstance);
+        if (!(fixed || sink.numbered()) || read.source() instanceof StagePipeline.Numbered) {
             return read;
         }
         List<JobPlan.Input> inputs = new ArrayList<>(read.inputs());

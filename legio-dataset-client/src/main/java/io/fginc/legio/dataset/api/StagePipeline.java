@@ -931,8 +931,11 @@ record StagePipeline(Source source, DatasetPlan.Op op, Sink sink) implements Ser
     /**
      * The partition's elements, to {@code sink} as partition {@link Context#partition()} of write
      * {@code writeId}; sends back how many elements the partition has.
+     *
+     * @param chosen whether the application chose the id: another job may then finish this write, and must
+     *               put the same elements in the same partitions
      */
-    record Write(DataSink<Object> sink, String writeId) implements Sink {
+    record Write(DataSink<Object> sink, String writeId, boolean chosen) implements Sink {
         @Override
         public boolean numbered() {
             return true;
