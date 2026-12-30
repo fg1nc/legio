@@ -675,6 +675,15 @@ class ServerPoolTest {
     }
 
     @Test
+    void theLongestWaitEndsBeforeItsRequest() throws Exception {
+        try (var a = new Node("");
+                var client = Nuntius.connect(a.uri)) {
+            var request = client.portableRequest("latch/await", "", 300_000, null);
+            assertTrue(request.timeout().orElseThrow().compareTo(Duration.ofSeconds(330)) >= 0);
+        }
+    }
+
+    @Test
     void anInterruptedWaitThrowsAndAnInterruptedCountDownIsUncertain() throws Exception {
         try (var a = new Node("");
                 var client = Nuntius.connect(a.uri)) {

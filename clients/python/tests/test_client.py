@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from queue import Full
 from threading import Event, Thread
+from unittest.mock import patch
 
 from legio_client import (
     ATOMIC_REFERENCE,
@@ -1166,6 +1167,12 @@ class ClientTest(unittest.TestCase):
             ],
             [(path, body) for _, path, _, body in self.server.requests],
         )
+
+    def test_the_longest_wait_ends_before_its_request(self):
+        with Nuntius(self.url, timeout=5) as client:
+            with patch.object(client, "_request", return_value="+ZmFsc2U") as request:
+                self.assertFalse(client.count_down_latch("l").wait(300_000))
+        self.assertGreaterEqual(request.call_args.kwargs["timeout"], 330)
 
     def test_a_count_down_is_never_sent_twice_and_needs_the_capability(self):
         with Nuntius(self.url) as client:

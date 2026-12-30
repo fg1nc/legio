@@ -107,10 +107,17 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     /** One operation of {@link PortableCall}, which may wait {@code wait} ms, sent once to a server that offers it. */
     HttpResponse<String> portableOnce(String path, String body, int wait, String capability)
             throws IOException, InterruptedException {
-        var timeout = PORTABLE_TIMEOUT.plusMillis(wait);
-        var response = send("POST", "/portable/" + path, body, timeout, null, null, null, capability);
+        var response = http.send(
+                portableRequest(path, body, wait, capability),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         checkCapability(response, capability);
         return response;
+    }
+
+    HttpRequest portableRequest(String path, String body, int wait, String capability)
+            throws IOException, InterruptedException {
+        var timeout = PORTABLE_TIMEOUT.plusMillis(wait);
+        return request("POST", "/portable/" + path, body, timeout, null, null, null, capability);
     }
 
     void forget(RemoteSession session) {
@@ -1166,6 +1173,20 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     private HttpResponse<String> send(
+            String method,
+            String path,
+            String body,
+            Duration timeout,
+            String consistency,
+            Long ttlMillis,
+            Long idleMillis,
+            String capability)
+            throws IOException, InterruptedException {
+        var request = request(method, path, body, timeout, consistency, ttlMillis, idleMillis, capability);
+        return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest request(
             String method,
             String path,
             String body,
