@@ -18,6 +18,9 @@ import java.util.Properties;
 public final class LegioBanner {
     private LegioBanner() {}
 
+    /** The edition these modules are, as the {@code edition} line of the banner names it. */
+    public static final String EDITION = "Community";
+
     /** A legionary with his scutum and pilum, then the name and the motto. Columns before {@link #FIGURE_WIDTH}: the figure. */
     private static final List<String> LOGO = loadLogo();
 
@@ -49,7 +52,8 @@ public final class LegioBanner {
     private static final DateTimeFormatter BUILT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss xxx");
 
     /// What a launcher prints for `--version`. The first line, `<program> <version>`, is for scripts; the
-    /// banner follows, with the build time, the runtime (JVM or native executable) and the system.
+    /// banner follows, with the edition, the build time, the runtime (JVM or native executable) and the
+    /// system.
     ///
     /// @param program the command's name
     /// @param version its version
@@ -57,6 +61,7 @@ public final class LegioBanner {
     /// @return the lines, without a final line break
     public static String version(String program, String version, boolean color) {
         var fields = new LinkedHashMap<String, String>();
+        fields.put("edition", EDITION);
         fields.put("version", version);
         fields.put("built", buildTime().map(LegioBanner::builtAt).orElse("unknown"));
         fields.put("runtime", runtime());

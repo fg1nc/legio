@@ -157,7 +157,7 @@ class LauncherOptionsTest {
     void theVersionStartsWithALineForScriptsThenShowsTheBanner() {
         String version = parse(Map.of(), "--version").information(false);
         assertTrue(version.lines().findFirst().orElseThrow().matches("legio-test \\S+"), version);
-        for (String field : List.of("version", "built", "runtime", "system")) {
+        for (String field : List.of("edition", "version", "built", "runtime", "system")) {
             assertTrue(version.contains("\n|   " + field), version);
         }
         assertTrue(version.contains("S P Q R"), version);

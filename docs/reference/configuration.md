@@ -12,7 +12,7 @@ wins over the variable, which wins over the default value.
 legio-server --seeds=198.51.100.20:5701 --public-address=203.0.113.10 --cluster-secret-file=cluster.secret
 legio-console --cluster-name=demo --lite-member members   # options first, then the command
 legio-server --help        # the common options; --help-all shows them all
-legio-server --version     # version, build date, JVM or native; same for legio-console and legio
+legio-server --version     # edition, version, build date, JVM or native; same for legio-console and legio
 ```
 
 - A boolean is written `--insecure` or `--multicast=false`. An unknown option, a repeated one or one
@@ -52,7 +52,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_ANTI_ENTROPY_INTERVAL_MS` | `30000` | Pause between two rounds of partition repair in milliseconds, `0` disables the task |
 | `LEGIO_SYNC_INTERVAL_MS` | `5000` | Full exchange of the member lists; time to find each other again after a network partition |
 | `LEGIO_TASK_CONCURRENCY` | number of processors | Tasks of the `ClusterExecutor` run at the same time on this node |
-| `LEGIO_BANNER` | `true` | ASCII banner at startup (version, build date, cluster, member; in the node’s log; `legio-console` also shows it on the screen) |
+| `LEGIO_BANNER` | `true` | ASCII banner at startup (edition, version, build date, cluster, member; in the node’s log; `legio-console` also shows it on the screen) |
 | `LEGIO_LOG_COLOR` | `auto` | `never`: logs of `legio-server` and of the demos without colors (the Docker image sets it). Banner and console screen: `auto` (terminal only, without `NO_COLOR`), `always`, `never` |
 | `LEGIO_JAVA_SERIALIZATION` | `true` | `false`: refuses Java serialization of values (see [Serializers](serialization.md#serializers)) |
 | `LEGIO_JAVA_SERIALIZATION_ALLOW` | none | Classes accepted by Java deserialization in addition to the JDK (`java.base`), Legio, the deployed applications and the registered types, separated by commas: `com.acme.Order`, `com.acme.*` (the package), `com.acme.**` (and its subpackages), `com.acme.Order*`. The same list on all nodes (see [Security](security.md#security)) |

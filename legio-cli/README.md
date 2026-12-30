@@ -196,7 +196,7 @@ legio get cities XX || echo "absente ($?)"
 | `backup [nom]` | sauvegarde les maps persistantes sous `LEGIO_BACKUP_DIR` du serveur interrogé (`POST /cluster/persistence/backup`, jeton opérateur) ; nom par défaut `backup-<heure UTC>` | résumé ou JSON avec `--json` |
 | `restore <nom>` | restaure une sauvegarde de ce répertoire (`POST /cluster/persistence/restore`, jeton opérateur) | résumé ou JSON avec `--json` |
 | `help`, `-h`, `--help` | aide | l'aide |
-| `--version`, `-V` | version, date de build, JVM ou exécutable natif, système | `legio <version>`, puis la bannière |
+| `--version`, `-V` | édition, version, date de build, JVM ou exécutable natif, système | `legio <version>`, puis la bannière |
 
 `legio help put` ou `legio put --help` liste les arguments et les options d'une commande.
 

@@ -18,6 +18,7 @@ class BannerTest {
     void plainBannerHasNoEscapeCode() {
         String banner = Banner.render("prod", SELF, "dev", java.util.Optional.empty(), false);
         assertFalse(banner.contains("\u001b"));
+        assertTrue(banner.contains("-+\n|   edition  Community "), banner);
         assertTrue(banner.contains("\n|   cluster  prod "));
         assertTrue(banner.contains("\n|   role     data member "));
         assertTrue(banner.contains("_,|||||||,_"), banner);
