@@ -35,6 +35,12 @@ class LegioBannerTest {
     }
 
     @Test
+    void theEditionIsTheFirstValueOfTheVersion() {
+        String version = LegioBanner.version("legio", "1.2.3", false);
+        assertTrue(version.contains("-+\n|   edition  Community "), version);
+    }
+
+    @Test
     void theRuntimeTellsANativeExecutableFromAJvm() {
         assertTrue(LegioBanner.version("legio", "1.2.3", false).contains("|   runtime  JVM, Java "));
         System.setProperty(IMAGE_CODE, "runtime");

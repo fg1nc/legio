@@ -12,7 +12,7 @@ l'emporte sur la variable, qui l'emporte sur la valeur par défaut.
 legio-server --seeds=198.51.100.20:5701 --public-address=203.0.113.10 --cluster-secret-file=cluster.secret
 legio-console --cluster-name=demo --lite-member members   # les options d'abord, puis la commande
 legio-server --help        # les options courantes ; --help-all les montre toutes
-legio-server --version     # version, date de build, JVM ou natif ; de même pour legio-console et legio
+legio-server --version     # édition, version, date de build, JVM ou natif ; de même pour legio-console et legio
 ```
 
 - Un booléen s'écrit `--insecure` ou `--multicast=false`. Une option inconnue, répétée ou sans valeur
@@ -52,7 +52,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_ANTI_ENTROPY_INTERVAL_MS` | `30000` | Pause entre deux tours de réparation des partitions en millisecondes, `0` désactive la tâche |
 | `LEGIO_SYNC_INTERVAL_MS` | `5000` | Échange complet des listes de membres ; délai pour se retrouver après une coupure |
 | `LEGIO_TASK_CONCURRENCY` | nombre de processeurs | Tâches du `ClusterExecutor` exécutées en même temps sur ce nœud |
-| `LEGIO_BANNER` | `true` | Bannière ASCII au démarrage (version, date de build, cluster, membre ; dans le log du nœud ; `legio-console` l'affiche aussi à l'écran) |
+| `LEGIO_BANNER` | `true` | Bannière ASCII au démarrage (édition, version, date de build, cluster, membre ; dans le log du nœud ; `legio-console` l'affiche aussi à l'écran) |
 | `LEGIO_LOG_COLOR` | `auto` | `never` : logs de `legio-server` et des démos sans couleurs (l'image Docker le fixe). Bannière et écran de la console : `auto` (terminal seulement, sans `NO_COLOR`), `always`, `never` |
 | `LEGIO_JAVA_SERIALIZATION` | `true` | `false` : refuse la sérialisation Java des valeurs (voir [Sérialiseurs](serialization.fr.md#sérialiseurs)) |
 | `LEGIO_JAVA_SERIALIZATION_ALLOW` | aucune | Classes acceptées par la désérialisation Java en plus du JDK (`java.base`), de Legio, des applications déployées et des types enregistrés, séparées par des virgules : `com.acme.Order`, `com.acme.*` (le paquet), `com.acme.**` (et ses sous-paquets), `com.acme.Order*`. La même liste sur tous les nœuds (voir [Sécurité](security.fr.md#sécurité)) |
