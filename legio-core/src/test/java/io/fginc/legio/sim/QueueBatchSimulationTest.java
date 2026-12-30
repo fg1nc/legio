@@ -269,7 +269,6 @@ class QueueBatchSimulationTest {
      */
     @Test
     void aCrashOfThePrimaryTakesNothingTwice() {
-        var unknown = new AtomicInteger();
         Seeds.check(b -> b.nodes(n -> n.partitionCount(1).callTimeout(Duration.ofMillis(200))), sim -> {
             List<SimNode> nodes = List.of(sim.start(), sim.start(), sim.start(), sim.start());
             sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
@@ -280,13 +279,14 @@ class QueueBatchSimulationTest {
                     .orElseThrow();
             List<SimNode> others = nodes.stream().filter(n -> n != primary).toList();
 
-            Set<Integer> added = new HashSet<>();
+            Set<Integer> added = new HashSet<>(range(0, 2000));
+            jobs(others.get(0)).addAll(range(0, 2000));
             Set<Integer> maybeAdded = new HashSet<>();
             var lostDrains = new AtomicInteger();
             boolean[] producing = {true};
             var producer = run(others.get(0), () -> {
                 var queue = jobs(others.get(0));
-                int next = 0;
+                int next = 2000;
                 for (int i = 0; i < 60; i++) {
                     // At most one batch per call: it enters whole or not at all.
                     var values = range(next, next += 1 + i * 37 % BATCH);
@@ -324,6 +324,16 @@ class QueueBatchSimulationTest {
                     }))
                     .toList();
             sim.await("some elements read", () -> taken.stream().allMatch(t -> t.size() > 200), MINUTE);
+            // One seed in two: just after it took a batch, whose answer never leaves. The others: at any moment.
+            boolean unanswered = sim.seed() % 2 == 1;
+            if (unanswered) {
+                var lost = new java.util.concurrent.atomic.AtomicBoolean();
+                sim.network()
+                        .dropAnswers(bytes -> is(bytes, MapResponse.TYPE.id())
+                                && bytes.length > 500 // only the elements of a batch are that long
+                                && lost.compareAndSet(false, true));
+                sim.await("a lost answer", lost::get, MINUTE);
+            }
             primary.crash();
             sim.result(producer, MINUTE);
             for (var reader : readers) sim.result(reader, MINUTE);
@@ -340,9 +350,8 @@ class QueueBatchSimulationTest {
                     missing.size() <= BATCH * lostDrains.get(), missing.size() + " lost, " + lostDrains + " unknown");
             all.removeAll(added);
             assertTrue(maybeAdded.containsAll(all), "never added");
-            unknown.addAndGet(lostDrains.get() + (maybeAdded.isEmpty() ? 0 : 1));
+            assertTrue(!unanswered || lostDrains.get() > 0 && !missing.isEmpty(), "the lost batch was told");
         });
-        assertTrue(Seeds.count() < 5 || unknown.get() > 0, "no crash fell in the middle of a batch");
     }
 
     @Test
