@@ -5,7 +5,7 @@
 # Lancer les démos
 
 Une démo courte et lisible par fonction clé de Legio. Chaque démo démarre elle-même ses nœuds
-(2 ou 3, dans la même JVM, sur des ports libres de 127.0.0.1, dans un cluster à elle), montre une
+(le plus souvent 2 ou 3 dans la même JVM, parfois plus ou dans des JVM filles, sur des ports libres de 127.0.0.1, dans un cluster à elle), montre une
 fonction, vérifie ce qu'elle affiche, puis arrête ses nœuds.
 
 Les démos se lancent depuis une copie du dépôt, avec un JDK 25. Le wrapper Gradle télécharge le reste.
@@ -133,11 +133,11 @@ Chaque nom du tableau se lance avec `./gradlew demo -Pdemo=<nom>`. Les classes s
 | `client-v1` | `client.ProtocolDemo` | Écriture et lecture HTTP v1 sur deux membres | variable |
 | `nuntius` | `compute.Client` | Lecture et suppression de Paris via HTTP avec deux membres dans le cluster | variable |
 | `doctor` | `cluster.DoctorDemo` | Diagnostic HTTP avant et après le retour de la redondance | variable |
-| `replicated-map` | `structures.LocalPrices` | `replicatedMap` : le deuxième membre lit le prix 3 sur sa copie locale | < 1 s |
-| `queue` | `structures.WorkQueue` | `queue` : la file refuse un deuxième travail, puis retrouve sa capacité après consommation | < 1 s |
-| `topic` | `structures.NewsFeed` | `topic` : relecture de « first » par séquence, puis reprise de l’abonnement sur un autre membre à « second » | < 1 s |
+| `replicated-map` | `structures.LocalPrices` | `memberReplicatedMap` : le deuxième membre lit le prix 3 sur sa copie locale | < 1 s |
+| `queue` | `structures.WorkQueue` | `memberQueue` : la file refuse un deuxième travail, puis retrouve sa capacité après consommation | < 1 s |
+| `topic` | `structures.NewsFeed` | `memberTopic` : relecture de « first » par séquence, puis reprise de l’abonnement sur un autre membre à « second » | < 1 s |
 | `counter` | `structures.SalesCounter` | `counter` : les contributions +9 et −2 donnent 7 sur les deux membres | < 1 s |
-| `set` | `structures.SharedTags` | `crdtSet` : chaque membre retrouve les deux couleurs ajoutées séparément | < 1 s |
+| `set` | `structures.SharedTags` | `memberSet` : chaque membre retrouve les deux couleurs ajoutées séparément | < 1 s |
 | `ids` | `structures.OrderedIds` | `nextId()` : trois identifiants distincts, triés par date | < 1 s |
 | `rostra` | `rostra.Rostra` | Chat interactif sur trois nœuds. Ouvrez deux onglets, votez, échangez un fichier puis arrêtez le nœud actif pour observer la reprise de la discussion. | interactive |
 | `web-console` | `web.WebConsole` | Console web de deux nœuds, chacune liée à l'autre : maps, commandes rendues sans leurs classes, map chiffrée vue « chiffrée », fichiers ; `-Pserve=600` la garde ouverte 600 s pour le navigateur | ~1 s |

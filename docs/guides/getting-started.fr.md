@@ -104,16 +104,16 @@ Les lanceurs de `legio-console` suivent le même modèle. Placez-les dans le `PA
 Lancez chaque serveur dans son propre terminal. Attendez que le premier indique `ready` avant de lancer le second.
 
 ```sh
-legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701
-legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701
+legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701,127.0.0.1:5702
+legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
-Les étapes 2 et 3 fonctionnent telles quelles. À l’étape 4, arrêtez le premier serveur avec Ctrl-C et relancez sa commande pour le redémarrer.
+Les étapes 2 et 3 fonctionnent telles quelles. À l’étape 4, arrêtez le premier serveur avec Ctrl-C et relancez sa commande pour le redémarrer. Chaque serveur cite les deux adresses : celui que vous relancez rejoint ainsi le cluster au lieu de démarrer seul. Il reprend son identifiant, conservé sous `~/.legio`, et ne laisse donc pas d’ancienne ligne `LEFT`.
 
 La console rejoint le même cluster depuis un troisième terminal. Elle lit et écrit sans héberger de données.
 
 ```sh
-legio-console --seeds=127.0.0.1:5701
+legio-console --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
 ```text
@@ -144,7 +144,7 @@ Sans secret ni TLS, l’écoute est limitée à la boucle locale par défaut. Av
 
 ### Entre deux sites ou sur Internet
 
-Reliez les machines par un VPN privé et limitez le port du cluster aux membres autorisés. Le secret authentifie les membres. Pour chiffrer les échanges au niveau de Legio, configurez aussi le [mTLS entre nœuds](../reference/security.fr.md#sécurité). N’exposez pas le port de calcul à tout Internet.
+Reliez les machines par un VPN privé et limitez le port du cluster aux membres autorisés. Le secret authentifie les membres. Pour chiffrer les échanges au niveau de Legio, configurez aussi le [mTLS entre nœuds](../reference/security.fr.md#sécurité). N’exposez pas le port du cluster à tout Internet.
 
 Les machines A, B et C ont respectivement les adresses VPN `10.8.0.11`, `10.8.0.12` et `10.8.0.13`. Adaptez la première ligne à chaque machine. Le port `5701` doit être libre, sinon Legio peut choisir le suivant.
 

@@ -62,7 +62,7 @@ LEGIO_DATA_DIR="$atelier/membre" LEGIO_JAVA_SERIALIZATION_ALLOW='Commandes,Comma
 java -cp ".:$cp_legio" Commandes
 ```
 
-Résultat attendu parmi les journaux du membre, **`Paris=2, Lyon=1`**. Ce premier essai exécute le pipeline sur un seul membre. Pour plusieurs membres, rendez vos classes disponibles et autorisez uniquement les classes de confiance sur chaque membre concerné.
+Résultat attendu, parmi les journaux du membre : **`Paris=2, Lyon=1`**. Ce premier essai exécute le pipeline sur un seul membre. Pour plusieurs membres, rendez vos classes disponibles et autorisez uniquement les classes de confiance sur chaque membre concerné.
 
 ## Lire le plan d’exécution
 
@@ -154,15 +154,15 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 |---|---|---|---|
 | `WAITING`, `RUNNING` | `completedSteps` sur `steps`, membre et tentatives | `IllegalStateException` | Reçu du même job |
 | `SUCCEEDED` | Toutes les étapes validées | La valeur | Reçu du même job, rien n’est recalculé |
-| `FAILED` | `error` | `LegioException` avec la cause | Reçu du même job, sans nouvelle tentative |
+| `FAILED` | `error` | `JobFailedException` avec l’erreur enregistrée | Reçu du même job, sans nouvelle tentative |
 | `CANCELLED` | État conservé | `CancellationException` | Reçu du même job, sans nouvelle tentative |
 | `EXPIRED` | Calcul réussi, valeur expirée | `JobResultExpiredException` | Reçu du même job, sans prolongation |
 | `SUSPENDED` | Ce côté d’une coupure réseau ne peut pas l’exécuter, `error` nomme les membres manquants | `IllegalStateException` | `JobRefusedException`, `UNAVAILABLE` |
 | Retiré par `remove(id)` | `null` | `IllegalArgumentException` | Un nouveau job |
 
-- **Droits.** Le soumetteur et les contrôleurs peuvent tout faire. Les lecteurs suivent et lisent. Un autre membre reçoit `SecurityException` et ne voit pas le job dans `registrations()`. Rejouer la demande depuis un nouveau membre rend un reçu, sans lui donner de droit : nommez d’avance dans `readableBy` le `nodeId` du client du matin. Ces contrôles s’adressent à des membres de confiance.
+- **Droits.** Le soumetteur et les contrôleurs peuvent tout faire. Les lecteurs suivent et lisent. Un autre membre reçoit `SecurityException` et ne voit pas le job dans `registrations()`. Rejouer la demande depuis un nouveau membre rend un reçu, sans lui donner de droit : nommez d’avance dans `readableBy` le `nodeId` du membre qui relira le résultat. Ces contrôles s’adressent à des membres de confiance.
 - **Annulation et fin concurrentes.** Une seule des deux transitions est retenue. `cancel` renvoie `true` si le job est annulé, `false` s’il s’est terminé avant. Une étape interrompue peut avoir déjà produit des effets externes.
-- **Étapes rejouées.** Si le membre qui exécute tombe, ou redémarre, l’étape en cours recommence depuis son début sur un autre. Les étapes validées sont conservées. Rendez ses effets idempotents. Un membre figé puis déclaré mort peut encore exécuter son étape pendant que l’autre la recommence.
+- **Étapes rejouées.** Si le membre qui exécute tombe, ou redémarre, l’étape en cours recommence depuis son début sur un autre. Les étapes validées sont conservées. Rendez les effets de chaque étape idempotents. Un membre figé puis déclaré mort peut encore exécuter son étape pendant que l’autre la recommence.
 - **Résultat.** Le membre qui termine le calcul vérifie la relecture du résultat avant de publier `SUCCEEDED`. Un échec du stockage ou de la validation donne `FAILED`. Les lecteurs doivent disposer des classes et des sérialiseurs du résultat.
 - **Limites.** L’arrêt de tous les membres perd le job. Une action Dataset ou `aggregate` lancée hors d’un job reste liée à son appelant.
 
@@ -227,6 +227,8 @@ Prévoyez **trois membres de données** pour qu’une panne ne suspende rien. Le
 - **Ce qui n’est pas garanti.** Les premières secondes d’une coupure, avant sa détection, les deux côtés peuvent exécuter la même étape. Un seul résultat est conservé au retour : un succès l’emporte sur un échec, puis la tentative la plus récente. Les effets externes, eux, peuvent avoir eu lieu deux fois. Un membre redémarré alors qu’il est isolé forme un nouveau cluster et accepte des jobs.
 
 La règle précise est dans [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
+
+### Lancer un Dataset depuis une étape
 
 Une étape peut lancer une action Dataset, y compris avec les classes d’une [application déployée](../reference/compute.fr.md#calcul-distribué).
 
@@ -320,8 +322,8 @@ switch (publication.status()) {
 ```
 
 - **Tentatives et résultat.** `job(id)` suit les étapes de la première tentative. `outcome(id)` inclut les éventuelles reprises après perte du cache, la réduction locale et la validation finale d’une écriture. Si le futur réussit, le résultat publié peut être relu après le départ du membre émetteur tant qu’une copie subsiste. Un départ avant la publication peut laisser une action en attente. Chaque phase en attente est limitée à 24 heures. La reprise après arrêt de tout le cluster reste hors garantie.
-- **Annulation.** Le membre émetteur et les contrôleurs peuvent appeler `Datasets.on(legio).cancelJob(id)`. La première transition enregistrée par le primaire décide dans un cluster connecté. La méthode renvoie `true` si l’annulation l’emporte ou a déjà eu lieu. Dès `COMMITTING`, la validation de la sortie a priorité et peut encore échouer. Si la réponse se perd, relisez `outcome(id)`. Les tâches en cours peuvent continuer malgré l’interruption. `externalEffectsPossible()` signale les actions `write`, `foreach` ou `saveToMap` dont les effets peuvent subsister, même après annulation. Rendez aussi les fonctions utilisateur idempotentes.
-- **Droits et conservation.** Les contrôles portent sur l’UUID du membre dans un cluster de confiance. Fixez `nodeId` ou conservez le répertoire d’identité par défaut pour garder les droits après redémarrage. Avec `persistIdentity(false)` sans `nodeId`, l’UUID change à chaque démarrage. Ils ne cloisonnent ni les utilisateurs d’un même membre ni le code exécuté sur celui-ci. Un membre sans droit reçoit `SecurityException`. Le résultat est accessible de 1 ms à 1 h après la fin, selon `retention`. Il devient ensuite `EXPIRED` sans valeur durant environ une minute avant suppression. Un identifiant inconnu, non publié ou oublié renvoie `Optional.empty()`.
+- **Annulation.** Le membre émetteur et les contrôleurs peuvent appeler `Datasets.on(legio).cancelJob(id)`. La première transition enregistrée par le primaire décide dans un cluster connecté. La méthode renvoie `true` si l’annulation l’emporte ou a déjà eu lieu. Dès `COMMITTING`, la validation de la sortie a priorité et peut encore échouer. Si la réponse se perd, relisez `outcome(id)`. Les tâches en cours peuvent continuer malgré l’interruption. `externalEffectsPossible()` signale les actions `write`, `foreach`, `saveToMap`, `visitWhile` ou `anyMatch` dont les effets peuvent subsister, même après annulation. Rendez aussi les fonctions utilisateur idempotentes.
+- **Droits et conservation.** Les contrôles portent sur l’UUID du membre dans un cluster de confiance. Fixez `nodeId` ou conservez le répertoire d’identité par défaut pour garder les droits après redémarrage. Avec `persistIdentity(false)` sans `nodeId`, l’UUID change à chaque démarrage. Ces contrôles ne cloisonnent ni les utilisateurs d’un même membre ni le code exécuté sur celui-ci. Un membre sans droit reçoit `SecurityException`. Le résultat est accessible de 1 ms à 1 h après la fin, selon `retention`. Il devient ensuite `EXPIRED` sans valeur durant environ une minute avant suppression. Un identifiant inconnu, non publié ou oublié renvoie `Optional.empty()`.
 - **Volume.** Au-delà de 256 Kio sérialisés, la publication échoue sans résultat tronqué. Utilisez `saveToMapTracked("classement")` pour une grande sortie. `outputMap()` donne son nom. Vérifiez `SUCCEEDED` avant de lire la map, qui peut contenir des écritures partielles. Les droits et la durée de conservation de la publication ne se propagent pas à cette map.
 
 Depuis la racine du dépôt, essayez ensuite les [démos distribuées](../examples/demos.fr.md).

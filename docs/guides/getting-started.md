@@ -104,16 +104,16 @@ The `legio-console` launchers follow the same pattern. Put them in your `PATH` o
 Run each server in its own terminal. Wait until the first one prints `ready` before you start the second.
 
 ```sh
-legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701
-legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701
+legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701,127.0.0.1:5702
+legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
-Steps 2 and 3 work as they are. In step 4, stop the first server with Ctrl-C and run its command again to restart it.
+Steps 2 and 3 work as they are. In step 4, stop the first server with Ctrl-C and run its command again to restart it. Each server names both addresses: the one you restart then joins the cluster instead of starting alone. It takes its identifier back, kept under `~/.legio`, so it leaves no old `LEFT` line.
 
 The console joins the same cluster from a third terminal. It reads and writes without holding data.
 
 ```sh
-legio-console --seeds=127.0.0.1:5701
+legio-console --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
 ```text
@@ -144,7 +144,7 @@ Without a secret or TLS, a member listens on the loopback interface only by defa
 
 ### Between two sites or over the Internet
 
-Connect the machines with a private VPN and restrict the cluster port to the authorised members. The secret authenticates the members. To encrypt the traffic in Legio itself, also set up [mTLS between nodes](../reference/security.md#security). Do not expose the compute port to the whole Internet.
+Connect the machines with a private VPN and restrict the cluster port to the authorised members. The secret authenticates the members. To encrypt the traffic in Legio itself, also set up [mTLS between nodes](../reference/security.md#security). Do not expose the cluster port to the whole Internet.
 
 Machines A, B and C have the VPN addresses `10.8.0.11`, `10.8.0.12` and `10.8.0.13`. Adapt the first line on each machine. Port `5701` must be free, otherwise Legio may pick the next one.
 

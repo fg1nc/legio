@@ -25,7 +25,8 @@ To plug your own sign-in or your own audit into `legio-server`, write an [extens
 | SQL | Runs the queries | Prepares and runs the queries |
 | Streaming | Yes, enabled | No |
 | Off-heap storage | Yes, depending on the configuration | No |
-| CSV, Kafka, JCache, OpenTelemetry | No | No |
+| CSV, Kafka, JCache | No | No |
+| OpenTelemetry export (OTLP) | In the Docker image, idle until a destination is given. Not in the archive: copy its JARs into its `drivers` folder | No |
 
 **Write SQL.** Start your `legio-server` instances, then `legio-console --ui`, and open
 [**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio) (Compute → SQL Studio). No setting is needed on the server.
@@ -37,7 +38,7 @@ receive SQL text: go through the console or a Java application. See [the possibl
 ## Java application
 
 Start from the core. It is enough for partitioned maps, their replication and atomic operations on a key.
-Configure [GitHub Packages and the Legio version](../../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project.
+Configure the [Maven repository and the Legio version](../../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project: the public repository `https://maven.getlegio.dev`, with no token, or GitHub Packages.
 
 ```kotlin
 dependencies {
