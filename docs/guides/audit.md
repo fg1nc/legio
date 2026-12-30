@@ -1,0 +1,46 @@
+[Legio guides](../README.md) / Operations · [Français](audit.fr.md)
+
+<!-- Keep in sync with audit.fr.md. -->
+
+# Find an intervention
+
+Each server keeps the last 256 requests to change the cluster in its
+JVM. A restart empties this list. Each entry is also sent to the logger
+`io.fginc.legio.server.AdminAudit` at INFO level. Collect the server output to
+find an intervention after a shutdown. The retention of this copy depends on
+your logging tool.
+
+To query the target server from an authorized machine, use its HTTPS URL
+and its operator token. This example reads the token from a file.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$(cat "$LEGIO_TOKEN_FILE")" |
+  curl -fsS -H @- "$LEGIO_SERVER/cluster/audit" |
+  jq '.[] | select(.action == "maintenance.restart")'
+```
+
+The JSON array goes from the oldest to the most recent, in the order in which the requests ended.
+Each line gives the UTC start time, the UUID of the server, its generation,
+the address of the TCP peer, the available HTTP identity, the action, the result and the HTTP status.
+A 2xx response means that the server accepted the command. After a restart,
+check the new generation and the state of the node. 4xx responses are refusals.
+Status -1 means that no HTTP response was observed.
+
+- `local-owner` identifies a local command authenticated with the private secret
+  of the JVM. `trusted:<id>` identifies the maintenance profile verified by the authority.
+- `operator` stands for the shared token. With the web console, the address is that of
+  the console. Behind a proxy, it can be that of the proxy. To attribute an
+  action to a person, match the event against the individual access logs.
+- A client authenticated by a map token appears under its name if its action is
+  refused. `unauthenticated` means missing or invalid authentication,
+  `anonymous` a server without authentication. Reading the journal always
+  requires an operator token.
+- State changes, attribute changes, the reload of TLS certificates, maintenance, backup,
+  restore and the acceptance of a loss are recorded. Reads, business
+  operations, direct Java calls and connection failures before HTTP are not.
+  Free-form arguments and secrets are excluded. Protect the logs that contain
+  the addresses and identifiers.
+- The embedded console writes its local state and attribute changes, backups
+  and restores to `LEGIO_CONSOLE_LOG` (`legio-console.log` by default), under
+  `io.fginc.legio.console.AdminAudit` with the identity `local-console`. Maintenance
+  requests received by a server are recorded on that server.

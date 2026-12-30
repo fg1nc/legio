@@ -40,7 +40,7 @@ the network. The `-Pdemo=all` mode checks the recovery automatically and then en
 Use a trusted network. The demo keeps its HTTP interface on the loopback interface.
 Only the Legio members talk to each other across the machines. The secret authenticates the members.
 Without TLS, the traffic between them is not encrypted. The `LEGIO_TLS_*` settings are available
-to [set up TLS](../reference/security.md#sécurité). Keep this demo for made-up data.
+to [set up TLS](../reference/security.md#security). Keep this demo for made-up data.
 
 **With [Trusted Nodes](../guides/trusted-nodes.md)**, give each machine a different approved
 profile. On each machine, set `LEGIO_TRUST_DIR` to the path of the local profile and run

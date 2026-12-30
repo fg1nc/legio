@@ -1,0 +1,437 @@
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](cluster.fr.md)
+
+<!-- Keep in sync with cluster.fr.md. -->
+
+# Cluster
+
+What the cluster does when a member is missing or comes back: repair, network partition, conflicts, states, topology, lite members and CP mode.
+
+## Background repair
+
+The primary periodically compares its copy of each partition with the active backups.
+If the Merkle roots are identical, the nodes transfer no entry.
+Otherwise, they exchange the data of only the ranges whose hashes differ,
+including the deletions that are still retained. The nodes work on the stored
+bytes, even for encrypted maps.
+
+`LegioConfig.builder().antiEntropyInterval(Duration.ofSeconds(30))` sets the pause
+after each round. Use `Duration.ZERO` to stop the periodic comparisons.
+A round runs on its own thread, never two at a time. Each node keeps the hashes of its
+last comparison: a round rereads and hashes only the ranges modified since then, and reads
+nothing from a partition without a write. Once every ten rounds, each partition is hashed in
+full on both sides, which also catches an entry changed in the storage without going through
+Legio (damaged disk, file modified by hand): allow ten intervals for that repair.
+Under continuous writes, the ranges touched are hashed again at each round. Plan a retention
+period for deletions that is longer than the network cuts and the repair time.
+A value of which no copy remains cannot be rebuilt.
+
+Run `./gradlew demo -Pdemo=merkle` to watch a lost entry come back
+on a backup without a read of the map.
+
+## Split-brain protection
+
+Without a setting, both sides of a network partition keep writing, and the return merges the
+copies, the last write winning key by key. For a map that must not diverge,
+`minClusterSize` requires a minimum number of data members: a member that sees fewer refuses
+the protected operations of the map with a `QuorumException`.
+
+```java
+LegioConfig config = LegioConfig.builder()
+        .map("orders", MapConfig.builder().minClusterSize(3).build())           // protected writes
+        .map("accounts", MapConfig.builder()
+                .minClusterSize(3)
+                .quorumOn(MapConfig.QuorumOn.READS_AND_WRITES)                 // reads too
+                .build())
+        .build();
+
+LegioMap<String, Order> orders = legio.memberMap("orders");
+orders.hasQuorum();                    // false: this member sees fewer than 3 data members
+try {
+    orders.put("o-1", order);
+} catch (QuorumException e) {          // nothing was written; e.seen(), e.required(), e.map()
+    ...
+}
+```
+
+- **What a member sees**: the data members of its own list (lite members do not
+  count), alive or suspect, itself included: those where the partition table places the
+  copies. A member leaves that count once it is declared dead, and comes back as soon as it is heard again.
+  If it stops answering, it is declared dead after `suspicionTimeout` (5 s): this delay already avoids
+  counting a member in a GC pause as absent. If its process is killed, its machine refuses connections:
+  it is declared dead in about one second when requests are addressed to it.
+- **Choosing N**: the strict majority of the data members (3 out of 5, 2 out of 3): two sides of a
+  network cut cannot both have it. The map also refuses as long as N members have not joined
+  the cluster at startup, and as soon as stopped members bring the count below N.
+- **What is refused** (`quorumOn`): `WRITES` (default) protects every modification, `clear()` and
+  entry processors (even those that only read); `READS` protects `get`, `containsKey`, `size`,
+  iteration and [queries](maps.md#queries), as well as [near cache](maps.md#near-cache) hits;
+  `READS_AND_WRITES` protects both. Never refused:
+  statistics, `localKeySet()`, listeners, and internal traffic (backup copies, migrations,
+  hints, Merkle repairs, expiration).
+- **Who checks**: the caller, before it sends and at each new attempt (`QuorumException`,
+  nothing is sent); then the primary that applies the operation, under the partition lock. A
+  primary without quorum refuses an operation on a key (`LegioException`: “refused: the primary
+  … sees 2 data members, the map needs 3”); for a batch, a query or `size`/`clear`, it returns
+  its partitions, and the caller fails with a `QuorumException` as soon as its own view lacks members,
+  otherwise after `operationTimeout`.
+- **Guarantee**: a protected operation is applied only on a member that sees at least N data
+  members at the moment it applies it. With N at the strict majority, once the network cut is
+  observed, the minority side acknowledges no write of a protected map, and on return the map
+  contains exactly the writes of the majority side.
+- **Detection window**: during the first seconds of a network cut, until each
+  side has declared the other dead, both sides still count each other and accept writes; the
+  return merges them like those of a map without protection. A shorter `suspicionTimeout`
+  reduces the window, at the price of false deaths on a slow network. For a strict guarantee, use
+  [CP mode (Raft)](#cp-mode-raft).
+- **With the rest**: `PASSIVE` refuses writes before any count; `FROZEN` does not change the
+  count (it follows the member list, not the frozen table); an absent member whose
+  reservation (`LEGIO_BASELINE_DELAY_MS`) keeps its partitions does not count; the
+  `QUORUM` and `ALL` levels count the copies of a partition, this setting counts the members of the cluster: the
+  two add up.
+- **Unprotected maps**: on return from a network cut, the copies merge (transfer of the copies,
+  then background Merkle comparison) and, for each key written on both sides, the version with the highest
+  HLC timestamp wins: the write of the other side is lost without an error, unless the map has its
+  own [conflict resolver](#conflicts-between-copies).
+- **External storage** ([MapStore](maps.md#map-in-front-of-a-database)): a member without quorum for
+  writes does not drain the write-behind queue of the map, even at shutdown: the other side may have
+  stored more recent values of the same keys. The queue stays copied and drains on return, once
+  merged. It does not load a key either for an operation that it refuses.
+- **Observing**: `LegioMap.hasQuorum()`, `ClusterInfo.quorums()` (`QUORUM` table of `info`,
+  `quorums` field of `GET /info`), “Quorum” card of the web console, gauges
+  `legio_quorum_protected` and `legio_quorum_missing`, and a warning in the logs
+  (`Quorum lost for map orders: this member sees 2 data members, it needs 3`).
+- Give the same setting to all members: each one applies its own. No network message
+  changes, but a member of an earlier version checks nothing when it is primary: update all
+  members before you rely on the protection.
+
+`./gradlew demo -Pdemo=split-brain` cuts five nodes 2 | 3: the side of two refuses the writes of
+`orders` and still reads, the side of three writes, and on return all of them read its values.
+
+## Conflicts between copies
+
+The copies of an entry diverge after a network partition without protection, during the seconds when a
+failure is not yet observed, or when a copy missed writes. By default, the last
+write wins (highest HLC). A `ConflictResolver` per map chooses otherwise:
+
+```java
+LegioConfig config = LegioConfig.builder()
+        .map("carts", MapConfig.builder()
+                .conflictResolver(ConflictResolver.<String, Set<String>>merging((a, b) -> {
+                    Set<String> all = new TreeSet<>(a);                // union of the two carts
+                    all.addAll(b);
+                    return all;
+                }))
+                .build())
+        .map("bids", MapConfig.builder()
+                .conflictResolver(ConflictResolver.<String, Integer>highest(Integer::compare)) // the highest bid
+                .build())
+        .build();
+```
+
+- **Where it applies**: wherever two copies meet: transfer of the copies of a partition
+  (return from a network cut, recovery after a failure, arrival of a node), handover of a copy by a
+  member that leaves it, background Merkle comparison, read repair of `QUORUM` and `ALL` reads. A
+  write of the primary sent to its backup copies is not a conflict: it replaces the copy,
+  as any write replaces the value it was made on.
+- **Rules of the resolver**: `resolve(clé, plusAncienne, plusRécente)` (key, older, newer) receives the two live and
+  different versions (value, HLC, author), always in this order (HLC, then author), and returns
+  the value to keep. It must be **associative**, **idempotent** and **deterministic** (no clock, no
+  randomness, no member state), and its value must serialize the same way on every member (sorted
+  collections, records): the copies meet two by two, in any order, sometimes
+  several times. A union, a maximum, per-member counters are suitable; an average is not.
+  Commutativity is not required: Legio always passes the two versions in the same order.
+- **Version of the result**: a value equal (`equals`) to one of the two keeps its version; a
+  new value takes the version and the expiration of the more recent one, so that a later
+  write always replaces it. The result therefore depends on the set of copies, not on the
+  order in which they meet. If the resolver throws an exception, or a value cannot be read, the last
+  write wins and a warning is logged.
+- **Deletions**: a resolver does not see deletions. With a resolver, a live
+  value wins over a deletion, whatever their dates (the deletion is the empty
+  value of the merge), except the expiration mark of the same write, which wins. A key deleted
+  on one side of a network cut therefore comes back if the other side keeps it; likewise, a write that
+  shrinks the value (removing an item) merges with a copy that has not seen it. The
+  writes that only grow the value (`merge`, `compute`) lose nothing; to remove
+  from a merged value, keep the removal in the value (observed-remove set).
+- **Effects**: a merge that changes the copy of a member publishes no entry event (the
+  [listeners](maps.md#entry-listeners) do not see it); it sends subscribers the `RESET` of the
+  partition, so that the [near caches](maps.md#near-cache) forget it. The [indexes](maps.md#queries) see
+  the merged value. For a write-behind map ([MapStore](maps.md#map-in-front-of-a-database)),
+  the value kept is put in the queue and stored; with write-through, it reaches the
+  storage only at the next write of the key.
+- **Cost**: without a resolver (or with a named `latestWins()`), nothing changes, down to the last step; with one, only
+  the copies that differ deserialize the two values, under the partition lock: keep
+  the resolver fast and do not call the cluster from it.
+- **Limits**: give the same resolver to all data members, which need the classes
+  of the values; a member without a resolver keeps the last write and the copies can stay
+  different. An encrypted map cannot have one (the members see only sealed
+  values): `MapConfig.build()` refuses it. `ReplicatedMap` keeps the last write; CRDT counters and
+  sets have their own merge. No network message changes.
+
+`./gradlew demo -Pdemo=conflicts` fills the same cart on both sides of a network cut: on return,
+the map with a resolver keeps all the items, the one without a resolver only the last cart.
+
+## Cluster state
+
+Read it with `legio.clusterState()` or `state` in legio-console. Use `legio.setClusterState(ClusterState.FROZEN)` or `state FROZEN` to suspend migrations, `PASSIVE` to forbid writes as well, and `ACTIVE` to resume. Wait until the state has spread to every member before you intervene. The setting is in memory. All members must be at the version that understands it: an older member ignores it.
+
+Over HTTP, `GET` and `PUT /cluster/state` of [`legio-server`](../../legio-server/README.md#sans-jeton) require
+the operator token. Without configured authentication, `GET` is open and `PUT` answers only on the loopback interface.
+
+The data of `ClusterInfo` is always available. To display the table below,
+add `runtimeOnly("io.fginc.legio:legio-reports:$legioVersion")` to the embedded member.
+Without this module, `toString()` gives a short identifier such as `ClusterInfo[shop]`.
+
+```java
+System.out.println(legio.clusterInfo().join());
+```
+
+```
+Cluster 'shop', version <version>, 271 partitions, 1 backup, redundancy SAFE
+  MEMBER                           ROLE  STATE  PRIMARIES  BACKUPS  ENTRIES     BYTES  BACKUP ENTRIES  BACKUP BYTES  BLOCKS  BLOCK BYTES
+  10.0.0.11:5701 (3f2a9c1e) local  data  ALIVE        136      135      512  48.0 KiB             498      46.7 KiB       2     10.0 KiB
+  10.0.0.12:5701 (7b0d44a2)        data  ALIVE        135      136      498  46.7 KiB             512      48.0 KiB       2     10.0 KiB
+  10.0.0.13:5701 (c91e0b5f)        lite  ALIVE          0        0        0       0 B               0           0 B       0          0 B
+  MAP     ENTRIES     BYTES
+  orders     1010  94.7 KiB
+```
+
+- `legio.info()` answers at once, without the network: members, partition table and storage of the
+  local node only (`?` for the others). `legio.clusterInfo()` also asks each data
+  member what it stores and the state of its copies; a member that does not answer within
+  `callTimeout` is displayed as `?`, its copies count as missing, and the call does not fail.
+- **Redundancy**: `SAFE` when each partition has its `LEGIO_BACKUP_COUNT + 1` `ACTIVE` copies;
+  `AT_RISK` with the number of partitions that have fewer (too few data members, member
+  absent or silent, copy still `SYNCING`), and the number of file blocks that lack a
+  copy (`blocksAtRisk`, [details](files.md#copies-of-a-file)); `NO_DATA_MEMBER` without a data member.
+- **Copies and epochs**: each `PartitionInfo` gives the epoch of the partition (it increases at
+  each change of its copies) and the state of each known copy (`copies`): `SYNCING`
+  (fetching its data), `ACTIVE`, `LEAVING` (former holder that is still handing over). Each
+  `MemberInfo` gives the generation of the member (start time of its process, higher at
+  each restart) and its incarnation.
+- Entries and bytes (serialized keys and values, deletions excluded) are counted on the
+  primary copies (`ENTRIES`, `BYTES`, and the maps) and on the backup copies separately.
+- `BLOCKS` and `BLOCK BYTES`: blocks of the files that the member keeps, primary and backup copies,
+  already counted in the previous columns (see [Block statistics](files.md#block-statistics)).
+- The result is made of immutable records (`ClusterInfo`, `MemberInfo`, `PartitionInfo`,
+  `MapInfo`, `MigrationInfo`); the detail per partition (primary and copies) is in
+  `ClusterInfo.partitions()`, not in the table. Labels are in English, like the logs.
+- `legio-server`: `curl localhost:8080/info` in JSON, `curl 'localhost:8080/info?format=text'` as a table.
+- In both consoles, `info` queries all members. The aliases `info --cluster` and
+  `info -c` remain available. The interactive embedded console displays a local summary at startup.
+
+## Topology
+
+Each node can say where it runs: its zone (data center, availability zone), its rack
+in the zone, and its machine (the host, or the Kubernetes node). The copies of a partition then go
+to different hosts, then different racks and zones, as far as the members
+allow: with `LEGIO_BACKUP_COUNT=1` and at least two zones, the loss of a whole zone
+takes away only one copy of each partition.
+
+```bash
+LEGIO_ZONE=eu-west-1a LEGIO_HOST=machine-7 java -jar legio-server.jar
+```
+
+```java
+LegioNode legio = LegioNode.start(LegioConfig.builder()
+        .topology(Topology.of("eu-west-1a", "machine-7"))   // or new Topology(zone, rack, host)
+        .build());
+```
+
+- **No leader.** Each member computes the same table from the same member list: the primary
+  stays the first of the rendezvous hashing ranking, each backup copy is the best ranked
+  of the members that share the fewest hosts, then racks, then zones with the copies already
+  chosen. The primaries therefore do not move when the topology is declared.
+- **Without a topology, nothing changes**: the table is exactly the one from before. A single zone with
+  distinct hosts also gives the same table.
+- **All or nobody.** The topology counts only if all data members declare one.
+  Otherwise it is ignored (`info().placement().undeclared()` names the members without a topology, a
+  warning is logged).
+- **Degraded placement.** With fewer zones (or hosts) than copies, two copies necessarily
+  share a zone: the partition is counted in `placement().degradedPartitions()`, a
+  warning is logged, and the placement stays the best possible (distinct hosts first). A
+  single declared zone is not a degradation.
+- **Where to see it**: `TOPOLOGY` column and `Placement:` line of `info()` / `info` command of the
+  console, `placement` and `topology` in `GET /info`, “Topologie” (Topology) card of the web console,
+  metrics `legio_placement_topology_aware`, `legio_placement_degraded_partitions`,
+  `legio_placement_undeclared_members`, `legio_topology_zones`, `legio_topology_hosts`.
+- The topology travels in the reserved member attribute `legio.topology`; it counts in the 32
+  attributes of a member. Changing it moves copies, like the arrival of a member.
+- Kubernetes: the Helm chart declares the node of each pod as the host, and its zone when the label
+  `topology.kubernetes.io/zone` is on the pod (see [the chart](../../charts/legio/README.md#topologie)).
+- Limit: zones of very different sizes put more load on the members of the small zones. With
+  two zones, one of which has a single member, that member receives a copy of almost every partition:
+  keep zones of similar sizes.
+
+Demo: `./gradlew :legio-examples:run -Pdemo=topology`.
+
+## “Lite” member
+
+A “lite” member is part of the cluster (member list, partition table) and sends each
+operation directly to the node that owns the key, but stores no partition: its startup
+and its shutdown move no data. It is the right choice for an application that restarts
+often (deployments, autoscaling): it embeds Legio as a “lite” member
+(`LegioConfig.builder().liteMember(true)`), and the data lives on stable data members,
+for example `legio-server` containers. `legio.localMember().lite()` gives the role of the node.
+
+At least one data member is needed: in a cluster that has only “lite” members, each
+operation fails after `operationTimeout` with “No data member in the cluster”.
+
+## CP mode (Raft)
+
+For the CP structures, install [`legio-cp`](../../legio-cp/README.md) on all voters and all
+calling members. With automatic selection, this includes all the data members
+that may replace a voter. The server and the console include this module.
+Each member configured with a positive `cpMemberCount` or with `cpVoters` must have
+[`legio-raft`](../../legio-raft/README.md). The modules `legio-cp` and `legio-coordination`
+bring it at runtime. On a storage voter that replicates only the
+engine registry, add `legio-raft` to the core. Storage without CP stays unchanged.
+
+The rest of Legio favors availability (AP): during a network partition, each side keeps
+writing and the copies reconcile afterwards. CP mode is for the places where two members must never
+disagree, for example a lock that protects an external resource: its structures stay
+correct despite failures and network partitions, at the price of a majority of reachable CP members. Without a
+majority, they are unavailable, never wrong.
+
+```java
+LegioNode legio = LegioNode.start(LegioConfig.builder()
+        .cpMemberCount(3) // or LEGIO_CP_MEMBERS=3, the same value on all members
+        .build());
+legio.cp().enabled();     // true
+legio.cp().groups();      // the Raft groups seen by this member: role, term, leader, CP members
+```
+
+To choose the voters by identifier, use `cpVoters("A", "B", "D")` or
+`LEGIO_CP_VOTERS=A,B,D` on each member. This mode includes the members without partitions and fixes the composition of the groups.
+It enables the registry used by [Dataset jobs with recovery](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c).
+All voters must meet at formation. No automatic replacement
+takes the place of a lost voter. The following rules describe the automatic mode.
+
+- **CP members.** The first `cpMemberCount` data members that arrived in the cluster (startup
+  order, then uuid) hold the Raft groups; the other members, “lite” ones included, use
+  the structures by sending each operation to the leader. 3 CP members tolerate the loss of one, 5 the loss
+  of two.
+- **Formation.** The groups form when the first members have agreed on their list
+  for one second and all data members have announced their Raft identifier (reserved
+  attribute `legio.cp`, invisible in `memberAttributes()`). A member that has seen formed groups
+  joins them and never forms others, even when restarted on its disk: a network cut that isolates the
+  CP members leaves the other side without groups, hence without CP writes, until the network returns.
+  Start the CP members together, on a network without a cut: members that have never seen a
+  formation (two halves of a cluster started separately, for example) form their own groups.
+- **Failure.** A lost leader is replaced in 1 to 2 s by election (with pre-vote: an isolated member
+  does not disturb the others when it comes back). A CP member that is dead or gone is removed, then replaced by
+  the first data member that is not one, one change at a time.
+- **Disk.** With [persistent maps](maps.md#persistent-maps), the term, the vote and the log of
+  each group go under `<persistenceDir>/raft`, synced before each response: a restarted CP
+  member takes its place again. Without a disk, a restarted member comes back empty, like a new member,
+  and the lost member is replaced. A write interrupted at the end of the log (power cut
+  before the acknowledgment) is ignored at restart; any other damage (wrong CRC in the middle of the log, unreadable
+  vote or snapshot file) and any write or sync error stop the
+  group on this member, for good: it no longer votes, no longer acknowledges, no longer leads, its role in
+  `legio.cp().groups()` becomes `FAILED` and the logs say why (ERROR level). The other CP
+  members continue without it; repair the disk, then restart the member.
+- **Snapshots.** Every `LEGIO_CP_SNAPSHOT_ENTRIES` entries, a group takes a snapshot of its
+  state and truncates its log; a member that is behind receives it in chunks of 64 KiB.
+
+Demo: `./gradlew demo -Pdemo=cp-raft`.
+
+### CP locks, counters and semaphores
+
+With CP members (`cpMemberCount`), `legio.cp()` gives three structures held by Raft,
+usable from any member (CP member or not); without CP members, these methods throw
+`IllegalStateException`:
+
+```java
+CpSubsystem cp = legio.cp();
+
+FencedLock lock = cp.lock("commandes");
+long jeton = lock.lock();                // fencing token, strictly increasing
+try {
+    stockage.ecrire(enregistrement, jeton); // the storage refuses a token smaller than the highest one seen
+} finally {
+    lock.unlock();
+}
+
+CpAtomicLong numeros = cp.atomicLong("numeros");
+long n = numeros.incrementAndGet();      // get, set, addAndGet, getAndAdd, compareAndSet
+
+CpSemaphore connexions = cp.semaphore("connexions");
+connexions.init(10);                     // the first init wins, the others change nothing
+if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
+    try { /* ... */ } finally { connexions.release(1); }
+}
+```
+
+- **Fencing token.** No lock guarantees that its holder still holds it when it acts:
+  a long GC pause or a network cut can make it lose the lock while it believes it
+  holds it. `lock()` therefore returns a token (the Raft index of the command that grants the lock) that increases
+  strictly from one owner to the next: pass it with each write to the guarded resource,
+  which remembers the highest token seen and refuses smaller ones. `tryLock(Duration)` returns
+  `FencedLock.INVALID_FENCE` (0) if the lock stays taken.
+- **Reentrant** for the same thread of the same member (same token, one `unlock()` per `lock()`).
+- **CP sessions.** Locks and permits belong to the CP session of the member, opened at
+  first use and maintained in the background (a heartbeat every third of the TTL, as long as the
+  member holds something or has used the session within the last TTL). If the member dies or stays
+  cut off from the majority of the CP members for `cpSessionTtl` (30 s by default,
+  `LEGIO_CP_SESSION_TTL_MS`), the session expires: its locks are free, its permits return to the
+  semaphore, and a late `unlock()` throws `IllegalMonitorStateException`. A clean shutdown
+  (`shutdown()`) closes the session at once. A leader election expires no session:
+  the time without a leader does not count. The TTL is measured on the time of the Raft log, which each
+  leader advances with its monotonic clock: a wall clock set ahead or
+  behind (by hand, by NTP) neither freezes nor speeds up the expiration. A `lock()` or an `acquire()` that fails (timeout exceeded while
+  the command may have been applied, thread interrupted) leaves nothing taken: the member gives back in the
+  background what may have been granted to it. The session carries a randomly drawn secret: another
+  member cannot release its locks.
+- **Applied only once.** Each command carries (session, sequence): a command sent again
+  after a failure (the leader fell before answering) is applied once.
+- **Cost.** Each write is a Raft command (a round trip to the majority); `get()`,
+  `isLocked()` and `availablePermits()` are linearizable reads without a log entry. A
+  thread that waits for a lock or for permits takes its place in a queue, in the group: a single
+  command, whatever the wait, and it is served in arrival order as soon as the lock or
+  the permits are released (no polling).
+
+`./gradlew demo -Pdemo=cp-lock`: two members compete for a lock that guards a resource; the
+holder is killed (`kill -9`), the other one gets the lock after the TTL with a higher token, and the
+resource refuses the delayed write that carries the old token.
+
+### CP maps and transactions
+
+`legio.cp().map(nom)` gives a `CpMap<K, V>`: a small map replicated by Raft, which all
+members see the same way. It is not a `LegioMap` (which stays AP and distributed): each CP member
+holds the whole map in memory and each write goes through the leader, so reserve it for small
+data that must never diverge (balances, configuration, assignments).
+
+```java
+CpMap<String, Long> comptes = legio.cp().map("comptes");
+comptes.put("alice", 100L);                  // returns the old value
+comptes.compareAndSet("bob", null, 0L);      // expected null: absent key
+comptes.transact(tx -> {                     // several keys, all or nothing
+    long a = tx.get("alice");
+    tx.put("alice", a - 10);
+    tx.put("bob", tx.get("bob") + 10);
+});
+```
+
+- **Operations.** `get`, `containsKey`, `size` and `keySet` are linearizable reads (ReadIndex,
+  without a log entry); `put`, `remove` and `compareAndSet` are writes. Keys and values
+  go through the serializer of the node; two values are equal when their bytes are.
+- **Optimistic transactions.** Each read of a transaction brings back the value and the version of
+  the key (the log index that wrote it); the writes stay in the transaction. At the end,
+  a single command carries the versions read and the writes: the group applies it whole if
+  no version has changed, otherwise refuses it whole, and the transaction starts again after a short
+  random pause, up to 20 times (`transactAndGet(essais, ...)`), then throws
+  `CpConflictException`. Transactions are serializable. A transaction that only reads
+  does not go through the log.
+- **Pitfalls.** The function can run several times: no side effect. An exception cancels it
+  (nothing is applied) and propagates. Its reads can come from different instants: if they
+  look inconsistent, the validation fails and it starts again; act only after it returns.
+- **Several maps.** All CP maps live in the same Raft group (`legio.cp.maps`):
+  `tx.on(autreMap)` extends the transaction to another map, validated with it.
+- **Idempotence.** Each write carries a transaction identifier. Without a response in time, it
+  is submitted again with the same identifier (3 times) and the group applies it only once;
+  it keeps the response for 5 minutes, within the limit of 10,000 responses and 4 MiB (the response of a `put`
+  contains the replaced value). Beyond that, the oldest ones are forgotten: a repeated submission
+  whose response may have been forgotten applies nothing. In that case, and if no submission gets
+  a response, the `LegioException` says that the write may or may not have been applied: read again before
+  you retry.
+
+Demo: `./gradlew demo -Pdemo=cp-transactions`.
