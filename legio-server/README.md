@@ -112,6 +112,11 @@ après redémarrage jusqu’à la réintégration explicite.
 | `/map-ops/<map>/clear` | `DELETE` vide la map | opérateur |
 | `/map-ops/<map>/removeAllWhere` | `POST` avec un prédicat en corps (`this = 'closed'`, `*` pour tout) supprime les entrées qui le vérifient et renvoie leur nombre. [Garanties et limites](../docs/reference/maps.fr.md#entrées-qui-vérifient-un-prédicat) | opérateur |
 | `/map-ops/<map>/executeOnEntries` | `POST` applique `SET`, `APPEND` ou `REMOVE` aux entrées qui vérifient un prédicat et renvoie leur nombre, pour les [clients Legio](../clients/openapi.yaml) | opérateur avec jeton |
+| `/map-ops/<map>/evict/<clé>` | `DELETE` retire l'entrée de la mémoire, sans toucher au [stockage externe](../docs/reference/maps.fr.md#agir-sur-la-mémoire-ou-sur-le-stockage-seulement). `false` si elle n'y était pas | écriture |
+| `/map-ops/<map>/evictAll` | `DELETE` fait de même pour toutes les entrées | opérateur |
+| `/map-ops/<map>/putTransient/<clé>` | `PUT` avec la valeur en corps écrit en mémoire seulement, avec la durée de vie de `X-Legio-Ttl-Millis` (facultatif, 0 : sans expiration) ou celle de la map | écriture |
+| `/map-ops/<map>/flush` | `POST` sans corps écrit dans le stockage externe ce qui attend. La réponse vient à la fin : 200, ou 503 si tout n'est pas confirmé, la cause dans le journal du serveur | opérateur |
+| `/map-ops/<map>/loadKeys?replace=true\|false` | `POST` avec 64 clés au plus, une par ligne en Base64 URL suivie de `:`, les charge depuis le stockage externe et renvoie combien la map en détient. `replace` (obligatoire) : relire aussi celles qu'elle a déjà | écriture |
 | `/replicated/<map>/entries/<clé>` | `GET`, `PUT`, `DELETE` sur la copie locale répliquée, avec propagation asynchrone | lecture ou écriture par nom |
 | `/replicated/<map>/…` | mêmes routes `keys`, `list`, `size`, `contains/<clé>`, `clear` que sous `/map-ops` | mêmes droits |
 

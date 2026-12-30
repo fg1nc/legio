@@ -98,6 +98,10 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
   [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
   Une [map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) a les mêmes méthodes. Une file et un ensemble ont
   [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+- `evict(k)` et `evictAll()` retirent des entrées de la mémoire sans toucher à la base placée derrière la map.
+  `putTransient(k,v)` écrit une valeur que cette base ne voit pas, `flush()` y fait écrire ce qui attend et
+  `loadAll(clés, remplacer)` y relit 64 clés au plus. Ces opérations sont facultatives. Voir
+  [leurs garanties](../docs/reference/maps.fr.md#agir-sur-la-mémoire-ou-sur-le-stockage-seulement).
 - `Consistency.ONE`, `QUORUM`, `ALL` et `AVAILABLE` concernent les opérations sur clé
   et les lots. `size`, `clear` et `page` gardent leur portée globale. Le serveur réserve `clear` à l’opérateur.
 - `replicatedMap("tarifs", Codec.INTEGER, Codec.LONG)` renvoie une `LegioEntries`

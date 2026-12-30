@@ -72,6 +72,9 @@ Les méthodes `map` et `replicatedMap` renvoient les interfaces de `legio-api`,
 Les vues partitionnées et répliquées offrent `containsKey`, `size` et `clear` (opérateur).
 Les vues partitionnées proposent aussi `putIfAbsent`, `setTtl`, `replace` et `page(curseur, limite)`,
 ainsi que `removeAll` et `executeOnEntries` avec un prédicat (opérateur).
+Devant une base de données, elles ont `evict`, `putTransient` et `loadAll(clés, remplacer)`, ainsi que
+`evictAll` et `flush` (opérateur). `flush` et `evictAll` attendent la réponse du serveur une heure au plus. Voir
+[leurs garanties](../docs/reference/maps.fr.md#agir-sur-la-mémoire-ou-sur-le-stockage-seulement).
 Pour la pagination filtrée avec décalage, voir [l’inspection des maps](../legio-api/README.md#inspection-des-maps).
 
 Utilisez `observe().info()` pour lire l’état du membre et `observe().persistence()` pour
