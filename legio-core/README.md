@@ -177,6 +177,6 @@ du tas, le journal des maps persistantes et `legio-offheap` le passent.
 
 ## Voir aussi
 
-[README racine](../README.fr.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) · démos de
+[README racine](../README.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) · démos de
 [`legio-examples`](../legio-examples/README.md) : `map`, `entry-processor`, `files`, `compute`, `queue`,
 `redundancy`, `split-heal`… (une par fonction).
