@@ -20,14 +20,17 @@ import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.spi.MapStore;
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterAll;
@@ -373,6 +376,175 @@ class CommonMapContractTest {
         assertEquals(Map.entry(-7, Long.MAX_VALUE), map.page(null, 1).items().getFirst());
         second.map(name).put("+7", "1");
         assertThrows(IllegalArgumentException.class, () -> map.page(null, 64));
+    }
+
+    private static <T> T done(CompletableFuture<T> operation) throws Exception {
+        return operation.get(20, TimeUnit.SECONDS);
+    }
+
+    private static Throwable failed(CompletableFuture<?> operation) {
+        return assertThrows(ExecutionException.class, () -> done(operation)).getCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void anAsynchronousOperationGivesTheResultOfTheSynchronousOne(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        assertNull(done(map.getAsync("k")));
+        assertNull(done(map.putAsync("k", "")));
+        assertEquals("", done(map.putAsync("k", "a\r\n\u0000東京")));
+        assertEquals("a\r\n\u0000東京", done(map.getAsync("k")));
+        assertNull(done(map.setAsync("k", "b")));
+        assertEquals("b", second.map(map.name()).get("k"));
+        assertEquals("b", done(map.removeAsync("k")));
+        assertNull(done(map.removeAsync("k")));
+        assertFalse(done(map.deleteAsync("k")));
+        map.put("k", "c");
+        assertTrue(done(map.deleteAsync("k")));
+        assertNull(done(map.putAllAsync(Map.of("a", "1", "b", "2"))));
+        assertNull(done(map.putAllAsync(Map.of())));
+        assertEquals(Map.of("a", "1", "b", "2"), map.getAll(Set.of("a", "b", "k")));
+        // A write without a lifetime of its own takes the map's settings again, as the others do.
+        map.put("short", "v", Duration.ofSeconds(1));
+        done(map.setAsync("short", "w"));
+        Thread.sleep(1200);
+        assertEquals("w", map.get("short"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void anAsynchronousOperationRefusesWhatTheSynchronousOneRefuses(Mode mode) throws Exception {
+        String name = name();
+        first.memberMap(name).put("other", 42);
+        var map = legio(mode).map(name);
+        for (var refused : List.of(
+                map.getAsync("other"),
+                map.putAsync("other", "x"),
+                map.setAsync("other", "x"),
+                map.removeAsync("other"),
+                map.deleteAsync("other"),
+                map.putAllAsync(Map.of("other", "x"))))
+            assertInstanceOf(ClassCastException.class, failed(refused));
+        assertEquals(42, first.memberMap(name).get("other"));
+
+        var entries = new LinkedHashMap<String, String>();
+        for (int i = 0; i <= LegioMap.MAX_ENTRIES; i++) entries.put("k" + i, "v");
+        assertThrows(IllegalArgumentException.class, () -> map.putAllAsync(entries));
+        assertThrows(IllegalArgumentException.class, () -> map.putAllAsync(Map.of("fine", "v", "..", "v")));
+        for (String invalid : List.of("", "..", "a\u0007b")) {
+            assertThrows(IllegalArgumentException.class, () -> map.getAsync(invalid));
+            assertThrows(IllegalArgumentException.class, () -> map.setAsync(invalid, "v"));
+            assertThrows(IllegalArgumentException.class, () -> map.deleteAsync(invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> map.putAsync("k", "\ud800"));
+        assertThrows(NullPointerException.class, () -> map.removeAsync(null));
+        assertThrows(NullPointerException.class, () -> map.setAsync("k", null));
+        assertEquals(1, map.size());
+    }
+
+    /** A batch goes on up to the entry that fails, in the order of the map, as putAll does. */
+    @ParameterizedTest
+    @EnumSource
+    void anAsynchronousBatchThatFailsKeepsWhatItWrote(Mode mode) {
+        String name = name();
+        first.memberMap(name).put("other", 42);
+        var map = legio(mode).map(name);
+        var entries = new LinkedHashMap<String, String>();
+        entries.put("before", "1");
+        entries.put("other", "2");
+        entries.put("after", "3");
+        assertInstanceOf(ClassCastException.class, failed(map.putAllAsync(entries)));
+        assertEquals(Map.of("before", "1"), map.getAll(Set.of("before", "after")));
+        assertEquals(42, first.memberMap(name).get("other"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aThresholdAppliesToTheAsynchronousOperations(Mode mode) throws Exception {
+        for (Consistency level : Consistency.values()) {
+            var map = legio(mode).map(name(), level);
+            assertNull(done(map.putAsync("k", "v")));
+            done(map.setAsync("k", "w"));
+            done(map.putAllAsync(Map.of("a", "1", "b", "2")));
+            assertEquals("w", done(map.getAsync("k")));
+            assertEquals("w", done(map.removeAsync("k")));
+            assertTrue(done(map.deleteAsync("a")));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void asynchronousOperationsReadAndWriteWithTheCodecs(Mode mode) throws Exception {
+        String name = name();
+        var map = legio(mode).map(name, Codec.INTEGER, Codec.LONG);
+        assertNull(done(map.putAsync(-7, Long.MAX_VALUE)));
+        assertEquals(Long.toString(Long.MAX_VALUE), second.map(name).get("-7"));
+        assertEquals(Long.MAX_VALUE, done(map.getAsync(-7)));
+        done(map.setAsync(-7, 1L));
+        done(map.putAllAsync(Map.of(8, 2L, 9, 3L)));
+        assertEquals(Map.of(-7, 1L, 8, 2L, 9, 3L), map.getAll(Set.of(-7, 8, 9)));
+        assertEquals(2L, done(map.removeAsync(8)));
+        assertTrue(done(map.deleteAsync(9)));
+        second.map(name).put("-7", "not a number");
+        assertInstanceOf(NumberFormatException.class, failed(map.getAsync(-7)));
+        assertEquals(1, map.size());
+    }
+
+    /** The application may wait in a callback, even for the map: no thread of the network runs it. */
+    @ParameterizedTest
+    @EnumSource
+    void aCallbackMayUseTheMap(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        var threads = new CopyOnWriteArrayList<String>();
+        var chained = new ArrayList<CompletableFuture<String>>();
+        for (int i = 0; i < 100; i++) {
+            String key = "k" + i;
+            chained.add(map.putAsync(key, "1").thenApply(previous -> {
+                threads.add(Thread.currentThread().getName());
+                return map.put(key, "2");
+            }));
+        }
+        for (var operation : chained) assertEquals("1", done(operation));
+        assertEquals(100, threads.size());
+        assertTrue(threads.stream().noneMatch(name -> name.contains("HttpClient")), threads::toString);
+        assertEquals(100, map.size());
+    }
+
+    /** Every place is given back, whatever the end of the operations. */
+    @ParameterizedTest
+    @EnumSource
+    void manyOperationsRunTogetherAndTheirPlacesAreUsedAgain(Mode mode) throws Exception {
+        String name = name();
+        first.memberMap(name).put("other", 42);
+        var map = legio(mode).map(name);
+        for (int round = 0; round < 3; round++) {
+            var running = new ArrayList<CompletableFuture<?>>();
+            for (int i = 0; i < LegioMap.MAX_ASYNC; i++)
+                running.add(
+                        i % 4 == 0
+                                ? map.getAsync("other")
+                                : map.putAsync("k" + i, "v" + round).thenCompose(previous -> map.getAsync("absent")));
+            for (int i = 0; i < running.size(); i++) {
+                if (i % 4 == 0) assertInstanceOf(ClassCastException.class, failed(running.get(i)));
+                else assertNull(done(running.get(i)));
+            }
+        }
+        assertEquals("v2", map.get("k1"));
+        assertEquals(1 + LegioMap.MAX_ASYNC * 3 / 4, map.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aListenerHearsTheAsynchronousWrites(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        var recorder = new Recorder<String, String>();
+        try (var _ = map.addEntryListener("k", recorder, true)) {
+            done(map.setAsync("k", "1"));
+            done(map.putAsync("k", "2"));
+            done(map.putAllAsync(Map.of("k", "3")));
+            done(map.deleteAsync("k"));
+            recorder.expect("ADDED k null>1", "UPDATED k 1>2", "UPDATED k 2>3", "REMOVED k 3>null");
+        }
     }
 
     /** Collects what a listener receives, as text. */
