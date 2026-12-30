@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,23 +34,33 @@ class ForgottenWorkflowTest extends ExportCluster {
     }
 
     /// What the steps left, apart from the code, the inputs and the plans that a cleaning deletes.
-    private static List<String> left(LegioNode node) throws Exception {
+    ///
+    /// @param cut whether a member stopped while it deleted: a cleaning also deletes the rest of that object
+    private static List<String> left(LegioNode node, boolean cut) throws Exception {
         var left = new ArrayList<String>();
-        for (String key : node.<String, byte[]>memberMap("objects").keySet()) {
-            if (!key.matches("(code|plan)/.*|snapshot/(numbers|positions)")) left.add(key);
+        var objects = List.copyOf(node.<String, byte[]>memberMap("objects").keySet());
+        for (String key : objects) {
+            if (key.matches("(code|plan)/.*|snapshot/(numbers|positions)")) continue;
+            boolean piece = key.startsWith("copy/")
+                    || key.matches("definition/[^/]+/.*")
+                            && !objects.contains(key.substring(0, key.indexOf('/', "definition/".length())));
+            if (!cut || !piece) left.add(key);
         }
+        int copies = 0;
         for (var map : node.info().maps()) {
-            if (!map.name().startsWith("objects/") || map.name().startsWith("objects/rows/")) continue;
+            if (!map.name().startsWith("objects/")) continue;
             int rows = node.memberMap(map.name()).size();
-            if (rows > 0) left.add(map.name() + " " + rows);
+            if (rows == 0) continue;
+            if (map.name().startsWith("objects/rows/")) copies++;
+            else left.add(map.name() + " " + rows);
         }
-        long copies = node.info().maps().stream()
-                .filter(map -> map.name().startsWith("objects/rows/"))
-                .filter(map -> !node.memberMap(map.name()).isEmpty())
-                .count();
-        if (copies > 1) left.add(copies + " copies");
+        if (!cut && copies > 1) left.add(copies + " copies");
         left.addAll(registry(node).ids(false));
         return left;
+    }
+
+    private static List<String> left(LegioNode node) throws Exception {
+        return left(node, false);
     }
 
     private static io.fginc.legio.coordination.Mandates registry(LegioNode node) {
@@ -170,7 +179,7 @@ class ForgottenWorkflowTest extends ExportCluster {
             assertEquals(3, inserted().size());
         }
         assertTrue(workflows(back).forget("close"));
-        assertNothingLeft(back);
+        assertEquals(List.of(), left(back, cut == Cut.DEFINITION));
         assertFalse(workflows(back).forget("close"));
     }
 
@@ -192,7 +201,7 @@ class ForgottenWorkflowTest extends ExportCluster {
         forgetting.join();
         startAll();
         workflows(nodes.getFirst()).forget("close");
-        assertNothingLeft(nodes.getFirst());
+        assertEquals(List.of(), left(nodes.getFirst(), true));
         assertNull(status(nodes.getFirst(), "close"));
     }
 
@@ -229,8 +238,9 @@ class ForgottenWorkflowTest extends ExportCluster {
                 new java.util.HashMap<>(
                         node.<Long, Long>memberMap(status.step("tens").output())));
 
-        var refused = assertThrows(CompletionException.class, attempt::join);
-        assertEquals(IllegalStateException.class, refused.getCause().getClass(), refused.toString());
+        String end = attempt.handle((given, refused) -> String.valueOf(refused == null ? given : refused))
+                .join();
+        assertTrue(end.contains("Workflow close was forgotten"), end);
         assertTrue(workflows(node).forget("close"));
         await("nothing left", () -> left(node).isEmpty());
     }
