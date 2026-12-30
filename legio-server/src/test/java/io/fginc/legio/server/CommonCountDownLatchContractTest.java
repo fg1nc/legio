@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -241,7 +242,8 @@ class CommonCountDownLatchContractTest {
     @Test
     void aRoundEndedByAnyModeReleasesTheWaitersOfAll() throws Exception {
         String name = name();
-        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        var threads = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             for (Mode last : Mode.values()) {
                 var latch = legio(last).countDownLatch(name);
                 assertTrue(latch.trySetCount(Mode.values().length));
@@ -255,6 +257,8 @@ class CommonCountDownLatchContractTest {
                 latch.countDown();
                 for (var waiter : waiters) assertTrue(waiter.get(30, TimeUnit.SECONDS));
             }
+        } finally {
+            threads.shutdownNow();
         }
     }
 
@@ -337,6 +341,23 @@ class CommonCountDownLatchContractTest {
     }
 
     /**
+     * Runs {@code call} again as long as it says that nothing changed: a member that finds no majority for
+     * the operation timeout says so, which a slow machine can meet while the leader is cut off. That a wait
+     * goes on through a change of leader is checked in virtual time, by the simulated tests of the latches.
+     */
+    private static <T> T patiently(Callable<T> call) throws Exception {
+        while (true) {
+            try {
+                return call.call();
+            } catch (UnknownOutcomeException uncertain) {
+                throw uncertain;
+            } catch (LegioException noMajority) {
+                Thread.sleep(10); // InterruptedException ends the loop when the test is over
+            }
+        }
+    }
+
+    /**
      * Rounds of one party, one after the other, while the leader is cut off, then back; a caller waits on
      * another latch meanwhile.
      */
@@ -344,35 +365,40 @@ class CommonCountDownLatchContractTest {
     @EnumSource
     void roundsGoOnThroughAChangeOfLeader(Mode mode) throws Exception {
         String name = name();
+        String held = name();
         var latch = legio(mode).countDownLatch(name);
         Member old = leader(null);
         var progress = new AtomicInteger();
         var stop = new AtomicBoolean();
         var threads = Executors.newVirtualThreadPerTaskExecutor();
         try {
-            assertTrue(latch.trySetCount(1));
-            String held = name();
             assertTrue(second.countDownLatch(held).trySetCount(1));
-            var waiter = waiting(threads, legio(mode), held);
+            var waiter = threads.submit(
+                    () -> patiently(() -> legio(mode).countDownLatch(held).await(Duration.ofMinutes(5))));
             var rounds = threads.submit(() -> {
                 boolean uncertain = false;
                 while (!stop.get()) {
-                    while (latch.getCount() > 0) {
+                    while (patiently(latch::getCount) == 0) {
                         try {
-                            latch.countDown();
-                        } catch (UnknownOutcomeException slowElection) {
-                            // alone in its round, it may count again: the count never goes below zero
-                        }
-                    }
-                    assertTrue(latch.await(Duration.ofMinutes(5)), "the round is over");
-                    while (latch.getCount() == 0) {
-                        try {
-                            assertTrue(latch.trySetCount(1) || uncertain, "only this thread opens rounds");
+                            assertTrue(
+                                    patiently(() -> latch.trySetCount(1)) || uncertain,
+                                    "only this thread opens rounds");
                         } catch (UnknownOutcomeException slowElection) {
                             uncertain = true;
                         }
                     }
-                    assertEquals(1, latch.getCount());
+                    assertEquals(1, patiently(latch::getCount));
+                    while (patiently(latch::getCount) > 0) {
+                        try {
+                            patiently(() -> {
+                                latch.countDown();
+                                return null;
+                            });
+                        } catch (UnknownOutcomeException slowElection) {
+                            // alone in its round, it may count again: the count never goes below zero
+                        }
+                    }
+                    assertTrue(patiently(() -> latch.await(Duration.ofMinutes(5))), "the round is over");
                     progress.incrementAndGet();
                 }
                 return null;
