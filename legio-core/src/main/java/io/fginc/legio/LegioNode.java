@@ -444,6 +444,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
 
     /// A FIFO with a fixed capacity shared by all producers and consumers.
     ///
+    /// Each change copies the whole queue to the backups. `addAll`, `drainTo` and `clear` do it once for up to 128
+    /// elements, or 1 MiB: prefer them when several elements are ready. When the answer of a `drainTo` is lost, it throws
+    /// [io.fginc.legio.api.UnknownOutcomeException], and the batch in progress may have left the queue. The
+    /// batches before it are in the collection. A smaller maximum limits what can be lost.
+    ///
     /// @param <E> type of elements exchanged through the structure
     /// @param name queue shared by producers and consumers
     /// @param capacity maximum number of queued elements across the cluster

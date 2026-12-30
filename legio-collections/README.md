@@ -96,13 +96,16 @@ la reprise après un écrasement sont décrites dans
 
 Les files et les topics utilisent les sauvegardes des partitions. Le client
 transmet uniquement l’opération et les éléments concernés. Le primaire
-réplique encore la valeur complète vers ses sauvegardes à chaque modification.
+réplique encore la valeur complète vers ses sauvegardes à chaque modification, une seule fois par lot :
+préférez `addAll`, `drainTo` et `publishAll` quand plusieurs éléments sont prêts. Voir
+[les lots, leur coût et ce qu’une réponse perdue emporte](../docs/reference/services.fr.md#lots-sur-une-file-ou-un-topic).
 Choisissez la même capacité sur tous les membres. En maintenance, les nouvelles
 écritures applicatives sont refusées. Le mode passif bloque toutes les écritures.
 
 Les [simulations](../legio-core/src/test/java/io/fginc/legio/sim/CollectionsSimulationTest.java)
 vérifient la perte d’une réponse après retrait et mesurent le trafic entre un
-membre léger et les primaires. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
+membre léger et les primaires. Les [tests des lots](../legio-core/src/test/java/io/fginc/legio/sim/QueueBatchSimulationTest.java)
+comptent requêtes et octets copiés, et couvrent réponse perdue, panne du primaire et lecteurs concurrents. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
 couvrent pertes de messages, coupures et redémarrages. Les [tests des sessions](../legio-core/src/test/java/io/fginc/legio/sim/CounterSessionSimulationTest.java)
 déplacent une session de compteur entre des membres coupés les uns des autres. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
 couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente. Les [tests des écouteurs](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedCollectionListenerTest.java)

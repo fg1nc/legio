@@ -2342,7 +2342,7 @@ en deux phases, `commit` et `abort` idempotents et rejouables depuis les seuls o
   `BufferRead` et `BufferAppend` (codes 14 et 15 de `BufferCommands`) servent aussi `LegioQueue.offer`,
   `size` et `peek`. `BufferPoll` (code 16) retire la tête d'une file sur le primaire
   (`LegioQueue.poll`), en coupant les octets stockés sans décoder les autres éléments ; seul cet
-  élément revient au client. Le curseur d'un abonné de topic est une entrée à lui (8 octets) de la
+  élément revient au client. `BufferDrain` (code 22) en retire plusieurs de la même façon pour un lot. Le curseur d'un abonné de topic est une entrée à lui (8 octets) de la
   map réservée `__legio.service-data:collections/topics-cursors`, de clé « longueur du nom, nom du topic, nom de l'abonné » :
   `Subscription.poll` lit le curseur, lit le message à cette séquence (`BufferRead`), puis avance
   le curseur par comparaison et échange ; le topic n'est jamais réécrit par une lecture.
@@ -2794,11 +2794,18 @@ d’écriture. Le module interprète la capacité, les séquences et les écrase
 `ReplicatedBuffer` encode chaque file ou topic dans une entrée des maps réservées
 `__legio.service-data:collections/queues` et `__legio.service-data:collections/topics`, et les curseurs des abonnés dans `__legio.service-data:collections/topics-cursors`.
 Ajout, lecture et retrait de la tête s'exécutent sur le primaire (`BufferAppend`, `BufferRead`,
-`BufferPoll`) : seuls les éléments concernés voyagent entre client et primaire. Un ajout ou un
-retrait réécrit encore toute l'entrée sur le primaire et la réplique à ses sauvegardes ; avancer
-un curseur n'écrit que ses 8 octets. Les retraits plus rares (un élément au milieu par l'itérateur) relisent
+`BufferPoll`, `BufferDrain`) : seuls les éléments concernés voyagent entre client et primaire. Un ajout ou un
+retrait réécrit encore toute l'entrée sur le primaire et la réplique à ses sauvegardes, une fois par opération et
+non par élément ; avancer un curseur n'écrit que ses 8 octets. Les retraits plus rares (un élément au milieu par l'itérateur) relisent
 l'entrée et la remplacent si elle n'a pas changé ; après un conflit, le client relit. Après une
 réponse perdue, il signale un résultat incertain pour éviter de rejouer le retrait. Une partition réseau peut créer deux primaires comme pour les autres maps.
+
+`LegioQueue.drainTo` et `clear` retirent par lots de 128 éléments et 1 Mio au plus (`BufferDrain`), `addAll` ajoute par lots de la même taille
+(`BufferAppend`). La limite borne ce qu'une réponse perdue emporte et le temps passé sous le verrou de partition. La réponse porte les bornes de la file après le
+retrait, ce qui évite un dernier appel sur une file vide. Un lot n'est jamais rejoué. Une vue typée lit d'abord la tête sans la retirer (`peek`, une lecture, rejouable), vérifie les
+éléments, puis retire ceux dont les séquences se suivent à partir de la première vérifiée : ni un autre lecteur ni un retrait au milieu ne peuvent lui faire prendre un
+élément qu'elle n'a pas vu. `BufferPoll` et `BufferDrain` coupent l'entrée avec la même méthode, `BufferEntry.take`. Un primaire de la version précédente ne connaît pas le code 22 :
+il répond par une erreur sans rien retirer, et l'appelant reçoit une `UnknownOutcomeException`.
 
 `MultiMap` range les valeurs d’une clé dans une entrée de la map réservée
 `__legio.service-data:collections/multimaps`, commune à toutes les multimaps. La clé de l’entrée est la longueur du nom

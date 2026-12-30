@@ -2,10 +2,13 @@ package io.fginc.legio.examples.structures;
 
 import io.fginc.legio.examples.DemoOutput;
 import io.fginc.legio.examples.Demos;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
-/** A fills the only slot. B consumes the job and frees the slot for A. */
+/** A fills the only slot. B consumes the job and frees the slot for A. Then B takes many jobs at once. */
 public final class WorkQueue {
     private WorkQueue() {}
 
@@ -20,6 +23,14 @@ public final class WorkQueue {
             Pair.show(out, false, jobs.offer("another"));
             Pair.show(out, "invoice", b.<String>memberQueue("jobs", 1).poll(5, TimeUnit.SECONDS));
             Pair.show(out, 1, jobs.remainingCapacity());
+
+            out.step("300 jobs added by batches, then the first 100 taken in one operation");
+            BlockingQueue<Integer> numbers = a.memberQueue("numbers", 1_000);
+            numbers.addAll(IntStream.range(0, 300).boxed().toList());
+            List<Integer> batch = new ArrayList<>();
+            Pair.show(out, 100, b.<Integer>memberQueue("numbers", 1_000).drainTo(batch, 100));
+            Pair.show(out, 99, batch.getLast());
+            Pair.show(out, 200, numbers.size());
         });
     }
 }

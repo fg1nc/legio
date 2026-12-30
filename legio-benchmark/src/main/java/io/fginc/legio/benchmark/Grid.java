@@ -2,7 +2,7 @@ package io.fginc.legio.benchmark;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.Queue;
+import java.util.concurrent.BlockingQueue;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
@@ -48,7 +48,7 @@ public interface Grid extends AutoCloseable {
     Cache cache(String name);
 
     /** The queue {@link #QUEUE}, first in, first out. */
-    Queue<byte[]> queue();
+    BlockingQueue<byte[]> queue();
 
     /** The journal {@link #JOURNAL}. */
     Journal journal();
