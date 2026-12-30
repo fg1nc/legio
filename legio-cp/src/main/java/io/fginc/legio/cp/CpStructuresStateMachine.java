@@ -430,8 +430,8 @@ final class CpStructuresStateMachine implements StateMachine {
                 yield status(OK);
             }
             case LONG_SET -> {
-                longs.put(name, in.readLong());
-                yield status(OK);
+                Long replaced = longs.put(name, in.readLong());
+                yield ok(replaced == null ? 0 : replaced);
             }
             case LONG_ADD -> {
                 long value = longs.getOrDefault(name, 0L) + in.readLong();

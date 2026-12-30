@@ -22,7 +22,9 @@ import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
 import static io.fginc.legio.cp.CpStructuresProtocol.sessionCommand;
 
+import io.fginc.legio.CpAtomicLong;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.cp.CpStructuresProtocol.In;
 import io.fginc.legio.cp.CpStructuresProtocol.Out;
 import io.fginc.legio.spi.Clock;
@@ -36,8 +38,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * The client side of the CP structures on one member: its CP session, the retries of its commands,
@@ -54,7 +58,15 @@ import java.util.function.LongSupplier;
  * session expired was not applied in that attempt: a lock or an acquire starts again in a new
  * session (what an earlier attempt took was freed with the session); a counter change or an init
  * starts again only if no earlier attempt may have applied, and fails otherwise rather than count
- * twice; an unlock or a release fails, since what it would release is already free.
+ * twice; an unlock or a release fails, since what it would release is already free. A counter change
+ * or an init that was sent and got no answer in time fails with {@link UnknownOutcomeException}; any
+ * other failure of theirs means that nothing was applied.
+ *
+ * <p><b>Asynchronous calls.</b> The commands and queries are futures all along, down to the group: a
+ * synchronous call blocks on one, an asynchronous call gives it back. No thread waits meanwhile, and
+ * neither the caller's actions nor its functions run on a thread of the group ({@link #async}). At
+ * most {@link CpAtomicLong#MAX_ASYNC} are in progress: the group keeps the answers of the session
+ * from its oldest command in progress on, so their number must stay bounded.
  *
  * <p><b>Waits.</b> A lock or permits that are not free put the command in the queue of the lock
  * or the semaphore, in the group: one command in the log, whatever the wait. Whatever frees them
@@ -89,6 +101,9 @@ public final class CpStructures {
     private final Duration operationTimeout;
     private final Duration maxWatch;
     private final LongSupplier secrets;
+    private final OptimisticChange changes;
+    /** Asynchronous calls whose future is not completed yet. */
+    private final AtomicInteger asyncCalls = new AtomicInteger();
 
     // Guarded by this.
     // A portable lease must fail closed instead of silently adopting a new owner after a partition.
@@ -118,7 +133,8 @@ public final class CpStructures {
      * @param group            the group made with {@link #stateMachine()}, usually {@link #GROUP}
      * @param sessionTtl       how long the session of this member outlives its last command
      * @param operationTimeout how long a command is retried before it fails
-     * @param secrets          random numbers that other members cannot guess, one per session
+     * @param secrets          random numbers that other members cannot guess, one per session, also
+     *                         drawn for the pauses between two conflicting changes
      */
     public CpStructures(
             ConsensusGroup group,
@@ -134,6 +150,7 @@ public final class CpStructures {
         this.ttlMillis = Math.max(1, sessionTtl.toMillis());
         this.operationTimeout = operationTimeout;
         this.maxWatch = Duration.ofMillis(Math.max(1, operationTimeout.toMillis() / 2));
+        this.changes = new OptimisticChange(scheduler, clock, secrets, operationTimeout);
     }
 
     /** A fresh state machine of the group {@link #GROUP}; every member registers it at start. */
@@ -188,9 +205,8 @@ public final class CpStructures {
 
     /** Sets the permits of semaphore {@code name} if it has none yet; whether it did. */
     public boolean initSemaphore(String name, int permits) {
-        byte[] answer = await(call(
-                SEMAPHORE_INIT, out -> out.writeString(name).writeInt(permits), 0, Renew.IF_NOT_APPLIED, opDeadline()));
-        return new In(skipStatus(answer)).readBoolean();
+        return payloadBoolean(
+                awaitChange(change(SEMAPHORE_INIT, out -> out.writeString(name).writeInt(permits))));
     }
 
     /**
@@ -236,29 +252,125 @@ public final class CpStructures {
 
     /** The value of atomic long {@code name}, 0 until set (linearizable read). */
     public long get(String name) {
-        return payloadLong(await(query(new Out(QUERY_LONG).writeString(name).toBytes())));
+        return payloadLong(await(readLong(name)));
     }
 
     /** Sets atomic long {@code name}. */
     public void set(String name, long value) {
-        await(call(LONG_SET, out -> out.writeString(name).writeLong(value), 0, Renew.IF_NOT_APPLIED, opDeadline()));
+        awaitChange(setLong(name, value));
+    }
+
+    /** Sets atomic long {@code name}; the value it replaced. */
+    public long getAndSet(String name, long value) {
+        return payloadLong(awaitChange(setLong(name, value)));
     }
 
     /** Adds {@code delta} to atomic long {@code name}; the new value. */
     public long addAndGet(String name, long delta) {
-        return payloadLong(await(
-                call(LONG_ADD, out -> out.writeString(name).writeLong(delta), 0, Renew.IF_NOT_APPLIED, opDeadline())));
+        return payloadLong(awaitChange(addLong(name, delta)));
     }
 
     /** Sets atomic long {@code name} to {@code update} if it is {@code expected}; whether it did. */
     public boolean compareAndSet(String name, long expected, long update) {
-        byte[] answer = await(call(
-                LONG_CAS,
-                out -> out.writeString(name).writeLong(expected).writeLong(update),
-                0,
-                Renew.IF_NOT_APPLIED,
-                opDeadline()));
-        return new In(skipStatus(answer)).readBoolean();
+        return payloadBoolean(awaitChange(compareAndSetLong(name, expected, update)));
+    }
+
+    /** {@link #get} as an {@linkplain #async asynchronous call}. */
+    CompletableFuture<Long> getAsync(String name) {
+        return async(() -> readLong(name).thenApply(CpStructures::payloadLong));
+    }
+
+    /** {@link #set} as an {@linkplain #async asynchronous call}. */
+    CompletableFuture<Void> setAsync(String name, long value) {
+        return async(() -> setLong(name, value).thenApply(answer -> null));
+    }
+
+    /** {@link #getAndSet} as an {@linkplain #async asynchronous call}. */
+    CompletableFuture<Long> getAndSetAsync(String name, long value) {
+        return async(() -> setLong(name, value).thenApply(CpStructures::payloadLong));
+    }
+
+    /**
+     * {@link #addAndGet} as an {@linkplain #async asynchronous call}, its answer less {@code
+     * subtracted}: {@code delta} itself gives the value before the change.
+     */
+    CompletableFuture<Long> addAndGetAsync(String name, long delta, long subtracted) {
+        return async(() -> addLong(name, delta).thenApply(answer -> payloadLong(answer) - subtracted));
+    }
+
+    /** {@link #compareAndSet} as an {@linkplain #async asynchronous call}. */
+    CompletableFuture<Boolean> compareAndSetAsync(String name, long expected, long update) {
+        return async(() -> compareAndSetLong(name, expected, update).thenApply(CpStructures::payloadBoolean));
+    }
+
+    private CompletableFuture<byte[]> readLong(String name) {
+        return query(new Out(QUERY_LONG).writeString(name).toBytes());
+    }
+
+    private CompletableFuture<byte[]> setLong(String name, long value) {
+        return change(LONG_SET, out -> out.writeString(name).writeLong(value));
+    }
+
+    private CompletableFuture<byte[]> addLong(String name, long delta) {
+        return change(LONG_ADD, out -> out.writeString(name).writeLong(delta));
+    }
+
+    private CompletableFuture<byte[]> compareAndSetLong(String name, long expected, long update) {
+        return change(LONG_CAS, out -> out.writeString(name).writeLong(expected).writeLong(update));
+    }
+
+    // --- functions and asynchronous calls ---
+
+    /** Changes a value of this group with a function of the caller, retried for the operation timeout. */
+    OptimisticChange changes() {
+        return changes;
+    }
+
+    /** Runs {@code operation}, which may block, on one virtual thread as an {@linkplain #async asynchronous call}. */
+    <T> CompletableFuture<T> runAsync(Supplier<T> operation) {
+        return async(() -> CompletableFuture.completedFuture(operation.get()));
+    }
+
+    /**
+     * Starts {@code operation} without blocking the caller, not even to send it. The future given back
+     * completes on a thread of its own, never on one of the group or the network: whatever the caller
+     * chains to it may block. Fails at once, with nothing started, when {@link
+     * CpAtomicLong#MAX_ASYNC} calls are in progress; a call counts until its operation ends, whatever
+     * the caller does with the future.
+     */
+    private <T> CompletableFuture<T> async(Supplier<CompletableFuture<T>> operation) {
+        if (asyncCalls.incrementAndGet() > CpAtomicLong.MAX_ASYNC) {
+            asyncCalls.decrementAndGet();
+            return CompletableFuture.failedFuture(new LegioException("This member already has " + CpAtomicLong.MAX_ASYNC
+                    + " asynchronous CP calls in progress: this one was not started"));
+        }
+        CompletableFuture<T> result = new CompletableFuture<>();
+        scheduler.execute("cp-async", () -> {
+            CompletableFuture<T> running;
+            try {
+                running = operation.get();
+            } catch (RuntimeException | Error e) {
+                running = CompletableFuture.failedFuture(e);
+            }
+            if (running.isDone()) {
+                finish(running, result);
+            } else {
+                CompletableFuture<T> pending = running;
+                pending.whenComplete((value, failure) -> scheduler.execute("cp-async", () -> finish(pending, result)));
+            }
+        });
+        return result;
+    }
+
+    private <T> void finish(CompletableFuture<T> done, CompletableFuture<T> result) {
+        asyncCalls.decrementAndGet(); // before the caller's actions, which may start the next call
+        done.whenComplete((value, failure) -> {
+            if (failure == null) {
+                result.complete(value);
+            } else {
+                result.completeExceptionally(unwrap(failure));
+            }
+        });
     }
 
     // --- lifecycle ---
@@ -336,6 +448,14 @@ public final class CpStructures {
         return result;
     }
 
+    /**
+     * Submits a command that takes nothing the session holds, a counter change for instance. Fails with
+     * {@link UnknownOutcomeException} when it may have been applied, otherwise it was not.
+     */
+    private CompletableFuture<byte[]> change(byte type, Consumer<Out> fields) {
+        return call(type, fields, 0, Renew.IF_NOT_APPLIED, opDeadline());
+    }
+
     /** What a command that waits in a queue of the group does next: sequence and session it waits in. */
     private interface Queued {
         void waiting(Session open, long sequence);
@@ -387,14 +507,24 @@ public final class CpStructures {
                         // it may have been granted: give it up, the sequence stays outstanding meanwhile
                         cancel(open, sequence, type, fields, grants, false);
                     }
-                    result.completeExceptionally(error);
+                    result.completeExceptionally(
+                            renew == Renew.IF_NOT_APPLIED
+                                            && uncertain.get()
+                                            && !(error instanceof ConsensusGroup.Refused)
+                                    ? new UnknownOutcomeException(
+                                            "The answer to a CP command was lost: it may have been applied, once;"
+                                                    + " read the value before trying again",
+                                            error)
+                                    : error);
                 } else if (answer[0] == EXPIRED) {
                     lost(open.id());
                     if (renew == Renew.NEVER) {
                         result.complete(answer);
                     } else if (renew == Renew.IF_NOT_APPLIED && uncertain.get()) {
-                        result.completeExceptionally(new LegioException("The CP session of this member expired while"
-                                + " the command was retried: it may have been applied"));
+                        result.completeExceptionally(new UnknownOutcomeException(
+                                "The CP session of this member expired while the command was retried: it may have been"
+                                        + " applied, once; read the value before trying again",
+                                null));
                     } else if (clock.millis() < deadline) {
                         attempt(type, fields, grants, renew, deadline, result, onQueued);
                     } else {
@@ -792,6 +922,15 @@ public final class CpStructures {
 
     /** Blocks through the scheduler; a failure is thrown as it is, or as a {@link LegioException}. */
     private <T> T await(CompletableFuture<T> future) {
+        return await(future, false);
+    }
+
+    /** Like {@link #await}, for a {@link #change}: a caller that stops waiting does not know its outcome. */
+    private byte[] awaitChange(CompletableFuture<byte[]> change) {
+        return await(change, true);
+    }
+
+    private <T> T await(CompletableFuture<T> future, boolean change) {
         try {
             T value = scheduler.await(future);
             if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
@@ -799,10 +938,17 @@ public final class CpStructures {
         } catch (InterruptedException e) {
             future.completeExceptionally(new CancellationException("interrupted"));
             Thread.currentThread().interrupt();
+            if (change) {
+                throw new UnknownOutcomeException(
+                        "Interrupted while waiting for the answer to a CP command: it may be applied, once", e);
+            }
             throw new LegioException("Interrupted while waiting for the CP subsystem", e);
         } catch (ExecutionException e) {
             if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
             Throwable cause = e.getCause();
+            if (cause instanceof UnknownOutcomeException unknown) {
+                throw new UnknownOutcomeException(unknown.getMessage(), unknown);
+            }
             if (cause instanceof LegioException legio) {
                 throw new LegioException(legio.getMessage(), legio);
             }
@@ -830,5 +976,9 @@ public final class CpStructures {
 
     private static long payloadLong(byte[] answer) {
         return new In(skipStatus(answer)).readLong();
+    }
+
+    private static boolean payloadBoolean(byte[] answer) {
+        return new In(skipStatus(answer)).readBoolean();
     }
 }
