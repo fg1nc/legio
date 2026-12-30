@@ -251,7 +251,7 @@ public final class DurableBatches {
 
     /// Registered types and codecs absent from the code cannot be frozen. Reading a snapshot that uses one
     /// fails.
-    private MemberContext.Formats formats(CodeLoader loader) {
+    MemberContext.Formats formats(CodeLoader loader) {
         var all = local.formats();
         var types = new TreeMap<>(all.types());
         types.keySet().removeIf(type -> !loader.contains(type));

@@ -7,11 +7,13 @@ import io.fginc.legio.MemberContext;
 import io.fginc.legio.PersistenceInfo;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.coordination.Mandates.Entry;
+import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.workflow.internal.Conducting;
 import io.fginc.legio.workflow.internal.WorkflowProvider;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -24,8 +26,12 @@ import java.util.concurrent.ConcurrentHashMap;
 final class Conductors implements Conducting {
     static final Duration LEASE = Duration.ofSeconds(10);
     private static final Duration WARNING = Duration.ofMinutes(1);
-    /// Packages of this module that the frozen code sees.
-    private static final String PACKAGE = Workflows.class.getPackageName();
+    /// Packages the frozen code sees besides those of a batch: the tasks and the datasets.
+    private static final String[] PACKAGES = {
+        Workflows.class.getPackageName(), Datasets.class.getPackageName()
+    };
+    /// Codes this member keeps open for the tasks of the Dataset steps.
+    private static final int OPENED = 16;
 
     private static final System.Logger LOG = System.getLogger(Workflows.class.getName());
 
@@ -88,7 +94,26 @@ final class Conductors implements Conducting {
     }
 
     ParentBatches batches(String workflow, String objects) {
-        return ParentBatches.on(provider.node(), objects, workflow, PACKAGE);
+        return ParentBatches.on(provider.node(), objects, workflow, PACKAGES);
+    }
+
+    private final Map<StepClasses.Reference, StepClasses> opened = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<StepClasses.Reference, StepClasses> eldest) {
+            return size() > OPENED;
+        }
+    };
+
+    /// The classes of a stage computed here, opened once while they stay among the most recent.
+    StepClasses opened(StepClasses.Reference code) {
+        synchronized (opened) {
+            var known = opened.get(code);
+            if (known == null) {
+                known = code.load(MemberContext.of(provider.node()), batches(code.workflow(), code.objects()));
+                opened.put(code, known);
+            }
+            return known;
+        }
     }
 
     private boolean available() {
@@ -144,6 +169,12 @@ final class Conductors implements Conducting {
         }
         // Loaded first: a workflow whose definition or code is missing keeps its record as it is.
         var loaded = load(id, acceptance, progress.cancelled());
+        if (!progress.cancelled()
+                && loaded.definition().needsDatasets()
+                && provider.node().service(Datasets.class).isEmpty()) {
+            warn(id, "waits for a member with Datasets.SERVICE");
+            return;
+        }
         var claimed = provider.mandates().claim(entry, entry.checkpoint());
         if (claimed == null) return;
         seen.remove(id);
@@ -177,7 +208,7 @@ final class Conductors implements Conducting {
     // --- conductors
 
     /// A definition and what it takes to run it.
-    record Loaded(Definition definition, ParentBatches batches, ClassLoader classes) {}
+    record Loaded(Definition definition, String objects, ParentBatches batches, ClassLoader classes) {}
 
     /// @param stopping whether the steps only have to stop, without their classes
     /// @throws io.fginc.legio.batch.MissingArtifactException if the definition or the code is missing
@@ -185,8 +216,8 @@ final class Conductors implements Conducting {
     Loaded load(String id, Acceptance acceptance, boolean stopping) {
         var batches = batches(id, acceptance.objects());
         var definition = Definition.decode(batches.definition(acceptance.digest()));
-        if (stopping) return new Loaded(definition, batches, null);
-        return new Loaded(definition, batches, verified(definition, batches));
+        if (stopping) return new Loaded(definition, acceptance.objects(), batches, null);
+        return new Loaded(definition, acceptance.objects(), batches, verified(definition, batches));
     }
 
     /// {@return the frozen classes, once they were checked against the tasks}
@@ -202,13 +233,14 @@ final class Conductors implements Conducting {
         var member = MemberContext.of(provider.node());
         // The work asks its own conductor whether to go on.
         var holder = new Conductor[1];
-        var work = new BatchSteps(
+        var batches = new BatchSteps(
                 member,
                 loaded.batches(),
                 loaded.definition(),
                 loaded.classes(),
                 loaded.definition().keys(),
                 () -> holder[0].conducting());
+        var work = new Steps(batches, new DatasetSteps(provider.node(), batches, loaded.objects()));
         var conductor = new Conductor(
                 provider.mandates(), host.scheduler(), host.clock(), loaded.definition(), work, entry, this::available);
         holder[0] = conductor;

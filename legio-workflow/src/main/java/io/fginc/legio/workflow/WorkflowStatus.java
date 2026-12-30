@@ -48,7 +48,7 @@ public record WorkflowStatus(String id, String definition, Instant acceptedAt, S
     public enum StepState {
         /// Waits for the steps it reads, or for one of the places of the steps in progress.
         PENDING,
-        /// Its batch is submitted, or about to be.
+        /// Being computed, or about to be.
         RUNNING,
         /// Its output is complete and will not change.
         SUCCEEDED,
@@ -69,10 +69,12 @@ public record WorkflowStatus(String id, String definition, Instant acceptedAt, S
     ///
     /// @param name its name in the workflow
     /// @param state where it stands
-    /// @param child identifier of the durable batch that computes it, or null if it never started
-    /// @param attempts times a member started that batch. A takeover after the loss of a member counts one more
+    /// @param child identifier of the durable batch that computes it, or null for a Dataset step and for a step
+    ///     that never started
+    /// @param attempts times a member started it. A takeover after the loss of a member counts one more, unless
+    ///     nothing was left to compute
     /// @param error why it failed or is blocked, or what it waits for while it runs, or null
-    /// @param output map holding one [io.fginc.legio.batch.Batch.Result] per index, or null until the step
-    ///     succeeds. Read it with [io.fginc.legio.LegioNode#memberMap], and never write to it
+    /// @param output map holding the entries of a Dataset step, or one [io.fginc.legio.batch.Batch.Result] per
+    ///     index of a batch step. Null until the step succeeds. Read it with [io.fginc.legio.LegioNode#memberMap], and never write to it
     public record Step(String name, StepState state, String child, long attempts, String error, String output) {}
 }

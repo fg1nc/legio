@@ -11,5 +11,6 @@ module io.fginc.legio.dataset.client {
 
     exports io.fginc.legio.dataset.client;
     exports io.fginc.legio.dataset.client.protocol to
-            io.fginc.legio.dataset;
+            io.fginc.legio.dataset,
+            io.fginc.legio.workflow;
 }

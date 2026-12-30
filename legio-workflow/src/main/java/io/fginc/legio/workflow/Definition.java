@@ -140,6 +140,10 @@ record Definition(String id, String code, List<Node> nodes) {
         nodes = sorted(nodes);
     }
 
+    boolean needsDatasets() {
+        return nodes.stream().anyMatch(DatasetStep.class::isInstance);
+    }
+
     // --- refusals
 
     static IllegalArgumentException refused(String node, String what) {

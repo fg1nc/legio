@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
@@ -192,10 +193,21 @@ record Blobs(MemberContext local, LegioMap<String, byte[]> map) {
     /// Repeats an operation that may run twice until enough copies answer, however long they stay away.
     /// After ten seconds, a warning says each minute what is missing. Interrupt the caller to give up.
     static <T> T confirmed(Step<T> operation) throws InterruptedException {
+        try {
+            return confirmedCall(operation::run);
+        } catch (InterruptedException | RuntimeException failure) {
+            throw failure;
+        } catch (Exception impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    /// As [#confirmed(Step)], for an operation that throws anything.
+    static <T> T confirmedCall(Callable<T> operation) throws Exception {
         for (int attempt = 0; ; attempt++) {
             Batch.checkInterrupted();
             try {
-                return operation.run();
+                return operation.call();
             } catch (LegioException failure) {
                 if (!passing(failure)) throw failure;
                 if (attempt % PAUSES_PER_WARNING == QUIET_PAUSES) {

@@ -45,6 +45,8 @@ final class ObjectStore {
     private static final String ROWS = "/rows/";
     /// Objects a parent keeps, by parent. The hyphen sets these keys apart from those of [Blobs].
     private static final String KEPT = "kept-by/";
+    /// Number of attempts, by computation.
+    private static final String ATTEMPTS = "attempts-of/";
     /// Accepts any number of entries, except none.
     private static final long SOME = -1;
 
@@ -379,6 +381,59 @@ final class ObjectStore {
         var header = header(snapshot.name());
         if (header == null || !header.snapshot().equals(snapshot)) throw missing(snapshot);
         return node.memberMap(header.rows());
+    }
+
+    /// {@return the map holding this copy, which has all its entries}
+    String whole(Snapshot snapshot) {
+        var rows = copy(snapshot);
+        long found = rows.size();
+        if (found != snapshot.entries()) {
+            throw new MissingArtifactException(
+                    "snapshot " + snapshot.name(), "has " + found + " of its " + snapshot.entries() + " entries");
+        }
+        return rows.name();
+    }
+
+    // --- computations that are not batches
+
+    long attempts(String id) {
+        byte[] known = objects.get(ATTEMPTS + id);
+        return known == null ? 0 : ByteBuffer.wrap(known).getLong();
+    }
+
+    /// Counts one more attempt. A lost answer leaves a number nobody uses.
+    long attempt(String id) {
+        while (true) {
+            byte[] known = objects.get(ATTEMPTS + id);
+            long next = known == null ? 1 : ByteBuffer.wrap(known).getLong() + 1;
+            byte[] bytes = ByteBuffer.allocate(8).putLong(next).array();
+            boolean counted = known == null
+                    ? objects.putIfAbsent(ATTEMPTS + id, bytes) == null
+                    : objects.replace(ATTEMPTS + id, known, bytes);
+            if (counted) return next;
+        }
+    }
+
+    /// Writes the entries of a copy in a map, as an application would have.
+    ///
+    /// @param keys gives the stored form of each key
+    void expose(Snapshot snapshot, String map, UnaryOperator<byte[]> keys) throws InterruptedException {
+        var target = local.storedMap(map).withConsistency(Consistency.QUORUM);
+        var page = new HashMap<byte[], byte[]>();
+        long[] size = {0};
+        check(snapshot, (key, value) -> {
+            page.put(keys.apply(key), value);
+            size[0] += key.length + value.length;
+            if (size[0] < PAGE) return;
+            target.putAll(page);
+            page.clear();
+            size[0] = 0;
+        });
+        if (!page.isEmpty()) target.putAll(page);
+    }
+
+    void clear(String map) {
+        local.storedMap(map).clear();
     }
 
     /// Key, date and author of every write a map holds now. Writing a value again, even the same one,

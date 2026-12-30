@@ -3,8 +3,8 @@ package io.fginc.legio.workflow;
 import static org.junit.jupiter.api.Assertions.*;
 
 import app.flow.Amount;
+import app.flow.Converted;
 import app.flow.Counted;
-import app.flow.Exposure;
 import app.flow.Gap;
 import app.flow.Joined;
 import app.flow.Position;
@@ -374,21 +374,6 @@ class WorkflowsTest extends WorkflowCluster {
     }
 
     @Test
-    void aDatasetStepIsRefusedAtSubmission() throws Exception {
-        var node = startAll();
-        load(node);
-        var workflow = Workflow.named("close", code(node, "1"));
-        var input = workflow.input("positions", positions(node, "today"), String.class, Position.class);
-        workflow.batch("base", 0, 5, new Amount(calls, "base", NEVER, 0, input), CREDITS);
-        workflow.dataset("exposure", new Exposure(1, input));
-        var refusal = assertThrows(
-                IllegalArgumentException.class, () -> workflows(node).submit(workflow.build()));
-        assertTrue(refusal.getMessage().startsWith("'exposure' is a Dataset step"), refusal.getMessage());
-        assertNull(workflows(node).status("close"));
-        assertEquals(0, calls("base").size());
-    }
-
-    @Test
     void whatTheClusterCannotRunIsRefusedAtSubmission() throws Exception {
         start("A", Workflows.COORDINATION);
         start("B", Workflows.COORDINATION);
@@ -407,6 +392,12 @@ class WorkflowsTest extends WorkflowCluster {
         TestCrash.crash(nodes.removeLast());
         start("C", Workflows.COORDINATION);
         awaitCopies();
+        var datasets = Workflow.named("close", code);
+        datasets.dataset("converted", new Converted(calls, datasets.input("in", today, String.class, Position.class)));
+        refused(
+                Reason.UNAVAILABLE,
+                "enable Datasets.SERVICE on every member that computes: [A, B, C] lack it",
+                () -> workflows(node).submit(datasets.build()));
         // An input nobody froze, then a class missing from the JARs.
         var absent = new Snapshot("absent", "positions", 10, today.digest());
         assertThrows(

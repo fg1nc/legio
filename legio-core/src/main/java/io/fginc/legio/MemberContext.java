@@ -214,6 +214,27 @@ public final class MemberContext {
         return new EngineBinaryMaps(node.maps(), capability);
     }
 
+    /// The bytes an application map stores, for a service that has its own formats. A key is what
+    /// [StoredKeys#encode] gives and a value what the serializer wrote. Each call gives another handle.
+    ///
+    /// @throws IllegalArgumentException if the name is reserved
+    public LegioMap<byte[], byte[]> storedMap(String name) {
+        if (ServiceMaps.reserved(name)) throw new IllegalArgumentException("Reserved map name: " + name);
+        return new LegioMap<>(name, node.maps(), STORED);
+    }
+
+    private static final Serializer STORED = new Serializer() {
+        @Override
+        public byte[] toBytes(Object value) {
+            return (byte[]) value;
+        }
+
+        @Override
+        public Object fromBytes(byte[] bytes) {
+            return bytes;
+        }
+    };
+
     public LegioConfig.StoragePolicy storagePolicy(String name) {
         return node.config().storagePolicy(name);
     }
