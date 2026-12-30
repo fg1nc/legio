@@ -17,11 +17,12 @@ import java.util.List;
  * The operations of a ring buffer, run on its primary. The entry is the log of a topic ({@link BufferEntry})
  * behind two fields: the edge (long) and the term (text) of its last addition.
  *
- * <p><b>Numbering.</b> Sequences follow one another during a run. A run starts at the timestamp of its first
- * addition and ends when the {@link EntryCommand.Primary#term() term} changes, or after the {@value #RUN}
- * numbers that one millisecond of the clock leaves free. So a primary that missed the last additions, or that
- * starts from nothing, never gives a number again. Two primaries at the same time, on the two sides of a
- * network split, stay apart as long as their runs did not start in the same millisecond.
+ * <p><b>Numbering.</b> Sequences follow one another during a run. A run starts at the millisecond of its
+ * first addition, and ends when the {@link EntryCommand.Primary#term() term} changes or when it has used the
+ * {@value #RUN} numbers of that millisecond. So a primary that missed the last additions, or that starts from
+ * nothing, never gives a number again. On the two sides of a network split, two primaries can start a run in
+ * the same millisecond: each term starts at another place in it ({@link #start}), far apart unless their
+ * hashes are close.
  *
  * <p><b>Holes.</b> A position is good when it is an element's sequence, or follows one directly: a reader that
  * comes there has missed nothing known. The edge is the last of these positions before the oldest element: 0,
@@ -30,10 +31,15 @@ import java.util.List;
 final class RingCommands {
     static final String RINGS = "rings";
 
-    /** How many numbers a run may use: what the counter of a hybrid timestamp holds. */
+    /** How many numbers a millisecond has: what the counter of a hybrid timestamp holds. A power of two. */
     static final int RUN = 1 << 16;
 
     private RingCommands() {}
+
+    /** The first number of a run that this primary starts. */
+    static long start(EntryCommand.Primary primary) {
+        return (primary.timestamp() & -RUN) + (primary.term().hashCode() & (RUN - 1));
+    }
 
     /** Flag false, value = the capacity stored (4 bytes), when it is not the caller's. */
     private static EntryCommand.Outcome otherCapacity(int stored) {
@@ -91,8 +97,7 @@ final class RingCommands {
                 bytes -= dropped.payload().length;
                 edge = dropped.sequence() + 1;
             }
-            if (!primary.term().equals(term) || log.next() % RUN == 0)
-                log.skipTo(Math.max(log.next(), primary.timestamp()));
+            if (!primary.term().equals(term) || log.next() % RUN == 0) log.skipTo(Math.max(log.next(), start(primary)));
             long added = log.append(payload, false);
             return new Outcome(encode(edge, primary.term(), log), sequence(added), true);
         }

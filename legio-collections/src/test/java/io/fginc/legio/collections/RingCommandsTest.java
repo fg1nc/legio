@@ -24,8 +24,13 @@ import org.junit.jupiter.api.Test;
 /** The operations that add to and read a ring buffer on its primary. */
 class RingCommandsTest {
     private static final int CAPACITY = 3;
-    private static final long START = 1_000L << 16;
-    private static final Primary FIRST = new Primary(START, "a/1");
+    private static final Primary FIRST = at(1_000, "a/1");
+    /** The number of the first element that {@link #FIRST} adds. */
+    private static final long START = RingCommands.start(FIRST);
+
+    private static Primary at(long millis, String term) {
+        return new Primary(millis << 16, term);
+    }
 
     private static byte[] bytes(String value) {
         return value.getBytes(StandardCharsets.UTF_8);
@@ -70,7 +75,7 @@ class RingCommandsTest {
         byte[] entry = null;
         for (int i = 0; i < 4 * CAPACITY; i++) {
             // The clock goes on, but the run keeps its own numbers.
-            var added = add(entry, new Primary(START + (i << 20), "a/1"), "v" + i);
+            var added = add(entry, at(1_000 + i, "a/1"), "v" + i);
             assertEquals(START + i, sequence(added));
             entry = added.written();
             var kept = found(entry, LegioRingBuffer.OLDEST, 10);
@@ -124,15 +129,16 @@ class RingCommandsTest {
     @Test
     void anotherPrimaryJumpsAndReadersCrossTheJump() {
         byte[] entry = entry(FIRST, 0, 2, null);
-        long later = START + (5 << 16);
-        entry = add(entry, new Primary(later, "b/2"), "v2").written();
+        Primary second = at(1_005, "b/2");
+        long later = RingCommands.start(second);
+        entry = add(entry, second, "v2").written();
         assertEquals(List.of(START, START + 1, later), sequences(entry, LegioRingBuffer.OLDEST, 10));
         assertEquals(List.of(later), sequences(entry, START + 2, 10), "nothing known is missing");
         assertEquals(new RingCommands.Gap(START, later), gap(entry, START + 3), "a number that was lost");
         assertEquals(new RingCommands.Gap(START, later), gap(entry, later - 1));
 
         // The two elements before the jump are overwritten: it stays crossed.
-        entry = entry(new Primary(later + 9, "b/2"), 3, 5, entry);
+        entry = entry(at(1_006, "b/2"), 3, 5, entry);
         assertEquals(List.of(later, later + 1, later + 2), sequences(entry, START + 2, 10));
         assertEquals(new RingCommands.Gap(later, later), gap(entry, START + 1));
     }
@@ -148,7 +154,7 @@ class RingCommandsTest {
             entry = added.written();
         }
         for (byte[] copy : new byte[][] {stale, null}) {
-            var added = add(copy, new Primary(START + ((copy == null ? 7L : 6L) << 16), "b/2"), "after");
+            var added = add(copy, at(copy == null ? 1_007 : 1_006, "b/2"), "after");
             assertTrue(given.add(sequence(added)));
             long read = START + 6;
             assertEquals(sequence(added), gap(added.written(), read).resumeAt(), "the reader hears of the loss");
@@ -157,14 +163,24 @@ class RingCommandsTest {
     }
 
     @Test
-    void aRunEndsBeforeItUsesTheNumbersOfTheNextMillisecond() {
-        long last = START + RingCommands.RUN - 1;
-        byte[] entry = add(null, new Primary(last, "a/1"), "x").written();
-        long later = START + (9 << 16) + 4;
-        assertEquals(later, sequence(add(entry, new Primary(later, "a/1"), "y")));
-        // The clock never lags behind the numbers, but the numbers grow even if it did.
-        assertEquals(last + 1, sequence(add(entry, FIRST, "y")));
-        assertEquals(last + 1, sequence(add(entry, new Primary(5, "b/2"), "y")));
+    void aRunEndsWithTheNumbersOfItsMillisecond() {
+        // hashCode of the term = 65535: the run starts at the last number of its millisecond.
+        Primary last = at(1_000, "\uffff");
+        byte[] entry = add(null, last, "x").written();
+        long end = RingCommands.start(last) + 1;
+        assertEquals(1_001L << 16, end);
+        Primary later = at(1_009, "\uffff");
+        assertEquals(RingCommands.start(later), sequence(add(entry, later, "y")));
+        // Whatever the clock says, the numbers grow.
+        assertEquals(end, sequence(add(entry, FIRST, "y")));
+        assertEquals(end, sequence(add(entry, new Primary(5, "b/2"), "y")));
+    }
+
+    @Test
+    void twoPrimariesInTheSameMillisecondStartApart() {
+        long other = RingCommands.start(at(1_000, "b/1"));
+        assertEquals(START >> 16, other >> 16);
+        assertTrue(Math.abs(START - other) > CAPACITY);
     }
 
     @Test
