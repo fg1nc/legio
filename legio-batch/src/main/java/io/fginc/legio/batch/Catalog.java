@@ -41,12 +41,16 @@ final class Catalog {
     private final BatchLog log;
 
     Catalog(LegioNode node, String objects, ObjectStore store) {
+        this(node, objects, store, MemberContext.of(node).engine(DurableJobs.class));
+    }
+
+    Catalog(LegioNode node, String objects, ObjectStore store, DurableJobs jobs) {
         this.node = node;
         this.objects = objects;
         this.store = store;
         local = MemberContext.of(node);
         registry = local.engine(BatchProvider.class).mandates();
-        jobs = local.engine(DurableJobs.class);
+        this.jobs = jobs;
         log = BatchLog.of(node, objects);
     }
 

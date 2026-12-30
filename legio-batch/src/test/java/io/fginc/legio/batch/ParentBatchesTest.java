@@ -15,11 +15,15 @@ import io.fginc.legio.JobRefusedException;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestCrash;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.batch.internal.BatchLog;
 import io.fginc.legio.batch.internal.CodeLoader;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.compute.protocol.DurableJobs;
 import io.fginc.legio.sample.Shock;
 import io.fginc.legio.sample.Shocks;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -27,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
 class ParentBatchesTest extends DurableCluster {
@@ -191,7 +196,7 @@ class ParentBatchesTest extends DurableCluster {
         await("the cancellation", () -> {
             try {
                 return again.cancel("running");
-            } catch (io.fginc.legio.api.LegioException notYet) {
+            } catch (LegioException notYet) {
                 return false;
             }
         });
@@ -238,6 +243,47 @@ class ParentBatchesTest extends DurableCluster {
             submitted.join();
             assertEquals(State.CANCELLED, canceller.child(id).state(), id);
         }
+    }
+
+    @Test
+    void aCancellationJustBeforeTheJobStartsWins() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var calls = tmp.resolve("calls");
+        var parent = parent(nodes.get(1), "close");
+        parent.submit(
+                "model",
+                new DurableBatch<>(0, 10, new Scenario(1, calls.toString(), 0), code(batches), CREDITS, "results")
+                        .reading(batches.freeze("positions", "positions")));
+        var store = batches.store();
+        String digest = Catalog.Acceptance.decode(BatchLog.of(node, "objects").acceptance("model"))
+                .digest();
+        var plan = Plan.decode(store.get(Plan.KIND, digest));
+
+        // Another member cancels while this one is about to create the job.
+        var cancelling = new Catalog(node, "objects", store, before("submit", id -> assertTrue(parent.cancel(id))));
+        assertTrue(cancelling.accept("submitted", plan, digest, "parent/close").created());
+        assertEquals(State.CANCELLED, parent.child("submitted").state());
+
+        // The same when the batch lost its job: here, its submitter stops before creating it.
+        var stopping = new Catalog(node, "objects", store, before("submit", id -> {
+            throw new LegioException("stopped");
+        }));
+        assertThrows(UnknownOutcomeException.class, () -> stopping.accept("resumed", plan, digest, "parent/close"));
+        assertEquals(State.WAITING, parent.child("resumed").state());
+        cancelling.recover();
+        assertEquals(State.CANCELLED, parent.child("resumed").state());
+    }
+
+    /// The jobs of the first member, where something happens before one operation.
+    private DurableJobs before(String operation, Consumer<String> event) {
+        var jobs = MemberContext.of(nodes.getFirst()).engine(DurableJobs.class);
+        return (DurableJobs) Proxy.newProxyInstance(
+                DurableJobs.class.getClassLoader(), new Class<?>[] {DurableJobs.class}, (proxy, method, arguments) -> {
+                    if (method.getName().equals(operation)) event.accept((String) arguments[0]);
+                    return method.invoke(jobs, arguments);
+                });
     }
 
     private static <T> T unchecked(java.util.concurrent.Callable<T> action) {

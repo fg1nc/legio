@@ -603,7 +603,7 @@ List<String> effaces = batches.clean(Duration.ofDays(7));
 
 - `forget` efface le job, la décision et les pages intermédiaires d’un lot terminé, en échec, annulé ou retiré. Il est réservé au
   membre qui a soumis le lot et à ses `controlledBy`. L’identifiant redevient libre.
-- `clean` efface le code et les copies qu’aucun lot connu n’utilise et que personne n’a figés ni soumis depuis la durée
+- `clean` efface le code et les copies qu’aucun lot connu ni aucun workflow n’utilise et que personne n’a figés ni soumis depuis la durée
   donnée, une heure au moins. Il peut tourner pendant les calculs. Choisissez une durée plus longue que l’attente
   entre `freeze` et `submit` dans votre application.
 
@@ -611,6 +611,25 @@ La map de sortie appartient à votre application. Aucun de ces appels n’y touc
 
 Lancez `./gradlew demo -Pdemo=batch-recovery` pour voir une clôture reprendre après un arrêt, puis sur
 trois membres sans données.
+
+## Enchaîner des lots depuis un module de Legio
+
+Cette section s’adresse aux développeurs de Legio. Le paquet `io.fginc.legio.batch.protocol` n’est exporté que vers
+`io.fginc.legio.workflow` : ce n’est pas une API pour les applications.
+
+`ParentBatches.on(node, "risque-objets", "cloture-2026-12-24", "io.fginc.legio.workflow")` ouvre les lots d’un parent.
+
+| Besoin | Règle |
+|---|---|
+| Droits | Les lots appartiennent au nom du parent. Tout membre qui reprend ce nom peut les suivre, les annuler et les oublier. Il n’obtient aucun droit sur les autres lots, et aucun membre n’en obtient sur ceux-ci |
+| Annulation | Elle tient même sans job : après un arrêt complet, ou avant une soumission tardive |
+| Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Une map vide est refusée |
+| Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` |
+| Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet. Le lot réussit toujours : le parent décide |
+| Code figé | Il voit en plus les paquets de Legio nommés à l’ouverture, un par un, sans leurs sous-paquets. Ils font partie de la définition du lot |
+
+Deux membres peuvent agir en même temps pour le même parent sans rien corrompre, mais rien ici ne les départage :
+le parent choisit qui le conduit.
 
 ## Piloter depuis une autre JVM
 
