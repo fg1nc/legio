@@ -16,6 +16,7 @@ import io.fginc.legio.Redundancy;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.sim.SimulatedMapStoreTest.RecordingStore;
 import io.fginc.legio.sim.WriteBehindSimulationTest.SlowStore;
+import io.fginc.legio.spi.ConflictResolver;
 import io.fginc.legio.spi.KeyProvider;
 import io.fginc.legio.spi.MapStore;
 import java.time.Duration;
@@ -346,6 +347,46 @@ class StoreOperationsSimulationTest {
                         store.rows.get(moved.get(i)),
                         "seed " + seed + ", case " + i % 4 + ", " + moved.get(i));
             }
+        }
+    }
+
+    /** Two sides of a cut keep a value in memory only: so is the merge of the two. */
+    @Test
+    void aMergeOfTransientValuesStaysOutOfTheStore() {
+        RecordingStore<String, Integer> store = new RecordingStore<>();
+        Set<String> writers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        MapConfig config = MapConfig.builder()
+                .conflictResolver(
+                        (Object key,
+                                ConflictResolver.Version<Integer> older,
+                                ConflictResolver.Version<Integer> newer) -> {
+                            writers.add(older.writer());
+                            writers.add(newer.writer());
+                            return older.value() | newer.value();
+                        })
+                .store(MapStoreConfig.builder(store)
+                        .writeDelay(Duration.ofSeconds(1))
+                        .build())
+                .build();
+        try (var sim = simulation(33, config)) {
+            SimNode[] nodes = cluster(sim, 2);
+            sim.partition(List.of(nodes[0]), List.of(nodes[1]));
+            sim.awaitMembers(1, nodes[0]);
+            sim.awaitMembers(1, nodes[1]);
+            nodes[0].<String, Integer>map("m").putTransient("k", 1);
+            nodes[1].<String, Integer>map("m").putTransient("k", 2);
+            nodes[0].<String, Integer>map("m").set("stored", 1);
+            nodes[1].<String, Integer>map("m").set("stored", 2);
+            sim.heal();
+            sim.awaitMembers(2, nodes);
+            for (SimNode node : nodes) {
+                LegioMap<String, Integer> map = node.map("m");
+                sim.await("merged", () -> map.get("k") == 3 && map.get("stored") == 3, Duration.ofMinutes(1));
+            }
+            sim.runFor(Duration.ofSeconds(30));
+            assertEquals(List.of(), store.history("k"));
+            assertEquals(3, store.row("stored"));
+            assertEquals(Set.of(nodes[0].member().uuid(), nodes[1].member().uuid()), writers);
         }
     }
 
