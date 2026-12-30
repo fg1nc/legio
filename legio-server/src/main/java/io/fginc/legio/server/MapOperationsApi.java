@@ -20,6 +20,9 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
     /** The 409 of a single-key route on a value that is not text, or that the server cannot read. */
     static final String NOT_TEXT = "The value is not a string, or its class is unknown to the server: left unchanged";
 
+    private static final String TTL = "X-Legio-Ttl-Millis";
+    private static final String MAX_IDLE = "X-Legio-Max-Idle-Millis";
+
     void handle(HttpExchange ex) throws IOException {
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         var parts = ex.getRequestURI().getRawPath().split("/", -1);
@@ -176,13 +179,24 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
             } else if (!replicated && method.equals("PUT") && action.equals("replaceIf")) {
                 new MapBatchApi(partitioned, keys).compare(ex, key);
             } else if (!replicated && method.equals("PUT") && action.equals("putIfAbsentTtl")) {
-                var lifetimes = ex.getRequestHeaders().get("X-Legio-Ttl-Millis");
-                if (lifetimes == null || lifetimes.size() != 1) throw new IllegalArgumentException();
-                var ttl = Duration.ofMillis(Long.parseLong(lifetimes.getFirst()));
-                if (ttl.isNegative()) throw new IllegalArgumentException();
+                var ttl = duration(ex, TTL);
                 String value = body(ex);
                 if (value == null) return;
                 Http.send(ex, 200, String.valueOf(partitioned.putIfAbsent(key, value, ttl)));
+            } else if (!replicated && method.equals("PUT") && action.equals("setTtl")) {
+                Http.send(ex, 200, String.valueOf(partitioned.setTtl(key, duration(ex, TTL))));
+            } else if (!replicated && method.equals("PUT") && action.equals("putIfAbsentMaxIdle")) {
+                var ttl = duration(ex, TTL);
+                var maxIdle = duration(ex, MAX_IDLE);
+                String value = body(ex);
+                if (value == null) return;
+                Http.send(ex, 200, String.valueOf(partitioned.putIfAbsent(key, value, ttl, maxIdle)));
+            } else if (!replicated && method.equals("PUT") && action.equals("putMaxIdle")) {
+                var ttl = duration(ex, TTL);
+                var maxIdle = duration(ex, MAX_IDLE);
+                String value = body(ex);
+                if (value == null) return;
+                answerPrevious(ex, partitioned.put(key, value, ttl, maxIdle));
             } else if (!replicated
                     && method.equals("PUT")
                     && (action.equals("putIfAbsent") || action.equals("replace") || action.equals("removeIf"))) {
@@ -199,14 +213,7 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                     case "PUT" -> {
                         String value = body(ex);
                         if (value == null) return;
-                        String previous = map.put(key, value);
-                        if (previous == null) {
-                            AdminAudit.answering(201);
-                            ex.sendResponseHeaders(201, -1);
-                            ex.close();
-                        } else {
-                            Http.send(ex, 200, previous);
-                        }
+                        answerPrevious(ex, map.put(key, value));
                     }
                     case "GET", "DELETE" -> {
                         String value = method.equals("GET") ? map.get(key) : map.remove(key);
@@ -228,6 +235,26 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
             log.warn("HTTP map operation failed", e);
             Http.sendError(ex, 500, "Map operation failed");
         }
+    }
+
+    /** The value a write replaced, or 201 without a body: no previous value is not an empty one. */
+    private static void answerPrevious(HttpExchange ex, String previous) throws IOException {
+        if (previous == null) {
+            AdminAudit.answering(201);
+            ex.sendResponseHeaders(201, -1);
+            ex.close();
+        } else {
+            Http.send(ex, 200, previous);
+        }
+    }
+
+    /** A mandatory duration in milliseconds, 0 included. */
+    private static Duration duration(HttpExchange ex, String header) {
+        var values = ex.getRequestHeaders().get(header);
+        if (values == null || values.size() != 1) throw new IllegalArgumentException();
+        var duration = Duration.ofMillis(Long.parseLong(values.getFirst()));
+        if (duration.isNegative()) throw new IllegalArgumentException();
+        return duration;
     }
 
     private static String body(HttpExchange ex) throws IOException {

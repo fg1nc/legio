@@ -39,6 +39,8 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | `putIfAbsent`, `replace`, `remove` conditionnel | oui | oui | oui |
 | `put` avec une durée de vie | oui | oui | oui |
 | `putIfAbsent` avec une durée de vie | oui | oui | capacité `map-put-if-absent-ttl/1` |
+| `put` et `putIfAbsent` avec une durée de vie et une inactivité | oui | oui | capacité `map-max-idle/1` |
+| `setTtl` | oui | oui | capacité `map-set-ttl/1` |
 | `getAll`, `putAll`, `removeAll`, `page` | oui | oui | oui |
 | `addEntryListener` sur la map, une clé ou un `MapPredicate` | oui | oui | capacité `map-entry-listener/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | oui | oui, vides | non |
@@ -171,7 +173,7 @@ niveau en réponse et renvoie HTTP 503 si le seuil ne peut pas être atteint.
 injoignable avant l'envoi, l'appelant attend le primaire suivant. Si la requête est partie sans
 réponse dans `callTimeout`, seules les lectures et les opérations `set` sans niveau explicite
 repartent. Les opérations `put`, `putIfAbsent`,
-`replace`, `remove`, `compute`, `merge` et `executeOnKey` lèvent une `UnknownOutcomeException`
+`replace`, `remove`, `setTtl`, `compute`, `merge` et `executeOnKey` lèvent une `UnknownOutcomeException`
 (une `LegioException`) : l'écriture a pu être appliquée, relisez avant de réessayer. Un second envoi
 répondrait d'après l'entrée que le premier a écrite (`putIfAbsent` rendrait sa propre valeur,
 `merge` compterait deux fois). Pour `set`, chaque copie de la partition garde un reçu de
@@ -292,7 +294,7 @@ fichiers.
 - Une entrée expirée est invisible tout de suite pour toutes les opérations (`get`, `size`,
   `putIfAbsent`…) ; une purge de fond la retire ensuite, au rythme de 10 000 entrées par seconde et
   par membre au plus (quelques secondes pour une petite map). Elle saute les maps qui respectent
-  leur limite de taille et n’ont ni durée de vie ni suppression récente.
+  leur limite de taille et n’ont ni entrée qui puisse expirer ni suppression récente.
 - **Éviction** : approximative, comme Redis ou Hazelcast. Le primaire tire 15 entrées au hasard et
   évince celle que désigne la politique. La limite est tenue par partition (`maxSize` divisé par le
   nombre de partitions primaires du membre, avec un minimum d’une entrée par partition).
@@ -306,6 +308,55 @@ fichiers.
   ou non, écritures, suppressions, expirations, évictions, traitements (entry processors),
   événements envoyés aux écouteurs, écouteurs enregistrés. Les compteurs sont tenus par le primaire
   qui exécute l'opération, depuis le démarrage du nœud.
+
+### Limites d'une entrée
+
+Une entrée peut avoir sa propre durée de vie et sa propre inactivité, et sa durée de vie peut changer sans la valeur :
+
+```java
+LegioMap<String, Session> sessions = legio.memberMap("sessions");
+sessions.put("s-1", session, Duration.ofHours(8), Duration.ofMinutes(20)); // 8 h au plus, 20 min sans usage
+sessions.setTtl("s-1", Duration.ofHours(1));                              // 1 h à partir de maintenant, même valeur
+sessions.setTtl("s-1", Duration.ZERO);                                    // plus de durée de vie, toujours 20 min d'inactivité
+```
+
+`put`, `set`, `putIfAbsent` et `putChecked` acceptent les deux durées ; `put`, `putIfAbsent` et `setTtl` existent
+aussi dans le [contrat commun](#le-même-code-sur-un-membre-et-sur-un-client).
+
+| Sujet | Règle |
+|---|---|
+| Deux limites | l'entrée expire à la première atteinte |
+| Entrée ou map | ce que donne l'écriture l'emporte sur `MapConfig`, en plus long comme en plus court ; une écriture qui ne donne rien reprend les réglages de la map |
+| `put` avec une durée de vie seule | l'inactivité de la map s'applique |
+| Zéro | pas de limite de ce type, quels que soient les réglages de la map |
+| Négatif ou `null` | `IllegalArgumentException` ou `NullPointerException`, avant tout envoi |
+| Moins de 1 ms | arrondi à 1 ms |
+| `putIfAbsent` refusé | l'entrée présente garde ses deux limites, et rien n'est renouvelé |
+
+**Ce qui renouvelle l'inactivité.** Toutes les écritures, `setTtl` compris, et les lectures d'une clé : `get`, `getAll`
+et `containsKey`, à tous les niveaux de cohérence. Les parcours, les pages, les requêtes, `size`, les écritures
+conditionnelles refusées et les traitements qui n'écrivent rien ne la renouvellent pas. Une lecture servie par un
+[near cache](#near-cache) non plus : sa copie vit au plus la durée d'inactivité, puis la lecture suivante
+atteint le primaire. Aucune lecture n'est envoyée aux copies de secours.
+
+**`setTtl(clé, durée)`.** La durée de vie compte à partir de l'appel, pas de la dernière écriture.
+
+- L'opération s'exécute sur le primaire en une étape : `true` si l'entrée était là. Si elle est absente, supprimée ou
+  déjà expirée, `false` et rien ne change : `setTtl` ne fait jamais revenir une entrée.
+- La valeur reste, quel que soit son type, ainsi que l'inactivité propre à l'entrée.
+- Les écouteurs ne reçoivent pas d'événement, puis `EXPIRED` quand l'entrée expire. Le stockage externe n'est pas
+  écrit et `MapStats` ne compte pas d'écriture. Une clé que seul le stockage contient est d'abord chargée, comme par `get`.
+- Les near caches retirent leur copie quand l'entrée expire plus tôt. Avec `invalidateOnChange(false)`, une copie peut
+  survivre à la nouvelle limite jusqu'à la fin de la sienne.
+- Pour les copies, le journal et les conflits entre copies, c'est une écriture comme une autre. L'appelant n'envoie pas la
+  valeur, mais le primaire l'envoie aux copies de secours et l'écrit dans le journal d'une map persistante.
+- Après une `UnknownOutcomeException`, rappelez : la durée de vie compte alors à partir du second appel.
+
+**Copies et redémarrages.** Les copies de secours, le journal et les fichiers de sauvegarde gardent les deux limites avec
+l'entrée. La durée de vie continue de courir pendant un arrêt. L'inactivité repart du redémarrage, comme après une reprise.
+
+**Mémoire.** Une entrée sans aucune limite ne coûte rien de plus. Avec une ou deux limites, c'est le coût d'une
+entrée avec durée de vie : environ 32 octets sur le tas, et rien de plus hors du tas.
 
 ### Durée de vie dans une map répliquée
 
@@ -1011,7 +1062,7 @@ NearCacheStats stats = catalogue.nearCacheStats();     // succès, échecs, inva
   ou la comparaison de `replace(k, ancienne, nouvelle)` et `remove(k, v)` d'une map chiffrée. Un succès du cache ne compte pas comme une lecture sur le primaire
   (`MapStats.hits`, durée d'inactivité, éviction LRU de la map).
 - **Expiration.** Le primaire indique la durée de vie restante de la valeur, limitée par le
-  délai d’inactivité de la map. Le cache la décompte dès le départ de la requête et vérifie
+  délai d’inactivité de l’entrée. Le cache la décompte dès le départ de la requête et vérifie
   aussi ses propres limites. Une lecture locale ne prolonge pas l’échéance fixée par le primaire.
   Si l’ancien primaire ne communique aucune durée, la JVM retourne la valeur sans la garder.
 - **Invalidation.** À la première lecture, la JVM s'abonne au flux d'événements de la map (le même

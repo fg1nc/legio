@@ -319,6 +319,32 @@ public final class MapEvents implements MembershipListener, Handover {
         return position.mark();
     }
 
+    /**
+     * Gives out a place in the partition's stream for an entry that now expires sooner, and queues it for
+     * the map-wide subscriptions without filter ({@link Item#SOONER}). Called by the primary under the
+     * partition lock. Filtered subscriptions and local listeners get nothing: the value did not change, so
+     * their own streams give out no place.
+     *
+     * @return the place given out, for the backups
+     */
+    EventStamp sooner(int p, String map, byte[] key) {
+        EventPosition position = partitions.nextEvent(p, map);
+        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        if (remote != null) {
+            Item item = null;
+            for (Outbound out : remote) {
+                if (out.filter != null) {
+                    continue;
+                }
+                if (item == null) {
+                    item = new Item(p, position.mark(), position.prior(), Item.SOONER, key, null, null);
+                }
+                out.offer(p, item);
+            }
+        }
+        return EventStamp.of(position.mark());
+    }
+
     /** Listeners of the map registered in this JVM, map-wide and local. */
     int listeners(String map) {
         CopyOnWriteArrayList<Listener> local = locals.get(map);
@@ -797,7 +823,9 @@ public final class MapEvents implements MembershipListener, Handover {
                 if (closed) {
                     return;
                 }
-                Item queued = item.isCleared() && !resets ? item.asMark() : includeValues ? item : item.withoutValues();
+                Item queued = (item.isCleared() || item.isSooner()) && !resets
+                        ? item.asMark()
+                        : includeValues ? item : item.withoutValues();
                 queue.addLast(queued);
                 queuedBytes += bytes(queued);
                 while (queue.size() > QUEUE_LIMIT || (queuedBytes > QUEUE_BYTES && queue.size() > 1)) {
@@ -1220,6 +1248,8 @@ public final class MapEvents implements MembershipListener, Handover {
         private void emit(Item item) {
             if (item.isCleared()) {
                 reset(item.partition());
+            } else if (item.isSooner()) {
+                enqueue(() -> sink.expiresSooner(item.key()), bytes(item));
             } else if (!item.isMark()) {
                 EventType type = EventType.values()[item.kind()];
                 deliver(new Event(type, item.key(), item.oldValue(), item.newValue()));

@@ -83,7 +83,10 @@ final class OperationAudit {
             "getAll",
             "putAll",
             "removeAll",
-            "page");
+            "page",
+            "setTtl",
+            "putMaxIdle",
+            "putIfAbsentMaxIdle");
 
     private OperationAudit() {}
 

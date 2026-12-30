@@ -1,5 +1,6 @@
 package io.fginc.legio;
 
+import static io.fginc.legio.api.TextEntries.idleMillis;
 import static io.fginc.legio.api.TextEntries.ttlMillis;
 
 import io.fginc.legio.api.Consistency;
@@ -66,8 +67,10 @@ import java.util.function.Supplier;
  * equal: use keys whose encoding is deterministic (not a HashSet or HashMap).
  *
  * <p><b>Expiry and size</b> ({@link MapConfig}): an entry may expire after a time to live (per map,
- * or per entry with {@link #put(Object, Object, Duration)}) or after a maximum idle time, and a map
- * may have a maximum size per member. A time to live beyond the last representable millisecond
+ * or per entry with {@link #put(Object, Object, Duration)}) or after a maximum idle time (per map, or per
+ * entry with {@link #put(Object, Object, Duration, Duration)}), and a map may have a maximum size per member.
+ * Each write sets both deadlines again, from its arguments or else from the map's settings;
+ * {@link #setTtl} moves the first one without writing the value. A time to live beyond the last representable millisecond
  * expires at that millisecond ({@link Long#MAX_VALUE} since the epoch). An expired entry is invisible at once to every operation
  * and purged in the background within seconds. {@link #localStats()} and {@link #stats()} give the
  * map's figures.
@@ -242,6 +245,39 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         });
     }
 
+    /// Stores the value with its own lifetime and its own maximum idle time, whatever the map's settings.
+    /// The entry expires at the first of the two deadlines. [Duration#ZERO] disables one. `get`,
+    /// `getAll`, `containsKey` and every write renew the idle time; iterations, queries and `size` do not.
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to store
+    /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
+    /// @param maxIdle time without a read nor a write after which the entry expires, or `Duration.ZERO`
+    /// @return the previous value, or `null` for a new key
+    public V put(K key, V value, Duration ttl, Duration maxIdle) {
+        return measure(true, () -> {
+            Objects.requireNonNull(value, "value");
+            return decode(invoke(key, new MapOperation.Put(encode(value), ttlMillis(ttl), idleMillis(maxIdle)))
+                    .value());
+        });
+    }
+
+    /// Makes the entry expire `ttl` from now, without sending its value ([Duration#ZERO]: no lifetime
+    /// any more). One atomic step on the primary. The entry keeps its value and its maximum idle time,
+    /// whose count starts again.
+    ///
+    /// Listeners and the map's [io.fginc.legio.spi.MapStore] do not hear of it: the value is the same.
+    /// Near caches drop their copy when the entry expires sooner. If the key is only in the map's store,
+    /// it is loaded first, as by `get`. After an [UnknownOutcomeException], calling again is safe.
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param ttl lifetime from now, or `Duration.ZERO` to disable time-based expiry
+    /// @return `true` if the entry was there; `false`, and nothing changes, if it is absent or expired
+    public boolean setTtl(K key, Duration ttl) {
+        return measure(
+                true, () -> invoke(key, new MapOperation.SetTtl(ttlMillis(ttl))).flag());
+    }
+
     /// Like [#put(Object, Object)], but stores the value only if the current one, if any, is a
     /// `type`. For maps that clients of several languages or versions share, where a key may
     /// hold a value of another type than the one this caller handles (the server's text routes use
@@ -262,7 +298,7 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @throws LegioException     if the entry changed 100 times while it was checked; nothing is
     ///                            written
     public V putChecked(K key, V value, Class<V> type) {
-        return measure(true, () -> checkedPut(key, value, type, MapOperation.DEFAULT_TTL));
+        return measure(true, () -> checkedPut(key, value, type, MapOperation.DEFAULT_TTL, MapOperation.DEFAULT_IDLE));
     }
 
     /// [#putChecked(Object, Object, Class)] with a time to live, like [#put(Object, Object, Duration)]:
@@ -276,19 +312,33 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
     /// @return the previous value after type checking, or `null` for a new key
     public V putChecked(K key, V value, Class<V> type, Duration ttl) {
-        return measure(true, () -> checkedPut(key, value, type, ttlMillis(ttl)));
+        return measure(true, () -> checkedPut(key, value, type, ttlMillis(ttl), MapOperation.DEFAULT_IDLE));
     }
 
-    private V checkedPut(K key, V value, Class<V> type, long ttl) {
+    /// [#putChecked(Object, Object, Class)] with a lifetime and a maximum idle time, like
+    /// [#put(Object, Object, Duration, Duration)].
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to store
+    /// @param type expected runtime class of the stored value
+    /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
+    /// @param maxIdle time without a read nor a write after which the entry expires, or `Duration.ZERO`
+    /// @return the previous value after type checking, or `null` for a new key
+    public V putChecked(K key, V value, Class<V> type, Duration ttl, Duration maxIdle) {
+        return measure(true, () -> checkedPut(key, value, type, ttlMillis(ttl), idleMillis(maxIdle)));
+    }
+
+    private V checkedPut(K key, V value, Class<V> type, long ttl, long idle) {
         Objects.requireNonNull(key, "key");
         byte[] next = encode(TypeChecks.value(value, type));
         for (int attempt = 0; attempt < TypeChecks.ATTEMPTS; attempt++) {
-            Maps.Result result = invoke(key, new MapOperation.PutIfAbsent(next, ttl));
+            Maps.Result result = invoke(key, new MapOperation.PutIfAbsent(next, ttl, idle));
             if (result.flag()) return null;
             byte[] current = result.value();
             V previous = TypeChecks.stored(serializer, current, type);
             // Compare the exact bytes checked, even if the serializer is not deterministic.
-            if (invoke(key, new MapOperation.ReplaceIf(current, next, ttl)).flag()) return previous;
+            if (invoke(key, new MapOperation.ReplaceIf(current, next, ttl, idle))
+                    .flag()) return previous;
         }
         throw contended();
     }
@@ -366,6 +416,20 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         measure(true, () -> {
             Objects.requireNonNull(value, "value");
             invoke(key, new MapOperation.Set(encode(value), ttlMillis(ttl)));
+            return null;
+        });
+    }
+
+    /// Like [#put(Object, Object, Duration, Duration)], without fetching the previous value.
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to store
+    /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
+    /// @param maxIdle time without a read nor a write after which the entry expires, or `Duration.ZERO`
+    public void set(K key, V value, Duration ttl, Duration maxIdle) {
+        measure(true, () -> {
+            Objects.requireNonNull(value, "value");
+            invoke(key, new MapOperation.Set(encode(value), ttlMillis(ttl), idleMillis(maxIdle)));
             return null;
         });
     }
@@ -457,6 +521,23 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         return measure(true, () -> {
             Objects.requireNonNull(value, "value");
             Maps.Result r = invoke(key, new MapOperation.PutIfAbsent(encode(value), ttlMillis(ttl)));
+            return r.flag() ? null : decode(r.value());
+        });
+    }
+
+    /// Like [#putIfAbsent(Object, Object, Duration)], with a maximum idle time too. An existing entry keeps
+    /// its value and both its deadlines, and a refused call does not renew them.
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to store
+    /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
+    /// @param maxIdle time without a read nor a write after which the entry expires, or `Duration.ZERO`
+    /// @return the existing value, or `null` when this call inserted the mapping
+    public V putIfAbsent(K key, V value, Duration ttl, Duration maxIdle) {
+        return measure(true, () -> {
+            Objects.requireNonNull(value, "value");
+            Maps.Result r =
+                    invoke(key, new MapOperation.PutIfAbsent(encode(value), ttlMillis(ttl), idleMillis(maxIdle)));
             return r.flag() ? null : decode(r.value());
         });
     }

@@ -129,6 +129,21 @@ record TypedMemberMap<K, V>(
     }
 
     @Override
+    public V put(K key, V value, Duration ttl, Duration maxIdle) {
+        return common.put(key, value, ttl, maxIdle);
+    }
+
+    @Override
+    public boolean putIfAbsent(K key, V value, Duration ttl, Duration maxIdle) {
+        return common.putIfAbsent(key, value, ttl, maxIdle);
+    }
+
+    @Override
+    public boolean setTtl(K key, Duration ttl) {
+        return common.setTtl(key, ttl);
+    }
+
+    @Override
     public boolean replace(K key, V value) {
         return common.replace(key, value);
     }

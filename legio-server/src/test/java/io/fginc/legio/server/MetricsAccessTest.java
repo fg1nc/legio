@@ -172,6 +172,8 @@ class MetricsAccessTest {
                 "DELETE /v1/maps/prices/entries/bread",
                 "PUT /map-ops/prices/putIfAbsent/bread",
                 "PUT /map-ops/prices/replace/bread",
+                "PUT /map-ops/prices/setTtl/bread",
+                "PUT /map-ops/prices/putMaxIdle/bread",
                 "DELETE /map-ops/prices/clear",
                 "POST /map-ops/prices/getAll",
                 "POST /map-ops/prices/putAll",

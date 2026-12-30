@@ -28,7 +28,7 @@ from ._http import (
     _text,
 )
 from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, records
-from ._v1 import _TTL, EntryTransport, _ttl
+from ._v1 import _MAX_IDLE, _TTL, EntryTransport, _idle, _ttl
 from .compute import Compute, Coordination
 from .services import (
     COUNTER_SESSION,
@@ -50,7 +50,15 @@ _UNSET = object()
 _LONG = 3600
 MAP_PUT_IF_ABSENT_TTL = "map-put-if-absent-ttl/1"
 MAP_ENTRY_LISTENER = "map-entry-listener/1"
+MAP_SET_TTL = "map-set-ttl/1"
+MAP_MAX_IDLE = "map-max-idle/1"
 Output = Callable[[str], None]
+
+
+def _both(ttl_millis: int | None) -> int:
+    if ttl_millis is None:
+        raise ValueError("max_idle_millis needs ttl_millis")
+    return ttl_millis
 
 
 class Nuntius(EntryTransport):
@@ -407,12 +415,17 @@ class _Entries(Generic[K, V]):
         *,
         scoped: bool = True,
         ttl_millis: int | None = None,
+        max_idle_millis: int | None = None,
         capability: str | None = None,
-    ) -> str:
+        creates: bool = False,
+    ) -> str | None:
+        """The reply, or None if `creates` and the server answers 201: there was no previous value."""
         level = self._consistency if scoped else None
         headers: dict[str, str] = {_HEADER: level} if level else {}
         if ttl_millis is not None:
             headers[_TTL] = _ttl(ttl_millis)
+        if max_idle_millis is not None:
+            headers[_MAX_IDLE] = _idle(max_idle_millis)
         data = body.encode() if body is not None else None
         with self._client._open(
             method, self._base + "/" + path, data, headers=headers, capability=capability
@@ -420,10 +433,12 @@ class _Entries(Generic[K, V]):
             # An optional operation has a route of its own: a server that ignores it did nothing.
             if capability is not None and response.status in (404, 405):
                 raise UnsupportedCapability(capability)
-            _check(response, 200)
+            created = creates and response.status == 201
+            if not created:
+                _check(response, 200)
             if level and response.getheader(_HEADER) != level:
                 raise LegioError(response.status, "consistency_not_confirmed")
-            return _text(response)
+            return None if created else _text(response)
 
     def _flag(
         self,
@@ -432,11 +447,17 @@ class _Entries(Generic[K, V]):
         value: str | None = None,
         ttl_millis: int | None = None,
         capability: str | None = None,
+        max_idle_millis: int | None = None,
     ) -> bool:
         method = "GET" if action == "contains" else "PUT"
         path = action + "/" + _encode(self._key(key))
         result = self._operation(
-            method, path, value, ttl_millis=ttl_millis, capability=capability
+            method,
+            path,
+            value,
+            ttl_millis=ttl_millis,
+            max_idle_millis=max_idle_millis,
+            capability=capability,
         )
         if result not in ("true", "false"):
             raise ValueError(f"Expected a boolean for {action}")
@@ -484,7 +505,30 @@ class MapView(_Entries[K, V]):
             self._client._entry("GET", self._name, self._key(key), self._consistency)
         )
 
-    def put(self, key: K, value: V, ttl_millis: int | None = None) -> V | None:
+    def put(
+        self,
+        key: K,
+        value: V,
+        ttl_millis: int | None = None,
+        max_idle_millis: int | None = None,
+    ) -> V | None:
+        """Previous value, or None if absent. The entry expires at the first of the two limits.
+
+        `max_idle_millis` needs `ttl_millis`; 0 disables either limit. Together, they raise
+        UnsupportedCapability if the server lacks MAP_MAX_IDLE.
+        """
+        if max_idle_millis is not None:
+            return self._decode(
+                self._operation(
+                    "PUT",
+                    "putMaxIdle/" + _encode(self._key(key)),
+                    self._value(value),
+                    ttl_millis=_both(ttl_millis),
+                    max_idle_millis=max_idle_millis,
+                    capability=MAP_MAX_IDLE,
+                    creates=True,
+                )
+            )
         return self._decode(
             self._client._entry(
                 "PUT", self._name, self._key(key), self._consistency, self._value(value), ttl_millis
@@ -502,16 +546,41 @@ class MapView(_Entries[K, V]):
             self._client._entry("DELETE", self._name, self._key(key), self._consistency)
         )
 
-    def put_if_absent(self, key: K, value: V, ttl_millis: int | None = None) -> bool:
+    def put_if_absent(
+        self,
+        key: K,
+        value: V,
+        ttl_millis: int | None = None,
+        max_idle_millis: int | None = None,
+    ) -> bool:
         """True if inserted. An existing value keeps its own lifetime.
 
         With `ttl_millis`, raises UnsupportedCapability if the server lacks MAP_PUT_IF_ABSENT_TTL.
+        `max_idle_millis` needs `ttl_millis`, and the server MAP_MAX_IDLE.
         """
+        if max_idle_millis is not None:
+            return self._flag(
+                "putIfAbsentMaxIdle",
+                key,
+                self._value(value),
+                _both(ttl_millis),
+                MAP_MAX_IDLE,
+                max_idle_millis,
+            )
         if ttl_millis is None:
             return self._flag("putIfAbsent", key, self._value(value))
         return self._flag(
             "putIfAbsentTtl", key, self._value(value), ttl_millis, MAP_PUT_IF_ABSENT_TTL
         )
+
+    def set_ttl(self, key: K, ttl_millis: int) -> bool:
+        """Change how long an entry still lives, without sending its value. 0 removes the limit.
+
+        False if the entry is absent or already expired. Raises UnsupportedCapability if the server
+        lacks MAP_SET_TTL.
+        """
+        _ttl(ttl_millis)
+        return self._flag("setTtl", key, None, ttl_millis, MAP_SET_TTL)
 
     def replace(self, key: K, value: V, new_value: object = _UNSET) -> bool:
         if new_value is _UNSET:
@@ -532,7 +601,7 @@ class MapView(_Entries[K, V]):
                 raise ValueError("Duplicate or excess entry")
             entries[encoded] = self._value(values[key]) if values is not None else ""
         body = "\n".join(field(k) + ":" + field(v) for k, v in entries.items())
-        raw = records(self._operation("POST", action, body))
+        raw = records(cast(str, self._operation("POST", action, body)))
         if not raw.keys() <= entries.keys() or (values is not None and raw):
             raise ValueError("Unexpected batch reply")
         return dict(self._pairs(raw))
@@ -559,7 +628,8 @@ class MapView(_Entries[K, V]):
     def page(self, cursor: str | None = None, limit: int = MAX_ENTRIES) -> MapPage[K, V]:
         if cursor == "" or type(limit) is not int or not 1 <= limit <= MAX_ENTRIES:
             raise ValueError("Invalid page")
-        reply = self._operation("POST", f"page?limit={limit}", cursor or "", scoped=False)
+        path = f"page?limit={limit}"
+        reply = cast(str, self._operation("POST", path, cursor or "", scoped=False))
         continuation, body = reply.split("\n", 1)
         return MapPage(tuple(self._pairs(records(body, limit))), continuation or None)
 

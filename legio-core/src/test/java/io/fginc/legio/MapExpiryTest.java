@@ -219,6 +219,162 @@ class MapExpiryTest {
         assertEquals(20, onA.size());
     }
 
+    /** Two members, and a third that holds no data: every call from it goes over the network. */
+    private LegioNode[] cluster(UnaryOperator<LegioConfig.Builder> maps) {
+        int[] ports = TestPorts.free(3);
+        LegioNode a = start(maps.apply(baseConfig(ports[0])), ports);
+        LegioNode b = start(maps.apply(baseConfig(ports[1])), ports);
+        LegioNode lite = start(maps.apply(baseConfig(ports[2]).liteMember(true)), ports);
+        awaitMembers(3, a, b, lite);
+        return new LegioNode[] {a, b, lite};
+    }
+
+    @Test
+    void anEntryExpiresAtTheFirstOfItsOwnTwoLimits() {
+        LegioNode[] nodes = cluster(b -> b.map(
+                "sessions",
+                MapConfig.builder()
+                        .timeToLive(Duration.ofSeconds(100))
+                        .maxIdle(Duration.ofSeconds(10))
+                        .build()));
+        for (LegioNode node : nodes) {
+            LegioMap<String, String> map = node.memberMap("sessions");
+            map.clear();
+            Duration ttl = Duration.ofSeconds(20), idle = Duration.ofSeconds(6);
+            assertNull(map.put("read", "v", ttl, idle));
+            map.set("unread", "v", ttl, idle);
+            assertNull(map.putIfAbsent("longer than the map's", "v", Duration.ofSeconds(200), Duration.ofSeconds(50)));
+            assertNull(map.put("never", "v", Duration.ZERO, Duration.ZERO));
+            map.put("the map's", "v");
+            assertEquals("v", map.putChecked("never", "w", String.class, Duration.ZERO, Duration.ZERO));
+            for (int i = 0; i < 3; i++) {
+                clock.advance(Duration.ofSeconds(5));
+                assertEquals("v", map.get("read"), "read every 5 s");
+            }
+            assertNull(map.get("unread"), "idle for 15 s");
+            assertNull(map.get("the map's"), "idle for 15 s");
+            clock.advance(Duration.ofSeconds(4));
+            assertEquals("v", map.get("read"));
+            clock.advance(Duration.ofSeconds(2));
+            assertNull(map.get("read"), "21 s old, whatever its reads");
+            clock.advance(Duration.ofSeconds(25));
+            assertEquals("v", map.get("longer than the map's"));
+            // A write without limits goes back to the map's.
+            map.put("longer than the map's", "again");
+            clock.advance(Duration.ofSeconds(11));
+            assertNull(map.get("longer than the map's"));
+            clock.advance(Duration.ofDays(365));
+            assertEquals("w", map.get("never"));
+        }
+    }
+
+    @Test
+    void aNewLifetimeLeavesTheValueInPlaceAndTellsNoListener() {
+        LegioNode[] nodes = cluster(b -> b.map(
+                "sessions",
+                MapConfig.builder().timeToLive(Duration.ofSeconds(30)).build()));
+        var events = new CopyOnWriteArrayList<String>();
+        LegioMap<String, String> observed = nodes[0].memberMap("sessions");
+        observed.addEntryListener(
+                (EntryListener<String, String>) e -> events.add(e.type() + " " + e.key() + " " + e.oldValue()), true);
+        for (LegioNode node : nodes) {
+            events.clear();
+            LegioMap<String, String> map = node.memberMap("sessions");
+            for (String key : List.of("longer", "shorter", "forever", "removed", "expired")) map.set(key, "v");
+            map.set("expired", "v", Duration.ofSeconds(1));
+            map.remove("removed");
+            clock.advance(Duration.ofSeconds(2));
+            long puts = map.stats().puts();
+            assertTrue(map.setTtl("longer", Duration.ofSeconds(60)));
+            assertTrue(map.setTtl("shorter", Duration.ofSeconds(5)));
+            assertTrue(map.setTtl("forever", Duration.ZERO), "no lifetime, not the map's");
+            for (String absent : List.of("absent", "removed", "expired")) {
+                assertFalse(map.setTtl(absent, Duration.ofSeconds(60)), absent);
+                assertNull(map.get(absent), absent);
+            }
+            assertThrows(IllegalArgumentException.class, () -> map.setTtl("longer", Duration.ofMillis(-1)));
+            assertThrows(NullPointerException.class, () -> map.setTtl("longer", null));
+            assertEquals(puts, map.stats().puts(), "a new lifetime is not a put");
+
+            clock.advance(Duration.ofSeconds(4));
+            assertEquals("v", map.get("shorter"));
+            clock.advance(Duration.ofSeconds(2));
+            assertNull(map.get("shorter"));
+            clock.advance(Duration.ofSeconds(50));
+            assertEquals("v", map.get("longer"));
+            clock.advance(Duration.ofSeconds(5));
+            assertNull(map.get("longer"));
+            assertEquals("v", map.get("forever"));
+            await("both expiries told", () -> events.containsAll(List.of("EXPIRED shorter v", "EXPIRED longer v")));
+            assertTrue(
+                    events.stream().noneMatch(e -> e.startsWith("UPDATED") && !e.contains("expired")),
+                    events::toString);
+            map.remove("forever");
+        }
+    }
+
+    @Test
+    void onlyReadsOfTheKeyItselfKeepAnIdleEntryAlive() {
+        LegioNode[] nodes = cluster(b -> b);
+        LegioMap<String, Integer> map = nodes[2].memberMap("sessions");
+        Duration idle = Duration.ofSeconds(10);
+        List<String> kept = List.of("get", "getAll", "containsKey", "quorum", "setTtl");
+        List<String> lost = List.of("scanned", "refused");
+        for (int round = 0; round < 2; round++) {
+            for (String key : kept) map.set(key, 1, Duration.ZERO, idle);
+            for (String key : lost) map.set(key, 1, Duration.ZERO, idle);
+            clock.advance(Duration.ofSeconds(6));
+            map.get("get");
+            map.getAll(java.util.Set.of("getAll"));
+            map.containsKey("containsKey");
+            map.withConsistency(io.fginc.legio.api.Consistency.QUORUM).get("quorum");
+            assertTrue(map.setTtl("setTtl", Duration.ofHours(1)));
+            assertEquals(7, map.size());
+            assertEquals(7, map.entrySet().size());
+            assertEquals(7, map.values(io.fginc.legio.query.Predicates.all()).size());
+            map.executeOnKey("scanned", e -> e.value());
+            assertFalse(map.replace("refused", 2, 3));
+            assertFalse(map.remove("refused", 2));
+            assertEquals(1, map.putIfAbsent("refused", 2, Duration.ZERO, idle));
+            clock.advance(Duration.ofSeconds(6));
+            for (String key : kept) assertEquals(1, map.get(key), key);
+            for (String key : lost) assertNull(map.get(key), key);
+        }
+    }
+
+    @Test
+    void bothLimitsHoldOnTheBackupThatTakesOver() {
+        int[] ports = TestPorts.free(2);
+        LegioNode a = start(baseConfig(ports[0]), ports);
+        LegioNode b = start(baseConfig(ports[1]), ports);
+        awaitMembers(2, a, b);
+        LegioMap<Integer, String> map = a.memberMap("sessions");
+        Duration hour = Duration.ofHours(1);
+        for (int i = 0; i < 100; i++) {
+            map.set(i, "idle", hour, Duration.ofSeconds(20));
+            map.set(100 + i, "ttl", Duration.ofSeconds(30), hour);
+            map.set(200 + i, "shortened", hour, Duration.ZERO);
+            map.set(300 + i, "lengthened", Duration.ofSeconds(5), Duration.ZERO);
+            assertTrue(map.setTtl(200 + i, Duration.ofSeconds(5)));
+            assertTrue(map.setTtl(300 + i, hour));
+        }
+        clock.advance(Duration.ofSeconds(15));
+        a.node().crash();
+        awaitMembers(1, b);
+        LegioMap<Integer, String> survivor = b.memberMap("sessions");
+        for (int i = 0; i < 100; i++) {
+            assertEquals("idle", survivor.get(i));
+            assertEquals("ttl", survivor.get(100 + i));
+            assertNull(survivor.get(200 + i), "expired before the crash");
+            assertEquals("lengthened", survivor.get(300 + i));
+        }
+        clock.advance(Duration.ofSeconds(16));
+        for (int i = 0; i < 100; i++) assertNull(survivor.get(100 + i), "31 s old");
+        clock.advance(Duration.ofSeconds(5));
+        for (int i = 0; i < 100; i++) assertNull(survivor.get(i), "idle for 21 s since the read after the takeover");
+        assertEquals(100, survivor.size());
+    }
+
     @Test
     void anEntryReadWithinMaxIdleSurvivesAndAnUntouchedOneExpires() {
         int[] ports = TestPorts.free(2);

@@ -62,6 +62,21 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
         return entries.putIfAbsent(TextEntries.key(key), TextEntries.value(value), lifetime) == null;
     }
 
+    @Override
+    public String put(String key, String value, Duration ttl, Duration maxIdle) {
+        return entries.putChecked(TextEntries.key(key), TextEntries.value(value), String.class, ttl, maxIdle);
+    }
+
+    @Override
+    public boolean putIfAbsent(String key, String value, Duration ttl, Duration maxIdle) {
+        return entries.putIfAbsent(TextEntries.key(key), TextEntries.value(value), ttl, maxIdle) == null;
+    }
+
+    @Override
+    public boolean setTtl(String key, Duration ttl) {
+        return entries.setTtl(TextEntries.key(key), ttl);
+    }
+
     public boolean replace(String key, String value) {
         return entries.replaceChecked(TextEntries.key(key), TextEntries.value(value), String.class) != null;
     }

@@ -22,7 +22,15 @@ from .compute import (
     Task,
     Update,
 )
-from .nuntius import MAP_ENTRY_LISTENER, MAP_PUT_IF_ABSENT_TTL, MapView, Nuntius, ReplicatedMap
+from .nuntius import (
+    MAP_ENTRY_LISTENER,
+    MAP_MAX_IDLE,
+    MAP_PUT_IF_ABSENT_TTL,
+    MAP_SET_TTL,
+    MapView,
+    Nuntius,
+    ReplicatedMap,
+)
 from .services import (
     COUNTER_SESSION,
     QUEUE_OFFER_WAIT,
@@ -38,7 +46,9 @@ __all__ = [
     "INTEGER",
     "LONG",
     "MAP_ENTRY_LISTENER",
+    "MAP_MAX_IDLE",
     "MAP_PUT_IF_ABSENT_TTL",
+    "MAP_SET_TTL",
     "QUEUE_OFFER_WAIT",
     "SET_CONTAINS",
     "SET_SIZE",

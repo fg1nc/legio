@@ -78,6 +78,10 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 
 - `putIfAbsent(k,v,durée)` insère avec une durée de vie dans la même opération atomique. Une valeur
   présente garde la sienne. C’est une [opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur).
+- `put(k,v,durée,inactivité)` et `putIfAbsent(k,v,durée,inactivité)` fixent les deux limites de l’entrée, zéro
+  désactivant l’une ou l’autre. `setTtl(k,durée)` change la durée de vie sans envoyer la valeur et renvoie `false` si
+  l’entrée est absente ou expirée. Ces opérations sont facultatives aussi. Voir les
+  [limites d’une entrée](../docs/reference/maps.fr.md#limites-dune-entrée).
 - `putIfAbsent(k,v)`, `replace(k,v)`, `replace(k,attendu,v)` et `remove(k,attendu)` renvoient
   un booléen. La comparaison et la mutation forment une seule opération sur le primaire.
 - `getAll` et `removeAll` renvoient les entrées présentes. `putAll` écrit les associations.

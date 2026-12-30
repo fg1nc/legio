@@ -173,6 +173,50 @@ class CommonMapContractTest {
 
     @ParameterizedTest
     @EnumSource
+    void anEntryExpiresAtTheFirstOfItsTwoLimits(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        Duration hour = Duration.ofHours(1), brief = Duration.ofMillis(300);
+        assertNull(map.put("idle", "", hour, brief));
+        assertEquals("", map.put("idle", "v", hour, brief));
+        assertNull(map.put("old", "v", brief, hour));
+        assertTrue(map.putIfAbsent("reserved", "me", Duration.ZERO, brief));
+        assertFalse(map.putIfAbsent("reserved", "you", hour, Duration.ZERO));
+        assertNull(map.put("forever", "v", Duration.ZERO, Duration.ZERO));
+        await(() -> map.size() == 1);
+        assertEquals("v", map.get("forever"));
+        assertNull(map.get("idle"));
+        assertNull(map.get("old"));
+        assertTrue(map.putIfAbsent("reserved", "you", hour, Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> map.put("k", "v", Duration.ofNanos(-1), hour));
+        assertThrows(IllegalArgumentException.class, () -> map.put("k", "v", hour, Duration.ofNanos(-1)));
+        assertThrows(IllegalArgumentException.class, () -> map.putIfAbsent("k", "v", hour, Duration.ofMillis(-1)));
+        assertThrows(NullPointerException.class, () -> map.put("k", "v", null, hour));
+        assertThrows(NullPointerException.class, () -> map.put("k", "v", hour, null));
+        assertThrows(NullPointerException.class, () -> map.putIfAbsent("k", "v", hour, null));
+        assertFalse(map.containsKey("k"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aNewLifetimeKeepsTheValue(Mode mode) throws Exception {
+        var map = legio(mode).map(name());
+        assertFalse(map.setTtl("k", Duration.ofHours(1)));
+        assertFalse(map.containsKey("k"));
+        map.put("k", "a\r\n", Duration.ofHours(1));
+        assertTrue(map.setTtl("k", Duration.ofMillis(200)));
+        await(() -> !map.containsKey("k"));
+        assertFalse(map.setTtl("k", Duration.ofHours(1)));
+        map.put("k", "a\r\n", Duration.ofMillis(1500));
+        assertTrue(map.setTtl("k", Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> map.setTtl("k", Duration.ofNanos(-1)));
+        assertThrows(NullPointerException.class, () -> map.setTtl("k", null));
+        assertThrows(IllegalArgumentException.class, () -> map.setTtl("..", Duration.ZERO));
+        Thread.sleep(1600);
+        assertEquals("a\r\n", map.get("k"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
     void aBatchHoldsAtMostSixtyFourEntriesAndIsRefusedWhole(Mode mode) {
         var map = legio(mode).map(name());
         var entries = new LinkedHashMap<String, String>();
@@ -233,6 +277,11 @@ class CommonMapContractTest {
         assertThrows(ClassCastException.class, () -> map.putAll(Map.of("other", "x")));
         assertFalse(map.putIfAbsent("other", "x"));
         assertFalse(map.putIfAbsent("other", "x", Duration.ofMinutes(1)));
+        assertThrows(
+                ClassCastException.class, () -> map.put("other", "x", Duration.ofMinutes(1), Duration.ofMinutes(1)));
+        assertFalse(map.putIfAbsent("other", "x", Duration.ofMinutes(1), Duration.ofMinutes(1)));
+        // The value is not read: any entry can be given a lifetime.
+        assertTrue(map.setTtl("other", Duration.ofMinutes(1)));
         assertEquals(42, first.memberMap(name).get("other"));
     }
 
@@ -265,6 +314,9 @@ class CommonMapContractTest {
             assertNull(map.put("k", "v"));
             assertTrue(map.putIfAbsent("reserved", "v", Duration.ofMinutes(1)));
             assertTrue(map.replace("k", "v", "w"));
+            assertTrue(map.setTtl("k", Duration.ofMinutes(1)));
+            assertNull(map.put("idle", "v", Duration.ZERO, Duration.ofMinutes(1)));
+            assertTrue(map.putIfAbsent("idle too", "v", Duration.ZERO, Duration.ofMinutes(1)));
             assertEquals(Map.of("k", "w"), map.getAll(Set.of("k")));
             assertEquals("w", map.remove("k"));
         }
@@ -279,6 +331,10 @@ class CommonMapContractTest {
         assertTrue(map.putIfAbsent(8, 1L, Duration.ofMinutes(1)));
         assertEquals(Long.toString(Long.MAX_VALUE), second.map(name).get("-7"));
         assertEquals(Map.of(-7, Long.MAX_VALUE, 8, 1L), map.getAll(Set.of(-7, 8, 9)));
+        assertTrue(map.setTtl(8, Duration.ofMinutes(2)));
+        assertEquals(1L, map.put(8, 3L, Duration.ofMinutes(1), Duration.ofMinutes(1)));
+        assertFalse(map.putIfAbsent(8, 4L, Duration.ofMinutes(1), Duration.ofMinutes(1)));
+        assertEquals(3L, map.put(8, 1L));
         assertTrue(map.replace(8, 1L, 2L));
         assertEquals(2L, map.remove(8));
         assertEquals(Map.entry(-7, Long.MAX_VALUE), map.page(null, 1).items().getFirst());

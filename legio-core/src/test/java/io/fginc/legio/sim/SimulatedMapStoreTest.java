@@ -240,6 +240,34 @@ class SimulatedMapStoreTest {
     }
 
     @Test
+    void aNewLifetimeLoadsAMissingEntryAndWritesNothingToTheStore() {
+        for (Duration delay : List.of(Duration.ZERO, Duration.ofSeconds(1))) {
+            RecordingStore<String, Integer> store = new RecordingStore<>();
+            store.put("apples", 10);
+            try (var sim = Simulation.builder(43)
+                    .nodes(c -> c.map("stock", delay.isZero() ? through(store) : behind(store, delay, 10)))
+                    .build()) {
+                SimNode a = sim.start();
+                SimNode b = sim.start();
+                sim.awaitMembers(2, a, b);
+                LegioMap<String, Integer> map = a.map("stock");
+                assertTrue(map.setTtl("apples", Duration.ofSeconds(5)), "loaded first");
+                assertEquals(1, store.loads.get());
+                assertFalse(map.setTtl("plums", Duration.ofSeconds(5)));
+                map.set("pears", 4);
+                assertTrue(map.setTtl("pears", Duration.ofSeconds(5)));
+                sim.runFor(Duration.ofSeconds(3));
+                assertEquals(List.of(), store.history("apples"));
+                assertEquals(List.of(4), store.history("pears"), "the write, not the new lifetime");
+                assertEquals(2, map.size());
+                sim.runFor(Duration.ofSeconds(4));
+                assertEquals(0, map.size(), "expired from the map");
+                assertEquals(10, store.row("apples"), "and still in the store");
+            }
+        }
+    }
+
+    @Test
     void oversizedWritesNeverReachTheExternalStore() {
         RecordingStore<String, byte[]> store = new RecordingStore<>();
         int limit = TransportFactory.Settings.MIN_MESSAGE_BYTES;

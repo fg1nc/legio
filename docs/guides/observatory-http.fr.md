@@ -31,7 +31,7 @@ interface web. Aucune adresse HTTP annoncée par un autre membre n’est suivie.
   vérifie puis remplace une valeur compte une seule fois dans `http`.
 - Les lectures couvrent `get`, `getChecked`, `containsKey` et `getAll`. Les
   écritures couvrent les variantes de `put`, `set`, `putIfAbsent`, `replace`,
-  `remove`, `delete`, ainsi que `putAll` et `removeAll`. Un appel natif par lot
+  `remove`, `delete`, `setTtl`, ainsi que `putAll` et `removeAll`. Un appel natif par lot
   compte une fois. Les adaptateurs qui traitent un lot clé par clé et les
   opérations composées de `ConcurrentMap` comptent leurs appels élémentaires. Les scans, les processeurs d’entrée et les maps
   répliquées sont hors périmètre.

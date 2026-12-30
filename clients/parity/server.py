@@ -16,7 +16,9 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
+    MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_SET_TTL,
     TEXT,
     Legio,
     LegioError,
@@ -111,6 +113,16 @@ class ServerTest(unittest.TestCase):
             self.assertFalse(cities.put_if_absent(key, "Lyon", 60_000))
             self.assertTrue(cities.put_if_absent("brief", "Lyon", 60_000))
             self.assertEqual("Lyon", cities.remove("brief"))
+            self.assertLessEqual({MAP_SET_TTL, MAP_MAX_IDLE}, client.capabilities())
+            self.assertFalse(cities.set_ttl("brief", 60_000))
+            self.assertIsNone(cities.put("brief", "", 60_000, 30_000))
+            self.assertEqual("", cities.put("brief", "Lyon", 0, 30_000))
+            self.assertFalse(cities.put_if_absent("brief", "Nice", 0, 30_000))
+            self.assertTrue(cities.set_ttl("brief", 60_000))
+            self.assertEqual("Lyon", cities.get("brief"))
+            self.assertTrue(cities.set_ttl("brief", 1))
+            time.sleep(0.05)
+            self.assertIsNone(cities.get("brief"))
             self.assertEqual("Paris", v1.get("cities", key, consistency="AVAILABLE"))
             self.assertTrue(cities.contains_key(key))
             self.assertEqual("Paris", v1.put("cities", key, ""))

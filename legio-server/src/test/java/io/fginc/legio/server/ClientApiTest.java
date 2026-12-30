@@ -248,6 +248,46 @@ class ClientApiTest {
     }
 
     @Test
+    void theLimitsOfAnEntryAreMandatoryHeaders() throws Exception {
+        String ttl = "X-Legio-Ttl-Millis", idle = "X-Legio-Max-Idle-Millis";
+        String base = "/map-ops/limits-of-entries/";
+        for (String route : List.of("setTtl/k", "putMaxIdle/k", "putIfAbsentMaxIdle/k")) {
+            assertEquals(400, put(base + route).statusCode(), route);
+            for (String invalid : List.of("-1", "1.5", "soon", ""))
+                assertEquals(400, put(base + route, ttl, invalid, idle, "1").statusCode(), route + " " + invalid);
+            assertEquals(400, put(base + route, ttl, "1", ttl, "1", idle, "1").statusCode(), route);
+        }
+        for (String route : List.of("putMaxIdle/k", "putIfAbsentMaxIdle/k")) {
+            assertEquals(400, put(base + route, ttl, "1").statusCode(), route);
+            assertEquals(400, put(base + route, ttl, "1", idle, "-1").statusCode(), route);
+        }
+        var map = node.map("limits-of-entries");
+        assertFalse(map.containsKey("k"));
+        assertEquals("false\n", put(base + "setTtl/k", ttl, "0").body());
+        var created = put(base + "putMaxIdle/k", ttl, "0", idle, "0");
+        assertEquals(201, created.statusCode());
+        assertEquals("", created.body());
+        var replaced = put(base + "putMaxIdle/k", ttl, "0", idle, "0");
+        assertEquals(200, replaced.statusCode());
+        assertEquals("value\n", replaced.body());
+        assertEquals(
+                "false\n",
+                put(base + "putIfAbsentMaxIdle/k", ttl, "0", idle, "0").body());
+        assertEquals("true\n", put(base + "setTtl/k", ttl, "0").body());
+        assertEquals("value", map.get("k"));
+        // The replicated maps have no such routes.
+        assertEquals(
+                405, put("/replicated/limits-of-entries/setTtl/k", ttl, "0").statusCode());
+    }
+
+    private HttpResponse<String> put(String path, String... headers) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + api.port() + path))
+                .PUT(HttpRequest.BodyPublishers.ofString("value"));
+        for (int i = 0; i < headers.length; i += 2) request.header(headers[i], headers[i + 1]);
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void aValueOfAClassUnknownToTheServerIsAConflictNotAnOutage() throws Exception {
         Object unknown = recordOfAnotherApplication();
         var map = node.<String, Object>memberMap("foreign");

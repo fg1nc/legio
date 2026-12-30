@@ -37,7 +37,24 @@ public final class Capabilities {
     /** {@link LegioMap#addEntryListener}, for the whole map, one key or a predicate. */
     public static final String MAP_ENTRY_LISTENER = "map-entry-listener/1";
 
+    /** {@link LegioMap#setTtl(Object, java.time.Duration)}. */
+    public static final String MAP_SET_TTL = "map-set-ttl/1";
+
+    /**
+     * The writes with a maximum idle time per entry:
+     * {@link LegioMap#put(Object, Object, java.time.Duration, java.time.Duration)} and
+     * {@link LegioMap#putIfAbsent(Object, Object, java.time.Duration, java.time.Duration)}.
+     */
+    public static final String MAP_MAX_IDLE = "map-max-idle/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
-            MAP_PUT_IF_ABSENT_TTL, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE, COUNTER_SESSION, MAP_ENTRY_LISTENER);
+            MAP_PUT_IF_ABSENT_TTL,
+            QUEUE_OFFER_WAIT,
+            SET_CONTAINS,
+            SET_SIZE,
+            COUNTER_SESSION,
+            MAP_ENTRY_LISTENER,
+            MAP_SET_TTL,
+            MAP_MAX_IDLE);
 }

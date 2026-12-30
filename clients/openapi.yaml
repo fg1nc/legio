@@ -201,6 +201,88 @@ paths:
           $ref: '#/components/responses/Changed'
         default:
           $ref: '#/components/responses/Failure'
+  /map-ops/{name}/putIfAbsentMaxIdle/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: putIfAbsentMaxIdle
+      summary: Insérer avec une durée de vie et une inactivité données, uniquement en cas d’absence (rw)
+      description: >-
+        Proposée par un serveur qui annonce `map-max-idle/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien écrire.
+      parameters:
+        - name: X-Legio-Ttl-Millis
+          in: header
+          required: true
+          description: Durée de vie en millisecondes. 0 désactive l’expiration par durée de vie.
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: X-Legio-Max-Idle-Millis
+          in: header
+          required: true
+          description: Durée sans lecture ni écriture en millisecondes. 0 désactive l’expiration par inactivité.
+          schema: {type: integer, format: int64, minimum: 0}
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/putMaxIdle/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: putMaxIdle
+      summary: Créer ou remplacer une valeur avec une durée de vie et une inactivité données (rw)
+      description: >-
+        Proposée par un serveur qui annonce `map-max-idle/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien écrire.
+      parameters:
+        - name: X-Legio-Ttl-Millis
+          in: header
+          required: true
+          description: Durée de vie en millisecondes. 0 désactive l’expiration par durée de vie.
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: X-Legio-Max-Idle-Millis
+          in: header
+          required: true
+          description: Durée sans lecture ni écriture en millisecondes. 0 désactive l’expiration par inactivité.
+          schema: {type: integer, format: int64, minimum: 0}
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          $ref: '#/components/responses/Previous'
+        '201':
+          description: Nouvelle entrée, sans valeur précédente.
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/setTtl/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: setTtl
+      summary: Changer la durée de vie d’une entrée sans envoyer sa valeur (rw)
+      description: >-
+        Proposée par un serveur qui annonce `map-set-ttl/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien écrire.
+      parameters:
+        - name: X-Legio-Ttl-Millis
+          in: header
+          required: true
+          description: Durée de vie en millisecondes. 0 désactive l’expiration par durée de vie.
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
   /map-ops/{name}/replace/{key}:
     parameters:
       - $ref: '#/components/parameters/MapName'

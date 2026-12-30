@@ -150,6 +150,11 @@ class EncryptedMapsTest {
                     .flag());
             maps.invoke(map, utf8("k3"), new MapOperation.Set(utf8("set"), MapOperation.DEFAULT_TTL));
             assertEquals("set", str(get(map, "k3")));
+            assertTrue(maps.invoke(map, utf8("k3"), new MapOperation.SetTtl(60_000))
+                    .flag());
+            assertEquals("set", str(get(map, "k3")));
+            assertFalse(maps.invoke(map, utf8("missing"), new MapOperation.SetTtl(1))
+                    .flag());
             assertEquals(
                     "v2",
                     str(maps.invoke(map, utf8("k"), new MapOperation.Replace(utf8("v3")))
