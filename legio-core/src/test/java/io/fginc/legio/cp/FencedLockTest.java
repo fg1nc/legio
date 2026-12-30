@@ -14,8 +14,10 @@ import io.fginc.legio.internal.time.Scheduler;
 import io.fginc.legio.internal.time.SystemClock;
 import io.fginc.legio.internal.time.ThreadScheduler;
 import io.fginc.legio.raft.RaftGroup;
+import io.fginc.legio.spi.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -30,8 +32,10 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -441,6 +445,75 @@ class FencedLockTest {
         assertFalse(b.isLocked());
     }
 
+    /** A member that runs {@code step} once, as it counts the next grant it receives. */
+    private CpStructures memberWithStep(RaftGroup view, AtomicReference<Runnable> step) {
+        Clock clock = new Clock() {
+            @Override
+            public long millis() {
+                Runnable now = step.getAndSet(null);
+                if (now != null) {
+                    now.run();
+                }
+                return SystemClock.INSTANCE.millis();
+            }
+
+            @Override
+            public long nanos() {
+                return SystemClock.INSTANCE.nanos();
+            }
+        };
+        CpStructures member = new CpStructures(
+                view, scheduler, clock, TTL, Duration.ofSeconds(30), new Random(members.size())::nextLong);
+        members.add(member);
+        return member;
+    }
+
+    /**
+     * The member goes on with other commands while it gives a grant back: they must not tell the group to
+     * forget that grant first, or it would stay held.
+     */
+    @Test
+    void anotherCommandOfTheMemberDoesNotHideTheGrantToGiveBack() throws Exception {
+        Link link = new Link();
+        AtomicReference<Runnable> step = new AtomicReference<>();
+        CpStructures busy = memberWithStep(link, step);
+        FencedLock a = new SessionLock("l", busy);
+        busy.addAndGet("n", 1);
+        link.hold = CpStructuresProtocol.LOCK;
+        Caller<Long> caller = new Caller<>(a::lockInterruptibly);
+        await("the command on its way", link::holding);
+        caller.interrupt();
+        assertInstanceOf(InterruptedException.class, caller.failure());
+
+        step.set(() -> busy.addAndGet("n", 1));
+        link.letGo();
+        assertEquals(2, busy.get("n"));
+        assertFalse(a.isLocked());
+    }
+
+    /** The same for a grant of the queue, which the interruption overtakes as it arrives. */
+    @Test
+    void anotherCommandOfTheMemberDoesNotHideTheQueuedGrantToGiveBack() throws Exception {
+        AtomicReference<Runnable> step = new AtomicReference<>();
+        CpStructures busy = memberWithStep(group.view(), step);
+        FencedLock a = new SessionLock("l", busy);
+        FencedLock b = lock(group.view());
+        busy.addAndGet("n", 1);
+        b.lock();
+        Caller<Long> caller = new Caller<>(a::lockInterruptibly);
+        awaitWaiting(1);
+        Thread.sleep(100); // the member watches its place
+
+        step.set(() -> {
+            caller.interrupt();
+            assertInstanceOf(InterruptedException.class, caller.failure());
+            busy.addAndGet("n", 1);
+        });
+        b.unlock();
+        assertEquals(2, busy.get("n"));
+        assertFalse(a.isLocked());
+    }
+
     /** A nested acquisition is interrupted while it applies: the earlier one stays, alone. */
     @Test
     void anInterruptedNestedAcquisitionKeepsTheEarlierOne() throws Exception {
@@ -512,6 +585,29 @@ class FencedLockTest {
         }
     }
 
+    /** A task cancelled while it holds the lock: its {@code finally} releases it, the flag set, on a slow group. */
+    @Test
+    void anInterruptedHolderReleasesTheLock() throws Exception {
+        Link link = new Link();
+        FencedLock a = lock(link);
+        Caller<Void> caller = new Caller<>(() -> {
+            a.lock();
+            link.hold = CpStructuresProtocol.UNLOCK;
+            Thread.currentThread().interrupt();
+            a.unlock();
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(0, a.getLockCount());
+            return null;
+        });
+        await("the release on its way", link::holding);
+        caller.interrupt();
+        Thread.sleep(50); // nothing to observe: the caller goes on waiting
+        assertFalse(caller.result.isDone());
+        link.letGo();
+        caller.get();
+        assertFalse(a.isLocked());
+    }
+
     /** Permits wait the same way: those that beat the interruption are held, then released. */
     @Test
     void permitsThatBeatTheInterruptionAreHeld() throws Exception {
@@ -554,7 +650,7 @@ class FencedLockTest {
     }
 
     /** Eight contenders on four members, interrupted at random: one holder at a time, tokens in order, nothing left. */
-    @Test
+    @RepeatedTest(5)
     void concurrentOwnersStayExclusiveUnderInterruptions() throws Exception {
         List<FencedLock> locks = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
@@ -562,6 +658,7 @@ class FencedLockTest {
         }
         AtomicInteger inside = new AtomicInteger();
         AtomicLong highest = new AtomicLong();
+        AtomicReference<Thread> last = new AtomicReference<>();
         AtomicInteger taken = new AtomicInteger();
         AtomicInteger given = new AtomicInteger();
         AtomicBoolean stop = new AtomicBoolean();
@@ -579,8 +676,12 @@ class FencedLockTest {
                         continue;
                     }
                     assertEquals(1, inside.incrementAndGet(), "alone inside");
+                    Thread owner = last.getAndSet(Thread.currentThread());
                     long before = highest.getAndSet(fence);
-                    assertTrue(fence > before, fence + " > " + before);
+                    // a thread back before its interrupted attempt was given back may find its own token again
+                    assertTrue(
+                            fence > before || fence == before && owner == Thread.currentThread(),
+                            fence + " > " + before);
                     assertEquals(fence, lock.getFence());
                     taken.incrementAndGet();
                     inside.decrementAndGet();
@@ -600,11 +701,23 @@ class FencedLockTest {
             }
         }
         stop.set(true);
-        for (Caller<Void> contender : contenders) {
-            contender.get();
+        long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (System.nanoTime() < end && !contenders.stream().allMatch(c -> c.result.isDone())) {
+            Thread.sleep(5);
         }
-        FencedLock last = lock(group.view());
-        await("every place and grant given back", () -> !last.isLocked());
-        assertTrue(last.lock() > highest.get());
+        // a failure first: the others wait for the lock of a contender that failed
+        for (Caller<Void> contender : contenders) {
+            if (contender.result.isCompletedExceptionally()) {
+                contender.get();
+            }
+        }
+        for (Caller<Void> contender : contenders) {
+            assertTrue(
+                    contender.result.isDone(),
+                    () -> "stuck, " + waiting() + " waiting: " + Arrays.toString(contender.thread.getStackTrace()));
+        }
+        FencedLock after = lock(group.view());
+        await("every place and grant given back", () -> !after.isLocked());
+        assertTrue(after.lock() > highest.get());
     }
 }

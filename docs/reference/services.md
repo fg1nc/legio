@@ -45,7 +45,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
 | `memberSet`: `Set` view, Java objects | yes | yes | no |
 | `memberTopic`: position kept under a subscriber name, `publishAll`, `read` | yes | yes | no, keep the cursor yourself |
-| `cp()`: lock owned by a thread, state of the groups, counters changed by a function or without blocking, transactions written as a function | yes | yes | no, see `openSession` and `transact` |
+| `cp()`: [lock owned by a thread](cluster.md#lock-ownership-and-interruption), its inspection and `lockInterruptibly`, state of the groups, counters changed by a function or without blocking, transactions written as a function | yes | yes | no, see `openSession` and `transact` |
 | `executor()`, `executorService()`, `jobs()`: tasks and plans given as Java objects, groups of members | yes | yes | no, deploy the class then use `compute()` |
 
 What stays on the members needs something that a client does not have: the Java classes, a thread that owns

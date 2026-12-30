@@ -389,9 +389,57 @@ if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
   command, whatever the wait, and it is served in arrival order as soon as the lock or
   the permits are released (no polling).
 
+### Lock ownership and interruption
+
+A thread can ask what it holds, and stop waiting when its task is cancelled:
+
+```java
+FencedLock lock = legio.cp().lock("commandes");
+try {
+    long jeton = lock.lockInterruptibly();
+    try {
+        stockage.ecrire(enregistrement, jeton);   // lock.getFence() == jeton, lock.getLockCount() == 1
+    } finally {
+        lock.unlock();
+    }
+} catch (InterruptedException e) {
+    // nothing is held: do not call unlock()
+}
+```
+
+| Call | The thread holds the lock | The thread does not hold it, or its session expired |
+|---|---|---|
+| `isLockedByCurrentThread()` | `true` | `false` |
+| `getLockCount()` | the number of `unlock()` it still owes | `0`, even if another thread holds the lock |
+| `getFence()` | the token its acquisitions returned | `IllegalMonitorStateException` |
+| `unlock()` | releases one acquisition | `IllegalMonitorStateException` |
+| `isLocked()` | `true` | `true` if another owner holds the lock |
+
+- **Confirmed by the cluster.** A thread that this member knows holds nothing gets its answer without network. Otherwise
+  the three inspection methods confirm the hold with a linearizable read. A member that was cut off for too long
+  therefore learns that its lock is gone. Without a majority, the hold can be neither confirmed nor
+  denied: they throw a `LegioException`.
+- **Not a protection.** The lock can be lost just after the answer. Only the token, checked by the resource, stops a late write.
+- **Interruption.** `lockInterruptibly()` ends in one of two ways. Either it returns the token, and the thread
+  holds the lock. Or it throws `InterruptedException`, and this call holds nothing. When the grant and the interruption come
+  together, the first one received by the waiting thread wins. If it is the grant, the lock is held and the interrupt flag stays set.
+- **Giving back.** After the exception, the member takes the wait out of the queue, or gives the lock back if the
+  cluster had just granted it. It does so in the background, again after a failure, until the group confirms it or the session expires.
+  If the same thread takes the lock again before that, it can get a token it already had, since nobody owned the lock in between.
+- **Nested acquisition.** An interrupted nested `lockInterruptibly()` leaves the earlier acquisitions as they were.
+- **Other methods.** An interruption during `lock()` or `tryLock(Duration)` gives the wait back too, but throws a `LegioException`,
+  with the interrupt flag set. `unlock()` releases the lock even in an interrupted thread, so it is safe in a `finally`.
+- **From Nuntius.** These methods belong to a thread of a member, so a client does not have them. A client locks with
+  `openSession`: the owner is the session, whatever the thread. `tryLock` returns the token, to keep for each write, and its wait is
+  shorter than the lease. An interrupted call throws `InterruptedException`, but the server goes on and may
+  take the lock for the session: close the session to give it back. The operations are in [Collections and services](services.md).
+- **Upgrade.** The CP log and snapshots of version 0.9.0 open without conversion. The inspection methods need version 0.10.0
+  or later on every CP member.
+
 `./gradlew demo -Pdemo=cp-lock`: two members compete for a lock that guards a resource; the
 holder is killed (`kill -9`), the other one gets the lock after the TTL with a higher token, and the
-resource refuses the delayed write that carries the old token.
+resource refuses the delayed write that carries the old token. The new holder then inspects its lock while a
+cancelled task leaves the queue.
 
 ### Atomic counters
 

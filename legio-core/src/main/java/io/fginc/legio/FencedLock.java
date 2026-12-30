@@ -41,7 +41,8 @@ import java.util.Objects;
  * interruption and the grant never both happen: either the token is returned, the thread holds the
  * lock and its interrupt flag stays set, or {@link InterruptedException} is thrown and the acquisition is given
  * back, its place in the queue included. A member that is cut off gives it back once it reaches the
- * CP members again, or when its session expires.
+ * CP members again, or when its session expires. A thread that takes the lock again before that finds its own place:
+ * nobody owned the lock in between, so it may get a token it already had, never a lower one.
  *
  * <pre>{@code
  * try {

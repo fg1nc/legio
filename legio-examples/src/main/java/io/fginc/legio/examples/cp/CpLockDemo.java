@@ -1,5 +1,6 @@
 package io.fginc.legio.examples.cp;
 
+import io.fginc.legio.CpSnapshot;
 import io.fginc.legio.FencedLock;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
@@ -14,6 +15,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
 /**
@@ -29,7 +32,8 @@ import java.util.function.UnaryOperator;
  *
  * <p>What you should see: node 4 takes the lock with a token; node 1 cannot take it at once; after
  * the kill, node 1 takes it about one TTL later, with a higher token; its write is accepted, node 4's
- * late write refused.
+ * late write refused. Node 1 then sees its token and its two nested acquisitions, while a task of node 2
+ * that waits for the lock is cancelled and leaves the queue.
  *
  * <p>Run it: {@code ./gradlew demo -Pdemo=cp-lock}.
  */
@@ -60,6 +64,17 @@ public final class CpLockDemo {
         synchronized List<String> rows() {
             return List.copyOf(rows);
         }
+    }
+
+    /** Requests in the queue of the lock, as the leader of its group sees them; -1 while it does not answer. */
+    private static int waiting(LegioNode node) {
+        return node.cp().observe(true).join().samples().stream()
+                .flatMap(sample -> sample.groups().stream())
+                .flatMap(group -> group.locks().stream())
+                .filter(held -> held.name().equals("storage"))
+                .mapToInt(CpSnapshot.HeldLock::waiting)
+                .findFirst()
+                .orElse(-1);
     }
 
     public static void run(DemoOutput out) throws Exception {
@@ -113,6 +128,33 @@ public final class CpLockDemo {
             out.printf("node 4's late write (token %d): %s", token4, late ? "accepted" : "refused");
             out.printf("storage: %s", storage.rows());
             Expect.that(accepted && !late, "the storage refuses the old token");
+
+            out.step("node 1 takes the lock a second time and looks at what it holds");
+            lock.lock();
+            out.printf(
+                    "held by this thread: %s, %d times, token %d",
+                    lock.isLockedByCurrentThread(), lock.getLockCount(), lock.getFence());
+            Expect.that(lock.getLockCount() == 2 && lock.getFence() == token1, "a nested acquisition, the same token");
+
+            out.step("a task of node 2 waits for the lock, then is cancelled");
+            CompletableFuture<String> task = new CompletableFuture<>();
+            Thread waiter = Thread.ofVirtual().start(() -> {
+                FencedLock onNode2 = node2.cp().lock("storage");
+                try {
+                    long token2 = onNode2.lockInterruptibly();
+                    onNode2.unlock();
+                    task.complete("got token " + token2);
+                } catch (InterruptedException e) {
+                    task.complete("cancelled, holds the lock: " + onNode2.isLockedByCurrentThread());
+                }
+            });
+            Await.until("node 2 in the queue", () -> waiting(node1) == 1);
+            waiter.interrupt();
+            String outcome = task.get(10, TimeUnit.SECONDS);
+            Await.until("node 2 out of the queue", () -> waiting(node1) == 0);
+            out.printf("node 2: %s; still held by node 1: %s", outcome, lock.isLockedByCurrentThread());
+            Expect.that(outcome.equals("cancelled, holds the lock: false"), "a cancelled wait takes nothing");
+            lock.unlock();
             lock.unlock();
             Expect.that(!lock.isLocked(), "the lock is free after unlock");
         }

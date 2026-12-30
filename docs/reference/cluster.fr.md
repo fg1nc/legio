@@ -389,9 +389,57 @@ if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
   commande, quelle que soit l'attente, et il est servi dans l'ordre d'arrivée dès que le verrou ou
   les permis se libèrent (pas de sondage).
 
+### Possession et interruption d'un verrou
+
+Un thread peut demander ce qu'il tient, et cesser d'attendre quand sa tâche est annulée :
+
+```java
+FencedLock lock = legio.cp().lock("commandes");
+try {
+    long jeton = lock.lockInterruptibly();
+    try {
+        stockage.ecrire(enregistrement, jeton);   // lock.getFence() == jeton, lock.getLockCount() == 1
+    } finally {
+        lock.unlock();
+    }
+} catch (InterruptedException e) {
+    // rien n'est tenu : n'appelez pas unlock()
+}
+```
+
+| Appel | Le thread tient le verrou | Le thread ne le tient pas, ou sa session a expiré |
+|---|---|---|
+| `isLockedByCurrentThread()` | `true` | `false` |
+| `getLockCount()` | le nombre de `unlock()` qu'il doit encore | `0`, même si un autre thread tient le verrou |
+| `getFence()` | le jeton rendu par ses prises | `IllegalMonitorStateException` |
+| `unlock()` | libère une prise | `IllegalMonitorStateException` |
+| `isLocked()` | `true` | `true` si un autre propriétaire tient le verrou |
+
+- **Confirmé par le cluster.** Un thread dont ce membre sait qu'il ne tient rien a sa réponse sans réseau. Sinon, les
+  trois méthodes d'inspection confirment la possession par une lecture linéarisable. Un membre resté coupé trop longtemps
+  apprend donc que son verrou est perdu. Sans majorité, la possession ne peut être ni confirmée ni
+  démentie : elles lèvent une `LegioException`.
+- **Pas une protection.** Le verrou peut être perdu juste après la réponse. Seul le jeton, vérifié par la ressource, arrête une écriture tardive.
+- **Interruption.** `lockInterruptibly()` finit de deux façons. Soit elle rend le jeton, et le thread
+  tient le verrou. Soit elle lève `InterruptedException`, et cet appel ne tient rien. Quand l'octroi et l'interruption arrivent
+  ensemble, le premier reçu par le thread qui attend l'emporte. Si c'est l'octroi, le verrou est tenu et le thread reste marqué comme interrompu.
+- **Restitution.** Après l'exception, le membre retire l'attente de la file, ou rend le verrou si le
+  cluster venait de l'accorder. Il le fait en arrière-plan, de nouveau après un échec, jusqu'à la confirmation du groupe ou l'expiration de la session.
+  Si le même thread reprend le verrou avant, il peut recevoir un jeton qu'il avait déjà, car personne n'a eu le verrou entre-temps.
+- **Prise imbriquée.** Un `lockInterruptibly()` imbriqué et interrompu laisse les prises précédentes telles quelles.
+- **Autres méthodes.** Une interruption pendant `lock()` ou `tryLock(Duration)` rend aussi l'attente, mais lève une `LegioException`,
+  et le thread reste marqué comme interrompu. `unlock()` libère le verrou même dans un thread interrompu : il est sûr dans un `finally`.
+- **Depuis Nuntius.** Ces méthodes appartiennent à un thread d'un membre : un client ne les a donc pas. Un client verrouille avec
+  `openSession` : le propriétaire est la session, quel que soit le thread. `tryLock` rend le jeton, à garder pour chaque écriture, et son attente est
+  plus courte que le bail. Un appel interrompu lève `InterruptedException`, mais le serveur continue et peut
+  prendre le verrou pour la session : fermez la session pour le rendre. Les opérations sont dans [Collections et services](services.fr.md).
+- **Mise à jour.** Le journal et les instantanés CP de la version 0.9.0 s'ouvrent sans conversion. Les méthodes d'inspection demandent la version 0.10.0
+  ou plus sur chaque membre CP.
+
 `./gradlew demo -Pdemo=cp-lock` : deux membres se disputent un verrou qui garde une ressource ; le
 détenteur est tué (`kill -9`), l'autre obtient le verrou après le TTL avec un jeton plus grand, et la
-ressource refuse l'écriture retardée qui porte l'ancien jeton.
+ressource refuse l'écriture retardée qui porte l'ancien jeton. Le nouveau détenteur inspecte ensuite son verrou pendant
+qu'une tâche annulée quitte la file.
 
 ### Compteurs atomiques
 

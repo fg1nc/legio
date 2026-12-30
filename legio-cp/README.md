@@ -31,6 +31,28 @@ réplication du registre interne `legio.engines` avec votants fixes sont disponi
 avec `legio-raft` seul en complément du cœur. En l’absence du fournisseur, un appel à une structure utilisateur
 signale le module manquant. Les sessions restent fermées jusqu’au premier usage.
 
+## Verrous
+
+```java
+FencedLock verrou = node.cp().lock("commandes");
+try {
+    long jeton = verrou.lockInterruptibly(); // une interruption quitte la file
+    try {
+        stockage.ecrire(commande, jeton);
+    } finally {
+        verrou.unlock();
+    }
+} catch (InterruptedException e) {
+    // rien n’est tenu
+}
+```
+
+`isLockedByCurrentThread()`, `getLockCount()` et `getFence()` répondent pour le thread appelant. Le groupe confirme la
+possession : un verrou perdu avec la session n’est jamais annoncé comme tenu.
+
+La [référence](../docs/reference/cluster.fr.md#possession-et-interruption-dun-verrou) détaille les réponses sans
+possession, l’interruption simultanée à l’octroi et l’accès par HTTP.
+
 ## Compteurs atomiques
 
 ```java

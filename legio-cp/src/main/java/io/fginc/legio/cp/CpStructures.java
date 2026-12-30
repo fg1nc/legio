@@ -607,7 +607,7 @@ public final class CpStructures {
                 boolean granted = error == null && grants > 0 && answer[0] == OK;
                 boolean queued = error == null && answer[0] == QUEUED && onQueued != null;
                 synchronized (this) {
-                    if ((error == null && !queued) || grants == 0) {
+                    if ((error == null && !queued && !granted) || grants == 0) {
                         outstanding.remove(sequence);
                     }
                     if (granted && session == open.id()) {
@@ -648,12 +648,22 @@ public final class CpStructures {
                     result.completeExceptionally(new LegioException("CP command refused as already given up"));
                 } else if (queued) {
                     onQueued.waiting(open, sequence);
-                } else if (!result.complete(answer) && granted) {
+                } else if (result.complete(answer)) {
+                    settled(sequence);
+                } else if (granted) {
                     // the caller stopped waiting (interrupted) before the grant arrived
                     cancel(open, sequence, type, fields, grants, true);
                 }
             });
         });
+    }
+
+    /**
+     * The caller has the grant of command {@code sequence}: the group may forget its answer. A grant that
+     * is to be cancelled stays outstanding instead, since the group undoes only an answer it still has.
+     */
+    private synchronized void settled(long sequence) {
+        outstanding.remove(sequence);
     }
 
     /**
@@ -819,13 +829,14 @@ public final class CpStructures {
                     return; // given up meanwhile: the cancel undoes the grant
                 }
                 synchronized (CpStructures.this) {
-                    outstanding.remove(sequence);
                     if (session == open.id()) {
                         held += grants;
                         lastUse = clock.millis();
                     }
                 }
-                if (!result.complete(answer)) {
+                if (result.complete(answer)) {
+                    settled(sequence);
+                } else {
                     cancel(open, sequence, type, fields, grants, true);
                 }
                 return;

@@ -178,6 +178,12 @@ class SimulatedCpLockTest {
         Seeds.check(CP, sim -> {
             List<SimNode> nodes = fiveNodes(sim);
             FencedLock held = nodes.get(0).cp().lock("l");
+            boolean[] busy = {true};
+            nodes.get(1).run("adder", () -> {
+                while (busy[0]) { // the member goes on with other commands meanwhile
+                    nodes.get(1).cp().atomicLong("n").incrementAndGet();
+                }
+            });
             long highest = 0;
             for (int round = 0; round < 10; round++) {
                 long first = held.lock();
@@ -203,6 +209,7 @@ class SimulatedCpLockTest {
                 highest = token;
                 assertStaysFree(sim, nodes.get(3));
             }
+            busy[0] = false;
         });
         if (Seeds.count() >= 5) {
             assertTrue(
