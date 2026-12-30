@@ -288,13 +288,15 @@ d'un coup, utilisez un topic ou un RingBuffer, ou soumettez une tâche qui appel
   qui vident la file ensemble se partagent les éléments lot par lot. Donnez un maximum à `drainTo` pour laisser du travail aux autres.
 - **Réponse perdue.** Comme avec `poll`, le lot n'est jamais demandé deux fois. `drainTo` lève `UnknownOutcomeException` : les lots précédents sont dans
   votre collection, et les éléments du lot en cours sont encore dans la file ou sont partis. La perte la plus grande est donc le plus petit
-  nombre entre votre maximum et 128, contre un avec `poll`. Après `addAll`, le lot en cours est entier dans la file, ou absent.
+  nombre entre votre maximum et 128, contre un avec `poll`. Après `addAll`, le lot en cours est dans la file
+  autant que la place le permet, ou absent.
 - **Panne du membre qui détient la file.** Le suivant continue avec ce que la sauvegarde a reçu. Un lot que vous avez reçu ne revient
   pas, sauf si la sauvegarde a été trop lente à le confirmer, comme pour toute écriture de map.
 - **Élément illisible, ou refusé par votre collection.** Il est perdu, comme avec `poll`. Les autres éléments de son lot sont quand même ajoutés à
   la collection, puis l'exception est levée et aucun autre lot ne part. Ne videz pas la file dans une collection bornée déjà pleine. Une file ouverte avec une
   `Class` vérifie avant de retirer : un élément d'un autre type reste en tête.
-- **Écouteurs.** Ils reçoivent un événement par élément, dans l'ordre. Le primaire leur envoie les éléments du lot, pas la file.
+- **Écouteurs.** Ils reçoivent un événement par élément, dans l'ordre. Le primaire leur envoie les éléments du lot, pas la file. Un lot fait venir
+  les événements plus vite : un écouteur client en retard de plus de 256 événements en perd, et `onLost` le dit.
 
 ## Attentes et limites
 

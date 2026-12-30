@@ -14,8 +14,9 @@ import java.util.Objects;
 /**
  * One partition entry per small queue or topic ({@link BufferEntry}). CAS commits contents and
  * positions together, using the map primary's atomic operations and backup policy. Appends and
- * reads by sequence and taking a queue's first elements run on the primary ({@link BufferCommands.BufferAppend},
- * {@link BufferCommands.BufferRead}, {@link BufferCommands.BufferPoll}, {@link BufferCommands.BufferDrain}): only the elements concerned
+ * reads by sequence and taking a queue's first elements run on the primary
+ * ({@link BufferCommands.BufferAppend}, {@link BufferCommands.BufferRead},
+ * {@link BufferCommands.BufferPoll}, {@link BufferCommands.BufferDrain}): only the elements concerned
  * cross the network, not the whole entry. A topic subscriber's cursor is an entry of its own, in
  * the map {@code <reserved>.<kind>-cursors}: moving it writes 8 bytes, not the topic. The rarer
  * whole-entry changes (removing an element in the middle by the iterator) read the entry and write

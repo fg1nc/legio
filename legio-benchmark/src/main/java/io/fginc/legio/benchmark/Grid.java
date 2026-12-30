@@ -2,8 +2,8 @@ package io.fginc.legio.benchmark;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.BlockingQueue;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.function.LongSupplier;
 
 /**

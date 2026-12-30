@@ -17,7 +17,8 @@ import java.util.List;
  * element gets, and the elements kept (oldest first, each with its sequence and serialized
  * payload). A topic's subscriber cursors are entries of their own. Read and written in place on
  * the primary by {@link BufferCommands.BufferRead}, {@link BufferCommands.BufferAppend},
- * {@link BufferCommands.BufferPoll} and {@link BufferCommands.BufferDrain}; whole by the clients' rarer compare-and-set loops.
+ * {@link BufferCommands.BufferPoll} and {@link BufferCommands.BufferDrain}; whole by the clients' rarer
+ * compare-and-set loops.
  *
  * <p>Layout: capacity (int), next sequence (long), element count (int), then per element its
  * sequence (long), payload length (int) and payload.
@@ -37,8 +38,9 @@ public final class BufferEntry {
     public record Item(long sequence, byte[] payload) {}
 
     /**
-     * What a {@link BufferCommands.BufferRead} or a {@link BufferCommands.BufferDrain} found: the oldest sequence kept, the sequence the next
-     * element will get, and the payloads from sequence {@code first} on, in order.
+     * What a {@link BufferCommands.BufferRead} or a {@link BufferCommands.BufferDrain} found: the oldest
+     * sequence kept, the sequence the next element will get, and the payloads from sequence {@code first}
+     * on, in order.
      */
     public record Slice(long oldest, long next, long first, List<byte[]> payloads) {
 

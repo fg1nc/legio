@@ -288,13 +288,15 @@ Elements of 100 bytes, one backup, asked by a member without data. Bytes sent to
   that drain together share the elements batch by batch. Pass a maximum to `drainTo` to leave some work for the others.
 - **Lost answer.** As with `poll`, the batch is never asked twice. `drainTo` throws `UnknownOutcomeException`: the earlier batches are in your
   collection, and the elements of the batch in progress are either still in the queue or gone. The most that can be lost is therefore the
-  smaller of your maximum and 128, against one with `poll`. After `addAll`, the batch in progress is whole in the queue, or absent.
+  smaller of your maximum and 128, against one with `poll`. After `addAll`, the batch in progress is in the queue
+  as far as it fits, or absent.
 - **Failure of the member that holds the queue.** The next one continues with what the backup received. A batch that you received does not come
   back, unless the backup was too slow to confirm it, as for any write of a map.
 - **Element that cannot be read, or that your collection refuses.** It is lost, as with `poll`. The others of its batch are still added to
   the collection, then the exception is thrown and no other batch leaves. Do not drain into a full bounded collection. A queue opened with a
   `Class` checks before it takes: an element of another type stays at the head.
-- **Listeners.** They receive one event per element, in order. The primary sends them the elements of the batch, not the queue.
+- **Listeners.** They receive one event per element, in order. The primary sends them the elements of the batch, not the queue. A batch
+  makes the events come faster: a client listener more than 256 events behind loses some, and `onLost` says so.
 
 ## Waits and limits
 
