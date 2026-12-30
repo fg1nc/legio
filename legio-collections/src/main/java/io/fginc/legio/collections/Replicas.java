@@ -211,6 +211,7 @@ final class Replicas implements PeerReplication {
     }
 
     private Registers structure(String name) {
+        // Nothing on this member listens to the values that expire.
         return state.computeIfAbsent(name, n -> new Registers(n, (map, key, value) -> {}));
     }
 
@@ -220,9 +221,8 @@ final class Replicas implements PeerReplication {
 
     /** Starts the expiry of the entries, if this is the first {@code change} that needs it. */
     private void watch(Change change) {
-        if (Change.carriesHiddenUntil(change.version)
-                && !(change.version.expiry().none() && change.hiddenUntil == Registers.NEVER)
-                && expiring.compareAndSet(false, true)) member.scheduler().repeat(EXPIRY_PERIOD, this::expire);
+        boolean ends = !change.version.expiry().none() || change.hiddenUntil != Registers.NEVER;
+        if (ends && expiring.compareAndSet(false, true)) member.scheduler().repeat(EXPIRY_PERIOD, this::expire);
     }
 
     private void expire() {

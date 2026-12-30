@@ -201,6 +201,7 @@ The local copies (map, counter and set) converge after a network cut. A member t
 arrived can read a copy that is still empty. A local write can be lost if its author fails
 before any transmission. Keys and elements must have a deterministic encoding. Keep these
 structures for small volumes, because each member also keeps the tombstones.
+An entry of a replicated map can have a [time to live](docs/reference/maps.md#time-to-live-in-a-replicated-map).
 
 Queues and topics use the backup copies of maps. Choose the same capacity on every member.
 For a removal, the primary returns only the head of the queue to the client. A modification
