@@ -156,7 +156,8 @@ class ParentBatchesTest extends DurableCluster {
             assertThrows(SecurityException.class, () -> ordinary.forget("ordinary"));
             assertFalse(ordinary.submit("ordinary", batch).created(), "an ordinary batch keeps its receipt");
         }
-        assertEquals(State.RUNNING, owner.child("owned").state());
+        // Nobody stopped it: it still waits for a member, or runs until the file opens.
+        awaitState(owner, "owned", State.RUNNING);
 
         // A job that is not a batch of anyone.
         node.jobs().submit("plain", context -> "done");
