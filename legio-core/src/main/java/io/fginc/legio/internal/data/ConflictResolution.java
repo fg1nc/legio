@@ -4,6 +4,7 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.MapConfig;
 import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.internal.partition.Conflicts;
+import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.time.HybridClock;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ConflictResolver;
@@ -44,6 +45,7 @@ final class ConflictResolution implements Conflicts {
     private final Clock clock;
     private final HybridClock hybridClock;
     private final Supplier<String> self;
+    private final Floors floors;
     /** Whether the configuration names any resolver: when not, every map keeps the latest write. */
     private final boolean any;
 
@@ -55,6 +57,7 @@ final class ConflictResolution implements Conflicts {
     /**
      * @param hybridClock dates the write-behind queue entries of merged values
      * @param self        this member's id, the writer of those entries
+     * @param floors      the destroyed maps: their entries are not merged with later ones
      */
     ConflictResolution(
             LegioConfig config,
@@ -62,7 +65,9 @@ final class ConflictResolution implements Conflicts {
             WriteBehind writeBehind,
             Clock clock,
             HybridClock hybridClock,
-            Supplier<String> self) {
+            Supplier<String> self,
+            Floors floors) {
+        this.floors = floors;
         this.settings = settings;
         this.writeBehind = writeBehind;
         this.clock = clock;
@@ -92,6 +97,7 @@ final class ConflictResolution implements Conflicts {
 
     @Override
     public Versioned resolve(int partition, String map, byte[] key, Versioned current, Versioned incoming) {
+        if (floors.cover(partition, map, key, incoming)) return current;
         Versioned kept = settle(map, key, current, incoming);
         if (current != null
                 && kept != current

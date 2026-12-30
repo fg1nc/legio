@@ -224,6 +224,7 @@ public final class AntiEntropy {
             if (ranges.contains(range))
                 byRange.computeIfAbsent(range, r -> new ArrayList<>()).add(v);
         });
+        byRange.values().forEach(range -> range.sort(Floors.FIRST));
         return byRange;
     }
 
@@ -273,9 +274,9 @@ public final class AntiEntropy {
         });
     }
 
-    /** The order the pieces of a range go in: by map, then by key. */
+    /** The order the pieces of a range go in: the floors, then by map and key. */
     private static final Comparator<EntryVersion> ORDER =
-            Comparator.comparing(EntryVersion::map).thenComparing(EntryVersion::key, Arrays::compareUnsigned);
+            Floors.FIRST.thenComparing(EntryVersion::map).thenComparing(EntryVersion::key, Arrays::compareUnsigned);
 
     /**
      * At an identical stamp an expiry marker wins, unless the primary has yet to expire its entry itself;
@@ -292,7 +293,13 @@ public final class AntiEntropy {
         boolean changed = false;
         long now = clock.millis();
         for (StoredEntry e : entries) {
-            if (MerkleTree.range(e) != range || partitions.partitionOf(e.key()) != p) continue;
+            if (MerkleTree.range(e) != range) continue;
+            if (e.map().equals(Floors.MAP)) {
+                changed |= partitions.floors().raise(p, e.key(), e.value());
+                continue;
+            }
+            if (partitions.partitionOf(e.key()) != p
+                    || partitions.floors().cover(p, e.map(), e.key(), e.value())) continue;
             Versioned old = store.get(p, e.map(), e.key());
             Versioned next = e.value();
             if (!fromPrimary && PartitionService.expiresHere(old, next, now)) continue;

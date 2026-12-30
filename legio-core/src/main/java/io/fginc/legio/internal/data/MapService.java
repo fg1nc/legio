@@ -17,6 +17,8 @@ import io.fginc.legio.internal.data.DataMessages.BatchResponse;
 import io.fginc.legio.internal.data.DataMessages.CompareMaps;
 import io.fginc.legio.internal.data.DataMessages.ConsistentRequest;
 import io.fginc.legio.internal.data.DataMessages.Copy;
+import io.fginc.legio.internal.data.DataMessages.Destroy;
+import io.fginc.legio.internal.data.DataMessages.Destroyed;
 import io.fginc.legio.internal.data.DataMessages.Discard;
 import io.fginc.legio.internal.data.DataMessages.Dropped;
 import io.fginc.legio.internal.data.DataMessages.FlushRequest;
@@ -25,6 +27,8 @@ import io.fginc.legio.internal.data.DataMessages.KeyOutcome;
 import io.fginc.legio.internal.data.DataMessages.MapComparison;
 import io.fginc.legio.internal.data.DataMessages.MapRequest;
 import io.fginc.legio.internal.data.DataMessages.MapResponse;
+import io.fginc.legio.internal.data.DataMessages.ObjectList;
+import io.fginc.legio.internal.data.DataMessages.ObjectQuery;
 import io.fginc.legio.internal.data.DataMessages.PageRequest;
 import io.fginc.legio.internal.data.DataMessages.PageResponse;
 import io.fginc.legio.internal.data.DataMessages.PageStart;
@@ -53,6 +57,7 @@ import io.fginc.legio.internal.net.MessageTooLarge;
 import io.fginc.legio.internal.net.Messenger;
 import io.fginc.legio.internal.net.Undelivered;
 import io.fginc.legio.internal.partition.Conflicts;
+import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.partition.Handover;
 import io.fginc.legio.internal.partition.PartitionService;
 import io.fginc.legio.internal.partition.PartitionService.BackupVerdict;
@@ -79,6 +84,8 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -92,6 +99,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
@@ -295,7 +303,8 @@ public final class MapService implements Maps, LocalPartitions {
                 writeBehind,
                 clock,
                 hybridClock,
-                () -> membership.self().uuid());
+                () -> membership.self().uuid(),
+                partitions.floors());
         this.queries = new MapQueries(config, clock, scheduler, membership, partitions, indexes, messenger, this);
         this.matching = new MatchingEntries(config, clock, hybridClock, membership, partitions, messenger, this);
         this.follows = new MapFollows(config, clock, scheduler, membership, partitions, messenger, events, this);
@@ -356,6 +365,10 @@ public final class MapService implements Maps, LocalPartitions {
         messenger.register(Backup.TYPE, this::handleBackup);
         messenger.register(Discard.TYPE, this::handleDiscard);
         messenger.register(Scan.TYPE, this::handleScan);
+        messenger.register(Destroy.TYPE, this::handleDestroy);
+        messenger.register(Destroyed.TYPE);
+        messenger.register(ObjectQuery.TYPE, this::handleObjects);
+        messenger.register(ObjectList.TYPE);
         messenger.register(PageRequest.TYPE, this::handlePage);
         messenger.register(StatsRequest.TYPE, r -> new StatsResult(localStats(r.map())));
         queries.registerHandlers();
@@ -434,6 +447,10 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     /** How the maps with a {@link io.fginc.legio.spi.ConflictResolver} settle two copies of an entry. */
+    public Floors floors() {
+        return partitions.floors();
+    }
+
     public Conflicts conflicts() {
         return conflicts;
     }
@@ -1762,6 +1779,213 @@ public final class MapService implements Maps, LocalPartitions {
         scanAll(Scan.Kind.CLEAR, map);
     }
 
+    /** Partitions that one request destroys: each member answers well within a call timeout. */
+    private static final int DESTROYED_AT_ONCE = 32;
+
+    @Override
+    public boolean destroy(String map, byte[] object, boolean spread) {
+        requireDestruction(map);
+        String call = membership.self().uuid() + "/" + hybridClock.now();
+        BitSet left = new BitSet();
+        if (spread) left.set(0, partitions.partitionCount());
+        else left.set(partitions.partitionOf(object));
+        boolean existed = false;
+        long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        while (true) {
+            int before = left.cardinality();
+            existed |= destroyOnce(call, map, object, left);
+            if (left.isEmpty()) return existed;
+            if (clock.nanos() > deadline || !running) {
+                throw new UnknownOutcomeException(
+                        "The destruction did not reach " + left.cardinality() + " of the partitions within "
+                                + config.operationTimeout() + ": a part of the object may be left. Ask again.",
+                        null);
+            }
+            if (left.cardinality() == before) sleep(200);
+            try {
+                checkDestruction(map);
+            } catch (LegioException refused) {
+                throw new UnknownOutcomeException("A part of the object may be destroyed", refused);
+            }
+        }
+    }
+
+    @Override
+    public void requireDestruction(String map) {
+        requireClientWrite(map);
+        Destroy announced = new Destroy("", map, new byte[0], new BitSet());
+        askAll(announced, () -> handleDestroy(announced), Destroyed.class, () -> checkDestruction(map));
+    }
+
+    private void checkDestruction(String map) {
+        requireClientWrite(map);
+        if (backFromPause()) throw pausedRefusal();
+        quorums.check(map, false);
+    }
+
+    /** Asks the primaries of some partitions of {@code left}, and takes out those where the object is destroyed. */
+    private boolean destroyOnce(String call, String map, byte[] object, BitSet left) {
+        PartitionTable table = partitions.table();
+        Map<Member, BitSet> asked = new LinkedHashMap<>();
+        for (int p = left.nextSetBit(0); p >= 0; p = left.nextSetBit(p + 1)) {
+            Member primary = table.primary(p);
+            if (primary == null) continue;
+            BitSet its = asked.computeIfAbsent(primary, m -> new BitSet());
+            if (its.cardinality() < DESTROYED_AT_ONCE) its.set(p);
+        }
+        boolean existed = false;
+        for (Destroyed done : ask(asked, its -> new Destroy(call, map, object, its), this::handleDestroy, Destroyed.class)) {
+            left.andNot(done.partitions());
+            existed |= done.existed();
+        }
+        return existed;
+    }
+
+    /** The answers of the members that gave one. This member runs {@code local} after sending the others theirs. */
+    private <P, Q extends Message, R extends Message> List<R> ask(
+            Map<Member, P> asked, Function<P, Q> request, Function<Q, R> local, Class<R> answer) {
+        List<CompletableFuture<Message>> remote = new ArrayList<>();
+        asked.forEach((member, part) -> {
+            if (!isSelf(member)) remote.add(messenger.request(member.address(), request.apply(part)));
+        });
+        List<R> answers = new ArrayList<>();
+        asked.forEach((member, part) -> {
+            if (!isSelf(member)) return;
+            try {
+                answers.add(local.apply(request.apply(part)));
+            } catch (LegioException refused) {
+                LOG.log(System.Logger.Level.DEBUG, "Not answered here, the caller asks again", refused);
+            }
+        });
+        for (CompletableFuture<Message> f : remote) {
+            try {
+                Message response = scheduler.await(f);
+                if (answer.isInstance(response)) answers.add(answer.cast(response));
+            } catch (ExecutionException silent) {
+                LOG.log(System.Logger.Level.DEBUG, "A member did not answer, the caller asks again", silent);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new UnknownOutcomeException("Interrupted while members were asked", e);
+            }
+        }
+        return answers;
+    }
+
+    @Override
+    public ObjectCounts objects(String map, byte[] object) {
+        List<ObjectCount> found = new ArrayList<>();
+        BitSet counted = new BitSet();
+        Map<Member, byte[]> asked = new LinkedHashMap<>();
+        for (Member m : membership.view().dataMembers()) asked.put(m, null);
+        while (!asked.isEmpty()) {
+            Map<Member, byte[]> next = new LinkedHashMap<>();
+            for (Member m : asked.keySet()) {
+                var one = Collections.singletonMap(m, asked.get(m));
+                for (ObjectList list : ask(
+                        one, after -> new ObjectQuery(map, object, after), this::handleObjects, ObjectList.class)) {
+                    counted.or(list.partitions());
+                    found.addAll(list.objects());
+                    if (list.more()) next.put(m, list.objects().getLast().object());
+                }
+            }
+            asked = next;
+        }
+        Map<ByteBuffer, ObjectCount> sums = new TreeMap<>();
+        for (ObjectCount c : found) {
+            sums.merge(
+                    ByteBuffer.wrap(c.object()),
+                    c,
+                    (a, b) -> new ObjectCount(a.object(), a.entries() + b.entries(), a.bytes() + b.bytes()));
+        }
+        return new ObjectCounts(counted.cardinality() == partitions.partitionCount(), List.copyOf(sums.values()));
+    }
+
+    /** Objects that one answer lists. */
+    private static final int OBJECTS_LISTED = 1_000;
+
+    private ObjectList handleObjects(ObjectQuery query) {
+        Floors floors = partitions.floors();
+        BitSet counted = new BitSet();
+        TreeMap<ByteBuffer, long[]> objects = new TreeMap<>();
+        for (int p = 0; p < partitions.partitionCount(); p++) {
+            int partition = p;
+            partitions.withLock(p, () -> {
+                if (!partitions.serves(partition, query.map())) return;
+                counted.set(partition);
+                floors.forEach(partition, query.map(), (object, v) -> {
+                    if (v.removed()) return;
+                    if (query.object() != null && !Arrays.equals(object, query.object())) return;
+                    long[] count = objects.computeIfAbsent(ByteBuffer.wrap(object), o -> new long[2]);
+                    count[0]++;
+                    count[1] += v.key().length + v.length();
+                });
+            });
+        }
+        var after = query.after() == null ? objects : objects.tailMap(ByteBuffer.wrap(query.after()), false);
+        List<ObjectCount> listed = after.entrySet().stream()
+                .limit(OBJECTS_LISTED)
+                .map(e -> new ObjectCount(e.getKey().array(), e.getValue()[0], e.getValue()[1]))
+                .toList();
+        return new ObjectList(counted, after.size() > listed.size(), listed);
+    }
+
+    /**
+     * Destroys the object in the partitions of the request that this member serves. The answer names them: the
+     * caller asks for the others again.
+     */
+    private Destroyed handleDestroy(Destroy request) {
+        String map = request.map();
+        requireClientWrite(map);
+        quorums.check(map, false);
+        if (request.partitions().isEmpty() && !partitions.floors().declared(map)) counters.remove(map);
+        Floors floors = partitions.floors();
+        byte[] floorKey = Floors.key(map, request.object());
+        BitSet done = new BitSet();
+        boolean[] existed = {false};
+        List<CompletableFuture<Void>> sent = new ArrayList<>();
+        request.partitions().stream().forEach(p -> {
+            if (p >= partitions.partitionCount()) return;
+            partitions.awaitReady(p);
+            PartitionTable table = partitions.table();
+            Backup backup = partitions.withLock(p, () -> {
+                if (backFromPause()
+                        || !partitions.serves(p, map)
+                        || partitions.departing()
+                        || partitions.table() != table) return null;
+                requireWritable();
+                long now = clock.millis();
+                Versioned known = store.get(p, Floors.MAP, floorKey);
+                if (known != null && known.writer().equals(request.call())) {
+                    existed[0] = true; // done already: the answer was lost
+                    return new Backup(Floors.MAP, p, partitions.epoch(p), floorKey, known);
+                }
+                long at = Math.max(hybridClock.now(), known == null ? 0 : known.timestamp() + 1);
+                for (EntryVersion v : floors.entries(p, map, request.object())) {
+                    at = Math.max(at, v.timestamp() + 1);
+                    if (v.removed() || isExpired(p, map, v.key(), v.expiry(), v.writeMillis(), now)) continue;
+                    existed[0] = true;
+                    if (floors.declared(map)) {
+                        Versioned last = store.get(p, map, v.key());
+                        publish(counters(map), p, map, EventType.REMOVED, v.key(), last.value(), null);
+                    }
+                }
+                Versioned floor = new Versioned(null, at, request.call());
+                floors.raise(p, floorKey, floor);
+                ownership[p].removals++;
+                if (!floors.declared(map)) {
+                    partitions.cleared(p, map);
+                    events.cleared(p, map);
+                }
+                return new Backup(Floors.MAP, p, partitions.epoch(p), floorKey, floor);
+            });
+            if (backup == null) return;
+            done.set(p);
+            sent.add(replication.send(table.replicas(p), List.of(backup)));
+        });
+        replication.await(sent, backupPatience);
+        return new Destroyed(done, existed[0]);
+    }
+
     private List<ScanResult> scanAll(Scan.Kind kind, String map) {
         Scan scan = new Scan(kind, map);
         return askAll(scan, () -> handleScan(scan), ScanResult.class, () -> {
@@ -2385,6 +2609,7 @@ public final class MapService implements Maps, LocalPartitions {
             ownership[p].operations++;
             Versioned stored = store.get(p, map, key);
             Versioned original = stored;
+            long floor = partitions.floors().of(p, map, key);
             Versioned repair = null;
             if (lacked) {
                 // nothing reconciled into a copy that cannot hold it: the write supersedes every copy
@@ -2414,7 +2639,7 @@ public final class MapService implements Maps, LocalPartitions {
                         different = true;
                         continue;
                     }
-                    if (other == null) {
+                    if (other == null || partitions.floors().cover(p, map, key, other)) {
                         different |= winner != null;
                         continue;
                     }
@@ -2480,7 +2705,8 @@ public final class MapService implements Maps, LocalPartitions {
                 if (value != null) {
                     String refusal = sizeRefusal(key, value);
                     if (refusal != null) return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
-                    long at = Math.max(hybridClock.now(), stored == null ? 0 : stored.timestamp() + 1);
+                    long at = Math.max(
+                            hybridClock.now(), Math.max(floor, stored == null ? 0 : stored.timestamp()) + 1);
                     fetched = new Stamp(
                                     at,
                                     membership.self().uuid(),
@@ -2498,9 +2724,13 @@ public final class MapService implements Maps, LocalPartitions {
                     }
                 }
             }
-            long timestamp = Math.max(hybridClock.now(), base == null ? 0 : base.timestamp() + 1);
-            Stamp stamp = new Stamp(
-                    timestamp, membership.self().uuid(), millis(mapConfig.timeToLive()), millis(mapConfig.maxIdle()));
+            long timestamp = Math.max(hybridClock.now(), Math.max(floor, base == null ? 0 : base.timestamp()) + 1);
+            String writer = membership.self().uuid();
+            if (partitions.floors().declared(map)) {
+                boolean continues = base != null && !base.removed();
+                writer = Floors.writer(writer, continues ? Floors.incarnation(base.writer()) : floor);
+            }
+            Stamp stamp = new Stamp(timestamp, writer, millis(mapConfig.timeToLive()), millis(mapConfig.maxIdle()));
             if (operation instanceof MapOperation.Extension extension
                     && !map.startsWith(extension.service().dataPrefix()))
                 throw new LegioException("Command outside service namespace");
@@ -3287,7 +3517,11 @@ public final class MapService implements Maps, LocalPartitions {
         boolean serving = primary && partitions.serves(p);
         for (EntryVersion v : versions) {
             if (v.removed()) {
-                if (v.writeMillis() < tombstoneLimit && !holdsTombstones(v.map())) {
+                // The primary dates new entries after a floor: it forgets it after its backups.
+                long limit = primary && v.map().equals(Floors.MAP)
+                        ? tombstoneLimit - config.tombstoneTtl().toMillis() / 10
+                        : tombstoneLimit;
+                if (v.writeMillis() < limit && !holdsTombstones(v.map())) {
                     store.remove(p, v.map(), v.key());
                     ownership[p].removals++;
                 }

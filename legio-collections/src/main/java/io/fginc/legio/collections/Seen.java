@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * What a copy of a counter held: for each process that changed it, the date of the last change. A process
@@ -29,9 +30,13 @@ record Seen(Map<String, Long> dates) {
         return new Seen(dates);
     }
 
-    /** @param held the version a copy holds for a process, or null */
-    boolean heldBy(Function<String, Versioned> held) {
+    /**
+     * @param gone whether the change of a process went with the destruction of the counter
+     * @param held the version a copy holds for a process, or null
+     */
+    boolean heldBy(Predicate<String> gone, Function<String, Versioned> held) {
         for (var entry : dates.entrySet()) {
+            if (gone.test(entry.getKey())) continue;
             Versioned total = held.apply(entry.getKey());
             if (total == null || total.timestamp() < entry.getValue()) return false;
         }

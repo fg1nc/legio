@@ -20,12 +20,14 @@ import java.util.Set;
  * snapshot. Keys use serialized equality as in LegioMap. Null keys and values are unsupported.
  */
 final class LocalMap<K, V> extends AbstractMap<K, V> implements io.fginc.legio.ReplicatedMap<K, V> {
+    static final String PREFIX = "map/";
+
     private final String name;
     private final Replicas replicas;
     private final Serializer serializer;
 
     LocalMap(String name, Replicas replicas, Serializer serializer) {
-        this.name = "map/" + Objects.requireNonNull(name);
+        this.name = PREFIX + Objects.requireNonNull(name);
         this.replicas = replicas;
         this.serializer = serializer;
     }

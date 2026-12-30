@@ -127,7 +127,9 @@ final class TopicDelivery<E> implements Registration {
             return true;
         }
         long first = slice.first();
-        if (first > position && !lost(first, first - position)) return true;
+        // A position of before a destruction: how many messages it had left is not known.
+        long missed = position < slice.start() ? -1 : first - position;
+        if (first > position && !lost(first, missed)) return true;
         for (byte[] payload : slice.payloads()) {
             if (!active() || !hand(payload)) return true;
         }

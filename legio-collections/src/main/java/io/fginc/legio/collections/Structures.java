@@ -4,6 +4,8 @@ import io.fginc.legio.*;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.Registration;
 import io.fginc.legio.engine.PeerReplication;
+import io.fginc.legio.spi.ObjectFamily;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 
@@ -11,12 +13,33 @@ import java.util.concurrent.BlockingQueue;
 public final class Structures implements MemberStructures {
     private MemberContext member;
     private Replicas replicas;
+    private List<ObjectFamily> objects = List.of();
 
     @Override
     public PeerReplication bind(MemberContext member, PeerReplication.Channel channel) {
         this.member = member;
         replicas = new Replicas(member, channel);
+        var maps = member.maps(BufferCommands.SERVICE);
+        objects = List.of(
+                new CopyFamily("replicated-map", LocalMap.PREFIX, "entries", maps, replicas),
+                new CopyFamily("set", CrdtSet.PREFIX, "elements", maps, replicas),
+                new CopyFamily("counter", Counter.PREFIX, "total", maps, replicas),
+                new EntryFamily("queue", maps, BufferCommands.QUEUES, false, BufferEntry::measures),
+                new EntryFamily(
+                        "topic",
+                        maps,
+                        BufferCommands.TOPICS,
+                        false,
+                        BufferEntry::measures,
+                        ReplicatedBuffer.cursors(BufferCommands.TOPICS)),
+                new EntryFamily("multimap", maps, MultiMapCommands.MULTIMAPS, true, null),
+                new EntryFamily("ring-buffer", maps, RingCommands.RINGS, false, RingCommands::measures));
         return replicas;
+    }
+
+    @Override
+    public List<ObjectFamily> objects() {
+        return objects;
     }
 
     @Override

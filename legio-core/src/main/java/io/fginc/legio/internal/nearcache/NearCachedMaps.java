@@ -270,6 +270,23 @@ public final class NearCachedMaps implements Maps {
         }
     }
 
+    @Override
+    public void requireDestruction(String map) {
+        maps.requireDestruction(map);
+    }
+
+    @Override
+    public ObjectCounts objects(String map, byte[] object) {
+        return maps.objects(map, object);
+    }
+
+    @Override
+    public boolean destroy(String map, byte[] object, boolean spread) {
+        try (var _ = writingAll(map)) {
+            return maps.destroy(map, object, spread);
+        }
+    }
+
     /**
      * Loads the map's external store; the misses this JVM remembered may now be present (a load
      * publishes no event, so other JVMs keep theirs until their time to live).

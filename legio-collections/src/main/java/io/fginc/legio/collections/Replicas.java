@@ -525,7 +525,7 @@ final class Replicas implements PeerReplication {
                     + " message between members carries, " + channel.maxItemBytes()
                     + " bytes (maxMessageBytes, LEGIO_MAX_MESSAGE_BYTES)");
         }
-        long time = after(s.get(key, ""));
+        long time = after(s, s.get(key, ""));
         long written = MemberContext.physicalMillis(time);
         Expiry expiry =
                 ttlMillis == 0 ? Expiry.NONE : new Expiry(written + Math.min(ttlMillis, Long.MAX_VALUE - written), 0);
@@ -533,8 +533,8 @@ final class Replicas implements PeerReplication {
     }
 
     /** The timestamp of a write that replaces {@code previous}, expired or not, or null. */
-    private long after(Versioned previous) {
-        long time = member.timestamp();
+    private long after(Registers s, Versioned previous) {
+        long time = Math.max(member.timestamp(), s.floor() + 1);
         return previous == null ? time : Math.max(time, previous.timestamp() + 1);
     }
 
@@ -593,11 +593,11 @@ final class Replicas implements PeerReplication {
         checkRunning();
         Registers s = state.get(name);
         if (s == null) {
-            requireSeen(name, seen, process -> null);
+            requireSeen(name, seen, null);
             return new CounterSession.Reading(0, "");
         }
         synchronized (s) {
-            requireSeen(name, seen, process -> s.get(TOTAL, process));
+            requireSeen(name, seen, s);
             return reading(s);
         }
     }
@@ -606,9 +606,14 @@ final class Replicas implements PeerReplication {
         return new CounterSession.Reading(sum(s), Seen.of(s.versions(TOTAL)).text());
     }
 
-    /** @param name of the structure, {@code counter/} included */
-    private static void requireSeen(String name, Seen seen, Function<String, Versioned> held) {
-        if (!seen.heldBy(held)) throw new StaleReplicaException(name.substring(name.indexOf('/') + 1), null);
+    /**
+     * @param name of the structure, {@code counter/} included
+     * @param s    this copy, or null
+     */
+    private static void requireSeen(String name, Seen seen, Registers s) {
+        // What was seen of a counter destroyed since is not awaited.
+        if (!seen.heldBy(owner -> s != null && s.gone(owner), owner -> s == null ? null : s.get(TOTAL, owner)))
+            throw new StaleReplicaException(name.substring(name.indexOf('/') + 1), null);
     }
 
     public long add(String name, long delta) {
@@ -617,7 +622,7 @@ final class Replicas implements PeerReplication {
 
     /** Adds and reads in one step, if this copy holds everything {@code seen}. Otherwise changes nothing. */
     CounterSession.Reading add(String name, long delta, Seen seen) {
-        return add(name, delta, s -> requireSeen(name, seen, process -> s.get(TOTAL, process)), Replicas::reading);
+        return add(name, delta, s -> requireSeen(name, seen, s), Replicas::reading);
     }
 
     /** {@code check} runs before the change and {@code answer} after it, under the lock of the counter. */
@@ -629,15 +634,64 @@ final class Replicas implements PeerReplication {
             checkRunning();
             channel.requireWritable();
             check.accept(s);
-            Versioned old = s.get(TOTAL, process);
+            String owner = s.owner(process);
+            Versioned old = s.get(TOTAL, owner);
             long value = old == null ? 0 : ByteBuffer.wrap(old.value()).getLong();
             Versioned version = new Versioned(
-                    ByteBuffer.allocate(Long.BYTES).putLong(value + delta).array(), after(old), process);
-            change = s.write(TOTAL, process, version, now());
+                    ByteBuffer.allocate(Long.BYTES).putLong(value + delta).array(), after(s, old), owner);
+            change = s.write(TOTAL, owner, version, now());
             result = answer.apply(s);
         }
         publish(List.of(change));
         return result;
+    }
+
+    /**
+     * Removes everything that {@code name} holds, for good: a member that comes back with an older version loses it.
+     * Returns once the members that answer know it.
+     *
+     * @return whether this copy showed something
+     */
+    boolean destroy(String name) {
+        Registers s = structure(name);
+        Change change;
+        boolean existed;
+        synchronized (s) {
+            checkRunning();
+            channel.requireWritable();
+            if (s.floor() != 0 && !s.holds()) return false;
+            existed = s.size(now()) > 0;
+            long time = Math.max(member.timestamp(), s.latest() + 1);
+            change = s.raise(new Versioned(null, time, process), now());
+        }
+        byte[] batch = Codec.encode(new Batch(List.of(change)));
+        for (Member peer : channel.peers()) {
+            try {
+                channel.confirm(peer, batch);
+            } catch (IOException later) {
+                // the exchange of digests brings it to this member
+            }
+        }
+        return existed;
+    }
+
+    /** The structures of {@code prefix} that show something here, without it. */
+    List<String> names(String prefix) {
+        checkRunning();
+        List<String> names = new ArrayList<>();
+        for (Registers s : state.values()) {
+            if (!s.name.startsWith(prefix)) continue;
+            synchronized (s) {
+                if (s.size(now()) > 0) names.add(s.name.substring(prefix.length()));
+            }
+        }
+        return names;
+    }
+
+    /** How many listeners of this member follow {@code name}. */
+    int listeners(String name) {
+        List<LocalListener> local = listeners.get(name);
+        return local == null ? 0 : local.size();
     }
 
     public boolean updateSet(String name, byte[] key, boolean add) {
@@ -656,7 +710,7 @@ final class Replicas implements PeerReplication {
             }
             // Even a redundant add must survive a concurrent remove on another member.
             if (add) {
-                var version = new Versioned(new byte[0], after(s.get(element, process)), process);
+                var version = new Versioned(new byte[0], after(s, s.get(element, process)), process);
                 changes.add(s.write(element, process, version, now));
             }
         }

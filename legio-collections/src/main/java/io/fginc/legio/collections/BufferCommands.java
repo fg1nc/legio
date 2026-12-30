@@ -60,11 +60,21 @@ public final class BufferCommands implements EntryCommand.Provider {
 
         @Override
         public Outcome apply(byte[] value) {
-            if (value == null) {
-                return Outcome.read(BufferEntry.empty(capacity).slice(from, max).encode(), true);
-            }
-            BufferEntry.Slice slice = BufferEntry.slice(value, capacity, from, max);
-            return slice == null ? otherCapacity(BufferEntry.decode(value)) : Outcome.read(slice.encode(), true);
+            return read(value, 0);
+        }
+
+        @Override
+        public Outcome apply(byte[] value, Primary primary) {
+            return read(value, primary.since());
+        }
+
+        private Outcome read(byte[] value, long start) {
+            BufferEntry.Slice slice = value == null
+                    ? BufferEntry.empty(capacity, start).slice(from, max)
+                    : BufferEntry.slice(value, capacity, from, max);
+            return slice == null
+                    ? otherCapacity(BufferEntry.decode(value))
+                    : Outcome.read(slice.startingAt(start).encode(), true);
         }
 
         @Override
@@ -101,7 +111,16 @@ public final class BufferCommands implements EntryCommand.Provider {
 
         @Override
         public Outcome apply(byte[] value) {
-            BufferEntry entry = value == null ? BufferEntry.empty(capacity) : BufferEntry.decode(value);
+            return append(value, 0);
+        }
+
+        @Override
+        public Outcome apply(byte[] value, Primary primary) {
+            return append(value, primary.since());
+        }
+
+        private Outcome append(byte[] value, long start) {
+            BufferEntry entry = value == null ? BufferEntry.empty(capacity, start) : BufferEntry.decode(value);
             if (entry.capacity() != capacity) {
                 return otherCapacity(entry);
             }

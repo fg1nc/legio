@@ -200,6 +200,7 @@ public final class PartitionService implements MembershipListener {
     private volatile PartitionTable table;
     private volatile Handover handover = Handover.NONE;
     private volatile Conflicts conflicts = Conflicts.NONE;
+    private final Floors floors;
     private volatile Restart restart;
     /** Set once this node starts a graceful leave: it takes no copy any more, it only gives its own. */
     private volatile boolean departing;
@@ -219,6 +220,7 @@ public final class PartitionService implements MembershipListener {
         this.self = membership.self();
         this.membership = membership;
         this.store = store;
+        this.floors = new Floors(store);
         this.scheduler = scheduler;
         this.messenger = messenger;
         this.slots = new Slot[config.partitionCount()];
@@ -258,6 +260,11 @@ public final class PartitionService implements MembershipListener {
     /** How the maps with their own rule settle two copies of an entry; {@link Conflicts#NONE} by default. */
     public void resolveConflictsWith(Conflicts conflicts) {
         this.conflicts = conflicts;
+    }
+
+    /** The destroyed objects, whose entries no copy takes back. */
+    public Floors floors() {
+        return floors;
     }
 
     /** How the maps with their own rule settle two copies of an entry. */
@@ -612,6 +619,12 @@ public final class PartitionService implements MembershipListener {
      * has the same version as this copy: a merged value repaired by the primary).
      */
     private boolean storeIfNewer(int partition, Slot slot, String map, byte[] key, Versioned value, boolean reconcile) {
+        if (map.equals(Floors.MAP)) {
+            if (!floors.raise(partition, key, value)) return false;
+            slot.version++;
+            return true;
+        }
+        if (floors.cover(partition, map, key, value)) return false;
         Versioned current = store.get(partition, map, key);
         if ((reconcile || sameVersion(current, value)) && conflicts.resolves(map)) {
             Versioned kept = conflicts.resolve(partition, map, key, current, value);
@@ -1434,12 +1447,13 @@ public final class PartitionService implements MembershipListener {
     private List<EntryVersion> versions(int partition) {
         List<EntryVersion> raw = withLock(partition, () -> {
             if (slots[partition].state == null) {
-                return List.<EntryVersion>of();
+                return new ArrayList<EntryVersion>();
             }
             List<EntryVersion> all = new ArrayList<>();
             store.forEachVersion(partition, all::add);
             return all;
         });
+        raw.sort(Floors.FIRST);
         List<EntryVersion> versions = new ArrayList<>(raw.size());
         MessageDigest sha256 = sha256();
         for (int from = 0; from < raw.size(); from += HASHED_PER_LOCK) {
@@ -1964,10 +1978,11 @@ public final class PartitionService implements MembershipListener {
      * The entries of {@code maps} in a partition, as its copies in the current table hold them,
      * merged as a sync merges them. Completes exceptionally when the partition has no copy in the
      * table, or its primary did not give a complete active copy within {@code timeout}; a backup that does not
-     * answer is skipped.
+     * answer is skipped. The entries of a destroyed map that a copy still holds are left out.
      */
     public CompletableFuture<List<StoredEntry>> backupCopy(
-            int partition, java.util.function.Predicate<String> maps, Duration timeout) {
+            int partition, java.util.function.Predicate<String> wanted, Duration timeout) {
+        java.util.function.Predicate<String> maps = map -> map.equals(Floors.MAP) || wanted.test(map);
         List<Member> replicas = table.replicas(partition);
         if (replicas.isEmpty()) {
             return CompletableFuture.failedFuture(
@@ -2027,8 +2042,16 @@ public final class PartitionService implements MembershipListener {
                             });
                 }
             }
+            Map<java.nio.ByteBuffer, StoredEntry> destroyed = merged.remove(Floors.MAP);
             List<StoredEntry> entries = new ArrayList<>();
-            merged.values().forEach(byKey -> entries.addAll(byKey.values()));
+            merged.forEach((map, byKey) -> {
+                StoredEntry floor =
+                        destroyed == null ? null : destroyed.get(java.nio.ByteBuffer.wrap(Floors.key(map, new byte[0])));
+                for (StoredEntry e : byKey.values()) {
+                    if (floor == null
+                            || e.value().timestamp() > floor.value().timestamp()) entries.add(e);
+                }
+            });
             return entries;
         });
     }

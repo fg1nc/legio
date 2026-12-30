@@ -42,6 +42,8 @@ final class MerkleTree {
     }
 
     static int range(String map, byte[] key) {
+        // In the first range compared: a copy learns what was destroyed before it takes other entries.
+        if (map.equals(Floors.MAP)) return 0;
         // Take the high bits of a multiplicative hash independent of partition placement.
         int hash = 31 * map.hashCode() + Arrays.hashCode(key);
         return (hash * 0x9e3779b9) >>> (Integer.SIZE - Integer.numberOfTrailingZeros(FANOUT));
