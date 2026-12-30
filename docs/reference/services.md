@@ -41,6 +41,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |
 | CP session: `drainPermits`, `increasePermits`, `reducePermits` | yes | yes | capability `cp-semaphore-permits/1`, for the operator only |
+| [Atomic reference](cluster.md#atomic-references), without a session | yes | yes | capability `atomic-reference/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
@@ -162,6 +163,9 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Cluster unavailable, lost answer | `LegioException`, `UnknownOutcomeException` | `IOException`, or `HttpStatusException` with a 5xx status: the outcome of a write is unknown |
 | Session expired | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrupted | `InterruptedException` or `LegioException` | `InterruptedException` |
+
+The [atomic reference](cluster.md#atomic-references) throws the same exceptions on a member and on a client:
+`UnknownOutcomeException` when the outcome of a change is unknown, another `LegioException` when nothing has changed.
 
 An older server checks the write right before it looks at the operation. A client with the `read` right only then gets
 a 403 on `contains`, or on the `get` of a counter session, instead of an `UnsupportedCapabilityException`. Nothing runs in either case.

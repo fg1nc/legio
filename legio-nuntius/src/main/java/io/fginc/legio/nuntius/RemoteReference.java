@@ -1,11 +1,9 @@
 package io.fginc.legio.nuntius;
 
-import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.api.UnknownOutcomeException;
-import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
 import java.util.function.Function;
@@ -73,8 +71,6 @@ record RemoteReference(Nuntius client, String name) implements LegioReference<St
         }
         var refusal = new HttpStatusException(status, body);
         throw switch (status) {
-            // A server that does not know the route has done nothing.
-            case 404, 405 -> new UnsupportedCapabilityException(Capabilities.ATOMIC_REFERENCE, refusal);
             case 400 -> new IllegalArgumentException("The server refused the name or the value", refusal);
             case 409 -> new IllegalStateException("The cluster has no CP members", refusal);
             default -> {

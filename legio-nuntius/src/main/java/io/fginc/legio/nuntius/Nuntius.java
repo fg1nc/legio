@@ -87,14 +87,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     /** One operation of {@link RemoteReference}, sent once to a server that offers the references. */
     HttpResponse<String> reference(String operation, String body) throws IOException, InterruptedException {
-        return send(
-                "POST",
-                "/portable/reference/" + operation,
-                body,
-                REFERENCE_TIMEOUT,
-                null,
-                null,
-                Capabilities.ATOMIC_REFERENCE);
+        String capability = Capabilities.ATOMIC_REFERENCE;
+        var response =
+                send("POST", "/portable/reference/" + operation, body, REFERENCE_TIMEOUT, null, null, capability);
+        checkCapability(response, capability);
+        return response;
     }
 
     void forget(RemoteSession session) {

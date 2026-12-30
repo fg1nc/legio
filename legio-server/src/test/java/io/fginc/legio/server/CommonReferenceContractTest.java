@@ -156,6 +156,12 @@ class CommonReferenceContractTest {
     private static void awaitWholeCluster() throws Exception {
         await(() ->
                 Stream.of(first, second, third, lite).allMatch(n -> n.members().size() == 4 && n.isReady()));
+        // A member cut off for long leaves the CP group for a while. With two members left, one more
+        // cut would take the majority away.
+        await(() -> Stream.of(first, second, third)
+                .flatMap(n -> n.cp().groups().stream())
+                .filter(g -> g.name().equals("cp-structures"))
+                .allMatch(g -> g.leader() != null && g.members().size() == 3));
         await(() -> leader(null) != null);
     }
 
@@ -315,9 +321,17 @@ class CommonReferenceContractTest {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             var counting = threads.submit(() -> {
                 int value = 0;
-                while (!stop.get()) {
-                    assertTrue(reference.compareAndSet(value, value + 1), "replacement of " + value);
-                    progress.set(++value);
+                boolean lost = false;
+                while (!stop.get() || lost) {
+                    try {
+                        boolean replaced = reference.compareAndSet(value, value + 1);
+                        // Refused after a lost answer: the lost attempt made the replacement.
+                        assertTrue(replaced || lost && reference.get() == value + 1, "replacement of " + value);
+                        lost = false;
+                        progress.set(++value);
+                    } catch (UnknownOutcomeException slowElection) {
+                        lost = true;
+                    }
                 }
                 return value;
             });
