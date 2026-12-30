@@ -476,7 +476,14 @@ public final class CpStructures {
             Queued onQueued) {
         session(deadline).whenComplete((open, failure) -> {
             if (failure != null) {
-                result.completeExceptionally(unwrap(failure));
+                Throwable cause = unwrap(failure);
+                result.completeExceptionally(
+                        cause instanceof ConsensusGroup.Refused
+                                ? cause
+                                : new LegioException(
+                                        "No CP session for this member, so the command was not sent: "
+                                                + cause.getMessage(),
+                                        cause));
                 return;
             }
             long sequence;

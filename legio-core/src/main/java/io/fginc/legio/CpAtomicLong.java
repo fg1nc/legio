@@ -52,9 +52,10 @@ import java.util.function.LongUnaryOperator;
  * nothing applied. Prefer {@link #addAndGet} when it is enough: one command, never a conflict.
  *
  * <p><b>Asynchronous variants.</b> A method ending in {@code Async} returns at once and never blocks
- * its caller. No thread waits for the group: short virtual threads send the command and deliver the
- * answer. Only a variant that takes a function keeps one virtual thread for the duration of the call;
- * the function runs on it. The future fails with the exceptions that the synchronous method throws,
+ * its caller. No thread of this member waits for the group: short virtual threads send the command and
+ * deliver the answer (the leader keeps one virtual thread per command that another member forwards to
+ * it). Only a variant that takes a function keeps one virtual thread here for the duration of the
+ * call; the function runs on it. The future fails with the exceptions that the synchronous method throws,
  * after the same delays. In addition:
  * <ul>
  *   <li>At most {@value #MAX_ASYNC} asynchronous calls are in progress on one member, over all its
