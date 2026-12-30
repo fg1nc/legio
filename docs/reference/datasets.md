@@ -1,6 +1,6 @@
 [Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
 
-## Datasets
+# Datasets
 
 Pour soumettre un plan depuis un membre du cluster, ajoutez
 [`legio-dataset-client`](../../legio-dataset-client/README.md) et utilisez
@@ -255,7 +255,7 @@ Datasets.on(legio)
         .write(CsvSink.to("legio:/exports/grosses-commandes"));
 ```
 
-### Streams distribués sur Dataset
+## Streams distribués sur Dataset
 
 Pour additionner les paiements positifs, partez de la source Legio. Ici, la map
 `payments` contient des montants en centimes écrits en texte.

@@ -1,6 +1,6 @@
 [Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
 
-## Streaming
+# Streaming
 
 Depuis un membre du cluster, [`legio-stream-client`](../../legio-stream-client/README.md)
 permet de lancer et de suivre un flux avec `StreamClient.connect(node)`.
@@ -71,7 +71,7 @@ job.cancel();
 - `streams.jobs()` liste les jobs du cluster depuis n'importe quel membre ; `localStats()` compte
   ce que les sous-tâches de ce membre ont fait. Démo : `./gradlew demo -Pdemo=stream-windows`.
 
-### Exactement une fois : checkpoints
+## Exactement une fois : checkpoints
 
 Avec `StreamOptions.CHECKPOINT_INTERVAL` (ou `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS` ; délai :
 `LEGIO_STREAM_CHECKPOINT_TIMEOUT_MS`), le cluster prend des

@@ -1,6 +1,6 @@
 [Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
 
-## Sérialiseurs
+# Sérialiseurs
 
 Clés et valeurs sont écrites dans un format compact : un identifiant de type (1 octet en général),
 puis la valeur, entiers en longueur variable. Seule la JVM qui lit une valeur la désérialise ; les
