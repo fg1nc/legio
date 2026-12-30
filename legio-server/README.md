@@ -106,6 +106,7 @@ après redémarrage jusqu’à la réintégration explicite.
 | `/map-ops/<map>/keys`, `…/list` | `GET` donne une page de clés ou d'entrées | lecture |
 | `/map-ops/<map>/size`, `…/contains/<clé>` | `GET` renvoie un entier ou un booléen | lecture |
 | `/map-ops/<map>/putIfAbsent/<clé>`, `…/replace/<clé>` | `PUT` avec la valeur en corps renvoie `true` si la condition est satisfaite, sinon `false` | écriture |
+| `/map-ops/<map>/putIfAbsentTtl/<clé>` | `PUT` comme `putIfAbsent`, avec la durée de vie dans `X-Legio-Ttl-Millis` (obligatoire, 0 : sans expiration). Une valeur présente garde sa durée | écriture |
 | `/map-ops/<map>/clear` | `DELETE` vide la map | opérateur |
 | `/replicated/<map>/entries/<clé>` | `GET`, `PUT`, `DELETE` sur la copie locale répliquée, avec propagation asynchrone | lecture ou écriture par nom |
 | `/replicated/<map>/…` | mêmes routes `keys`, `list`, `size`, `contains/<clé>`, `clear` que sous `/map-ops` | mêmes droits |

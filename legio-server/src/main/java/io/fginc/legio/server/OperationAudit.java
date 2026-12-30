@@ -77,6 +77,7 @@ final class OperationAudit {
             "contains",
             "replaceIf",
             "putIfAbsent",
+            "putIfAbsentTtl",
             "replace",
             "removeIf",
             "getAll",

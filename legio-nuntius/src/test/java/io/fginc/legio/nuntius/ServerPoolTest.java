@@ -3,8 +3,10 @@ package io.fginc.legio.nuntius;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -12,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -24,6 +27,7 @@ class ServerPoolTest {
         final List<String> calls = new CopyOnWriteArrayList<>();
         volatile int ready = 200;
         volatile String protocol = "nuntius/1";
+        volatile String capabilities;
         volatile int status = 200;
         volatile boolean probeHadCredentials;
 
@@ -34,6 +38,7 @@ class ServerPoolTest {
                 try (ex) {
                     if (ex.getRequestHeaders().containsKey("Authorization")) probeHadCredentials = true;
                     if (protocol != null) ex.getResponseHeaders().set("X-Legio-Protocol", protocol);
+                    if (capabilities != null) ex.getResponseHeaders().set("X-Legio-Capabilities", capabilities);
                     ex.sendResponseHeaders(ready, -1);
                 }
             });
@@ -144,6 +149,56 @@ class ServerPoolTest {
             try (var client = Nuntius.connect(List.of(dead, live.uri), null)) {
                 assertEquals("live", client.map("cities").get("FR"));
             }
+        }
+    }
+
+    @Test
+    void anOptionalOperationGoesToAServerThatOffersIt() throws Exception {
+        try (var older = new Node("true");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            var map = client.map("cities");
+            newer.capabilities = "from-the-future/3, " + Capabilities.MAP_PUT_IF_ABSENT_TTL;
+            assertTrue(map.putIfAbsent("FR", "Paris", Duration.ofMinutes(1)));
+            assertTrue(older.calls.isEmpty());
+            assertEquals(List.of("/map-ops/cities/putIfAbsentTtl/FR"), newer.calls);
+            newer.ready = 503;
+            // The older server still serves the base protocol.
+            assertTrue(map.putIfAbsent("FR", "Paris"));
+            var refused = assertThrows(
+                    UnsupportedCapabilityException.class, () -> map.putIfAbsent("FR", "Paris", Duration.ofMinutes(1)));
+            assertEquals(Capabilities.MAP_PUT_IF_ABSENT_TTL, refused.capability());
+            assertEquals(List.of("/map-ops/cities/putIfAbsent/FR"), older.calls);
+        }
+    }
+
+    @Test
+    void aSingleOlderServerRefusesAnOptionalOperation() throws Exception {
+        try (var older = new Node("Unsupported map operation");
+                var client = Nuntius.connect(older.uri)) {
+            assertEquals(Set.of(), client.capabilities());
+            older.status = 405;
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> client.map("cities").putIfAbsent("FR", "Paris", Duration.ofMinutes(1)));
+            older.status = 503;
+            // Refused for another reason: the outcome is unknown, not the operation.
+            assertThrows(
+                    UnknownOutcomeException.class,
+                    () -> client.map("cities").putIfAbsent("FR", "Paris", Duration.ofMinutes(1)));
+        }
+    }
+
+    @Test
+    void capabilitiesAreReadWhileTheServerJoins() throws Exception {
+        try (var node = new Node("a");
+                var client = Nuntius.connect(node.uri, "secret")) {
+            node.capabilities = Capabilities.MAP_PUT_IF_ABSENT_TTL + ",other/2";
+            node.ready = 503;
+            assertEquals(Set.of(Capabilities.MAP_PUT_IF_ABSENT_TTL, "other/2"), client.capabilities());
+            assertFalse(node.probeHadCredentials);
+            node.ready = 500;
+            assertThrows(LegioException.class, client::capabilities);
         }
     }
 }

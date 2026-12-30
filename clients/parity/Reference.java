@@ -191,6 +191,7 @@ class Reference {
                     if (result instanceof Optional<?> optional) result = optional.orElse(null);
                     if (result instanceof LegioEntries<?,?>) result = "MapView";
                     if (result instanceof Map<?,?> map) result = map.toString();
+                    if (result instanceof Set<?> set) result = set.stream().map(String::valueOf).sorted().collect(Collectors.joining(","));
                     if (result instanceof MapPage<?> page) result = page.items() + "/" + page.next();
                 } catch (InvocationTargetException e) {
                     Throwable cause = e.getCause();

@@ -62,12 +62,16 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
 | Fichiers | `file_trees()`, `files(tree)` avec `list`, `directory`, `stat`, `preview`, `create_directories`, `move`, `delete`, `upload`, `download` |
 | Calcul | `compute`, `open_session` |
+| Opérations du serveur | `capabilities` |
 | Fin de session | `close` ou bloc `with` |
 
 Sur la vue de map, `put` et `remove(key)` renvoient la valeur précédente ou `None`.
 Une chaîne vide reste une chaîne vide. Avec `put(key, value, ttl_millis=0)`,
 l’entrée ne périme pas. Omettre ce paramètre applique le réglage de la map.
 Les écritures conditionnelles et la durée de vie (`ttl_millis`) concernent les maps partitionnées.
+`put_if_absent(key, value, ttl_millis)` insère avec une durée de vie. Une valeur présente garde la sienne.
+Un serveur antérieur à la 0.10.0 ne connaît pas cette opération : l’appel lève `UnsupportedCapability` et rien
+n’est écrit. Pour le savoir avant, cherchez `MAP_PUT_IF_ABSENT_TTL` dans `client.capabilities()`.
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.

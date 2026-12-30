@@ -199,6 +199,11 @@ un statut 200 et l’en-tête `X-Legio-Protocol: nuntius/1`. Une réponse 401 ou
 la sélection. Si aucun serveur ne convient, une `LegioException` précède tout envoi métier.
 L’appel suivant réévalue la disponibilité. La forme directe `connect(URI, token)` reste sans sonde.
 
+Pour une [opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur), la sélection écarte
+aussi les serveurs qui ne l’annoncent pas. Sans candidat, `UnsupportedCapabilityException` précède
+tout envoi. La forme directe envoie l’opération : un serveur plus ancien la refuse sans rien écrire et
+le client lève la même exception.
+
 Une panne après la sonde peut laisser le résultat d’une écriture inconnu. Nuntius ne renvoie
 jamais cette opération au secours. Une session CP et un abonnement SSE restent sur leur serveur
 d’origine, y compris à la reconnexion du flux. Pour une opération visant un nœud précis

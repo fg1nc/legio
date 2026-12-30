@@ -328,6 +328,10 @@ public final class HttpApi implements AutoCloseable {
                     .set(
                             io.fginc.legio.api.protocol.ServiceWire.PROTOCOL_HEADER,
                             io.fginc.legio.api.protocol.ServiceWire.PROTOCOL);
+            ex.getResponseHeaders()
+                    .set(
+                            io.fginc.legio.api.protocol.ServiceWire.CAPABILITIES_HEADER,
+                            io.fginc.legio.api.protocol.ServiceWire.capabilities(legio.capabilities()));
             if (legio.inMaintenance()) send(ex, 503, "MAINTENANCE");
             else send(ex, legio.isReady() ? 200 : 503, legio.isReady() ? "READY" : "JOINING");
         });

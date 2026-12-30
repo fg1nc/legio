@@ -172,7 +172,9 @@ class Fixture(BaseHTTPRequestHandler):
         extra = {}
         if headers[1]:
             extra["X-Legio-Consistency"] = headers[1]
-        if self.path.startswith("/portable/"):
+        if self.path == "/health/ready":
+            extra["X-Legio-Capabilities"] = "map-put-if-absent-ttl/1, later/2"
+        elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
             content = b"YQ:MQ\nYg:\n"
@@ -214,7 +216,7 @@ class Fixture(BaseHTTPRequestHandler):
             extra["X-Legio-Job-State"] = "RUNNING"
         elif any(
             f"/{op}/" in self.path
-            for op in ("putIfAbsent", "replace", "contains", "replaceIf", "removeIf")
+            for op in ("putIfAbsent", "putIfAbsentTtl", "replace", "contains", "replaceIf", "removeIf")
         ):
             content = b"true\n"
         elif "/peek?" in self.path:
@@ -353,7 +355,10 @@ def cases(local):
                 1,
                 15,
             )
+    yield ("capabilities",)
     yield "map.putIfAbsent", name, "é"
+    yield "map.putIfAbsent", name, "é", 0
+    yield "map.putIfAbsent", name, "é", 1234
     yield "map.replace", name, "é"
     for action in ("list", "directory", "stat", "preview", "delete", "createDirectories"):
         yield "files." + action, "/a b"
@@ -479,6 +484,7 @@ def run(server, local):
                         "subscribe": "long",
                         "poll": "Duration",
                         "put": "Duration",
+                        "putIfAbsent": "Duration",
                     }.get(method, "int")
                 )
             elif dataclasses.is_dataclass(arg):
@@ -600,6 +606,8 @@ def run(server, local):
                     result = render(result)
                 if isinstance(result, dict):
                     result = "{" + ", ".join(k + "=" + v for k, v in result.items()) + "}"
+                if isinstance(result, frozenset):
+                    result = ",".join(sorted(result))
                 if isinstance(result, MapPage):
                     result = (
                         "["

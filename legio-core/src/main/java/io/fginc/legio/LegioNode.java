@@ -147,13 +147,28 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         return legio;
     }
 
+    /// The map of the common contract, with this member's local operations. Code that must also run on a
+    /// client declares [io.fginc.legio.api.LegioMap] instead of [MemberMap].
     @Override
-    public io.fginc.legio.api.LegioMap<String, String> map(String name) {
-        return map(name, null);
+    public MemberMap<String, String> map(String name) {
+        return map(name, (Consistency) null);
     }
 
     @Override
-    public io.fginc.legio.api.LegioMap<String, String> map(String name, Consistency level) {
+    public <K, V> MemberMap<K, V> map(
+            String name, io.fginc.legio.api.Codec<K> keys, io.fginc.legio.api.Codec<V> values) {
+        return map(name, keys, values, null);
+    }
+
+    @Override
+    public <K, V> MemberMap<K, V> map(
+            String name, io.fginc.legio.api.Codec<K> keys, io.fginc.legio.api.Codec<V> values, Consistency level) {
+        return new TypedMemberMap<>(
+                map(name, level), io.fginc.legio.api.Legio.super.map(name, keys, values, level), keys, values);
+    }
+
+    @Override
+    public MemberMap<String, String> map(String name, Consistency level) {
         LegioMap<String, String> entries = memberMap(io.fginc.legio.api.TextEntries.mapName(name));
         return new TextMap(level == null ? entries : entries.withConsistency(level));
     }

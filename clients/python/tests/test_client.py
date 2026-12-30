@@ -9,6 +9,7 @@ from threading import Thread
 from legio_client import (
     INTEGER,
     LONG,
+    MAP_PUT_IF_ABSENT_TTL,
     UUID_TEXT,
     Codec,
     DurableRequest,
@@ -17,6 +18,7 @@ from legio_client import (
     Nuntius,
     SubmissionUnknown,
     Task,
+    UnsupportedCapability,
 )
 
 
@@ -321,6 +323,8 @@ class ClientTest(unittest.TestCase):
             for ttl in (-1, 2**63, 1.5, True):
                 with self.assertRaises(ValueError):
                     client.map("cities").put("FR", "Paris", ttl)
+                with self.assertRaises(ValueError):
+                    client.map("cities").put_if_absent("FR", "Paris", ttl)
             with self.assertRaises(TypeError):
                 client.map("cities").replace("FR", None)
         self.assertEqual([], self.server.requests)
@@ -377,6 +381,46 @@ class ClientTest(unittest.TestCase):
             finally:
                 backup.shutdown()
                 thread.join()
+
+    def test_capabilities_are_read_without_the_token(self):
+        with Nuntius(self.url, token="secret") as client:
+            for status in (200, 503):
+                names = f"{MAP_PUT_IF_ABSENT_TTL}, later/2,"
+                self.server.reply = status, b"", {"X-Legio-Capabilities": names}
+                self.assertEqual({MAP_PUT_IF_ABSENT_TTL, "later/2"}, client.capabilities())
+            self.server.reply = 200, b"", {}
+            self.assertEqual(frozenset(), client.capabilities())
+            self.server.reply = 403, b"", {}
+            with self.assertRaises(LegioError):
+                client.capabilities()
+        for _, path, headers, _ in self.server.requests:
+            self.assertEqual(("/health/ready", None), (path, headers.get("Authorization")))
+
+    def test_an_older_server_refuses_a_lifetime_without_writing(self):
+        with Nuntius(self.url) as client:
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                with self.assertRaises(UnsupportedCapability) as refused:
+                    client.map("cities").put_if_absent("FR", "Paris", 1000)
+                self.assertEqual(MAP_PUT_IF_ABSENT_TTL, refused.exception.capability)
+        self.assertEqual(
+            {("PUT", "/map-ops/cities/putIfAbsentTtl/FR")},
+            {(method, path) for method, path, _, _ in self.server.requests},
+        )
+
+    def test_pool_picks_a_server_that_offers_the_capability(self):
+        older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+        newer = 200, b"", {**older[2], "X-Legio-Capabilities": MAP_PUT_IF_ABSENT_TTL}
+        urls = [self.url, self.url.replace("127.0.0.1", "localhost")]
+        with Nuntius(urls) as client:
+            cities = client.map("cities")
+            self.server.replies = [older, newer, (200, b"true\n", {})]
+            self.assertTrue(cities.put_if_absent("FR", "Paris", 1000))
+            self.server.replies = [older, older]
+            with self.assertRaises(UnsupportedCapability):
+                cities.put_if_absent("FR", "Paris", 1000)
+        writes = [headers for method, _, headers, _ in self.server.requests if method == "PUT"]
+        self.assertEqual(["1000"], [headers["X-Legio-Ttl-Millis"] for headers in writes])
 
     def test_pool_rejects_bad_origins_and_rechecks_after_failure(self):
         for urls in ([], [self.url, "https://host"], ["http://u:p@host"], ["http://host/maps"]):

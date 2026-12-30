@@ -1,0 +1,27 @@
+package io.fginc.legio.api;
+
+import java.util.Set;
+
+/**
+ * Operations a connection may lack because its server is older than the application. A name carries
+ * its version, as in {@code map-put-if-absent-ttl/1}. An operation without a capability belongs to the
+ * base protocol: every compatible server offers it, so it needs no check.
+ *
+ * <pre>{@code
+ * boolean reserved = legio.capabilities().contains(Capabilities.MAP_PUT_IF_ABSENT_TTL)
+ *         ? sessions.putIfAbsent(id, owner, Duration.ofMinutes(5))
+ *         : sessions.putIfAbsent(id, owner);
+ * }</pre>
+ *
+ * Checking first is optional: a missing operation throws {@link UnsupportedCapabilityException} and
+ * changes nothing. An unknown name in {@link Legio#capabilities()} comes from a newer server: ignore it.
+ */
+public final class Capabilities {
+    private Capabilities() {}
+
+    /** {@link LegioMap#putIfAbsent(Object, Object, java.time.Duration)}. */
+    public static final String MAP_PUT_IF_ABSENT_TTL = "map-put-if-absent-ttl/1";
+
+    /** Everything this version offers. */
+    public static final Set<String> CURRENT = Set.of(MAP_PUT_IF_ABSENT_TTL);
+}

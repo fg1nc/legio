@@ -76,6 +76,8 @@ Une clé doit toujours produire le même texte et deux clés distinctes doivent 
 Utilisez les mêmes codecs sur toute la map. Une valeur texte incompatible peut provoquer
 une erreur de décodage de la valeur précédente après une écriture réussie.
 
+- `putIfAbsent(k,v,durée)` insère avec une durée de vie dans la même opération atomique. Une valeur
+  présente garde la sienne. C’est une [opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur).
 - `putIfAbsent(k,v)`, `replace(k,v)`, `replace(k,attendu,v)` et `remove(k,attendu)` renvoient
   un booléen. La comparaison et la mutation forment une seule opération sur le primaire.
 - `getAll` et `removeAll` renvoient les entrées présentes. `putAll` écrit les associations.
@@ -89,6 +91,10 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 - `replicatedMap("tarifs", Codec.INTEGER, Codec.LONG)` renvoie une `LegioEntries`
   sur la copie du membre contacté. Elle propose `name`, `get`, `put`, `remove`, `containsKey`,
   `size` et `clear`. Les modifications se propagent de façon asynchrone, y compris vers les membres lite.
+
+Sur un membre, `map(...)` renvoie une `MemberMap` : le même contrat, plus les clés et les écouteurs
+locaux. La page [Maps](../docs/reference/maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client) donne les
+opérations disponibles par mode et la migration depuis `memberMap`.
 
 Pour utiliser les vues de `ConcurrentMap` ou exécuter des traitements embarqués,
 appelez `node.memberMap(nom)` sur un [`LegioNode`](../legio-core/README.md).

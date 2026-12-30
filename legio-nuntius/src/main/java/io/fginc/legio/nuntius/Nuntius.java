@@ -1,5 +1,6 @@
 package io.fginc.legio.nuntius;
 
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioEntries;
@@ -8,6 +9,7 @@ import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.MapWire;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
@@ -132,8 +134,32 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     private URI endpoint() throws InterruptedException {
+        return endpoint(null);
+    }
+
+    /** With several servers, picks one that offers the capability. A single server refuses by itself. */
+    private URI endpoint(String capability) throws InterruptedException {
         if (closed) throw new IllegalStateException("Client closed");
-        return pool == null ? server : pool.select(http);
+        return pool == null ? server : pool.select(http, capability);
+    }
+
+    /// Asks a server, without the token, on each call: keep the answer if you need it often. Empty for a
+    /// server older than the capabilities.
+    @Override
+    public Set<String> capabilities() {
+        try {
+            var response = http.send(
+                    ServerPool.probe(endpoint(), Duration.ofSeconds(5)), HttpResponse.BodyHandlers.discarding());
+            int status = response.statusCode();
+            // A server that is joining or in maintenance answers 503, with its capabilities.
+            if (status != 200 && status != 503) throw new HttpStatusException(status, "Readiness check failed");
+            return ServiceWire.capabilities(response.headers().allValues(ServiceWire.CAPABILITIES_HEADER));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new LegioException("Interrupted", interrupted);
+        } catch (IOException unavailable) {
+            throw new LegioException("Cannot read the capabilities of the server", unavailable);
+        }
     }
 
     private Nuntius(URI server, String token, ServerPool pool) {
@@ -311,6 +337,15 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             return super.flag("PUT", "putIfAbsent", key, TextEntries.value(value));
         }
 
+        public boolean putIfAbsent(String key, String value, Duration ttl) {
+            return super.flag(
+                    "putIfAbsentTtl",
+                    key,
+                    TextEntries.value(value),
+                    TextEntries.ttlMillis(ttl),
+                    Capabilities.MAP_PUT_IF_ABSENT_TTL);
+        }
+
         public boolean replace(String key, String value) {
             return super.flag("PUT", "replace", key, TextEntries.value(value));
         }
@@ -437,10 +472,26 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         private String operation(String method, String path, String body, boolean scoped, boolean read) {
+            return operation(method, path, body, scoped, read, null, null);
+        }
+
+        private String operation(
+                String method,
+                String path,
+                String body,
+                boolean scoped,
+                boolean read,
+                Long ttlMillis,
+                String capability) {
             if (closed) throw new IllegalStateException("Client is closed");
             String level = scoped ? consistency : null;
             try {
-                var response = send(method, base + "/" + path, body, Duration.ofSeconds(30), level);
+                var response =
+                        send(method, base + "/" + path, body, Duration.ofSeconds(30), level, ttlMillis, capability);
+                // An optional operation has a route of its own: a server that ignores it has done nothing.
+                if (capability != null && (response.statusCode() == 404 || response.statusCode() == 405))
+                    throw new UnsupportedCapabilityException(
+                            capability, new HttpStatusException(response.statusCode(), response.body()));
                 if (response.statusCode() == 409) {
                     var mismatch = new ClassCastException("Not a string in " + name);
                     mismatch.initCause(new HttpStatusException(409, response.body()));
@@ -461,8 +512,17 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         private boolean flag(String method, String action, String key, String body) {
-            return switch (operation(
-                    method, action + "/" + segment(TextEntries.key(key)), body, true, method.equals("GET"))) {
+            String path = action + "/" + segment(TextEntries.key(key));
+            return flag(method, action, operation(method, path, body, true, method.equals("GET")));
+        }
+
+        private boolean flag(String action, String key, String body, long ttlMillis, String capability) {
+            String path = action + "/" + segment(TextEntries.key(key));
+            return flag("PUT", action, operation("PUT", path, body, true, false, ttlMillis, capability));
+        }
+
+        private boolean flag(String method, String action, String answer) {
+            return switch (answer) {
                 case "true" -> true;
                 case "false" -> false;
                 default -> throw failure(method, new IOException("Expected a boolean for " + action));
@@ -519,7 +579,19 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private HttpResponse<String> send(
             String method, String path, String body, Duration timeout, String consistency, Long ttlMillis)
             throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(endpoint().resolve(path))
+        return send(method, path, body, timeout, consistency, ttlMillis, null);
+    }
+
+    private HttpResponse<String> send(
+            String method,
+            String path,
+            String body,
+            Duration timeout,
+            String consistency,
+            Long ttlMillis,
+            String capability)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(endpoint(capability).resolve(path))
                 .timeout(timeout)
                 .method(
                         method,

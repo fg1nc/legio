@@ -6,6 +6,105 @@
 
 The settings and guarantees of maps: consistency, batches, expiration, persistence, queries, listeners and near cache.
 
+## The same code on a member and on a client
+
+`Legio.map(...)` gives a `io.fginc.legio.api.LegioMap`, the common contract. Code written against it
+runs unchanged on a data member, a lite member and [Nuntius](../../legio-nuntius/README.md), the HTTP client.
+
+```java
+static boolean reserve(Legio legio, int seat, String who) {
+    LegioMap<Integer, String> seats = legio.map("seats", Codec.INTEGER, Codec.TEXT);
+    return seats.putIfAbsent(seat, who, Duration.ofMinutes(5));
+}
+
+try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, token)) {
+    reserve(node, 12, "Ada");       // true
+    reserve(client, 12, "Grace");   // false: same map, same answer
+    MemberMap<Integer, String> local = node.map("seats", Codec.INTEGER, Codec.TEXT);
+    local.localKeySet();            // only on a member
+}
+```
+
+Three types share the name “map”. Choose by what the code needs:
+
+| Type | Obtained with | Values | Use |
+|---|---|---|---|
+| `io.fginc.legio.api.LegioMap` | `legio.map(name…)` | text, through a `Codec` | business code that runs anywhere |
+| `io.fginc.legio.MemberMap` | `node.map(name…)` | the same | the same, plus what this member holds |
+| `io.fginc.legio.LegioMap` | `node.memberMap(name)` | Java objects, through the `Serializer` | `ConcurrentMap` views, processors, queries |
+
+| Operation | Member | Lite member | Nuntius |
+|---|---|---|---|
+| `get`, `containsKey`, `put`, `remove`, `size`, `clear` | yes | yes | yes, `clear` for the operator only |
+| `putIfAbsent`, `replace`, conditional `remove` | yes | yes | yes |
+| `put` with a lifetime | yes | yes | yes |
+| `putIfAbsent` with a lifetime | yes | yes | capability `map-put-if-absent-ttl/1` |
+| `getAll`, `putAll`, `removeAll`, `page` | yes | yes | yes |
+| `localKeySet`, `localStats`, `addLocalEntryListener` | yes | yes, empty | no |
+| `partitionOf`, `ownerOf` | yes | yes | no, see `observe().route` |
+| `memberMap`: `compute`, `merge`, processors, queries, `addEntryListener` | yes | yes | no, see `compute()` and `watch` |
+
+**Limits and guarantees.** They are the same in every mode, unless the table says otherwise.
+
+| Subject | Rule |
+|---|---|
+| Keys and names | non-empty text without control characters, other than `.` and `..`; reserved names are refused |
+| Batches and pages | 64 entries at most, checked before the first write; each key is atomic, not the batch |
+| Codecs | run in the caller’s JVM; the same key must always give the same text |
+| Consistency | `map(name, level)` applies to key operations and batches; `size`, `clear` and `page` keep their scope |
+| Value that is not text | `ClassCastException`, nothing is written; `putIfAbsent` answers `false` |
+| Invalid argument | `IllegalArgumentException` or `NullPointerException`, before anything is sent |
+| Lost answer to a write | `UnknownOutcomeException`: read again before you retry |
+| Refusal or unreachable cluster | `LegioException`; with Nuntius its cause can be an `HttpStatusException` |
+| Size over HTTP | the server also limits [keys and bodies](../../legio-server/README.md); a member does not |
+
+### Capabilities of a server
+
+A client can be newer than its server. The base protocol, `nuntius/1`, holds every operation without a
+capability. An operation added later has a name with its version, in `Capabilities`. The server
+announces its names, without a token, in the `X-Legio-Capabilities` header of `GET /health/ready`.
+
+```java
+boolean reserved = legio.capabilities().contains(Capabilities.MAP_PUT_IF_ABSENT_TTL)
+        ? seats.putIfAbsent(12, "Ada", Duration.ofMinutes(5))
+        : seats.putIfAbsent(12, "Ada");
+```
+
+Checking first is optional. On a server that lacks the operation, the call throws an
+`UnsupportedCapabilityException` and changes nothing. With several servers, Nuntius picks one that
+offers it. If no server speaks `nuntius/1`, every call throws a `LegioException` before it is sent.
+A member always offers all the capabilities of its version.
+
+### Move from `memberMap` to the common contract
+
+`map()` and `memberMap()` keep working side by side, and the core `LegioMap` stays a `ConcurrentMap`.
+Four signatures have the same name and another result, so the compiler reports most of the differences:
+
+| `memberMap` (`ConcurrentMap`) | `map` (common contract) |
+|---|---|
+| `putIfAbsent(k, v)` returns the present value, or `null` if it inserted | returns `true` if it inserted |
+| `replace(k, v)` returns the previous value, or `null` | returns `true` if it replaced |
+| `remove(k, v)` and `replace(k, a, b)` compare with `equals` | compare the encoded text |
+| `putAll` and `getAll` take any number of entries | 64 entries at most: split larger batches |
+
+To know the present value after a refused `putIfAbsent`, read it with `get`: another write may have
+happened in between.
+
+The stored bytes decide whether data has to move:
+
+- **`memberMap` with `String` keys and values**: nothing to copy. `map(name)` reads and writes the same entries.
+- **Other types**: the values are Java objects, that a client cannot read. Copy them once into a new
+  map with codecs, then switch the readers and the writers.
+
+```java
+LegioMap<Integer, Order> before = node.memberMap("orders");
+MemberMap<Integer, Order> after = node.map("orders-v2", Codec.INTEGER, ORDER_CODEC);
+before.forEach(after::putIfAbsent);   // keeps what the new version has already written
+```
+
+The copy gives each entry the lifetime configured for the new map, and it misses the writes made to the old map
+meanwhile: stop them first.
+
 ## Consistency per operation
 
 With [the common API](../../legio-api/README.md#maps-typées), give the consistency level

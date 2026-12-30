@@ -1,5 +1,9 @@
 package io.fginc.legio.examples.compute;
 
+import io.fginc.legio.MemberMap;
+import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.examples.DemoCluster;
 import io.fginc.legio.examples.DemoOutput;
 import io.fginc.legio.examples.Demos;
@@ -7,11 +11,18 @@ import io.fginc.legio.examples.Expect;
 import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.server.HttpApi;
 import java.net.URI;
+import java.time.Duration;
 
 /** Le client HTTP partage une map sans devenir le troisième membre. */
 public final class Client {
     public static void main(String[] args) throws Exception {
         Demos.main("nuntius");
+    }
+
+    /** Ce code ne connaît que le contrat commun : un membre et un client HTTP le font tourner tel quel. */
+    static boolean reserver(Legio legio, int place, String qui) {
+        LegioMap<Integer, String> places = legio.map("places", Codec.INTEGER, Codec.TEXT);
+        return places.putIfAbsent(place, qui, Duration.ofMinutes(5));
     }
 
     public static void run(DemoOutput out) throws Exception {
@@ -32,6 +43,13 @@ public final class Client {
                 Expect.that(client.map("cities").get(key).equals("Paris\n"), "Client HTTP hors du cluster");
                 out.println("Nuntius : " + client.map("cities").remove(key));
                 Expect.that(client.map("cities").get(key) == null, "Client HTTP hors du cluster");
+
+                out.step("Le même code sur un membre et sur un client");
+                Expect.that(reserver(client, 12, "Ada"), "La place est libre");
+                Expect.that(!reserver(b, 12, "Grace"), "La place est déjà prise");
+                MemberMap<Integer, String> surA = a.map("places", Codec.INTEGER, Codec.TEXT);
+                out.println("Place 12 : " + surA.get(12) + ", gardée par "
+                        + surA.ownerOf(12).orElseThrow().address());
             }
         }
     }
