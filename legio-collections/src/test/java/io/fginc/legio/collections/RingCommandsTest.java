@@ -185,9 +185,7 @@ class RingCommandsTest {
         byte[] entry = null;
         for (int i = 0; i < 4; i++)
             entry = new RingCommands.Add(9, false, large).apply(entry, FIRST).written();
-        assertEquals(
-                LegioRingBuffer.FULL,
-                sequence(new RingCommands.Add(9, false, bytes("x")).apply(entry, FIRST)));
+        assertEquals(LegioRingBuffer.FULL, sequence(new RingCommands.Add(9, false, bytes("x")).apply(entry, FIRST)));
         assertEquals(START + 4, sequence(new RingCommands.Add(9, false, new byte[0]).apply(entry, FIRST)));
         entry = new RingCommands.Add(9, true, bytes("x")).apply(entry, FIRST).written();
         var kept = RingCommands.Found.decode(

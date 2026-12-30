@@ -76,10 +76,7 @@ public final class RingBufferWire {
         var fields = required(line);
         if (fields.size() != 3) throw new IllegalArgumentException("Invalid ring buffer gap");
         return new SequenceGoneException(
-                buffer,
-                Long.parseLong(fields.get(0)),
-                Long.parseLong(fields.get(1)),
-                Long.parseLong(fields.get(2)));
+                buffer, Long.parseLong(fields.get(0)), Long.parseLong(fields.get(1)), Long.parseLong(fields.get(2)));
     }
 
     private static List<String> required(String line) {

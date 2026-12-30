@@ -125,9 +125,7 @@ final class RingCommands {
         @Override
         public Outcome apply(byte[] entry) {
             if (entry == null) {
-                return from > 0
-                        ? new Gap(0, 0).outcome()
-                        : Outcome.read(new Found(0, 0, 0, List.of()).encode(), true);
+                return from > 0 ? new Gap(0, 0).outcome() : Outcome.read(new Found(0, 0, 0, List.of()).encode(), true);
             }
             try (BoundedInput in = new BoundedInput(entry)) {
                 long good = in.readLong();

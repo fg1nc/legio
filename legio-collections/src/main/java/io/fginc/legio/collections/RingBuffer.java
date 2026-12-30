@@ -40,8 +40,8 @@ final class RingBuffer implements LegioRingBuffer<String> {
     private EntryCommand.Reply execute(EntryCommand command) {
         var reply = maps.execute(RingCommands.RINGS, name.getBytes(UTF_8), command);
         if (!reply.flag() && reply.value().length == Integer.BYTES)
-            throw new IllegalArgumentException("Existing capacity is "
-                    + ByteBuffer.wrap(reply.value()).getInt());
+            throw new IllegalArgumentException(
+                    "Existing capacity is " + ByteBuffer.wrap(reply.value()).getInt());
         return reply;
     }
 
