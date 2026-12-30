@@ -93,6 +93,11 @@ la même adresse pendant une session CP. Si le serveur redémarre ou que le bail
 `Coordination.Lost` indique qu’il faut abandonner les jetons de verrouillage.
 La fermeture du client ferme aussi ses sessions.
 
+Le propriétaire d’un verrou est la session, pas le thread : gardez le jeton rendu par `tryLock`. Les méthodes `getFence`,
+`getLockCount`, `isLockedByCurrentThread` et `lockInterruptibly` restent sur les
+[membres](../docs/reference/cluster.fr.md#possession-et-interruption-dun-verrou). Après un `tryLock` interrompu, fermez la
+session : le serveur a pu prendre le verrou pour elle.
+
 Une session donne accès aux [compteurs atomiques](../docs/reference/cluster.fr.md#compteurs-atomiques)
 par `get`, `set`, `addAndGet`, `getAndAdd` et `compareAndSet`. `getAndSet`, les fonctions (`alter`) et
 les variantes asynchrones ne sont accessibles que depuis un membre. Un changement qui échoue par une

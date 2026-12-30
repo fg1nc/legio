@@ -296,17 +296,25 @@ public final class SimScheduler {
             if (task == null) {
                 awaitOnDriver(future, timeout);
             } else {
+                if (Thread.interrupted()) {
+                    throw new InterruptedException();
+                }
                 long ticket = task.prepareWait();
                 future.whenComplete((r, e) -> wake(task, ticket));
                 Event expiry =
                         timeout == null ? null : at(null, timeout, "timeout " + task.name, () -> wake(task, ticket));
+                task.awaiting = true;
                 park(task);
+                task.awaiting = false;
                 if (expiry != null) {
                     expiry.cancelled = true;
                 }
             }
         }
         if (!future.isDone()) {
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
             throw new TimeoutException("no result within " + timeout);
         }
         return future.get();
@@ -324,6 +332,25 @@ public final class SimScheduler {
         } finally {
             expiry.cancelled = true;
         }
+    }
+
+    /**
+     * Interrupts the task that runs on {@code thread}: its wait on a future ends, or its next one if it
+     * waits on none. As with a real thread, a future done by the time the task runs again wins, and the
+     * flag stays set. Sleeps go on. Driver only.
+     */
+    void interrupt(Thread thread) {
+        checkDriver();
+        for (Task task : started) {
+            if (task.thread == thread) {
+                thread.interrupt();
+                if (task.awaiting) {
+                    wake(task, task.ticket);
+                }
+                return;
+            }
+        }
+        throw new IllegalArgumentException(thread + " runs no task of this simulation");
     }
 
     private void wake(Task task, long ticket) {
@@ -514,6 +541,9 @@ public final class SimScheduler {
         Thread thread;
         long ticket;
         boolean waiting;
+        /** Whether the wait is on a future, which an interruption ends. */
+        boolean awaiting;
+
         boolean halted;
 
         Task(Group group, String name, Runnable body) {

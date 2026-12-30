@@ -3101,6 +3101,16 @@ et fait attendre les threads par le `ServiceScheduler`.
   un octroi arrivé entre-temps) ; une session qui expire quitte toutes les files, et son client
   reprend dans une nouvelle session. `tryLock()` sans attente n'entre pas dans la file (`WAIT`).
   Attendre n'écrit donc rien au journal.
+- **Interruption et octroi.** Le futur sur lequel le thread attend tranche : s'il porte déjà l'octroi, l'appel le
+  rend et remet le drapeau d'interruption ; sinon l'interruption le fait échouer, et l'octroi qui arrive ensuite trouve ce
+  futur terminé et part en `CANCEL`. La séquence d'un octroi reste en cours jusque-là : la retirer plus tôt laisserait une
+  autre commande du membre avancer le plancher, et le groupe oublierait la réponse que `CANCEL` doit annuler.
+  `unlock()` et `release()` attendent leur réponse malgré l'interruption.
+- **Possession.** Le client garde ce que chaque thread tient (verrou, thread, jeton, nombre de prises), écrit quand l'appel rend
+  le jeton, effacé avec la session. Cette table suffit pour répondre non, et pour refuser un `unlock()` : un octroi en cours de
+  restitution n'appartient à personne. Pour répondre oui, `QUERY_LOCK` doit donner le même jeton, qui identifie l'octroi, et la
+  session actuelle. Le nombre de prises est le plus petit des deux : le groupe compte parfois un octroi en cours de
+  restitution, et le membre une libération dont la réponse s'est perdue.
 - **Lectures.** `get()`, `isLocked()`, `availablePermits()` passent par `query` (ReadIndex, sans
   entrée) ; une session expirée compte encore jusqu'à la prochaine entrée.
 
@@ -3112,6 +3122,9 @@ lent, rejeu après expiration), `CpAtomicLongTest` (valeurs avant et après, ré
 résultats inconnus, conflits de fonctions, borne et threads des appels asynchrones),
 `SimulatedCpAtomicLongTest` (vrai Raft : leader tué après l'application et avant la réponse, chute
 du leader sous des changements concurrents, majorité absente),
+`FencedLockTest` (inspection, interruptions, octroi et interruption forcés dans les deux ordres, session perdue à l'insu du
+membre), `CpLockStateTest` (journal et instantané de la version 0.9.0), `SimulatedCpLockTest` (vrai Raft : interruptions autour
+d'un changement de leader, sur un membre coupé et pendant l'octroi),
 `SimulatedCpStructuresTest` (vrai Raft, détenteur tué, détenteur isolé et fencé,
 compteur exact pendant la chute du leader, attentes servies dans l'ordre sans entrée de journal) ; `SimulatedCpRejectTest` (vrai Raft : commandes et requêtes malformées
 refusées par les groupes des structures et des maps, aucune copie cassée).
