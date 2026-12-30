@@ -1,0 +1,38 @@
+name: Quickstart
+# Runs the commands of the README quickstart against the published images.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['docker/quickstart.yaml', '.github/workflows/quickstart.yml']
+  pull_request:
+    paths: ['docker/quickstart.yaml', '.github/workflows/quickstart.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start two servers
+        run: docker compose -f docker/quickstart.yaml up -d --wait --wait-timeout 180
+      - name: Write through one server, read through the other
+        run: |
+          set -euo pipefail
+          curl -fsS -X PUT --data world http://localhost:8080/maps/greetings/hello
+          test "$(curl -fsS http://localhost:8081/maps/greetings/hello)" = world
+      - name: Open Legio Observatory
+        run: curl -fsS -o /dev/null http://localhost:8080/
+      - name: Stop a server and read the copy
+        run: |
+          set -euo pipefail
+          docker compose -f docker/quickstart.yaml stop server-1
+          test "$(curl -fsS http://localhost:8081/maps/greetings/hello)" = world
+      - name: Show the logs
+        if: failure()
+        run: docker compose -f docker/quickstart.yaml logs

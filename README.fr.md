@@ -1,0 +1,180 @@
+<!-- À garder synchronisé avec README.md. -->
+
+# Legio
+
+[![Build](https://github.com/fg1nc/legio/actions/workflows/build.yml/badge.svg)](https://github.com/fg1nc/legio/actions/workflows/build.yml)
+[![Version](https://img.shields.io/github/v/release/fg1nc/legio?include_prereleases&label=version)](https://github.com/fg1nc/legio/releases)
+[![Licence](https://img.shields.io/badge/licence-Apache%202.0-blue.svg)](LICENSE)
+[![Documentation](https://img.shields.io/badge/docs-docs.getlegio.dev-blue.svg)](https://docs.getlegio.dev/)
+
+**Une grille de données et de calcul distribuée pour la JVM.** Legio répartit les entrées d’une map
+entre plusieurs serveurs, en conserve des copies sur d’autres membres et exécute vos calculs au plus
+près des données. Le cœur fonctionne avec un JDK 25, sans dépendance externe.
+
+**[Lire la documentation →](https://docs.getlegio.dev/)** · [English](README.md) · [Exemples](legio-examples/README.md) · [Feuille de route](ROADMAP.md)
+
+![Legio Observatory, la console web servie par chaque serveur](docs/images/observatory-clair.jpg)
+
+> **Bêta publique 0.9.0.** Les API et les formats peuvent encore évoluer.
+
+## Démarrer
+
+Il vous faut Docker. Deux serveurs démarrent sur votre machine. Chacun sert l’API HTTP et la console web.
+
+**1. Lancer un cluster**
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/fg1nc/legio/main/docker/quickstart.yaml
+docker compose -f quickstart.yaml up -d --wait
+```
+
+**2. Écrire sur un serveur, lire sur l’autre**
+
+```sh
+curl -X PUT --data monde http://localhost:8080/maps/salutations/bonjour
+curl http://localhost:8081/maps/salutations/bonjour
+```
+
+La seconde commande affiche `monde`.
+
+**3. Observer le cluster**
+
+Ouvrez <http://localhost:8080/>. **Legio Observatory** liste les deux serveurs dans **Membres**
+et montre la clé `bonjour` dans **Données → Maps → salutations**.
+
+**4. Arrêter un serveur**
+
+```sh
+docker compose -f quickstart.yaml stop server-1
+curl http://localhost:8081/maps/salutations/bonjour
+```
+
+La valeur est toujours `monde` : l’autre serveur en détenait une copie. Pour tout arrêter,
+lancez `docker compose -f quickstart.yaml down`.
+
+<details>
+<summary>Sans Docker</summary>
+
+Téléchargez et décompressez [legio-server et legio-console 0.9.0](https://github.com/fg1nc/legio/releases/tag/v0.9.0).
+Java est inclus. Placez les [lanceurs de votre système](REFERENCE.md#paquets-avec-java-inclus)
+dans le `PATH` ou utilisez leur chemin complet.
+
+Lancez chaque commande dans un terminal distinct. Attendez que le premier serveur soit prêt
+avant de lancer les deux autres.
+
+```sh
+legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701
+legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701
+legio-console --ui --seeds=127.0.0.1:5701
+```
+
+La console ouvre le navigateur et affiche aussi le lien dans son terminal. Les commandes `curl`
+de l’étape 2 fonctionnent telles quelles. Dans le terminal de la console, `get salutations bonjour`
+renvoie aussi `monde`.
+
+</details>
+
+## Utiliser Legio depuis Java
+
+Une application accède au cluster de deux façons.
+
+| Usage | Point d’entrée | Java | Dépendance |
+| --- | --- | --- | --- |
+| Rejoindre le cluster comme membre | [`LegioNode.start()`](legio-core/README.md) | 25+ | `io.fginc.legio:legio` |
+| Contacter un serveur par HTTP sans rejoindre le cluster | [`Nuntius.connect(uri, token)`](legio-nuntius/README.md) | 17+ | `io.fginc.legio:legio-nuntius` |
+
+Une fois le cluster de démarrage lancé, le client HTTP demande un JDK 17 ou plus récent et trois
+fichiers dans un dossier vide. La version 0.9.0 vient du
+[dépôt Maven public](https://maven.getlegio.dev/io/fginc/legio/legio-nuntius/maven-metadata.xml), sans jeton GitHub.
+
+`build.gradle.kts`
+
+```kotlin
+plugins { application }
+repositories { maven { url = uri("https://maven.getlegio.dev") } }
+dependencies { implementation("io.fginc.legio:legio-nuntius:0.9.0") }
+application { mainClass.set("Demo") }
+```
+
+`src/main/java/Demo.java`
+
+```java
+import io.fginc.legio.nuntius.Nuntius;
+import java.net.URI;
+
+public class Demo {
+    public static void main(String[] args) {
+        try (var premier = Nuntius.connect(URI.create("http://127.0.0.1:8080"));
+             var second = Nuntius.connect(URI.create("http://127.0.0.1:8081"))) {
+            premier.map("salutations").put("bonjour", "monde");
+            System.out.println(second.map("salutations").get("bonjour"));
+        }
+    }
+}
+```
+
+Lancez `gradle run`. Le programme affiche `monde`.
+
+<details>
+<summary>Avec Maven 3.9.9 ou plus récent</summary>
+
+`pom.xml`
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>demo</groupId>
+  <artifactId>demo-legio</artifactId>
+  <version>1.0</version>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+  </properties>
+  <repositories>
+    <repository>
+      <id>legio</id>
+      <url>https://maven.getlegio.dev</url>
+    </repository>
+  </repositories>
+  <dependencies>
+    <dependency>
+      <groupId>io.fginc.legio</groupId>
+      <artifactId>legio-nuntius</artifactId>
+      <version>0.9.0</version>
+    </dependency>
+  </dependencies>
+</project>
+```
+
+Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
+
+</details>
+
+<a id="dépendance-gradle-et-publication"></a>
+
+[Autres dépôts Maven et publication](REFERENCE.md#dépendance-gradle-et-publication)
+
+## Ce que vous obtenez
+
+- **Des maps répliquées.** 271 partitions, une copie de secours par défaut, un placement qui tient compte des hôtes, des racks et des zones, une persistance facultative.
+- **Aucun nœud spécial.** Les membres se sondent entre eux. Si l’un d’eux disparaît, une copie de secours prend le relais et une nouvelle copie est créée.
+- **Le calcul près des données.** Tâches, lots et Datasets, requêtes SQL, connecteurs CSV, Parquet et JDBC.
+- **Le streaming.** Des flux exécutés sur le cluster, avec un connecteur Kafka.
+- **La sécurité.** Secret de cluster, TLS entre membres, nœuds approuvés, chiffrement AES-256-GCM côté client.
+- **L’exploitation.** Observatory, une ligne de commande, un chart Helm, et les métriques, logs et traces dans Grafana.
+- **Votre environnement.** Starter Spring Boot, JCache, client Python et exemples HTTP en six langages.
+
+## Pour aller plus loin
+
+| Je veux… | À lire |
+| --- | --- |
+| suivre les guides | [docs.getlegio.dev](https://docs.getlegio.dev/) ou l’[index des guides](docs/README.md) |
+| lancer les démos | [Exemples](legio-examples/README.md) |
+| choisir les modules de mon application | [Modules](docs/guides/modules.md) |
+| distribuer un calcul | [Calcul et streaming](docs/guides/calcul.md) |
+| déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.md) et le [chart Helm](charts/legio/README.md) |
+| retrouver une option ou une commande | [Référence](REFERENCE.md) |
+| comprendre la conception | [Architecture](ARCHITECTURE.md) |
+| voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
+| contribuer | [Contribuer](REFERENCE.md#contribuer) |
+
+Legio est publié sous [licence Apache 2.0](LICENSE).
