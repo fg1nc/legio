@@ -104,7 +104,7 @@ final class ObjectStore {
     }
 
     Snapshot freeze(String snapshot, String source) throws InterruptedException {
-        var copy = copy(snapshot, source, source, 0);
+        var copy = copy(snapshot, source, source, 0, bytes -> bytes);
         if (copy.known() == null) return copy.offered();
         if (!copy.known().equals(copy.offered())) {
             throw new IllegalStateException("Snapshot '" + snapshot + "' already names other data");
@@ -118,12 +118,14 @@ final class ObjectStore {
     /// others get its snapshot. A function reads the copy under the name of the snapshot.
     ///
     /// @param entries number of entries the source must have
+    /// @param values gives the value to keep for each stored value, or null to leave the entry out
     /// @throws IllegalStateException if the source has another number of entries or changes meanwhile
-    Snapshot publish(String snapshot, String source, long entries) throws InterruptedException {
+    Snapshot publish(String snapshot, String source, long entries, UnaryOperator<byte[]> values)
+            throws InterruptedException {
         var header = header(snapshot);
         var known = header == null ? null : header.snapshot();
         if (known == null) {
-            var copy = copy(snapshot, source, snapshot, entries);
+            var copy = copy(snapshot, source, snapshot, entries, values);
             if (copy.known() == null) return copy.offered();
             known = copy.known();
         }
@@ -137,7 +139,9 @@ final class ObjectStore {
 
     /// @param map name under which functions read the copy
     /// @param entries expected number of entries, or 0 to accept any
-    private Copy copy(String snapshot, String source, String map, long entries) throws InterruptedException {
+    /// @param values as in [#publish]
+    private Copy copy(String snapshot, String source, String map, long entries, UnaryOperator<byte[]> values)
+            throws InterruptedException {
         if (host.config().encrypted().test(source)) {
             throw new IllegalArgumentException("Map '" + source + "' is encrypted: members cannot compute on it");
         }
@@ -151,7 +155,7 @@ final class ObjectStore {
             var before = versions(source);
             var page = new HashMap<byte[], byte[]>();
             long[] size = {0};
-            var copied = scan(source, (key, value) -> {
+            BiConsumer<byte[], byte[]> write = (key, value) -> {
                 page.put(key, value);
                 size[0] += key.length + value.length;
                 if (size[0] >= PAGE) {
@@ -159,18 +163,20 @@ final class ObjectStore {
                     page.clear();
                     size[0] = 0;
                 }
-            });
+            };
+            var copied = scan(source, write, key -> key, values);
             if (!page.isEmpty()) rows.putAll(page);
-            if (copied.count() == 0) throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
-            if (entries > 0 && copied.count() != entries) {
+            if (copied.read() == 0) throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
+            if (entries > 0 && copied.read() != entries) {
                 throw new IllegalStateException(
-                        "Map '" + source + "' holds " + copied.count() + " entries instead of " + entries);
+                        "Map '" + source + "' holds " + copied.read() + " entries instead of " + entries);
             }
+            if (copied.count() == 0) throw new IllegalStateException("Map '" + source + "' has no row to keep");
             // Every version still there after the copy, and nothing else: the copy is what the map held.
             var after = versions(source);
             var stored = scanCopy(target, (key, value) -> {});
             if (!before.value().equals(after.value())
-                    || copied.count() != after.count()
+                    || copied.read() != after.count()
                     || !copied.value().equals(stored.value())) {
                 throw new IllegalStateException(
                         "Map '" + source + "' changed while being frozen: stop its writers and try again");
@@ -421,15 +427,15 @@ final class ObjectStore {
 
     private RowDigest scanCopy(String map, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
         var format = local.serializer();
-        return scan(map, visitor, bytes -> (byte[]) format.fromBytes(bytes));
+        UnaryOperator<byte[]> open = bytes -> (byte[]) format.fromBytes(bytes);
+        return scan(map, visitor, open, open);
     }
 
     /// Reads the stored bytes, without the classes of the entries.
-    private RowDigest scan(String map, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
-        return scan(map, visitor, bytes -> bytes);
-    }
-
-    private RowDigest scan(String map, BiConsumer<byte[], byte[]> visitor, UnaryOperator<byte[]> open)
+    ///
+    /// @param values gives the value to visit, or null to skip the entry
+    private RowDigest scan(
+            String map, BiConsumer<byte[], byte[]> visitor, UnaryOperator<byte[]> keys, UnaryOperator<byte[]> values)
             throws InterruptedException {
         var total = new RowDigest();
         for (int partition = 0; partition < host.partitions().partitionCount(); partition++) {
@@ -438,8 +444,12 @@ final class ObjectStore {
                 var part = new RowDigest();
                 boolean whole = host.data().scan(map, partition, page -> {
                     for (KeyValue entry : page) {
-                        byte[] key = open.apply(MemberContext.unframe(entry.key()));
-                        byte[] value = open.apply(entry.value());
+                        byte[] value = values.apply(entry.value());
+                        if (value == null) {
+                            part.skipped++;
+                            continue;
+                        }
+                        byte[] key = keys.apply(MemberContext.unframe(entry.key()));
                         part.add(key, value);
                         visitor.accept(key, value);
                     }
@@ -463,6 +473,8 @@ final class ObjectStore {
         private static final BigInteger LIMIT = BigInteger.ONE.shiftLeft(256);
         private BigInteger sum = BigInteger.ZERO;
         private long count;
+        /// Entries read and left out. Not part of the digest.
+        private long skipped;
 
         void add(byte[] key, byte[] value) {
             var sha = Blobs.sha256();
@@ -476,6 +488,7 @@ final class ObjectStore {
         void add(RowDigest part) {
             sum = sum.add(part.sum).mod(LIMIT);
             count += part.count;
+            skipped += part.skipped;
         }
 
         void write(DataOutput out) throws IOException {
@@ -492,6 +505,10 @@ final class ObjectStore {
 
         long count() {
             return count;
+        }
+
+        long read() {
+            return count + skipped;
         }
 
         String value() {

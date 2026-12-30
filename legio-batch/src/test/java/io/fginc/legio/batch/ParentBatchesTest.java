@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import app.pricing.Doubled;
 import app.pricing.Failing;
+import app.pricing.Partial;
 import app.pricing.Position;
 import app.pricing.Rates;
 import app.pricing.Scenario;
@@ -372,6 +373,49 @@ class ParentBatchesTest extends DurableCluster {
         assertEquals(
                 new Batch.Value<>(0, 30 * 55_000L),
                 node.memberMap("results-total").get(0L));
+    }
+
+    @Test
+    void theValuesOfABatchArePublishedWithoutItsFailures() throws Exception {
+        var node = startAll();
+        var batches = DurableBatches.on(node, "objects");
+        var code = batches.freezeCode(classes("partial.jar", Partial.class, Partial.Summary.class, Position.class));
+        var parent = parent(node, "close");
+        parent.keep(List.of(code), List.of());
+        assertThrows(IllegalArgumentException.class, () -> parent.publishValues("x", "unknown"));
+        parent.submit("some", new DurableBatch<>(0, 300, new Partial(false), code, CREDITS, "results"));
+        awaitState(parent, "some", State.SUCCEEDED);
+        assertEquals(60, parent.child("some").failed());
+        var values = parent.publishValues("some", "some");
+        assertEquals(240, values.entries());
+
+        long amounts = 0;
+        for (long i = 0; i < 300; i++) if (i % 5 > 1) amounts += i;
+        parent.submit(
+                "summary",
+                new DurableBatch<>(0, 1, new Partial.Summary(values.map()), code, CREDITS, "results-summary")
+                        .reading(values));
+        await("the summary", () -> parent.child("summary").state().terminal());
+        assertNull(parent.child("summary").error());
+        assertEquals(
+                new Batch.Value<>(0, "240 240 60 " + amounts + " 7"),
+                node.memberMap("results-summary").get(0L));
+
+        // Published once, whatever becomes of the batch.
+        assertTrue(parent.forget("some"));
+        node.memberMap("results").clear();
+        assertEquals(values, parent(nodes.get(1), "close").publishValues("some", "some"));
+
+        parent.submit("none", new DurableBatch<>(0, 10, new Partial(true), code, CREDITS, "results-none"));
+        awaitState(parent, "none", State.SUCCEEDED);
+        assertEquals(10, parent.child("none").failed());
+        assertThrows(IllegalStateException.class, () -> parent.publishValues("none", "none"));
+        assertNull(parent.published("none"));
+        assertThrows(SecurityException.class, () -> {
+            var stranger = parent(node, "other");
+            stranger.keep(List.of(), List.of());
+            stranger.publishValues("none", "none");
+        });
     }
 
     @Test

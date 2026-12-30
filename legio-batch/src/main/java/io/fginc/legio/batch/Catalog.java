@@ -349,7 +349,7 @@ final class Catalog {
         var progress = log.progress(id);
         // Read last: what the job says is over, the registry has already counted.
         var entry = registry.read(key(id));
-        var plan = Plan.decode(store.get(Plan.KIND, acceptance.digest()));
+        var plan = plan(acceptance);
         var root = entry != null
                 ? Manifest.of(entry)
                 : progress != null ? Manifest.decode(progress.root()) : Manifest.first(plan);
@@ -362,6 +362,16 @@ final class Catalog {
                 root.next() - plan.start(),
                 root.counts().failed(),
                 plan.output());
+    }
+
+    /// {@return the plan of a batch of `owner`, or null if the batch is unknown}
+    Plan plan(String id, String owner) {
+        var acceptance = owned(id, owner);
+        return acceptance == null ? null : plan(acceptance);
+    }
+
+    private Plan plan(Acceptance acceptance) {
+        return Plan.decode(store.get(Plan.KIND, acceptance.digest()));
     }
 
     /// The retention of the job limits its reference to the results, not the results.

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 import java.util.zip.ZipInputStream;
 
 /// Freezes the code and the inputs of a batch, then accepts it with a receipt that the stop of the
@@ -310,16 +311,39 @@ public final class DurableBatches {
     }
 
     /// As [#freeze], but the first copy published under this name wins: the others get its snapshot.
+    ///
     /// @param keep what to do before the name can appear, repeated with the copy
-    Snapshot publish(String name, ClusterJobs.MapOutput rows, Runnable keep) throws InterruptedException {
+    /// @param values as in [ObjectStore#publish]
+    Snapshot publish(String name, ClusterJobs.MapOutput rows, Runnable keep, UnaryOperator<byte[]> values)
+            throws InterruptedException {
         if (rows.name().startsWith(objects)) {
             throw new IllegalArgumentException("'" + rows.name() + "' belongs to the frozen objects");
         }
         requireDurable(null, ObjectStore.maps(objects));
         return Blobs.soonConfirmed(() -> {
             keep.run();
-            return store.publish(name, rows.name(), rows.entries());
+            return store.publish(name, rows.name(), rows.entries(), values);
         });
+    }
+
+    /// Turns the stored rows of a batch into their values, and its failures into null.
+    UnaryOperator<byte[]> values(Plan plan) {
+        var opened = plan.open(node, store);
+        // The rows were written with the formats of a member, under the frozen classes.
+        var written = local.serializer();
+        return bytes -> {
+            try {
+                return opened.loader().run(() -> switch (written.fromBytes(bytes)) {
+                    case Batch.Value<?> row -> opened.format().toBytes(row.value());
+                    case Batch.Failure<?> failed -> null;
+                    case null, default -> throw new IllegalStateException("The output map holds something else");
+                });
+            } catch (RuntimeException failure) {
+                throw failure;
+            } catch (Exception | LinkageError failure) {
+                throw new IllegalStateException("Cannot read a row with the frozen code: " + failure, failure);
+            }
+        };
     }
 
     /// Refuses a cluster where an acknowledged write could disappear with the processes.

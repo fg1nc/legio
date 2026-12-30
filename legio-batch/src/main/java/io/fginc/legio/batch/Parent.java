@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 /// The durable batches of one parent.
@@ -82,9 +83,23 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
 
     @Override
     public Snapshot publish(String name, MapOutput rows) throws InterruptedException {
+        return publish(name, rows, bytes -> bytes);
+    }
+
+    private Snapshot publish(String name, MapOutput rows, UnaryOperator<byte[]> values) throws InterruptedException {
         String snapshot = snapshot(name);
         var key = Set.of(ObjectStore.key(snapshot));
-        return batches.publish(snapshot, rows, () -> batches.store().keep(parent(), key, false));
+        return batches.publish(snapshot, rows, () -> batches.store().keep(parent(), key, false), values);
+    }
+
+    @Override
+    public Snapshot publishValues(String name, String id) throws InterruptedException {
+        var known = published(name);
+        // Nothing to read then: the batch may already be forgotten, and its output map gone.
+        if (known != null) return publish(name, new MapOutput(known.map(), known.entries()));
+        var plan = batches.catalog().plan(id, owner);
+        if (plan == null) throw new IllegalArgumentException("Unknown batch " + id);
+        return publish(name, child(id).output(), batches.values(plan));
     }
 
     @Override

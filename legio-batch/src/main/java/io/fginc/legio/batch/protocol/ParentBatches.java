@@ -25,8 +25,8 @@ import java.util.List;
 /// parent.submit("close-2026-12-24.losses", batch);
 /// // Later, maybe on another member
 /// var losses = parent.child("close-2026-12-24.losses");
-/// if (losses.state() == ClusterJobs.State.SUCCEEDED && losses.failed() == 0) {
-///     var published = parent.publish("losses", losses.output());
+/// if (losses.state() == ClusterJobs.State.SUCCEEDED && losses.failed() <= tolerated) {
+///     var published = parent.publishValues("losses", losses.id());
 /// }
 /// ```
 public interface ParentBatches {
@@ -83,7 +83,18 @@ public interface ParentBatches {
     /// @throws io.fginc.legio.api.LegioException if the cluster cannot keep the copy on disk
     Snapshot publish(String name, MapOutput rows) throws InterruptedException;
 
-    /// {@return what [#publish] named, or null if nothing has this name yet}
+    /// As [#publish], for the values of a batch: each index that succeeded gives its value, read by functions
+    /// as `sources.<Long, T>map(...)`, and each failed one has no entry. Compare [Child#failed()] with what the
+    /// parent tolerates first. An index that computed null has an entry: `forEach` shows it, `get` returns null.
+    ///
+    /// @param batch identifier of a batch of this parent
+    /// @throws IllegalArgumentException if nothing is published yet and the batch is unknown
+    /// @throws IllegalStateException also if nothing is published yet and the batch has not succeeded, or if
+    ///     every index failed
+    /// @throws SecurityException if the batch does not belong to this parent
+    Snapshot publishValues(String name, String batch) throws InterruptedException;
+
+    /// {@return what [#publish] or [#publishValues] named, or null if nothing has this name yet}
     Snapshot published(String name);
 
     // --- batches

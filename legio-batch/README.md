@@ -623,7 +623,7 @@ Cette section s’adresse aux développeurs de Legio. Le paquet `io.fginc.legio.
 |---|---|
 | Droits | Les lots appartiennent au nom du parent. Tout membre qui reprend ce nom peut les suivre, les annuler et les oublier. Il n’obtient aucun droit sur les autres lots, et aucun membre n’en obtient sur ceux-ci |
 | Annulation | Elle tient même sans job : après un arrêt complet, ou avant une soumission tardive |
-| Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Une map vide est refusée |
+| Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Une map vide est refusée. `publishValues` fait de même avec les seules valeurs d’un lot : un indice en échec n’y a pas d’entrée |
 | Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` |
 | Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet. Le lot réussit toujours : le parent décide |
 | Code figé | Il voit en plus les paquets de Legio nommés à l’ouverture, un par un, sans leurs sous-paquets. Ils font partie de la définition du lot |
