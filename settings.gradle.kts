@@ -21,6 +21,7 @@ include("legio-cp")
 include("legio-raft")
 include("legio-query")
 include("legio-batch")
+include("legio-workflow")
 include("legio-backup", "legio-collections", "legio-compute", "legio-coordination", "legio-dataset", "legio-files")
 include("legio-dataset-files", "legio-dataset-csv", "legio-dataset-jdbc", "legio-dataset-parquet")
 

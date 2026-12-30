@@ -21,6 +21,7 @@
   "Calcul distribué": {
     "legio-compute": "Tâches distribuées, jobs nommés, applications Java et requêtes portables.",
     "legio-batch": "Exécution et reprise de traitements par lots sur le cluster.",
+    "legio-workflow": "Définition et contrôle de workflows d’étapes Batch et Dataset. L’exécution n’est pas encore livrée.",
     "legio-dataset": "Calcul par étapes avec lectures distantes, échanges et résultats.",
     "legio-dataset-client": "Soumission et suivi de plans Dataset sans moteur local.",
     "legio-dataset-files": "Accès aux fichiers partitionnés pour les connecteurs CSV et Parquet.",

@@ -37,6 +37,7 @@ io.fginc.legio.collections          Réplication intégrale, compteurs, ensemble
 io.fginc.legio.compute              Module facultatif legio-compute, exécution et tentatives
 io.fginc.legio.coordination         Module legio-coordination, mandats et validation exclusive
 io.fginc.legio.dataset              Module facultatif legio-dataset, placement, échanges et résultats
+io.fginc.legio.workflow             Module facultatif legio-workflow, définition et contrôle de workflows (sans exécution)
 io.fginc.legio.stream               Module facultatif legio-stream, exécution des flux et checkpoints
 io.fginc.legio.files                Module facultatif legio-files, arborescences, blocs et système de fichiers `legio:`
 io.fginc.legio.internal.crypto      Adaptateur Maps vers ValueCipherProvider, opérations conditionnelles sur octets scellés
@@ -62,6 +63,7 @@ legio-stream → legio-stream-client → legio-core
 legio-dataset → legio-compute → legio-core → legio-api
 legio-dataset → legio-coordination → legio-core
 legio-stream → legio-compute, legio-coordination
+legio-workflow → legio-batch, legio-dataset-client → legio-core
 legio-files → legio-core
 legio-raft → legio-core
 legio-cp → legio-core
@@ -205,6 +207,7 @@ legio-dataset-client  io.fginc.legio.dataset.api, client, protocol         core
 legio-stream-client   io.fginc.legio.stream.api, client, protocol          core
 legio-dataset    io.fginc.legio.dataset                            dataset-client, compute, coordination, operations-api
 legio-stream     io.fginc.legio.stream                             stream-client, core, compute, coordination, operations-api
+legio-workflow   io.fginc.legio.workflow                           batch, dataset-client
 legio-files      io.fginc.legio.files, api                         core, operations-api
 legio-metrics    sonde JVM, MXBean et format Prometheus         core, java.management
 legio-spring-boot-starter   nœud embarqué géré par Spring Boot, cache Spring  core, spring-boot-starter ; spring-boot-cache et Micrometer facultatifs
