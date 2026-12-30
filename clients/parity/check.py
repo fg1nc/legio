@@ -81,7 +81,7 @@ def service_reply(path):
         return fields("positions/v1", "positions", 3, "b" * 64)
     if path.startswith("/batches/submit?"):
         return fields("id", "a" * 64, stamp, "true")
-    if path.startswith("/structures/list/") and "/page?" in path:
+    if path.startswith("/structures/list/"):
         return fields("7.1f", "é", "")
     if path.startswith("/structures/ringbuffer/"):
         return fields(9, 10, 2) if "/bounds?" in path else fields(11, 9, "é", 10, "")
@@ -203,6 +203,8 @@ class Fixture(BaseHTTPRequestHandler):
             )
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
+        elif self.path.startswith("/structures/list/") and "/page?" in self.path:
+            content = service_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
             content = b"YQ:MQ\nYg:\n"
             if "/page?" in self.path:
