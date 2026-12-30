@@ -277,8 +277,31 @@ Un identifiant déjà pris par une autre définition donne `LegioError` 409.
 Une lecture après expiration donne `LegioError` 410. Le résultat d’un calcul en échec donne
 `LegioError` 409 avec l’erreur du calcul. La conservation par défaut est
 de 24 h à compter du succès. `cancel` conserve l’identifiant. `remove_job` le libère
-et retire également les services ou tâches récurrentes. Voir les
+et retire également les services ou tâches périodiques. Voir les
 [garanties et limites communes](../../legio-api/README.md#calcul-détaché).
+
+### Planifier une tâche
+
+```python
+import os
+from legio_client import Nuntius, Schedule, Task
+
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    calcul = client.compute()
+    total = Task("finance-v1", "finance.Total")
+    calcul.schedule("nuit", "0 1 * * *", total)                        # 01:00 UTC
+    calcul.schedule("cours", Schedule.fixed_rate(30_000), total)       # toutes les 30 s
+    calcul.schedule("tri", Schedule.fixed_delay(300_000), total)       # 5 min après chaque fin
+    calcul.schedule("rappel", Schedule.after(600_000), total)          # une fois, dans 10 min
+    for passage in calcul.runs("cours"):
+        print(passage.due_millis, passage.result, passage.error)
+    calcul.cancel("cours")
+```
+
+Les durées sont en millisecondes. `runs(id)` renvoie les dix dernières exécutions d’une tâche périodique.
+Un `Schedule` demande `SCHEDULE` et `runs` demande `SCHEDULE_RUNS` dans `client.capabilities()`, sinon l’appel lève
+`UnsupportedCapability`. L’expression cron en texte fonctionne avec tous les serveurs. Les
+[garanties sont celles de Java](../../docs/reference/compute.fr.md#tâches-différées-et-périodiques).
 
 ### Lancer un lot durable
 

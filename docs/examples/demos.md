@@ -128,6 +128,7 @@ Each name in the table runs with `./gradlew demo -Pdemo=<name>`. The classes are
 | `detached` | `compute.Detached` | Detached computation: a client in its own JVM submits and stops (`Runtime.halt`) on the receipt; followed from another member, request replayed by a new JVM (same computation), another definition refused (`CONFLICT`), total of 100, cancellation refused to a reader and accepted from a controller | ~3 s |
 | `publication` | `compute.JobPublicationDemo` | A 400 KiB report published as a reference for 16 h. The client leaves, a member without the right is refused and a new authorised JVM checks the reference then reads a single line. | ~3 s |
 | `cron` | `compute.Periodic` | Reads the registrations on another member and observes a counter of 1 per second | varies |
+| `schedules` | `compute.Schedules` | The same task on a UTC calendar, at a fixed rate and with a fixed delay: after a first run of 3 s, the first two catch up, the third one starts again 1 s after the end. Then a task delayed by 1 s, its state and its result | ~8 s |
 | `service` | `compute.Singleton` | The service moves to another member after the primary stops | varies |
 | `deploy` | `compute.Deploy` | Two applications with the same class give 1, 2 and 1; listing (classes, bytes, date), removal (`undeploy`: new task refused) and clean-up (`retain("blue-", 1)` keeps only `blue-v3`) | < 1 s |
 | `python` | `compute.Python` | GraalPy returns 21 | varies |

@@ -35,6 +35,7 @@ import io.fginc.legio.examples.compute.JobPublicationDemo;
 import io.fginc.legio.examples.compute.Periodic;
 import io.fginc.legio.examples.compute.Plan;
 import io.fginc.legio.examples.compute.Python;
+import io.fginc.legio.examples.compute.Schedules;
 import io.fginc.legio.examples.compute.Singleton;
 import io.fginc.legio.examples.compute.TaskFailoverDemo;
 import io.fginc.legio.examples.compute.VarDemo;
@@ -332,6 +333,7 @@ public final class Demos {
             new Demo("detached", "Calcul détaché : le client s’arrête dès le reçu", Detached::run),
             new Demo("publication", "Relire un rapport depuis une nouvelle JVM autorisée", JobPublicationDemo::run),
             new Demo("cron", "Une exécution par échéance", Periodic::run),
+            new Demo("schedules", "Calendrier UTC, fréquence fixe, délai fixe et tâche différée", Schedules::run),
             new Demo("service", "Bascule du singleton", Singleton::run),
             new Demo("deploy", "Applications déployées : isolées, listées, retirées, nettoyées", Deploy::run),
             new Demo("python", "Expression GraalPy", Python::run),

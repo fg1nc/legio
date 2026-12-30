@@ -45,6 +45,8 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | [Atomic reference](cluster.md#atomic-references), without a session | yes | yes | capability `atomic-reference/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
+| Tasks: `schedule` with a delay, a fixed rate or a fixed delay, `cancel` of a schedule | yes | yes | capability `schedule/1`, for the operator only |
+| Tasks: `runs`, the last runs of a schedule | yes | yes | capability `schedule-runs/1`, for the operator only |
 | `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
 | `memberSet`: `Set` view, Java objects | yes | yes | no |
 | `memberTopic`: position kept under a subscriber name, for `subscribe` and `addMessageListener`, `read` by sequence, Java objects | yes | yes | no, keep the cursor yourself |

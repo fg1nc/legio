@@ -162,6 +162,9 @@ class Villes {
   L’opérateur déploie au préalable une classe `Mandatum` de confiance avec un constructeur public
   sans argument. `cancel` demande une interruption coopérative et conserve l’identifiant.
   Les effets externes déjà produits peuvent subsister.
+- `schedule` prend une expression cron ou un `Schedule` : une fois après un délai, à fréquence fixe, ou avec un délai
+  après chaque fin. `runs(id)` relit les dix dernières exécutions. Voir les
+  [garanties et la comparaison des modes](../docs/reference/compute.fr.md#tâches-différées-et-périodiques).
 - Sur `BatchOperations.on(legio)`, `count` et `startDataset` comptent les valeurs d’une map, avec `DISTINCT` pour dédupliquer.
   Conserver l’identifiant de `startDataset` pour `outcome` et `cancelDataset`. Le membre de
   soumission conserve l’aperçu pendant cinq minutes après la fin du calcul.
@@ -218,7 +221,7 @@ déployée. Un plan Java libre se construit sur un membre.
   `submitDetached`, `cancel` et `removeJob` (503 via HTTP). Le calcul [reprend au retour](../docs/guides/compute.fr.md#pendant-une-coupure-réseau).
 - `cancel(id)` garde l’état `CANCELLED` si l’annulation l’emporte.
   `removeJob(id)` libère explicitement l’identifiant et permet une nouvelle exécution.
-  Utiliser aussi `removeJob` pour retirer un service ou une tâche récurrente.
+  Utiliser aussi `removeJob` pour retirer un service ou une tâche périodique.
 
 ### Sessions CP
 

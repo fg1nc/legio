@@ -21,6 +21,8 @@ from legio_client import (
     MAP_SET_TTL,
     MULTIMAP,
     QUEUE_OFFER_WAIT,
+    SCHEDULE,
+    SCHEDULE_RUNS,
     SET_CONTAINS,
     SET_SIZE,
     TOPIC_PUBLISH_ALL,
@@ -32,6 +34,7 @@ from legio_client import (
     MapEvent,
     Nuntius,
     Processor,
+    Schedule,
     SessionLost,
     StaleReplica,
     SubmissionUnknown,
@@ -432,6 +435,54 @@ class ClientTest(unittest.TestCase):
             job = client.compute().job("run")
         self.assertEqual((1, 2, 12345), (job.completed_steps, job.steps, job.due_millis))
         self.assertIsNone(job.error)
+
+    def test_schedules_and_their_runs(self):
+        from legio_client.compute import _record
+
+        task = Task("app", "example.Task")
+        with Nuntius(self.url) as client:
+            compute = client.compute()
+            self.server.reply = 200, _record("true").encode(), {}
+            for when, path, text in (
+                ("*/5 * * * *", "/portable/compute/schedule", "*/5 * * * *"),
+                (Schedule.cron("0 */5 * * * *"), "/portable/schedule/add", "0 */5 * * * *"),
+                (Schedule.after(1500), "/portable/schedule/add", "@once PT1.5S"),
+                (Schedule.fixed_rate(60_000), "/portable/schedule/add", "@rate PT1M PT0S"),
+                (Schedule.fixed_delay(1000, 7_200_010), "/portable/schedule/add", "@delay PT1S PT2H0.01S"),
+            ):
+                self.assertIs(True, compute.schedule("id", when, task))
+                method, sent, _, body = self.server.requests[-1]
+                self.assertEqual(("POST", path), (method, sent))
+                self.assertEqual(_record("id", text, task._wire()).encode(), body)
+            lines = _record(1, 1000, 1200, 1300, "node", "42", "false", None)
+            lines += "\n" + _record(2, 2000, 2100, 0, "node", None, "false", None)
+            self.server.reply = 200, lines.encode(), {}
+            first, second = compute.runs("id")
+            self.assertEqual((1, 1000, "42", None), (first.attempt, first.due_millis, first.result, first.error))
+            self.assertEqual((0, False), (second.ended_millis, second.result_omitted))
+            sent = len(self.server.requests)
+            for wrong in (
+                lambda: Schedule.after(-1),
+                lambda: Schedule.after(1.5),
+                lambda: Schedule.after(3650 * 86_400_000 + 1),
+                lambda: Schedule.fixed_rate(999),
+                lambda: Schedule.fixed_delay(999),
+                lambda: Schedule.fixed_delay(1000, -1),
+                lambda: Schedule.cron(" "),
+                lambda: Schedule.cron("@rate PT5S PT0S"),
+            ):
+                with self.assertRaises(ValueError):
+                    wrong()
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for capability, call in (
+                    (SCHEDULE, lambda: compute.schedule("id", Schedule.after(0), task)),
+                    (SCHEDULE_RUNS, lambda: compute.runs("id")),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(capability, refused.exception.capability)
+            self.assertEqual(sent + 4, len(self.server.requests))
 
     def test_invalid_map_writes_are_rejected_before_io(self):
         with Nuntius(self.url) as client:

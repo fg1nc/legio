@@ -198,13 +198,87 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
 - `schedule("pulse", "*/5 * * * * *", task)` déclenche une tâche toutes les cinq secondes.
   Cron numérique en UTC, secondes facultatives en tête, puis minute, heure, jour, mois,
   jour de semaine (dimanche 0 ou 7). Listes, plages et pas sont acceptés.
-  Les échéances en retard passent l'une après l'autre. Le primaire réserve l'échéance
-  avant de lancer le code. S'il tombe ensuite, le successeur passe à la suivante,
-  même si le code n'a pas démarré.
+  Les échéances en retard passent l'une après l'autre. Pour un délai ou une période, voyez
+  les [tâches différées et périodiques](#tâches-différées-et-périodiques).
 - `service(name, task)` fait tourner une tâche longue sur le primaire du nom, sur son propre
   thread virtuel. Elle doit s'arrêter sur interruption. Une tâche qui revient est relancée.
   `remove` demande l'arrêt et libère le nom. L'unicité suppose une vue commune du cluster.
   Pendant une coupure réseau, chaque côté peut exécuter son propre service ou sa propre échéance.
+
+### Tâches différées et périodiques
+
+`schedule(id, when, task)` inscrit une tâche que le cluster lance lui-même. `Schedule` dit quand. Le membre qui
+l'inscrit peut partir : un autre exécute la tâche tant qu'une copie de l'inscription reste.
+
+```java
+Mandatum<Integer> close = ctx -> ctx.map("orders").size();
+jobs.schedule("close", Schedule.cron("0 1 * * *"), close);                  // 01:00 UTC
+jobs.schedule("rates", Schedule.fixedRate(Duration.ofSeconds(30)), close);  // now, then every 30 s
+jobs.schedule("sweep", Schedule.fixedDelay(Duration.ofMinutes(5)), close);  // now, then 5 min after each end
+jobs.schedule("reminder", Schedule.after(Duration.ofMinutes(10)), close);   // once
+
+List<ClusterJobs.ScheduledRun> last = jobs.runs("rates");
+jobs.cancel("rates");
+```
+
+| Mode | Échéances | Une exécution dure trop longtemps, ou le cluster était arrêté ou en retard |
+|---|---|---|
+| `after(delay)` | Une seule | Elle s'exécute en retard |
+| `cron(expression)` | Le calendrier, en UTC | Chaque échéance manquée s'exécute, dans l'ordre |
+| `fixedRate(initialDelay, period)` | La première, puis une par période | Chaque échéance manquée s'exécute, dans l'ordre |
+| `fixedDelay(initialDelay, delay)` | Le délai compte à partir de la fin de l'exécution précédente | Rien à rattraper |
+
+Une période ou un délai entre deux exécutions va de 1 s à 3 650 jours. Les heures viennent des horloges des membres :
+gardez-les synchronisées. Une tâche démarre à environ 0,2 s de son échéance quand son membre a un créneau libre.
+
+La même tâche, inscrite à 10:00:20 avec une minute dans chaque mode. Sa première exécution dure 2 min 30 s, les autres 1 s :
+
+| Exécution | `cron("* * * * *")` | `fixedRate` | `fixedDelay` |
+|---|---|---|---|
+| 1 | échéance 10:01:00, finit à 10:03:30 | échéance 10:01:20, finit à 10:03:50 | échéance 10:01:20, finit à 10:03:50 |
+| 2 | échéance 10:02:00, démarre à 10:03:30 | échéance 10:02:20, démarre à 10:03:50 | échéance et départ 10:04:50 |
+| 3 | échéance 10:03:00, démarre à 10:03:31 | échéance 10:03:20, démarre à 10:03:51 | échéance et départ 10:05:51 |
+| 4 | à l'heure à 10:04:00 | à l'heure à 10:04:20 | échéance et départ 10:06:52 |
+
+Le calendrier garde les minutes rondes, la fréquence garde la seconde de l'inscription, et le délai laisse toujours une
+minute de repos. Pour le voir, lancez `./gradlew demo -Pdemo=schedules`.
+
+Ce que le cluster promet :
+
+- **Pas de chevauchement.** Tant que les membres se voient, une inscription ne s'exécute jamais deux fois en même temps.
+- **Échec de la tâche.** L'erreur est notée et la planification continue. Le `ScheduledExecutorService` du JDK, lui,
+  s'arrête. Pour s'arrêter après une erreur, appelez `cancel` depuis la tâche.
+- **Perte du membre qui exécute la tâche.** Une tâche différée recommence sur un autre membre. Une tâche périodique passe à
+  l'échéance suivante, et l'exécution perdue porte `Runner lost after claim`.
+- **Pas exactement une fois.** Une exécution peut se répéter : pendant une coupure réseau chaque côté suit sa propre
+  planification, et un membre déclaré mort travaille peut-être encore. Une échéance peut aussi se perdre, quand son membre
+  s'arrête avant le démarrage. Rendez la tâche idempotente, par exemple avec l'échéance comme clé.
+- **Annulation.** `cancel(id)` interrompt l'exécution en cours, au mieux, empêche les suivantes et
+  garde l'identifiant, l'état et les dernières exécutions. `remove(id)` oublie tout et libère l'identifiant. Une
+  planification annulée d'un côté d'une coupure reste annulée au retour du réseau.
+- **Ce qui est gardé.** `status(id)` donne l'état, la prochaine échéance et la dernière erreur. `runs(id)` donne les
+  10 dernières exécutions d'une tâche périodique avec leur échéance, leur début, leur fin, leur membre, leur résultat et
+  leur erreur. Un résultat de plus de 4 Kio est omis, une erreur est coupée à 1 000 caractères. `result(id)` lit le
+  résultat d'une tâche différée, 256 Kio au plus.
+- **Arrêt de tous les membres.** Les inscriptions vivent en mémoire : refaites-les au démarrage de l'application.
+  `schedule` renvoie `false` et ne change rien quand l'identifiant est pris.
+
+Une inscription faite par la 0.9.0 continue après la mise à jour, sans répéter une échéance. Mettez tous les membres à jour
+avant d'utiliser `fixedRate`, `fixedDelay`, `after` ou l'annulation d'une planification : la 0.9.0 ne les connaît pas.
+
+**Depuis Nuntius.** Les mêmes modes lancent une classe déjà déployée, avec le jeton opérateur :
+
+```java
+Compute compute = legio.compute();
+Task total = new Task("billing-v1", "billing.Total");
+compute.schedule("rates", Schedule.fixedRate(Duration.ofSeconds(30)), total);
+for (ScheduledRun run : compute.runs("rates")) System.out.println(run.dueMillis() + " " + run.error());
+compute.cancel("rates");
+```
+
+`schedule` avec un `Schedule` demande la capacité `schedule/1` et `runs` demande `schedule-runs/1`. Un serveur plus
+ancien les refuse avec une `UnsupportedCapabilityException` et n'inscrit rien. `schedule(id, "0 1 * * *", task)` fonctionne
+avec tous les serveurs.
 
 ## Calcul détaché
 

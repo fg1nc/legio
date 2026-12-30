@@ -197,13 +197,86 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
 - `schedule("pulse", "*/5 * * * * *", task)` triggers a task every five seconds.
   Numeric cron in UTC, optional seconds first, then minute, hour, day, month,
   day of week (Sunday 0 or 7). Lists, ranges and steps are accepted.
-  Late due times run one after the other. The primary reserves the due time
-  before it starts the code. If it then goes down, the successor moves on to the next one,
-  even if the code has not started.
+  Late due times run one after the other. For a delay or a period, see
+  [delayed and periodic tasks](#delayed-and-periodic-tasks).
 - `service(name, task)` runs a long task on the primary of the name, on its own
   virtual thread. It must stop on interruption. A task that returns is restarted.
   `remove` requests the stop and frees the name. Uniqueness assumes a common view of the cluster.
   During a network partition, each side can run its own service or its own due time.
+
+### Delayed and periodic tasks
+
+`schedule(id, when, task)` registers a task that the cluster starts itself. `Schedule` says when. The member that
+registers it can leave: another one runs the task while a copy of the registration remains.
+
+```java
+Mandatum<Integer> close = ctx -> ctx.map("orders").size();
+jobs.schedule("close", Schedule.cron("0 1 * * *"), close);                  // 01:00 UTC
+jobs.schedule("rates", Schedule.fixedRate(Duration.ofSeconds(30)), close);  // now, then every 30 s
+jobs.schedule("sweep", Schedule.fixedDelay(Duration.ofMinutes(5)), close);  // now, then 5 min after each end
+jobs.schedule("reminder", Schedule.after(Duration.ofMinutes(10)), close);   // once
+
+List<ClusterJobs.ScheduledRun> last = jobs.runs("rates");
+jobs.cancel("rates");
+```
+
+| Mode | Due times | A run lasts too long, or the cluster was stopped or late |
+|---|---|---|
+| `after(delay)` | One | It runs late |
+| `cron(expression)` | The calendar, in UTC | Each missed due time runs, in order |
+| `fixedRate(initialDelay, period)` | The first one, then one per period | Each missed due time runs, in order |
+| `fixedDelay(initialDelay, delay)` | The delay counts from the end of the previous run | Nothing to catch up |
+
+A period or a delay between two runs goes from 1 s to 3,650 days. The times come from the clocks of the members:
+keep them synchronised. A task starts within about 0.2 s of its due time when its member has a free slot.
+
+The same task, registered at 10:00:20 with one minute in each mode. Its first run lasts 2 min 30 s, the others 1 s:
+
+| Run | `cron("* * * * *")` | `fixedRate` | `fixedDelay` |
+|---|---|---|---|
+| 1 | due 10:01:00, ends 10:03:30 | due 10:01:20, ends 10:03:50 | due 10:01:20, ends 10:03:50 |
+| 2 | due 10:02:00, starts 10:03:30 | due 10:02:20, starts 10:03:50 | due and starts 10:04:50 |
+| 3 | due 10:03:00, starts 10:03:31 | due 10:03:20, starts 10:03:51 | due and starts 10:05:51 |
+| 4 | on time at 10:04:00 | on time at 10:04:20 | due and starts 10:06:52 |
+
+The calendar keeps round minutes, the rate keeps the second of the registration, and the delay always leaves a minute of
+rest. To see it, run `./gradlew demo -Pdemo=schedules`.
+
+What the cluster promises:
+
+- **No overlap.** While the members see each other, a registration never runs twice at once.
+- **Failure of the task.** The error is recorded and the schedule goes on. The JDK `ScheduledExecutorService` stops
+  instead. To stop after an error, call `cancel` from the task.
+- **Loss of the member that runs the task.** A delayed task starts again on another member. A recurring one goes on with its
+  next due time, and the lost run shows `Runner lost after claim`.
+- **Not exactly once.** A run can happen twice: during a network partition each side runs its own schedule, and a
+  member declared dead may still work. A due time can also be lost, when its member stops before the task starts.
+  Make the task idempotent, for example with the due time as a key.
+- **Cancellation.** `cancel(id)` interrupts the current run, on a best-effort basis, prevents the next ones and
+  keeps the identifier, the state and the last runs. `remove(id)` forgets everything and frees the identifier. A schedule
+  cancelled on one side of a partition stays cancelled when the network is back.
+- **What is kept.** `status(id)` gives the state, the next due time and the last error. `runs(id)` gives the last 10 runs
+  of a recurring schedule with their due time, start, end, member, result and error. A result over 4 KiB is left out,
+  an error is cut at 1,000 characters. `result(id)` reads the result of a delayed task, 256 KiB at most.
+- **Stop of every member.** Registrations live in memory: register them again when the application starts.
+  `schedule` returns `false` and changes nothing when the identifier is taken.
+
+A registration made by 0.9.0 goes on after the upgrade, without repeating a due time. Upgrade every member before you use
+`fixedRate`, `fixedDelay`, `after` or the cancellation of a schedule: 0.9.0 does not know them.
+
+**From Nuntius.** The same modes start a class already deployed, with the operator token:
+
+```java
+Compute compute = legio.compute();
+Task total = new Task("billing-v1", "billing.Total");
+compute.schedule("rates", Schedule.fixedRate(Duration.ofSeconds(30)), total);
+for (ScheduledRun run : compute.runs("rates")) System.out.println(run.dueMillis() + " " + run.error());
+compute.cancel("rates");
+```
+
+`schedule` with a `Schedule` needs the capability `schedule/1` and `runs` needs `schedule-runs/1`. An older server
+refuses them with an `UnsupportedCapabilityException` and registers nothing. `schedule(id, "0 1 * * *", task)` works with
+every server.
 
 ## Detached computation
 

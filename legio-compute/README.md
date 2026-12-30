@@ -70,7 +70,8 @@ et peuvent lire des membres de stockage seul. Pour les agrégations, installez
 avec `node.applications().deployArchive(id, input)`. Installez aussi le module sur
 les membres qui exécutent des processeurs déployés sur clé.
 
-L’activation du service fournit `node.executor()` et `node.jobs()`.
+L’activation du service fournit `node.executor()` et `node.jobs()`, dont les
+[tâches différées et périodiques](../docs/reference/compute.fr.md#tâches-différées-et-périodiques).
 Le registre des jobs démarre après l’entrée du membre dans le cluster.
 Un job déjà admis peut publier son résultat pendant la maintenance.
 Le membre refuse les nouvelles soumissions et les déploiements pendant cette phase.

@@ -34,7 +34,7 @@ const titles = {
   'dataset-io': 'Parquet, JDBC et CSV', 'sql-parquet': 'Synthèse SQL d’un fichier Parquet',
   'stream-windows': 'Fenêtres temporelles', 'stream-exactly-once': 'Traitement exactement une fois',
   'stream-io': 'Sources et destinations', plan: 'Plan par étapes', durable: 'File répliquée', detached: 'Calcul détaché',
-  publication: 'Lecture après reconnexion', cron: 'Tâches périodiques',
+  publication: 'Lecture après reconnexion', cron: 'Tâches périodiques', schedules: 'Fréquence ou délai',
   service: 'Bascule de service', deploy: 'Déploiement d’applications', python: 'Calcul avec GraalPy', arrow: 'CPython et Arrow',
   'client-v1': 'Protocole HTTP', nuntius: 'Client Nuntius', 'replicated-map': 'Map répliquée', queue: 'File de travaux',
   topic: 'Reprise d’un abonnement', counter: 'Compteur distribué', set: 'Ensemble partagé', ids: 'Identifiants ordonnés',

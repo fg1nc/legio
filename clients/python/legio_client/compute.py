@@ -402,10 +402,16 @@ class Job:
 
 
 def _duration(millis: int, least: int) -> str:
-    if not least <= millis <= _LONGEST_DELAY:
+    """The text of java.time.Duration."""
+    if type(millis) is not int or not least <= millis <= _LONGEST_DELAY:
         raise ValueError(f"Expected {least} to {_LONGEST_DELAY} ms")
-    seconds, rest = divmod(millis, 1000)
-    return f"PT{seconds}.{rest:03d}S" if rest else f"PT{seconds}S"
+    minutes, rest = divmod(millis, 60_000)
+    hours, minutes = divmod(minutes, 60)
+    text = f"{hours}H" if hours else ""
+    text += f"{minutes}M" if minutes else ""
+    if rest or not text:
+        text += f"{rest // 1000}.{rest % 1000:03d}".rstrip("0").rstrip(".") + "S"
+    return "PT" + text
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapPredicate;
+import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
@@ -564,6 +565,35 @@ class ServerPoolTest {
             Thread.currentThread().interrupt();
             assertFalse(assertThrows(LegioException.class, reference::get) instanceof UnknownOutcomeException);
             assertTrue(Thread.interrupted());
+        }
+    }
+
+    @Test
+    void aScheduleGoesToAServerThatOffersIt() throws Exception {
+        var task = new Compute.Task("app", "example.Task");
+        var after = Schedule.after(Duration.ofMinutes(1));
+        try (var older = new Node("Not found");
+                var newer = new Node(ServiceWire.fields(true));
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = String.join(",", Capabilities.CURRENT);
+            assertTrue(client.compute().schedule("later", after, task));
+            assertTrue(older.calls.isEmpty());
+            assertEquals(List.of("/portable/schedule/add"), newer.calls);
+            newer.ready = 503;
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                for (Nuntius each : List.of(client, single)) {
+                    var add = assertThrows(
+                            UnsupportedCapabilityException.class,
+                            () -> each.compute().schedule("later", after, task));
+                    assertEquals(Capabilities.SCHEDULE, add.capability());
+                    var runs = assertThrows(
+                            UnsupportedCapabilityException.class,
+                            () -> each.compute().runs("later"));
+                    assertEquals(Capabilities.SCHEDULE_RUNS, runs.capability());
+                }
+            }
         }
     }
 
