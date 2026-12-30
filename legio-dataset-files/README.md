@@ -10,7 +10,8 @@ Pendant une écriture, le répertoire contient des fichiers cachés, supprimés 
 |---|---|
 | `.write.<id><extension>.<partitions>` | L’écriture `<id>` est annoncée ici. Une relance avec un autre nombre de partitions est refusée. |
 | `.part-0000N<extension>.<id>` | La partition est écrite, pas encore visible. Avec `.<uuid>.tmp` en plus, une tentative est en cours. |
-| `.commit.<id>` | Cette écriture a commencé à montrer ses fichiers. Une relance continue les renommages. |
+| `.committing.<id>.<uuid>` | Une exécution veut le répertoire et vérifie qu’elle y est seule. Elle retire ce fichier si une autre écriture est là. |
+| `.commit.<id>` | L’écriture a pris le répertoire et montre ses fichiers. Une relance continue les renommages. |
 | `.earlier.<uuid>` | Le `_SUCCESS` d’une écriture en cours de remplacement. |
 
 `_SUCCESS` termine l’écriture. Chaque ligne nomme une écriture, la plus récente d’abord : `<id> <partitions> <extension>

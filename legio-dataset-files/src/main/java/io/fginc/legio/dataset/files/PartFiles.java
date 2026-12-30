@@ -30,8 +30,10 @@ import java.util.stream.Stream;
  * its own write's id: it never takes a partition of another write, and it never shows a file.
  *
  * <p><b>The whole write.</b> {@link #prepare} leaves an empty {@code .write.<writeId><extension>.<partitions>}:
- * what this id writes here. {@link #finish} first takes the directory with an empty
- * {@code .commit.<writeId>}, renames each hidden file to {@code part-0000p<extension>}, then writes
+ * what this id writes here. {@link #finish} first takes the directory, in two empty files. Each run
+ * leaves its own {@code .committing.<writeId>.<uuid>}, then looks around. If another write is there too, it
+ * withdraws that file and refuses; else it leaves {@code .commit.<writeId>}, which no run withdraws: of two
+ * writes, at most one gets there. It then renames each hidden file to {@code part-0000p<extension>}, and writes
  * {@code _SUCCESS}, in one rename. From then on the write is finished. Every step says in the
  * directory what it did, so each method can be called again with the same arguments after a stop
  * at any point: it goes on from there, and does nothing once the write is finished.
@@ -53,6 +55,7 @@ public final class PartFiles {
 
     private static final String SUCCESS = "_SUCCESS";
     private static final String EARLIER = ".earlier.";
+    private static final String COMMITTING = ".committing.";
     private static final String COMMIT = ".commit.";
     private static final String ID = "([A-Za-z0-9_-]{1,128})";
     private static final String SUFFIX = "(\\.[A-Za-z0-9]+)";
@@ -114,9 +117,14 @@ public final class PartFiles {
             return;
         }
         now.sameAsPrepared(write);
-        if (!now.commits.contains(writeId)) {
+        if (!now.commits.contains(writeId) && !now.others(write).isEmpty()) {
+            // Files listed before their mark may be those of another run of this write: look again.
+            now = Listing.of(directory);
+            if (now.finished(write)) {
+                return;
+            }
             List<Path> others = now.others(write);
-            if (!others.isEmpty()) {
+            if (!now.commits.contains(writeId) && !others.isEmpty()) {
                 if (!overwrite) {
                     throw new IllegalStateException(directory + " already holds " + others.size()
                             + " files of an earlier write: choose another directory, or overwrite");
@@ -145,12 +153,12 @@ public final class PartFiles {
         }
         // The marks of the other commits go last: until then, that write is known to be cut short.
         for (Path p : others) {
-            if (!isCommit(p)) {
+            if (!isMark(p)) {
                 Files.deleteIfExists(p);
             }
         }
         for (Path p : others) {
-            if (isCommit(p)) {
+            if (isMark(p)) {
                 Files.deleteIfExists(p);
             }
         }
@@ -222,23 +230,8 @@ public final class PartFiles {
                 throw new IOException("Partition " + p + " of write " + writeId + " has no file in " + directory);
             }
         }
-        Path commit = directory.resolve(COMMIT + writeId);
-        if (!now.commits.contains(writeId)) {
-            refuseOthers(directory, now, write);
-            boolean created = create(commit);
-            // Another write may have taken the directory since the listing: at least one of the two sees it.
-            now = Listing.of(directory);
-            if (finished(directory, now, write)) {
-                return;
-            }
-            try {
-                refuseOthers(directory, now, write);
-            } catch (IOException e) {
-                if (created) {
-                    Files.deleteIfExists(commit);
-                }
-                throw e;
-            }
+        if (!now.commits.contains(writeId) && !take(directory, write)) {
+            return;
         }
         for (int p = 0; p < partitions; p++) {
             show(written(directory, writeId, p, extension), directory.resolve(name(p, extension)));
@@ -251,10 +244,44 @@ public final class PartFiles {
             throw new IOException(
                     "Another write replaced write " + writeId + " in " + directory + " during its commit");
         }
+        for (int p = 0; p < partitions; p++) {
+            if (!now.files.contains(directory.resolve(name(p, extension)))) {
+                throw new IOException("Partition " + p + " of write " + writeId + " left " + directory
+                        + " during its commit: run the write again");
+            }
+        }
         Path success = directory.resolve(SUCCESS + "." + UUID.randomUUID() + ".tmp");
         Files.writeString(success, now.memory(write));
-        commit(success, directory.resolve(SUCCESS));
+        if (!commit(success, directory.resolve(SUCCESS)) && !finished(directory, Listing.of(directory), write)) {
+            throw new IOException("Another write finished in " + directory + " during the commit of write " + writeId);
+        }
         clean(directory);
+    }
+
+    /**
+     * Takes {@code directory} for {@code write}: its files, and no other's, can then be shown.
+     *
+     * @return {@code false} when another run of the write finished it meanwhile
+     * @throws IOException when the directory shows the files of another write, or another write may be taking it
+     */
+    private static boolean take(Path directory, Write write) throws IOException {
+        Path commit = directory.resolve(COMMIT + write.id);
+        // Of two writes here at the same time, at least one sees the file of the other. Each run deletes only
+        // its own: another run of this write may go by what it saw.
+        Path committing = directory.resolve(COMMITTING + write.id + "." + UUID.randomUUID());
+        try {
+            refuseOthers(directory, Listing.of(directory), write, commit);
+            Files.createFile(committing);
+            refuseOthers(directory, Listing.of(directory), write, commit);
+        } catch (FileAlreadyExistsException refused) {
+            Files.deleteIfExists(committing);
+            if (finished(directory, Listing.of(directory), write)) {
+                return false;
+            }
+            throw refused;
+        }
+        create(commit);
+        return true;
     }
 
     /** Whether {@code write} is finished here; deletes what its commit, stopped after that, may have left. */
@@ -272,13 +299,14 @@ public final class PartFiles {
         return true;
     }
 
-    private static void refuseOthers(Path directory, Listing now, Write write) throws IOException {
+    /** Refuses what {@code now} shows of other writes, unless another run of this one has taken the directory. */
+    private static void refuseOthers(Path directory, Listing now, Write write, Path commit) throws IOException {
         List<Path> others = now.others(write);
-        if (!others.isEmpty()) {
+        if (!others.isEmpty() && !exists(commit)) {
             throw new FileAlreadyExistsException(
                     directory.toString(),
                     others.getFirst().toString(),
-                    "shows the files of another write than " + write.id);
+                    "taken by another write than " + write.id + ", or holds its files");
         }
     }
 
@@ -309,14 +337,16 @@ public final class PartFiles {
             }
         }
         for (Path p : list(directory)) {
-            if (isCommit(p)) {
+            if (isMark(p)) {
                 Files.deleteIfExists(p);
             }
         }
     }
 
-    private static boolean isCommit(Path p) {
-        return p.getFileName().toString().startsWith(COMMIT);
+    /** Whether {@code p} says that a write takes, or took, the directory. */
+    private static boolean isMark(Path p) {
+        String name = p.getFileName().toString();
+        return name.startsWith(COMMIT) || name.startsWith(COMMITTING);
     }
 
     private static Path claim(Path directory, Write write) {
@@ -378,7 +408,7 @@ public final class PartFiles {
      *
      * @param files      its files
      * @param claims     the writes announced by {@link #prepare}
-     * @param commits    the ids of the writes that began to show their files
+     * @param commits    the ids of the writes that took the directory to show their files
      * @param shownWrite the finished write whose files the directory shows; {@code null} if none is known
      * @param memory     the finished and refused writes, by id, latest first
      */
@@ -445,13 +475,13 @@ public final class PartFiles {
             }
         }
 
-        /** The files shown by other writes than {@code write}, which has not begun its commit, and the marks of theirs. */
+        /** The files shown by other writes than {@code write}, which has not taken the directory, and their marks. */
         List<Path> others(Write write) {
             return files.stream()
                     .filter(p -> {
                         String name = p.getFileName().toString();
-                        if (name.startsWith(COMMIT)) {
-                            String id = name.substring(COMMIT.length());
+                        if (isMark(p)) {
+                            String id = name.split("\\.", 4)[2];
                             return !id.equals(write.id) && !memory.containsKey(id);
                         }
                         return (name.startsWith("part-") && name.endsWith(write.extension)) || name.equals(SUCCESS);
