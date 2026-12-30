@@ -4,12 +4,15 @@ import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
+import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
+import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_ADD;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_CAS;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
@@ -602,7 +605,7 @@ class CpStructuresStateMachineTest {
         List<byte[]> answers = new ArrayList<>();
         for (int i = 0; i < 2_000; i++) {
             time += random.nextInt(200);
-            int pick = random.nextInt(12);
+            int pick = random.nextInt(14);
             if (pick == 0 || sessions.isEmpty()) {
                 byte[] answer = apply(new Out(OPEN_SESSION)
                         .writeLong(TTL)
@@ -645,6 +648,22 @@ class CpStructuresStateMachineTest {
                             out -> out.writeString(name).writeInt(permits));
                 case 8 -> refer(session, ++sequence, name, thread == 0 ? null : "v" + permits, true);
                 case 9 -> exchange(session, ++sequence, name, thread == 0 ? null : "v1", "v" + permits);
+                case 10 ->
+                    command(
+                            LATCH_SET,
+                            session,
+                            ++sequence,
+                            out -> out.writeString(name).writeInt(permits));
+                case 11 -> {
+                    long round = payload(machine.query(
+                                    new Out(QUERY_LATCH).writeString(name).toBytes()))
+                            .readLong();
+                    yield command(
+                            LATCH_COUNT_DOWN,
+                            session,
+                            ++sequence,
+                            out -> out.writeString(name).writeLong(round));
+                }
                 default ->
                     command(
                             LONG_ADD,
@@ -1050,6 +1069,14 @@ class CpStructuresStateMachineTest {
                         .writeString("r")
                         .writeNullable(bytes("value"))
                         .writeNullable(null)
+                        .toBytes(),
+                CpStructuresProtocol.sessionCommand(LATCH_SET, 1, SECRET, 1, 1)
+                        .writeString("l")
+                        .writeInt(3)
+                        .toBytes(),
+                CpStructuresProtocol.sessionCommand(LATCH_COUNT_DOWN, 1, SECRET, 1, 1)
+                        .writeString("l")
+                        .writeLong(7)
                         .toBytes(),
                 CpStructuresProtocol.sessionCommand(CANCEL, 1, SECRET, 2, 1)
                         .writeLong(1)
