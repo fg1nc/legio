@@ -23,6 +23,9 @@ public sealed interface MapOperation {
     /** Time to live argument of a write that takes the map's default. */
     long DEFAULT_TTL = -1;
 
+    /** Max idle argument of a write that takes the map's. */
+    long DEFAULT_IDLE = -1;
+
     /**
      * What an operation did.
      *
@@ -62,13 +65,19 @@ public sealed interface MapOperation {
          * timestamp, so every copy holds the same absolute instant.
          */
         Versioned version(byte[] value, long ttl) {
+            return version(value, ttl, DEFAULT_IDLE);
+        }
+
+        /** Same, expiring too after {@code idle} ms without a read (0: never, {@link #DEFAULT_IDLE}: the map's). */
+        Versioned version(byte[] value, long ttl, long idle) {
             if (value == null) {
                 return new Versioned(null, timestamp, writer);
             }
+            long effectiveIdle = idle == DEFAULT_IDLE ? maxIdle : idle;
             long effectiveTtl = ttl == DEFAULT_TTL ? defaultTtl : ttl;
             long written = HybridClock.physicalMillis(timestamp);
             long expiresAt = effectiveTtl == 0 ? 0 : written + Math.min(effectiveTtl, Long.MAX_VALUE - written);
-            Expiry expiry = expiresAt == 0 && maxIdle == 0 ? Expiry.NONE : new Expiry(expiresAt, maxIdle);
+            Expiry expiry = expiresAt == 0 && effectiveIdle == 0 ? Expiry.NONE : new Expiry(expiresAt, effectiveIdle);
             return new Versioned(value, timestamp, writer, expiry);
         }
     }
@@ -105,6 +114,14 @@ public sealed interface MapOperation {
         return repeatable();
     }
 
+    /**
+     * False for a write that keeps the value and only changes when it expires: it publishes no event
+     * and does not reach the map's external store.
+     */
+    default boolean changesValue() {
+        return true;
+    }
+
     default String label() {
         return this instanceof Extension e
                 ? e.command().getClass().getSimpleName()
@@ -119,12 +136,13 @@ public sealed interface MapOperation {
         return switch (code) {
             case Get.CODE -> new Get();
             case ContainsKey.CODE -> new ContainsKey();
-            case Put.CODE -> new Put(Wire.readBytes(in), in.readLong());
-            case PutIfAbsent.CODE -> new PutIfAbsent(Wire.readBytes(in), in.readLong());
-            case Set.CODE -> new Set(Wire.readBytes(in), in.readLong());
+            case Put.CODE -> new Put(Wire.readBytes(in), in.readLong(), in.readLong());
+            case PutIfAbsent.CODE -> new PutIfAbsent(Wire.readBytes(in), in.readLong(), in.readLong());
+            case Set.CODE -> new Set(Wire.readBytes(in), in.readLong(), in.readLong());
             case Replace.CODE -> new Replace(Wire.readBytes(in));
             case ReplaceIf.CODE -> new ReplaceIf(Wire.readBytes(in), Wire.readBytes(in));
-            case ReplaceIf.TTL_CODE -> new ReplaceIf(Wire.readBytes(in), Wire.readBytes(in), in.readLong());
+            case ReplaceIf.TTL_CODE -> new ReplaceIf(Wire.readBytes(in), Wire.readBytes(in), in.readLong(), in.readLong());
+            case SetTtl.CODE -> new SetTtl(in.readLong());
             case Remove.CODE -> new Remove();
             case RemoveIf.CODE -> new RemoveIf(Wire.readBytes(in));
             case Delete.CODE -> new Delete();
@@ -192,11 +210,19 @@ public sealed interface MapOperation {
 
     // --- writes -------------------------------------------------------------------------------
 
-    /** Stores the value, expiring after {@code ttl} ms ({@link #DEFAULT_TTL}: the map's); returns the previous one. */
-    record Put(byte[] value, long ttl) implements MapOperation {
+    /**
+     * Stores the value, expiring after {@code ttl} ms ({@link #DEFAULT_TTL}: the map's), or {@code idle} ms
+     * without a read ({@link #DEFAULT_IDLE}: the map's); returns the previous one.
+     */
+    record Put(byte[] value, long ttl, long idle) implements MapOperation {
         static final byte CODE = 3;
 
-        /** With the map's time to live. */
+        /** With the map's max idle. */
+        public Put(byte[] value, long ttl) {
+            this(value, ttl, DEFAULT_IDLE);
+        }
+
+        /** With the map's time to live and max idle. */
         public Put(byte[] value) {
             this(value, DEFAULT_TTL);
         }
@@ -204,7 +230,7 @@ public sealed interface MapOperation {
         @Override
         public Outcome apply(Versioned current, Stamp stamp) {
             byte[] previous = live(current);
-            return new Outcome(stamp.version(value, ttl), previous, previous != null);
+            return new Outcome(stamp.version(value, ttl, idle), previous, previous != null);
         }
 
         @Override
@@ -216,14 +242,20 @@ public sealed interface MapOperation {
         public void writeArguments(DataOutput out) throws IOException {
             Wire.writeBytes(out, value);
             out.writeLong(ttl);
+            out.writeLong(idle);
         }
     }
 
-    /** Stores the value if absent, expiring after {@code ttl} ms; flag = stored, value = the existing one otherwise. */
-    record PutIfAbsent(byte[] value, long ttl) implements MapOperation {
+    /** Stores the value if absent, expiring as with {@link Put}; flag = stored, value = the existing one otherwise. */
+    record PutIfAbsent(byte[] value, long ttl, long idle) implements MapOperation {
         static final byte CODE = 4;
 
-        /** With the map's time to live. */
+        /** With the map's max idle. */
+        public PutIfAbsent(byte[] value, long ttl) {
+            this(value, ttl, DEFAULT_IDLE);
+        }
+
+        /** With the map's time to live and max idle. */
         public PutIfAbsent(byte[] value) {
             this(value, DEFAULT_TTL);
         }
@@ -232,7 +264,7 @@ public sealed interface MapOperation {
         public Outcome apply(Versioned current, Stamp stamp) {
             byte[] existing = live(current);
             return existing == null
-                    ? new Outcome(stamp.version(value, ttl), null, true)
+                    ? new Outcome(stamp.version(value, ttl, idle), null, true)
                     : Outcome.read(existing, false);
         }
 
@@ -245,16 +277,22 @@ public sealed interface MapOperation {
         public void writeArguments(DataOutput out) throws IOException {
             Wire.writeBytes(out, value);
             out.writeLong(ttl);
+            out.writeLong(idle);
         }
     }
 
-    /** Stores the value, expiring after {@code ttl} ms; returns nothing, which spares sending the previous value back. */
-    record Set(byte[] value, long ttl) implements MapOperation {
+    /** Stores the value, expiring as with {@link Put}; returns nothing, which spares sending the previous value back. */
+    record Set(byte[] value, long ttl, long idle) implements MapOperation {
         static final byte CODE = 11;
+
+        /** With the map's max idle. */
+        public Set(byte[] value, long ttl) {
+            this(value, ttl, DEFAULT_IDLE);
+        }
 
         @Override
         public Outcome apply(Versioned current, Stamp stamp) {
-            return new Outcome(stamp.version(value, ttl), null, live(current) != null);
+            return new Outcome(stamp.version(value, ttl, idle), null, live(current) != null);
         }
 
         @Override
@@ -271,6 +309,7 @@ public sealed interface MapOperation {
         public void writeArguments(DataOutput out) throws IOException {
             Wire.writeBytes(out, value);
             out.writeLong(ttl);
+            out.writeLong(idle);
         }
     }
 
@@ -296,33 +335,78 @@ public sealed interface MapOperation {
     }
 
     /** Stores the value if the current one equals {@code expected}; flag = replaced. Refused, gives the value found. */
-    record ReplaceIf(byte[] expected, byte[] value, long ttl) implements MapOperation {
+    record ReplaceIf(byte[] expected, byte[] value, long ttl, long idle) implements MapOperation {
         static final byte CODE = 6;
         // A previous-generation primary must reject the operation rather than silently drop an explicit TTL.
         static final byte TTL_CODE = 13;
 
+        /** With the map's max idle. */
+        public ReplaceIf(byte[] expected, byte[] value, long ttl) {
+            this(expected, value, ttl, DEFAULT_IDLE);
+        }
+
         public ReplaceIf(byte[] expected, byte[] value) {
             this(expected, value, DEFAULT_TTL);
+        }
+
+        private boolean mapDefaults() {
+            return ttl == DEFAULT_TTL && idle == DEFAULT_IDLE;
         }
 
         @Override
         public Outcome apply(Versioned current, Stamp stamp) {
             byte[] existing = live(current);
             return existing != null && Arrays.equals(existing, expected)
-                    ? new Outcome(stamp.version(value, ttl), null, true)
+                    ? new Outcome(stamp.version(value, ttl, idle), null, true)
                     : Outcome.read(existing, false);
         }
 
         @Override
         public byte code() {
-            return ttl == DEFAULT_TTL ? CODE : TTL_CODE;
+            return mapDefaults() ? CODE : TTL_CODE;
         }
 
         @Override
         public void writeArguments(DataOutput out) throws IOException {
             Wire.writeBytes(out, expected);
             Wire.writeBytes(out, value);
-            if (ttl != DEFAULT_TTL) out.writeLong(ttl);
+            if (!mapDefaults()) {
+                out.writeLong(ttl);
+                out.writeLong(idle);
+            }
+        }
+    }
+
+    /**
+     * Keeps the value and its max idle, and makes it expire {@code ttl} ms from now (0: never); flag = the
+     * key was present, else nothing changes. A new version of the entry, so that it reaches every copy and
+     * restarts the idle time like any write.
+     */
+    record SetTtl(long ttl) implements MapOperation {
+        static final byte CODE = 15;
+
+        @Override
+        public Outcome apply(Versioned current, Stamp stamp) {
+            byte[] existing = live(current);
+            return existing != null
+                    ? new Outcome(
+                            stamp.version(existing, ttl, current.expiry().maxIdleMillis()), null, true)
+                    : Outcome.read(null, false);
+        }
+
+        @Override
+        public boolean changesValue() {
+            return false;
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeLong(ttl);
         }
     }
 

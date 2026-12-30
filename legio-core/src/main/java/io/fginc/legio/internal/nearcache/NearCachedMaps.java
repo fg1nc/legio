@@ -107,6 +107,11 @@ public final class NearCachedMaps implements Maps {
                 }
 
                 @Override
+                public void expiresSooner(byte[] key) {
+                    sink.invalidate(key);
+                }
+
+                @Override
                 public void lost(int partition, long count) {
                     sink.reset(partition, 0);
                 }

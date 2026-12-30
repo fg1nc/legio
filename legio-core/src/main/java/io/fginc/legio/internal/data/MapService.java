@@ -115,6 +115,10 @@ import java.util.function.ToIntFunction;
  * {@link MapConfig#maxSize()} evicts entries sampled at random, ranked by the map's
  * {@link io.fginc.legio.spi.EvictionPolicy}; the backups forget them too. An evicted key leaves no
  * removal marker: a stale copy of it (from a network split) may come back.
+ *
+ * <p><b>Change of lifetime.</b> {@link MapOperation.SetTtl} writes a new version of the entry with the
+ * same value: copies, journal and conflicts treat it as any write. The external store and the listeners,
+ * which only follow values, do not hear of it; near caches do when the entry expires sooner.
  */
 public final class MapService implements Maps, LocalPartitions {
 
@@ -1470,7 +1474,7 @@ public final class MapService implements Maps, LocalPartitions {
                 MapOperation operation = request.operation();
                 if (slice.values() != null) {
                     operation = operation instanceof MapOperation.Set set
-                            ? new MapOperation.Set(slice.values().get(i), set.ttl())
+                            ? new MapOperation.Set(slice.values().get(i), set.ttl(), set.idle())
                             : null;
                 }
                 Message answer;
@@ -2005,7 +2009,7 @@ public final class MapService implements Maps, LocalPartitions {
                 String refusal = sizeRefusal(key, written.value());
                 if (refusal != null) return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
             }
-            if (written != null && writeThrough) {
+            if (written != null && writeThrough && operation.changesValue()) {
                 // before anything changes in memory: a failure leaves the map as it was
                 try {
                     if (written.removed()) {
@@ -2045,7 +2049,9 @@ public final class MapService implements Maps, LocalPartitions {
                 }
             }
             EventStamp event = EventStamp.NONE;
-            if (written != null) {
+            if (written != null && !operation.changesValue()) {
+                if (sooner(written.expiry(), current.expiry())) event = events.sooner(p, map, key);
+            } else if (written != null) {
                 byte[] before = current == null ? null : current.value();
                 if (!written.removed()) {
                     event = publish(
@@ -2061,7 +2067,7 @@ public final class MapService implements Maps, LocalPartitions {
                 }
             }
             Versioned queued = null;
-            if (written != null && queues) {
+            if (written != null && queues && operation.changesValue()) {
                 queued = writeBehind.enqueue(p, map, key, written, now);
             }
             if (operation.isRead()) {
@@ -2072,7 +2078,7 @@ public final class MapService implements Maps, LocalPartitions {
                 } else {
                     count.misses.increment();
                 }
-            } else if (written != null) {
+            } else if (written != null && operation.changesValue()) {
                 (written.removed() ? count.removals : count.puts).increment();
             }
             if (written != null && !written.removed() && mapConfig.maxSize() > 0) {
@@ -2125,6 +2131,12 @@ public final class MapService implements Maps, LocalPartitions {
             return new Unavailable(required, acknowledged.copies(), true, acknowledged.refusal());
         return new MapResponse(
                 true, outcome.value(), outcome.flag(), servedEpoch[0], remaining == null ? 0 : remaining[0]);
+    }
+
+    /** Whether the time to live of {@code next} ends before that of {@code previous}. */
+    private static boolean sooner(Expiry next, Expiry previous) {
+        return next.expiresAtMillis() != 0
+                && (previous.expiresAtMillis() == 0 || next.expiresAtMillis() < previous.expiresAtMillis());
     }
 
     /** A get just touched the entry. A local cache hit will not touch it again on the primary. */

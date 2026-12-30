@@ -26,6 +26,42 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
         throw new UnsupportedCapabilityException(Capabilities.MAP_PUT_IF_ABSENT_TTL, null);
     }
 
+    /**
+     * Writes with a lifetime and a maximum idle time of its own, whatever the map's settings. The entry
+     * expires at the first of the two deadlines: {@code ttl} after this write, or {@code maxIdle} after
+     * the last write or read by {@code get}, {@code getAll} or {@code containsKey}. Zero disables one. A
+     * positive duration is at least one millisecond. The next write without these arguments takes the
+     * map's settings again.
+     *
+     * @return the previous value, or null
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_MAX_IDLE}
+     */
+    default V put(K key, V value, Duration ttl, Duration maxIdle) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_MAX_IDLE, null);
+    }
+
+    /**
+     * Same, only if the key is absent. True if inserted. An existing entry keeps its value and both
+     * deadlines, and a refused attempt renews neither.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_MAX_IDLE}
+     */
+    default boolean putIfAbsent(K key, V value, Duration ttl, Duration maxIdle) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_MAX_IDLE, null);
+    }
+
+    /**
+     * Makes an entry expire {@code ttl} from now, without sending its value. Atomic on the primary. Zero
+     * removes the lifetime. A positive duration is at least one millisecond. The entry keeps its value,
+     * whatever its type, and its maximum idle time, whose count starts again. Listeners get no event.
+     *
+     * @return true if the entry was there; false, and nothing changes, if it is absent or expired
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_SET_TTL}
+     */
+    default boolean setTtl(K key, Duration ttl) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_SET_TTL, null);
+    }
+
     /** True if an existing value was replaced. */
     boolean replace(K key, V value);
     /** Compare encoded values and replace on a match. */

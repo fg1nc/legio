@@ -161,7 +161,7 @@ public final class EventMessages {
      * @param mark  the event's place in its partition's stream for the map
      * @param prior the latest event of earlier epochs its primary knew when it took the partition
      * @param kind  {@link Maps.EventType} ordinal, {@link #MARK}, {@link #CLEARED}, {@link #RESET},
-     *              {@link #START} or {@link #GAP}
+     *              {@link #START}, {@link #GAP} or {@link #SOONER}
      */
     public record Item(
             int partition, EventMark mark, EventMark prior, byte kind, byte[] key, byte[] oldValue, byte[] newValue) {
@@ -199,6 +199,13 @@ public final class EventMessages {
          */
         public static final byte GAP = -5;
 
+        /**
+         * Kind of a numbered item that says the entry of {@link #key} expires sooner than before, its value
+         * unchanged ({@link Maps.EventSink#expiresSooner}). Sent only to subscriptions without filter that
+         * announced {@link Subscribe#resets}.
+         */
+        public static final byte SOONER = -6;
+
         boolean isStart() {
             return kind == START || kind == GAP;
         }
@@ -216,11 +223,15 @@ public final class EventMessages {
             return kind == CLEARED;
         }
 
+        boolean isSooner() {
+            return kind == SOONER;
+        }
+
         boolean isReset() {
             return kind == RESET;
         }
 
-        /** The same place as a {@link #MARK}, for a subscriber that does not read {@link #CLEARED}. */
+        /** The same place as a {@link #MARK}, for a subscriber that does not read {@link #CLEARED} nor {@link #SOONER}. */
         Item asMark() {
             return new Item(partition, mark, prior, MARK, null, null, null);
         }

@@ -90,19 +90,20 @@ public final class EncryptedMaps implements Maps {
         Binding binding = encryption.bind(key);
         MapOperation stored;
         switch (operation) {
-            case MapOperation.Get _, MapOperation.ContainsKey _, MapOperation.Remove _, MapOperation.Delete _ ->
+            case MapOperation.Get _, MapOperation.ContainsKey _, MapOperation.Remove _, MapOperation.Delete _,
+                    MapOperation.SetTtl _ ->
                 stored = operation;
-            case MapOperation.Put put -> stored = new MapOperation.Put(binding.seal(put.value()), put.ttl());
+            case MapOperation.Put put -> stored = new MapOperation.Put(binding.seal(put.value()), put.ttl(), put.idle());
             case MapOperation.PutIfAbsent put ->
-                stored = new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl());
-            case MapOperation.Set set -> stored = new MapOperation.Set(binding.seal(set.value()), set.ttl());
+                stored = new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle());
+            case MapOperation.Set set -> stored = new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle());
             case MapOperation.Replace replace -> stored = new MapOperation.Replace(binding.seal(replace.value()));
             case MapOperation.ReplaceIf replace -> {
                 return compareAndSet(
-                        level, map, binding, replace.expected(), binding.seal(replace.value()), replace.ttl());
+                        level, map, binding, replace.expected(), binding.seal(replace.value()), replace.ttl(), replace.idle());
             }
             case MapOperation.RemoveIf remove -> {
-                return compareAndSet(level, map, binding, remove.expected(), null, MapOperation.DEFAULT_TTL);
+                return compareAndSet(level, map, binding, remove.expected(), null, MapOperation.DEFAULT_TTL, MapOperation.DEFAULT_IDLE);
             }
             case MapOperation.Process _ -> throw processorsRefused(map);
             case MapOperation.Extension _ ->
@@ -158,7 +159,7 @@ public final class EncryptedMaps implements Maps {
      * swaps on the exact stored bytes, again until the bytes read are still there or the value differs.
      */
     private Result compareAndSet(
-            Consistency level, String map, Binding binding, byte[] expected, byte[] sealedNext, long ttl) {
+            Consistency level, String map, Binding binding, byte[] expected, byte[] sealedNext, long ttl, long idle) {
         while (true) {
             Result current = maps.readPrimary(level, map, binding.storedKey());
             byte[] plain = current.value() == null ? null : binding.open(current.value());
@@ -167,7 +168,7 @@ public final class EncryptedMaps implements Maps {
             }
             MapOperation swap = sealedNext == null
                     ? new MapOperation.RemoveIf(current.value())
-                    : new MapOperation.ReplaceIf(current.value(), sealedNext, ttl);
+                    : new MapOperation.ReplaceIf(current.value(), sealedNext, ttl, idle);
             if (maps.invoke(level, map, binding.storedKey(), swap).flag()) {
                 return new Result(null, true);
             }

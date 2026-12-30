@@ -347,6 +347,14 @@ public interface Maps {
          *              {@link Result#epoch()} gives it
          */
         default void reset(int partition, long epoch) {}
+
+        /**
+         * The entry of {@code key} keeps its value and expires sooner than it did when it was read.
+         * Nothing to do for a listener; a cache that bounded its copy by the earlier deadline drops it.
+         * A deadline moved later is not told: a copy that expires too soon is only read again. A map-wide
+         * subscription gets it in the order of the events, a local one does not get it.
+         */
+        default void expiresSooner(byte[] key) {}
     }
 
     /** An active subscription; closing it stops the events. */

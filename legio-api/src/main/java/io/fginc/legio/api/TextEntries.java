@@ -41,6 +41,15 @@ public final class TextEntries {
 
     public static long ttlMillis(Duration ttl) {
         if (ttl.isNegative()) throw new IllegalArgumentException("Negative TTL");
-        return ttl.isZero() ? 0 : Math.max(1, TimeUnit.MILLISECONDS.convert(ttl));
+        return millis(ttl);
+    }
+
+    public static long idleMillis(Duration maxIdle) {
+        if (maxIdle.isNegative()) throw new IllegalArgumentException("Negative max idle");
+        return millis(maxIdle);
+    }
+
+    private static long millis(Duration duration) {
+        return duration.isZero() ? 0 : Math.max(1, TimeUnit.MILLISECONDS.convert(duration));
     }
 }
