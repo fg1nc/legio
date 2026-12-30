@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Event, Thread
 
 from legio_client import (
+    ATOMIC_REFERENCE,
     COUNTER_SESSION,
     CP_SEMAPHORE_PERMITS,
     INTEGER,
@@ -740,6 +741,55 @@ class ClientTest(unittest.TestCase):
             self.server.reply = older
             with self.assertRaises(UnsupportedCapability):
                 client.multi_map("orders").add("k", "v")
+        self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
+
+    def test_an_atomic_reference_tells_none_from_empty(self):
+        with Nuntius(self.url, token="secret") as client:
+            reference = client.atomic_reference("été/r", INTEGER)
+            self.server.reply = 200, b"~\n", {}
+            self.assertIsNone(reference.get())
+            self.assertIsNone(client.atomic_reference("r").get_and_set(""))
+            self.server.reply = 200, b"+Nw\n", {}
+            self.assertEqual(7, reference.get_and_set(None))
+            self.server.reply = 200, b"+ZmFsc2U\n", {}
+            self.assertFalse(reference.compare_and_set(None, -3))
+            self.server.reply = 200, b"", {}
+            self.assertIsNone(reference.set(8))
+            for value in ("é" * 32768 + "a", "\ud800"):
+                with self.assertRaises(ValueError):
+                    client.atomic_reference("r").set(value)
+            for name in ("", " ", "__legio.x", "a\nb"):
+                with self.assertRaises(ValueError):
+                    client.atomic_reference(name)
+        name = b"+w6l0w6kvcg"
+        self.assertEqual(
+            [
+                ("/portable/reference/get", name),
+                ("/portable/reference/get-and-set", b"+cg.+"),
+                ("/portable/reference/get-and-set", name + b".~"),
+                ("/portable/reference/compare-and-set", name + b".~.+LTM"),
+                ("/portable/reference/set", name + b".+OA"),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests],
+        )
+
+    def test_an_atomic_reference_is_never_sent_twice_and_needs_the_capability(self):
+        with Nuntius(self.url) as client:
+            reference = client.atomic_reference("r")
+            self.server.reply = 404, b"", {}
+            with self.assertRaises(UnsupportedCapability) as refused:
+                reference.set("x")
+            self.assertEqual(ATOMIC_REFERENCE, refused.exception.capability)
+            self.server.reply = 503, b'{"error":"nothing_changed"}', {}
+            with self.assertRaises(LegioError) as certain:
+                reference.compare_and_set("x", "y")
+            self.assertEqual("nothing_changed", certain.exception.code)
+        self.assertEqual(2, len(self.server.requests))
+        self.server.requests.clear()
+        with Nuntius([self.url]) as client:
+            self.server.reply = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+            with self.assertRaises(UnsupportedCapability):
+                client.atomic_reference("r").get()
         self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
 
     def test_pool_picks_a_server_that_offers_the_capability(self):

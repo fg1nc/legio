@@ -28,6 +28,7 @@ from ._http import (
     _text,
 )
 from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, records
+from ._reference import AtomicReference
 from ._v1 import _MAX_IDLE, _TTL, EntryTransport, _idle, _ttl
 from .compute import Compute, Coordination, Processor, _record
 from .services import (
@@ -209,6 +210,14 @@ class Nuntius(EntryTransport):
 
     def open_session(self, lease_millis: int = 30000) -> Coordination:
         return Coordination(self, lease_millis)
+
+    @overload
+    def atomic_reference(self, name: str) -> AtomicReference[str]: ...
+    @overload
+    def atomic_reference(self, name: str, codec: Codec[V]) -> AtomicReference[V]: ...
+    def atomic_reference(self, name: str, codec: Codec[Any] = TEXT) -> AtomicReference[Any]:
+        """Raises UnsupportedCapability at the first operation if the server lacks ATOMIC_REFERENCE."""
+        return AtomicReference(self, name, codec)
 
     def observe(self) -> Observation:
         return Observation(self)

@@ -57,6 +57,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
+| Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
@@ -93,6 +94,23 @@ si la valeur est déjà là et lève `LegioError` 409 si la clé est pleine : 10
 Voir [ses garanties](../../docs/reference/multimap.fr.md).
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
+
+Une référence atomique garde une seule valeur, `None` tant que rien n’est écrit, sur les membres CP du
+cluster. Elle demande le jeton opérateur. `compare_and_set(expected, update)` compare les octets encodés :
+tous les utilisateurs d’une référence partagent un codec déterministe. La valeur encodée tient en 64 Kio.
+Une écriture en échec a pu s’appliquer, une fois, sauf si `error.code` vaut `nothing_changed`. Relisez la
+valeur avant de recommencer. Un serveur sans `ATOMIC_REFERENCE` lève `UnsupportedCapability`.
+
+```python
+import os
+from legio_client import Nuntius
+
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    actif = client.atomic_reference("tarif-actif")
+    print(actif.compare_and_set(None, "2026-12"))  # True pour un seul appelant
+    print(actif.get())
+```
+
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.
 Elle identifie le membre et la génération du processus. Le serveur vérifie les droits.
 

@@ -2,6 +2,7 @@
 
 from ._http import LegioError, StaleReplica, UnsupportedCapability
 from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
+from ._reference import ATOMIC_REFERENCE, AtomicReference
 from ._v1 import Legio
 from .compute import (
     CP_SEMAPHORE_PERMITS,
@@ -47,6 +48,7 @@ from .services import (
 )
 
 __all__ = [
+    "ATOMIC_REFERENCE",
     "COUNTER_SESSION",
     "CP_SEMAPHORE_PERMITS",
     "INTEGER",
@@ -63,6 +65,7 @@ __all__ = [
     "SET_SIZE",
     "TEXT",
     "UUID_TEXT",
+    "AtomicReference",
     "BatchRow",
     "BatchView",
     "Codec",

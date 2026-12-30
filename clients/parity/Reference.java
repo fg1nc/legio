@@ -23,6 +23,7 @@ import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.LegioMultiMap;
+import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
 import java.io.BufferedReader;
@@ -104,8 +105,8 @@ class Reference {
                     && Set.of("connect(URI)", "connect(URI,String)", "connect(List,String)").contains(signature(method, method.getParameterTypes())))
                 continue;
             Class<?>[] params = method.getParameterTypes();
-            // The fixture uses the text variants of the map contracts.
-            if (LegioEntries.class.isAssignableFrom(type) || Set.of("crdtSet", "queue", "topic", "multiMap").contains(kind))
+            // The fixture uses the text variants of the typed contracts.
+            if (LegioEntries.class.isAssignableFrom(type) || type == LegioReference.class || Set.of("crdtSet", "queue", "topic", "multiMap").contains(kind))
                 Arrays.setAll(params, i -> params[i] == Object.class ? String.class : params[i]);
             if (kind.startsWith("typed"))
                 Arrays.setAll(params, i -> params[i] != Object.class ? params[i] : typed(kind, i));
@@ -136,6 +137,9 @@ class Reference {
         methods.remove("compute.on(Legio)");
         // Service lookup is local. Verify each binding against the portable client.
         methods.remove("client.service(Class)");
+        collect(methods,"reference",LegioReference.class,null);
+        // Wraps a text reference in the caller's JVM. It is not a remote operation.
+        methods.remove("reference.encoded(LegioReference,Codec)");
         collect(methods,"cp",Coordination.class,null);
         // leaseMillis validates the input to openSession. It is not a remote operation.
         methods.remove("cp.leaseMillis(Duration)");
@@ -188,6 +192,7 @@ class Reference {
                     case "reports" -> client.reports();
                     case "compute" -> client.compute();
                     case "cp" -> client.openSession(Duration.ofSeconds(30));
+                    case "reference" -> client.atomicReference("a /é");
                     case "map" -> client.map("a /é", Consistency.AVAILABLE);
                     case "replicated" -> client.replicatedMap("a /é");
                     case "counter" -> client.counter("a /é");
@@ -230,7 +235,7 @@ class Reference {
                     if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
                             || result instanceof LegioTopic<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
-                            || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
+                            || result instanceof LegioReference<?> || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
                     if (result instanceof Record && !(result instanceof MapPage<?>)) result = result.toString();
                     if (result instanceof Optional<?> optional) result = optional.orElse(null);
                     if (result instanceof LegioEntries<?,?>) result = "MapView";
