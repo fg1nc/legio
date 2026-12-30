@@ -57,7 +57,8 @@ Les mesures de `GET /metrics`, lues au même endroit ([`NodeMetrics`](../legio-m
 | `legio_tcp_request_seconds_total` | `legio.tcp_request_seconds`, unité `s`, somme croissante |
 
 Prometheus rétablit lui-même les noms de la première colonne. Les compteurs sont toujours cumulés depuis le démarrage :
-`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` est sans effet. Le cluster, le membre et la version sont décrits par les mêmes
+`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` est sans effet. Ceux de la JVM (`legio.jvm_…`) partent du démarrage du
+processus Java, les autres de celui du membre. Le cluster, le membre et la version sont décrits par les mêmes
 attributs `service.*` et `legio.cluster` que les logs.
 
 **Les métriques se demandent explicitement**, contrairement à l'usage d'OpenTelemetry : `OTEL_EXPORTER_OTLP_ENDPOINT`

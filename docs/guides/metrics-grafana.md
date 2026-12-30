@@ -47,7 +47,11 @@ Prometheus puts the cluster in `job` and the member in `instance`.
 legio_ready{job="roma/legio-server"}                                   # ready members of the roma cluster
 sum by (job) (legio_primary_entries)                                   # entries of each cluster
 rate(legio_tcp_request_seconds_total[5m]) / rate(legio_tcp_responses_total[5m])
+rate(legio_jvm_cpu_seconds_total[5m])                                  # processors used by each member
 ```
+
+The `legio_jvm_…` series cover a whole process: [do not add them up](../reference/observability.md#jvm-resources) when
+several members share a JVM.
 
 A stopped member sends nothing more and its series disappear after five minutes. With OTLP, there is no
 `up` series: watch `legio_members_alive` on the other members instead.

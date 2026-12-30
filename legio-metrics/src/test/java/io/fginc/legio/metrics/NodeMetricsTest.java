@@ -66,7 +66,9 @@ class NodeMetricsTest {
                 }
                 assertEquals(
                         28,
-                        text.lines().filter(line -> line.startsWith("legio_")).count());
+                        text.lines()
+                                .filter(line -> line.startsWith("legio_") && !line.startsWith("legio_jvm_"))
+                                .count());
                 assertEquals(
                         text.lines().filter(line -> line.startsWith("# TYPE ")).toList(),
                         metrics.measures().stream()
