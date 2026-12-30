@@ -29,7 +29,12 @@ final class StepClasses extends ClassLoader implements StageCode.Planner {
     ///
     /// @param frozen classes already verified
     static StepClasses planning(
-            MemberContext member, ParentBatches batches, String workflow, String objects, String code, ClassLoader frozen) {
+            MemberContext member,
+            ParentBatches batches,
+            String workflow,
+            String objects,
+            String code,
+            ClassLoader frozen) {
         var formats = batches.formats(frozen);
         var reference = new Reference(
                 objects,

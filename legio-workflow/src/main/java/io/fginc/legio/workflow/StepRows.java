@@ -40,8 +40,7 @@ final class StepRows {
         private static final int PAGE = 1024 * 1024;
 
         @Override
-        public void write(
-                String writeId, int partition, Iterator<? extends Map.Entry<K, V>> entries, TaskContext task)
+        public void write(String writeId, int partition, Iterator<? extends Map.Entry<K, V>> entries, TaskContext task)
                 throws Exception {
             var format = StepClasses.current().format();
             var page = new HashMap<byte[], byte[]>();

@@ -244,6 +244,7 @@ io.fginc.legio.MemberContext.serializer(): io.fginc.legio.spi.Serializer
 io.fginc.legio.MemberContext.serializer(io.fginc.legio.MemberContext$Formats, java.lang.ClassLoader): io.fginc.legio.spi.Serializer
 io.fginc.legio.MemberContext.side(): io.fginc.legio.MemberContext$Side
 io.fginc.legio.MemberContext.storagePolicy(java.lang.String): io.fginc.legio.LegioConfig$StoragePolicy
+io.fginc.legio.MemberContext.storedMap(java.lang.String): io.fginc.legio.LegioMap<byte[], byte[]>
 io.fginc.legio.MemberContext.systemFormat(): io.fginc.legio.spi.Serializer
 io.fginc.legio.MemberContext.textEdit(io.fginc.legio.api.Compute$Processor): io.fginc.legio.EntryProcessor<java.lang.String, java.lang.String, java.lang.String>
 io.fginc.legio.MemberContext.timestamp(): long

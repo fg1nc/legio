@@ -172,18 +172,21 @@ class DatasetStepsTest extends WorkflowCluster {
         for (var step : status.steps()) if (step.error() != null) errors.put(step.name(), step.error());
         assertEquals(
                 Map.of(
-                        "throws", "java.lang.IllegalArgumentException: No price",
-                        "cluster", "The disk is full",
+                        "throws",
+                        "java.lang.IllegalArgumentException: No price",
+                        "cluster",
+                        "The disk is full",
                         "twice",
-                                "Its dataset gives 100 entries for 1 keys: reduce or group them, so that each key comes"
-                                        + " once",
+                        "Its dataset gives 100 entries for 1 keys: reduce or group them, so that each key comes"
+                                + " once",
                         "null",
-                                "java.lang.IllegalArgumentException: The dataset gives a null key or value: leave these"
-                                        + " entries out, or give them a value",
+                        "java.lang.IllegalArgumentException: The dataset gives a null key or value: leave these"
+                                + " entries out, or give them a value",
                         "cache",
-                                "java.lang.UnsupportedOperationException: cache() has no effect past this computation,"
-                                        + " and its copy would stay in memory: remove it",
-                        "nothing", "java.lang.IllegalArgumentException: Its plan gives no dataset"),
+                        "java.lang.UnsupportedOperationException: cache() has no effect past this computation,"
+                                + " and its copy would stay in memory: remove it",
+                        "nothing",
+                        "java.lang.IllegalArgumentException: Its plan gives no dataset"),
                 errors);
         // Only what the cluster may be blamed for is tried again.
         for (var step : status.steps()) assertEquals(step.name().equals("cluster") ? 3 : 1, step.attempts());
@@ -243,7 +246,9 @@ class DatasetStepsTest extends WorkflowCluster {
         startAll();
         assertEquals(status, status(nodes.getFirst(), "close"));
         assertEquals(tens(), output(nodes.getFirst(), status, "tens"));
-        assertEquals(before, calls("tens").values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(
+                before,
+                calls("tens").values().stream().mapToInt(Integer::intValue).sum());
     }
 
     @Test
@@ -296,7 +301,8 @@ class DatasetStepsTest extends WorkflowCluster {
                 "stamped",
                 new Stamped(calls, "stamped", true, builder.input("numbers", frozen, Long.class, Long.class)));
         var workflow = builder.build();
-        var step = (Definition.DatasetStep) Progress.tasks(workflow.definition()).getFirst();
+        var step =
+                (Definition.DatasetStep) Progress.tasks(workflow.definition()).getFirst();
         parent(node, "close").keep(List.of(new FrozenCode(workflow.definition().code())), List.of(frozen));
 
         var attempts = nodes.stream()
@@ -305,20 +311,27 @@ class DatasetStepsTest extends WorkflowCluster {
         await("three attempts", () -> parent(node, "close").attempts(child(workflow)) == 3);
         awaitCall("stamped", 0);
         open("stamped");
-        for (var attempt : attempts) assertEquals(StepState.SUCCEEDED, attempt.get().state());
-        var output = Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow))));
+        for (var attempt : attempts)
+            assertEquals(StepState.SUCCEEDED, attempt.get().state());
+        var output =
+                Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow))));
         assertEquals(100, output.size());
         assertEquals(1, Set.copyOf(output.values()).size(), "the entries of one attempt");
         var published = parent(node, "close").published("stamped." + key(workflow, "stamped"));
         assertEquals(100, published.entries());
 
         // Someone who comes later computes nothing.
-        int before = calls("stamped").values().stream().mapToInt(Integer::intValue).sum();
-        assertEquals(StepState.SUCCEEDED, run(steps(nodes.get(2), workflow), step).state());
-        assertEquals(before, calls("stamped").values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(published, parent(node, "close").published(
-                "stamped." + key(workflow, "stamped")));
-        assertEquals(output, Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow)))));
+        int before =
+                calls("stamped").values().stream().mapToInt(Integer::intValue).sum();
+        assertEquals(
+                StepState.SUCCEEDED, run(steps(nodes.get(2), workflow), step).state());
+        assertEquals(
+                before,
+                calls("stamped").values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(published, parent(node, "close").published("stamped." + key(workflow, "stamped")));
+        assertEquals(
+                output,
+                Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow)))));
     }
 
     private static String child(Workflow workflow) {
@@ -344,8 +357,9 @@ class DatasetStepsTest extends WorkflowCluster {
         var status = awaitState(nodes.get(2), "close", State.CANCELLED);
         assertEquals(new WorkflowStatus.Step("tens", StepState.CANCELLED, null, 1, null, null), status.step("tens"));
         assertEquals(StepState.CANCELLED, status.step("join").state());
-        await("the end of the job", () -> Datasets.on(node).jobs().stream()
-                .noneMatch(job -> job.status() == DatasetJob.Status.RUNNING));
+        await(
+                "the end of the job",
+                () -> Datasets.on(node).jobs().stream().noneMatch(job -> job.status() == DatasetJob.Status.RUNNING));
         open("tens");
         crashAll();
         startAll();

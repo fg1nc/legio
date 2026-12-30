@@ -75,6 +75,7 @@ public record WorkflowStatus(String id, String definition, Instant acceptedAt, S
     ///     nothing was left to compute
     /// @param error why it failed or is blocked, or what it waits for while it runs, or null
     /// @param output map holding the entries of a Dataset step, or one [io.fginc.legio.batch.Batch.Result] per
-    ///     index of a batch step. Null until the step succeeds. Read it with [io.fginc.legio.LegioNode#memberMap], and never write to it
+    ///     index of a batch step. Null until the step succeeds. Never write to it, and read it with
+    ///     [io.fginc.legio.LegioNode#memberMap]
     public record Step(String name, StepState state, String child, long attempts, String error, String output) {}
 }

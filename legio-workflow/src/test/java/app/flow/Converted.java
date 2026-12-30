@@ -14,7 +14,8 @@ public record Converted(String calls, Output<String, Position> positions) implem
                 .values()
                 .toKeyed(position -> new Desk(position.desk()), position -> position)
                 .reduceByKey((one, other) -> new Position(one.desk(), one.amount() + other.amount()))
-                .mapValues(sum -> new Position(sum.desk(), Calls.pass(calls, "converted", 0, false, sum.amount()) * rate()));
+                .mapValues(sum ->
+                        new Position(sum.desk(), Calls.pass(calls, "converted", 0, false, sum.amount()) * rate()));
     }
 
     private static double rate() {

@@ -10,7 +10,6 @@ import io.fginc.legio.coordination.Mandates;
 import io.fginc.legio.engine.EngineHost;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceScheduler;
-import io.fginc.legio.workflow.Definition.BatchStep;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Duration;

@@ -161,9 +161,8 @@ public final class Workflows {
         var host = provider.host();
         long deadline = host.clock().nanos() + PATIENCE.toNanos();
         while (true) {
-            var ready = host.directory().targets(service).stream()
-                    .map(Target::uuid)
-                    .collect(Collectors.toSet());
+            var ready =
+                    host.directory().targets(service).stream().map(Target::uuid).collect(Collectors.toSet());
             var missing = host.directory().targets(ClusterExecutor.SERVICE).stream()
                     .map(Target::uuid)
                     .filter(member -> !ready.contains(member))

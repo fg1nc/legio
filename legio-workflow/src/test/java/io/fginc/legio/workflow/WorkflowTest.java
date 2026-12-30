@@ -332,8 +332,7 @@ class WorkflowTest {
     }
 
     /// A database, and the password to reach it.
-    record Table(String url, String password)
-            implements DataSource<String, DataSource.Split>, DataSink<String> {
+    record Table(String url, String password) implements DataSource<String, DataSource.Split>, DataSink<String> {
         @Override
         public List<DataSource.Split> splits() {
             return List.of();
@@ -372,8 +371,7 @@ class WorkflowTest {
         refuseBatch(new Holder(table), advice);
         refuseBatch(new Holder(List.of(table)), advice);
         assertRefused(() -> workflow.dataset("step", new Reads(table)), "'step'", advice);
-        var refusal = assertThrows(
-                IllegalArgumentException.class, () -> workflow.dataset("step", new Reads(table)));
+        var refusal = assertThrows(IllegalArgumentException.class, () -> workflow.dataset("step", new Reads(table)));
         assertFalse(refusal.getMessage().contains("s3cret"), refusal.getMessage());
     }
 

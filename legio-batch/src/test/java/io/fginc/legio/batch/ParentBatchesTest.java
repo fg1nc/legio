@@ -359,6 +359,7 @@ class ParentBatchesTest extends DurableCluster {
             assertEquals(300, output.size());
             for (long i = 0; i < 300; i++) assertEquals(i, output.get(new Leg("desk-" + i % 7, i)));
         }
+        assertThrows(IllegalArgumentException.class, () -> member.storedMap("__legio.service-data:x"));
         parent.discard("exposure", 1);
         assertEquals(0, node.memberMap(first).size());
         assertEquals(300, node.memberMap(second).size(), "a later attempt keeps its rows");

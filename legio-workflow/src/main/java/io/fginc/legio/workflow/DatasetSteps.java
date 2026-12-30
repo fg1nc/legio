@@ -66,7 +66,9 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
             } catch (ExecutionException failure) {
                 // An exception of the task comes back at each attempt.
                 boolean cluster = failure.getCause() instanceof LegioException;
-                error = cluster ? BatchSteps.message(failure.getCause()) : failure.getCause().toString();
+                error = cluster
+                        ? BatchSteps.message(failure.getCause())
+                        : failure.getCause().toString();
                 if (!cluster) lost = ATTEMPTS;
             } catch (Refusal refusal) {
                 error = refusal.getMessage();
@@ -95,8 +97,7 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
 
     /// @throws ExecutionException with what the task or its job threw
     /// @throws IllegalStateException if the rows are not what the job wrote
-    private Snapshot attempt(
-            DatasetStep step, StepClasses classes, String name, String rows, Consumer<String> waiting)
+    private Snapshot attempt(DatasetStep step, StepClasses classes, String name, String rows, Consumer<String> waiting)
             throws ExecutionException, InterruptedException, Refusal {
         var parent = batches.batches();
         var inputs = answered(waiting, () -> inputs(step));
@@ -104,7 +105,8 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
         long entries = compute(step, classes, inputs, rows);
         // A copy that lost entries meanwhile gave a wrong result.
         inputs(step);
-        long keys = answered(waiting, () -> (long) batches.member().storedMap(rows).size());
+        long keys =
+                answered(waiting, () -> (long) batches.member().storedMap(rows).size());
         if (keys < entries) {
             throw new Refusal("Its dataset gives " + entries + " entries for " + keys
                     + " keys: reduce or group them, so that each key comes once");
