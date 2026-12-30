@@ -933,8 +933,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         private <T> CompletableFuture<T> postAsync(String action, String body, Function<String, T> read) {
-            return sendAsync("POST", base + "/" + action, body, response ->
-                    read.apply(answer(response, action, consistency, null)));
+            return sendAsync(
+                    "POST",
+                    base + "/" + action,
+                    body,
+                    response -> read.apply(answer(response, action, consistency, null)));
         }
 
         /** The same request, answer and failures as the synchronous operations, without waiting. */
@@ -1026,9 +1029,9 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             boolean absent = response.statusCode() == 201 && path.startsWith(PUT_MAX_IDLE);
             if (response.statusCode() != 200 && !absent) throw new IOException("Unexpected map response");
             if (level != null
-                    && !level.equals(response.headers()
-                            .firstValue("X-Legio-Consistency")
-                            .orElse(null))) throw new IOException("Consistency not confirmed");
+                    && !level.equals(
+                            response.headers().firstValue("X-Legio-Consistency").orElse(null)))
+                throw new IOException("Consistency not confirmed");
             return absent ? null : text(response);
         }
 
@@ -1114,8 +1117,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             Long idleMillis,
             String capability)
             throws IOException, InterruptedException {
-        var request =
-                request(endpoint(capability), method, path, body, timeout, consistency, ttlMillis, idleMillis);
+        var request = request(endpoint(capability), method, path, body, timeout, consistency, ttlMillis, idleMillis);
         return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 

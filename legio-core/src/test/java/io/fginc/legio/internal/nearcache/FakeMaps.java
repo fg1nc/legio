@@ -173,8 +173,7 @@ final class FakeMaps implements Maps {
     }
 
     @Override
-    public CompletableFuture<Result> invokeAsync(
-            Consistency level, String map, byte[] key, MapOperation operation) {
+    public CompletableFuture<Result> invokeAsync(Consistency level, String map, byte[] key, MapOperation operation) {
         CompletableFuture<Result> answer;
         try {
             answer = CompletableFuture.completedFuture(invoke(level, map, key, operation));
@@ -185,8 +184,7 @@ final class FakeMaps implements Maps {
     }
 
     @Override
-    public CompletableFuture<Void> setAllAsync(
-            Consistency level, String map, List<KeyValue> entries) {
+    public CompletableFuture<Void> setAllAsync(Consistency level, String map, List<KeyValue> entries) {
         setAll(level, map, entries);
         return held == null ? CompletableFuture.completedFuture(null) : held;
     }

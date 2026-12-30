@@ -230,8 +230,9 @@ class AsyncMapTest {
         assertThrows(NullPointerException.class, () -> map.getAsync(null));
         assertThrows(NullPointerException.class, () -> map.putAsync(1, null));
         assertThrows(NullPointerException.class, () -> map.setAsync(1, null));
-        assertThrows(LegioException.class, () -> caller.<String, Object>memberMap("objects")
-                .setAsync("k", new Object()));
+        assertThrows(
+                LegioException.class,
+                () -> caller.<String, Object>memberMap("objects").setAsync("k", new Object()));
     }
 
     /** The data member is its own primary: the operation runs there, not on the caller's thread. */
@@ -302,8 +303,7 @@ class AsyncMapTest {
         store.down = true;
         assertThrows(CompletionException.class, () -> map.setAsync("k", "w").join());
         String self = caller.localMember().uuid();
-        var traffic = done(
-                caller.mapTraffic(self, caller.memberGenerations().get(self)));
+        var traffic = done(caller.mapTraffic(self, caller.memberGenerations().get(self)));
         assertEquals(1, traffic.javaReads().samples());
         assertEquals(4, traffic.javaWrites().samples());
         assertEquals(1, traffic.javaWrites().errors());

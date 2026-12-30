@@ -158,13 +158,13 @@ public final class NearCachedMaps implements Maps {
             if (!readsHere(level, map, local)) {
                 return maps.invokeAsync(level, map, key, operation);
             }
-            return cache.readAsync(key, operation instanceof MapOperation.ContainsKey, () -> maps.invokeAsync(
-                                    level, map, key, operation)
-                            .thenApply(NearCachedMaps::read))
+            return cache.readAsync(
+                            key,
+                            operation instanceof MapOperation.ContainsKey,
+                            () -> maps.invokeAsync(level, map, key, operation).thenApply(NearCachedMaps::read))
                     .thenApply(NearCachedMaps::result);
         }
-        return within(
-                cache.writing(visit -> visit.accept(key)), () -> maps.invokeAsync(level, map, key, operation));
+        return within(cache.writing(visit -> visit.accept(key)), () -> maps.invokeAsync(level, map, key, operation));
     }
 
     /** Whether the cache may answer this read. */

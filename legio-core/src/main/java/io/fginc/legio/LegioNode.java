@@ -203,7 +203,8 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         Objects.requireNonNull(name, "name");
         if (ServiceMaps.reserved(name)) throw new IllegalArgumentException("Reserved map name: " + name);
         return (LegioMap<K, V>) maps.computeIfAbsent(
-                name, n -> new LegioMap<>(
+                name,
+                n -> new LegioMap<>(
                         n, node.maps(), node.serializer(), node.serialFilter(), node.trafficMeter(), asyncCalls));
     }
 

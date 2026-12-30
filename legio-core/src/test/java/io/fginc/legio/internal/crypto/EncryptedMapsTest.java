@@ -321,10 +321,10 @@ class EncryptedMapsTest {
 
         put("secret", "k", "same");
         interfered.set(false);
-        assertTrue(onRacing.invokeAsync(
-                        null, "secret", utf8("k"), new MapOperation.ReplaceIf(utf8("same"), utf8("async")))
-                .join()
-                .flag());
+        assertTrue(
+                onRacing.invokeAsync(null, "secret", utf8("k"), new MapOperation.ReplaceIf(utf8("same"), utf8("async")))
+                        .join()
+                        .flag());
         assertTrue(interfered.get());
         assertEquals("async", str(get("secret", "k")));
     }
@@ -332,14 +332,16 @@ class EncryptedMapsTest {
     @Test
     void asynchronousOperationsSealAndOpenLikeTheOthers() {
         for (String map : List.of("secret", "values", "plain")) {
-            maps.setAllAsync(null, map, List.of(new Maps.KeyValue(utf8("a"), utf8("1")))).join();
+            maps.setAllAsync(null, map, List.of(new Maps.KeyValue(utf8("a"), utf8("1"))))
+                    .join();
             assertEquals("1", str(get(map, "a")));
             assertEquals(
                     "1",
                     str(maps.invokeAsync(null, map, utf8("a"), new MapOperation.Put(utf8("2"), 0))
                             .join()
                             .value()));
-            assertEquals("2", str(maps.readPrimaryAsync(null, map, utf8("a")).join().value()));
+            assertEquals(
+                    "2", str(maps.readPrimaryAsync(null, map, utf8("a")).join().value()));
             assertFalse(maps.invokeAsync(null, map, utf8("a"), new MapOperation.RemoveIf(utf8("1")))
                     .join()
                     .flag());

@@ -124,7 +124,14 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
 
     /** A map Legio uses for its own data: no entry processor or query of the application runs on it. */
     LegioMap(String name, Maps maps, Serializer serializer) {
-        this(name, maps, serializer, io.fginc.legio.internal.serial.SerialFilter.DEFAULT, null, AsyncCalls.untraced(), null);
+        this(
+                name,
+                maps,
+                serializer,
+                io.fginc.legio.internal.serial.SerialFilter.DEFAULT,
+                null,
+                AsyncCalls.untraced(),
+                null);
     }
 
     LegioMap(
@@ -1291,8 +1298,8 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @return the decoded value, or `null` if absent
     public CompletableFuture<V> getAsync(K key) {
         byte[] stored = encodeKey(key);
-        return async("Get", false, () -> invokeAsync(stored, new MapOperation.Get())
-                .thenApply(r -> decode(r.value())));
+        return async(
+                "Get", false, () -> invokeAsync(stored, new MapOperation.Get()).thenApply(r -> decode(r.value())));
     }
 
     /// [#put(Object, Object)] without waiting, like [#getAsync].
@@ -1323,8 +1330,10 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @return the previous value, or `null` if the key was absent
     public CompletableFuture<V> removeAsync(K key) {
         byte[] stored = encodeKey(key);
-        return async("Remove", true, () -> invokeAsync(stored, new MapOperation.Remove())
-                .thenApply(r -> decode(r.value())));
+        return async(
+                "Remove",
+                true,
+                () -> invokeAsync(stored, new MapOperation.Remove()).thenApply(r -> decode(r.value())));
     }
 
     /// [#delete(Object)] without waiting, like [#getAsync].
@@ -1333,8 +1342,10 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @return true if the key was present
     public CompletableFuture<Boolean> deleteAsync(K key) {
         byte[] stored = encodeKey(key);
-        return async("Remove", true, () -> invokeAsync(stored, new MapOperation.Remove())
-                .thenApply(r -> r.value() != null));
+        return async(
+                "Remove",
+                true,
+                () -> invokeAsync(stored, new MapOperation.Remove()).thenApply(r -> r.value() != null));
     }
 
     /// [#putAll(Map)] without waiting, like [#getAsync]: one operation in progress, whatever its size. When
@@ -1349,8 +1360,11 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
 
     CompletableFuture<V> getCheckedAsync(K key, Class<V> type) {
         byte[] stored = encodeKey(key);
-        return async("Get", false, () -> invokeAsync(stored, new MapOperation.Get())
-                .thenApply(r -> r.value() == null ? null : TypeChecks.stored(serializer, r.value(), type)));
+        return async(
+                "Get",
+                false,
+                () -> invokeAsync(stored, new MapOperation.Get())
+                        .thenApply(r -> r.value() == null ? null : TypeChecks.stored(serializer, r.value(), type)));
     }
 
     CompletableFuture<V> putCheckedAsync(K key, V value, Class<V> type) {
@@ -1367,14 +1381,12 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     CompletableFuture<Void> setCheckedAsync(K key, V value, Class<V> type) {
         byte[] stored = encodeKey(key);
         byte[] next = encode(TypeChecks.value(value, type));
-        return async(
-                "Set", true, () -> checkedPutAsync(stored, next, type, 1).thenApply(previous -> null));
+        return async("Set", true, () -> checkedPutAsync(stored, next, type, 1).thenApply(previous -> null));
     }
 
     CompletableFuture<Boolean> deleteCheckedAsync(K key, Class<V> type) {
         byte[] stored = encodeKey(key);
-        return async(
-                "Remove", true, () -> checkedRemoveAsync(stored, type, 1).thenApply(previous -> previous != null));
+        return async("Remove", true, () -> checkedRemoveAsync(stored, type, 1).thenApply(previous -> previous != null));
     }
 
     /** One entry after the other, up to the first that fails; each one is measured as a write. */
@@ -1432,8 +1444,8 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         if (meter == null) return call.get();
         long start = System.nanoTime();
         return AsyncCalls.attempt(call)
-                .whenComplete((result, failure) ->
-                        meter.record(http, write, System.nanoTime() - start, failure != null));
+                .whenComplete(
+                        (result, failure) -> meter.record(http, write, System.nanoTime() - start, failure != null));
     }
 
     private byte[] encodeKey(Object key) {

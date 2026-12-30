@@ -737,8 +737,8 @@ public final class MapService implements Maps, LocalPartitions {
                 CompletableFuture<?> sent = attempts.sent();
                 if (sent != null && !sent.isDone()) {
                     // Completed by a thread of the transport, that must not wait.
-                    sent.whenComplete((answer, failure) ->
-                            scheduler.execute("map-async", () -> advance(attempts, true, result)));
+                    sent.whenComplete(
+                            (answer, failure) -> scheduler.execute("map-async", () -> advance(attempts, true, result)));
                     return;
                 }
                 value = attempts.receive();
@@ -1004,7 +1004,9 @@ public final class MapService implements Maps, LocalPartitions {
 
         @Override
         public CompletableFuture<?> sent() {
-            return calls.isEmpty() ? null : CompletableFuture.allOf(calls.values().toArray(CompletableFuture[]::new));
+            return calls.isEmpty()
+                    ? null
+                    : CompletableFuture.allOf(calls.values().toArray(CompletableFuture[]::new));
         }
 
         /** A long batch answered in parts goes on at once. */

@@ -81,8 +81,8 @@ final class ServerPool {
                     search.last = unavailable;
                     return false;
                 })
-                .thenCompose(accepted ->
-                        accepted ? CompletableFuture.completedFuture(server) : probeNext(http, search));
+                .thenCompose(
+                        accepted -> accepted ? CompletableFuture.completedFuture(server) : probeNext(http, search));
     }
 
     private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(2);

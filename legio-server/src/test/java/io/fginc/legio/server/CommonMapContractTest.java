@@ -423,8 +423,7 @@ class CommonMapContractTest {
                 map.setAsync("other", "x"),
                 map.removeAsync("other"),
                 map.deleteAsync("other"),
-                map.putAllAsync(Map.of("other", "x"))))
-            assertInstanceOf(ClassCastException.class, failed(refused));
+                map.putAllAsync(Map.of("other", "x")))) assertInstanceOf(ClassCastException.class, failed(refused));
         assertEquals(42, first.memberMap(name).get("other"));
 
         var entries = new LinkedHashMap<String, String>();
