@@ -169,7 +169,7 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 | follow the guides | [docs.getlegio.dev](https://docs.getlegio.dev/) or the [guide index](docs/README.md) |
 | run the demos | [Examples](docs/examples/demos.md) |
 | pick the modules my application needs | [Modules](docs/guides/modules.md) |
-| distribute a computation | [Compute and streaming](docs/guides/calcul.md) |
+| distribute a computation | [Compute and streaming](docs/guides/compute.md) |
 | deploy on Kubernetes | [Kubernetes](docs/guides/kubernetes.md) and the [Helm chart](charts/legio/README.md) |
 | look up an option or a command | [Reference](REFERENCE.md) |
 | understand the design | [Architecture](ARCHITECTURE.md) |

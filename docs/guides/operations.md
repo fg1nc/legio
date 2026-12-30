@@ -20,7 +20,7 @@ Conservez l’heure, la version, les membres et leurs rôles, la redondance et l
 | `WAITING` après un arrêt complet | Liste des membres attendus et échéance de reprise | Redémarrer les membres manquants avec leurs volumes d’origine. Conserver les volumes absents pour la récupération. |
 | Partition signalée perdue | Quelles copies sont absentes ? | Chercher les volumes ou valider une sauvegarde sur une cible isolée. Accepter une perte réinitialise les partitions concernées à vide. |
 | Écriture refusée | État `PASSIVE`, seuil de cohérence, capacité, erreurs de synchronisation disque | Identifier la cause avant de réessayer. Après une erreur de synchronisation, vérifier le disque avant de redémarrer le membre. |
-| Résultat inconnu | Identifiant métier et résultat déjà observé | [Réconcilier l’opération](donnees.md) avant toute nouvelle tentative. |
+| Résultat inconnu | Identifiant métier et résultat déjà observé | [Réconcilier l’opération](data.md) avant toute nouvelle tentative. |
 
 Avant un arrêt planifié, suivez le [guide de maintenance](maintenance.md) pour évacuer les copies et contrôler leur disponibilité sur les autres serveurs.
 
@@ -65,6 +65,6 @@ file d’attente et traitement distant compris. Sans réponse, cette moyenne est
 1. Relever les [paramètres](../reference/configuration.md#configuration) qui doivent concorder, dont nom du cluster, partitions, réplication, maps persistantes et classes applicatives.
 2. Réserver le réseau des membres aux machines de confiance. Les membres peuvent exécuter des tâches chez leurs pairs. Configurer l’authentification du cluster et le chiffrement TLS selon le [guide de sécurité](../reference/security.md#sécurité).
 3. Vérifier séparément l’adresse d’écoute et les droits de l’API HTTP. Ne déduire aucune protection du serveur HTTP à partir de la seule configuration du transport entre membres.
-4. Avant la première mise en service, observer une perte de membre sur une plateforme d’essai, vérifier le retour à `SAFE` et [restaurer une sauvegarde](persistance.md) sur une cible vierge.
+4. Avant la première mise en service, observer une perte de membre sur une plateforme d’essai, vérifier le retour à `SAFE` et [restaurer une sauvegarde](persistence.md) sur une cible vierge.
 
 [Indicateurs JMX et Prometheus](../../legio-metrics/README.md) · [Déploiement Kubernetes](../../charts/legio/README.md) · [Retour au guide](../README.md)

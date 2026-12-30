@@ -427,4 +427,4 @@ Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.md#dist
 vérifie qu’un créneau est libre et que le quota de son application n’est pas atteint.
 Sinon, il s’adresse à un autre membre.
 
-[Calcul distribué](../reference/compute.md#calcul-distribué) · [Datasets](../reference/datasets.md#datasets) · [Streaming](../reference/streaming.md#streaming) · [Suite — persistance](persistance.md)
+[Calcul distribué](../reference/compute.md#calcul-distribué) · [Datasets](../reference/datasets.md#datasets) · [Streaming](../reference/streaming.md#streaming) · [Suite — persistance](persistence.md)

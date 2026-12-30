@@ -64,7 +64,7 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
 - **Agrégation détachée.** Pour que le cluster additionne aussi les sous-totaux après
   l’arrêt du client, soumettre `JobDefinition.of(Mandatum.aggregate("scores", sum, Long::sum))`
   avec [`submitDetached`](#calcul-détaché). Le réducteur et ses captures voyagent avec la tâche.
-  Voir [le guide de calcul](../guides/calcul.md).
+  Voir [le guide de calcul](../guides/compute.md).
 - **Erreurs, délais, annulation.** Une exception levée par la tâche fait échouer le `CompletableFuture`
   avec cette exception. Sans membre qui accepte la tâche avant `operationTimeout`, il échoue avec une
   `LegioException`. Annuler le future (`cancel`) ou le terminer autrement (`orTimeout(30, SECONDS)`)
@@ -188,7 +188,7 @@ if (jobs.status("cloture-2026-12-24").state() == ClusterJobs.State.SUCCEEDED) {
 
 Pendant une coupure réseau, seul le côté qui voit plus de la moitié des membres de données poursuit les
 calculs détachés. L'autre les montre `SUSPENDED` et les reprend au retour. Avec deux membres de données, une
-panne de l'un suspend donc aussi : [prévoyez-en trois](../guides/calcul.md#pendant-une-coupure-réseau).
+panne de l'un suspend donc aussi : [prévoyez-en trois](../guides/compute.md#pendant-une-coupure-réseau).
 
 Le résultat final sérialisé tient dans **256 Kio**. Pour une sortie plus grande, renvoyez
 une référence `ClusterJobs.MapOutput` vers une map dédiée. Legio vérifie le nombre de lignes
@@ -200,7 +200,7 @@ Deux définitions sont identiques si leurs étapes se sérialisent en mêmes oct
 membres et spécifient la même durée de conservation. `Set.of` et `Map.of` changent d'ordre d'une JVM à l'autre : capturez plutôt des listes, des
 records, un `TreeSet` ou un `TreeMap`, sinon un client redémarré reçoit `CONFLICT`. Les droits portent
 sur le `nodeId` : fixez-le, ou gardez l'identité sur disque, pour les conserver après un redémarrage.
-Le cycle de vie complet est dans le [guide du calcul](../guides/calcul.md#détacher-un-calcul-de-son-client).
+Le cycle de vie complet est dans le [guide du calcul](../guides/compute.md#détacher-un-calcul-de-son-client).
 
 ## Code et langages
 

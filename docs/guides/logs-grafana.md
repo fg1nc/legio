@@ -1,7 +1,7 @@
 # Lire les logs dans Grafana
 
 `legio-server` envoie ses logs par OTLP. Grafana les affiche, mais ne les stocke pas : il faut Loki 3 ou plus
-récent, qui reçoit OTLP directement. Pour les métriques, voir [Suivre les métriques](metriques-grafana.md).
+récent, qui reçoit OTLP directement. Pour les métriques, voir [Suivre les métriques](metrics-grafana.md).
 L'[exemple complet](traces-grafana.md#essayer-avec-docker) réunit logs, métriques et traces.
 
 ## Essayer avec Docker

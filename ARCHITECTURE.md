@@ -155,7 +155,7 @@ La tâche [`checkModularity`](gradle/modularity.gradle.kts) de chaque projet Jav
 avec `check`. Elle vérifie les dépendances résolues du cœur et de l’API, interdit aux autres
 projets d’utiliser `io.fginc.legio.internal` et compare les classes et méthodes surveillées à
 [`core-surface.txt`](gradle/core-surface.txt). Une évolution de ce fichier demande une
-[revue de modularité](docs/guidelines/modularite.md). Le contrôle ne détecte pas toute
+[revue de modularité](docs/guidelines/modularity.md). Le contrôle ne détecte pas toute
 nouvelle logique ajoutée à une méthode existante.
 
 Le test d'architecture (`ArchitectureTest`, [ArchUnit](https://www.archunit.org/), dépendance de
@@ -835,7 +835,7 @@ Le hello propose le minimum (1) avec le bit 2 annonçant la prise en charge de l
 Utiliser une seule version de Legio par cluster. La négociation du format TCP ne garantit
 ni le fonctionnement d’un cluster mixte ni la compatibilité des volumes sur disque.
 Pour les maps persistantes, un changement de format
-passe par une [sauvegarde](docs/guides/persistance.md) et une restauration sur une cible vide. Conserver les volumes originaux
+passe par une [sauvegarde](docs/guides/persistence.md) et une restauration sur une cible vide. Conserver les volumes originaux
 pour un éventuel retour en arrière.
 
 `MessageFormatsTest` vérifie la relecture des messages et l’unicité des codes de type.
@@ -1820,7 +1820,7 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
 - **Observabilité.** Les métadonnées de corrélation sont ajoutées en fin de `TaskRequest`.
   Un ancien appel sans métadonnées reste exécutable. Les messages 82 et 83 de `TaskMonitor`
   consultent le journal borné de l’exécuteur sans soumettre de tâche. Voir le
-  [guide du suivi des tâches](docs/guides/historique-calculs.md#suivre-les-tâches-et-mesurer-leurs-ressources).
+  [guide du suivi des tâches](docs/guides/compute-history.md#suivre-les-tâches-et-mesurer-leurs-ressources).
 - **Protocole** (`ComputeMessages`). `TaskRequest` est accepté ou refusé tout de suite
   (`TaskAnswer`) ; la tâche tourne ensuite et son membre renvoie `TaskResult` à l'appelant.
   `TaskCancel` l'interrompt. Une tâche longue n'occupe donc aucun appel réseau en attente, et le

@@ -76,4 +76,4 @@ entre hôtes et zones. Un rapport `SAFE` peut aussi indiquer `placement.degraded
   Pour revenir en arrière, réconciliez les écritures plus récentes avant de rediriger le trafic
   vers cette installation.
 
-[Persistance et restauration](persistance.md) · [Diagnostic](exploitation.md)
+[Persistance et restauration](persistence.md) · [Diagnostic](operations.md)

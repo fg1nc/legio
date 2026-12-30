@@ -209,7 +209,7 @@ le moment où le calcul est lancé et les données renvoyées.
 Dans un projet externe, importez la [dépendance Gradle](../../REFERENCE.md#dépendance-gradle-et-publication)
 et téléchargez les sources ou la Javadoc **de la même version** dans l’IDE. Le module
 `io.fginc.legio:legio` fournit les deux archives. Pour lancer vos propres lambdas, suivez le
-[guide de calcul](../guides/calcul.md) pour autoriser leurs classes sur les membres.
+[guide de calcul](../guides/compute.md) pour autoriser leurs classes sur les membres.
 
 Pour lire la documentation de votre copie locale hors ligne, lancez `./gradlew :legio-core:javadoc`
 puis ouvrez `legio-core/build/docs/javadoc/index.html`.

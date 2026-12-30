@@ -201,7 +201,7 @@ cat legio-core/build/reports/modularity/surface.txt legio-api/build/reports/modu
 ```
 
 Retirer les entrées supprimées pour empêcher leur retour. Avant tout ajout, privilégier un
-module séparé et justifier chaque exception selon le [guide de modularité](docs/guidelines/modularite.md).
+module séparé et justifier chaque exception selon le [guide de modularité](docs/guidelines/modularity.md).
 Le contrôle ne modifie jamais la référence. Les tests d’architecture du cœur complètent ce contrôle
 en vérifiant les couches, les cycles et les types internes dans les signatures, y compris dans les
 génériques. Voir la [section 2 de l’architecture](ARCHITECTURE.md#2-couches-et-paquets).

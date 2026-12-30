@@ -290,7 +290,7 @@ du serveur :
 | `LEGIO_LOG_DIR` | aucun | Répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs. |
 | `LEGIO_LOG_FILE_BYTES` | 104 857 600 | Budget total en octets, minimum 100 000. Indépendant du tampon mémoire. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | aucune | Destination des logs par OTLP, avec le module [`legio-otlp`](../legio-otlp/README.md) (inclus dans l’image Docker) |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | aucune | Destination des métriques par OTLP, avec le même module ([guide](../docs/guides/metriques-grafana.md)) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | aucune | Destination des métriques par OTLP, avec le même module ([guide](../docs/guides/metrics-grafana.md)) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | aucune | Destination des traces par OTLP, avec le même module ([guide](../docs/guides/traces-grafana.md)) |
 
 `LEGIO_CP_VOTERS`, une variable du cœur, active en plus sur le serveur la
@@ -473,9 +473,9 @@ La CLI choisit le texte sans `--json`. Les autorisations opérateur restent néc
 ## Jobs Dataset et suivi des étapes
 
 [Suivre les lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) avec `GET /api/observatory/batches`, et
-[suivre les tâches distribuées et leurs ressources](../docs/guides/historique-calculs.md#suivre-les-tâches-et-mesurer-leurs-ressources) avec `GET /api/observatory/compute` lorsque l’interface web est activée.
+[suivre les tâches distribuées et leurs ressources](../docs/guides/compute-history.md#suivre-les-tâches-et-mesurer-leurs-ressources) avec `GET /api/observatory/compute` lorsque l’interface web est activée.
 
-[Retrouver un calcul et lire un résultat publié](../docs/guides/historique-calculs.md) depuis Observatory ou avec `GET /api/datasets/result?id=…`.
+[Retrouver un calcul et lire un résultat publié](../docs/guides/compute-history.md) depuis Observatory ou avec `GET /api/datasets/result?id=…`.
 
 `POST /api/datasets/run?map=cities&action=count` ou `action=distinct` attend le résultat
 et renvoie les champs `id` et `count`. `GET /api/datasets/jobs` accepte un filtre facultatif

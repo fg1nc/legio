@@ -159,12 +159,12 @@ indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lance
 | **Partitions** | Grille | Les 271 partitions colorées par primaire, détail d'une partition |
 | | Équilibre | [Primaires, volume et activité](../docs/guides/observatory-partitions.md) de chaque membre |
 | | Transferts | Copies en cours |
-| **Données** | Maps | [Comparer les maps](../docs/guides/explorateur-maps.md), entrées paginées et filtrées ; **Écrire une entrée** ouvre `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, avec la cohérence par opération ; `clear`, maps répliquées |
+| **Données** | Maps | [Comparer les maps](../docs/guides/map-explorer.md), entrées paginées et filtrées ; **Écrire une entrée** ouvre `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, avec la cohérence par opération ; `clear`, maps répliquées |
 | | Fichiers | `legio:/demo/…` : parcours, dépôt depuis le navigateur, téléchargement, `cat`, `mv`, `rm`, `mkdir` |
 | | Structures | Compteurs, ensembles, files (capacité, attente de `poll`), topics, identifiants |
-| **Calculs** | Jobs | [Historique et résultats](../docs/guides/historique-calculs.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
-| | Détachés | [Calculs détachés](../docs/guides/calcul.md#détacher-un-calcul-de-son-client), planifiés et services : état, étapes, annulation, suppression |
-| | Tâches | [Tâches distribuées, CPU et allocations](../docs/guides/historique-calculs.md#suivre-les-tâches-et-mesurer-leurs-ressources) |
+| **Calculs** | Jobs | [Historique et résultats](../docs/guides/compute-history.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
+| | Détachés | [Calculs détachés](../docs/guides/compute.md#détacher-un-calcul-de-son-client), planifiés et services : état, étapes, annulation, suppression |
+| | Tâches | [Tâches distribuées, CPU et allocations](../docs/guides/compute-history.md#suivre-les-tâches-et-mesurer-leurs-ressources) |
 | | Lots | [Lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) : résultats enregistrés, coût d’un arrêt, protection |
 | | SQL Studio | [Requêtes sur des fichiers Parquet](#sql-studio) |
 | | Lancer | `fill`, `total`, `top`, `where`, `nodes`, avec les tâches de la console |
@@ -186,7 +186,7 @@ standard, même après `--`, et n'est pas acceptée par la page.
 
 Les transferts de fichiers et le diagnostic réseau ont chacun leur route. Dans
 **Membres → Liaisons**, **Tester les liaisons** lance les pings depuis le membre embarqué, même s’il est lite.
-**Observer la liaison** montre les [flux TCP entre deux membres](../docs/guides/observatory-reseau.md)
+**Observer la liaison** montre les [flux TCP entre deux membres](../docs/guides/observatory-network.md)
 au choix, même lorsque la console ne fait pas partie de cette paire.
 La page relève le CPU et le tas de la JVM locale toutes les deux secondes sur `GET /api/observatory`
 avec la session de la console. Le volet du membre interroge aussi les [ressources de sa JVM](../docs/guides/observatory-jvm.md)

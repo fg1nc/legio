@@ -13,14 +13,14 @@ Ces guides sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.d
 | lancer un cluster et voir où va une clé | [Premier cluster](guides/getting-started.fr.md) | Le second serveur lit `monde` après l’arrêt du premier |
 | savoir quels modules ajouter | [Choisir ses modules](guides/modules.md) | Mon application n’embarque que les fonctions qu’elle utilise |
 | savoir ce qui est gratuit et le vérifier | [Legio Community](COMMUNITY.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
-| décider quand accepter une écriture | [Données et cohérence](guides/donnees.md) | Je sais combien de copies doivent répondre pendant une coupure |
-| traiter des commandes en Java | [Calcul et streaming](guides/calcul.md) | Un Dataset compte deux commandes pour Paris et une pour Lyon |
-| retrouver mes données après un arrêt complet | [Persistance et restauration](guides/persistance.md) | Une cible vide relit la commande sauvegardée |
+| décider quand accepter une écriture | [Données et cohérence](guides/data.md) | Je sais combien de copies doivent répondre pendant une coupure |
+| traiter des commandes en Java | [Calcul et streaming](guides/compute.md) | Un Dataset compte deux commandes pour Paris et une pour Lyon |
+| retrouver mes données après un arrêt complet | [Persistance et restauration](guides/persistence.md) | Une cible vide relit la commande sauvegardée |
 | tester la reprise avec des volumes | [Kubernetes](guides/kubernetes.md) | Je retrouve les 40 commandes sur une installation vide après restauration |
 | approuver ou retirer un membre | [Trusted Nodes](guides/trusted-nodes.md) | Je peux isoler un poste puis le rétablir sur des liaisons mTLS |
 | essayer un serveur HTTPS sur mon Mac | [Deux consoles et un serveur](guides/trusted-nodes.md#deux-consoles-et-un-serveur-https-sur-un-mac) | Je relis par HTTPS une valeur écrite dans la console |
-| comprendre une alerte | [Exploitation et diagnostic](guides/exploitation.md) | Je peux distinguer un défaut de réplication, une reprise en attente et un refus d’écriture |
-| suivre les métriques de tous les serveurs | [Métriques dans Grafana](guides/metriques-grafana.md) | Je vois dans Grafana le nombre d’entrées de chaque cluster |
+| comprendre une alerte | [Exploitation et diagnostic](guides/operations.md) | Je peux distinguer un défaut de réplication, une reprise en attente et un refus d’écriture |
+| suivre les métriques de tous les serveurs | [Métriques dans Grafana](guides/metrics-grafana.md) | Je vois dans Grafana le nombre d’entrées de chaque cluster |
 | suivre les logs de tous les serveurs | [Logs dans Grafana](guides/logs-grafana.md) | Je filtre dans Grafana les erreurs d’un cluster |
 | retirer un serveur | [Maintenance et redémarrage](guides/maintenance.md) | Je peux transférer ses données, vérifier les confirmations et le réintégrer |
 
@@ -70,7 +70,7 @@ La [référence du projet](../REFERENCE.md) garde la vue d’ensemble : fonction
 - **Intégrer Legio à une application** avec le [starter Spring Boot](../legio-spring-boot-starter/README.md).
 - **Lire et écrire des données externes** avec [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) et [Kafka](../legio-stream-kafka/README.md).
 - **Interroger des datasets en SQL** avec [`legio-sql`](../legio-sql/README.md).
-- **Exploiter** le [chart Helm](../charts/legio/README.md), les [métriques](../legio-metrics/README.md) et leur [envoi vers Grafana](guides/metriques-grafana.md), les [traces](guides/traces-grafana.md) et les [logs dans Grafana](guides/logs-grafana.md).
+- **Exploiter** le [chart Helm](../charts/legio/README.md), les [métriques](../legio-metrics/README.md) et leur [envoi vers Grafana](guides/metrics-grafana.md), les [traces](guides/traces-grafana.md) et les [logs dans Grafana](guides/logs-grafana.md).
 - **Évaluer les garanties** avec les [limites connues](../REFERENCE.md#limites-connues) et le [banc de pannes](../legio-chaos/README.md).
 
 ## Versions et évolution du projet
@@ -79,8 +79,8 @@ Les guides suivent le code de la branche consultée. Pour une version publiée, 
 les guides du tag correspondant.
 
 - **Suivre les changements** dans le [journal des versions](../CHANGELOG.md).
-- **Transférer des données persistantes** avec la [sauvegarde et la restauration](guides/persistance.md).
+- **Transférer des données persistantes** avec la [sauvegarde et la restauration](guides/persistence.md).
 - **Comprendre les choix techniques** avec l’[architecture](../ARCHITECTURE.md) et les
   [mesures de performances](../scripts/performance/README.md).
-- **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularite.md).
+- **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularity.md).
 - **Choisir les services par membre** avec le [guide des capacités](CAPACITES-DES-MEMBRES.md).

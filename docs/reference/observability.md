@@ -10,7 +10,7 @@ Chaque `legio-server` expose `GET /metrics` sur son port HTTP, au format texte P
 Pour un serveur local sans authentification, essayez `curl http://localhost:8080/metrics`.
 Si les jetons sont activés, utilisez le jeton opérateur dans l’en-tête `Authorization: Bearer …`
 sur HTTPS. Les jetons limités à des maps ne permettent pas cette lecture. Un nœud peut aussi
-[envoyer ces mesures par OTLP](../guides/metriques-grafana.md).
+[envoyer ces mesures par OTLP](../guides/metrics-grafana.md).
 
 Configurez une cible par nœud. Ces mesures ne portent aucun nom de map ou de lot ni aucune clé.
 Pour obtenir le nombre total d’entrées primaires, utilisez `sum(legio_primary_entries)` sur les
@@ -36,7 +36,7 @@ nœuds d’un même cluster. Les copies de secours sont comptées séparément.
 | `legio_voters_absent` | Votants CP fixes que ce nœud ne voit pas |
 
 Les lignes `legio_batch_…` et `legio_voters_absent` n’existent que sur les nœuds qui ont le service des lots : un
-`legio-server` avec `LEGIO_CP_VOTERS`, ou un membre avec `Batch.COORDINATION`. [Alertes prêtes à copier](../guides/metriques-grafana.md#surveiller-les-lots-durables).
+`legio-server` avec `LEGIO_CP_VOTERS`, ou un membre avec `Batch.COORDINATION`. [Alertes prêtes à copier](../guides/metrics-grafana.md#surveiller-les-lots-durables).
 
 Dans JConsole, connectez-vous au processus local et lisez l’attribut `Snapshot` du MXBean
 `io.fginc.legio:type=Node,id="<uuid>"`. L’enregistrement n’ouvre aucun port JMX distant.

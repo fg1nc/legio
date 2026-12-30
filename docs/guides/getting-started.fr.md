@@ -81,13 +81,13 @@ La seconde commande attend jusqu’à 60 secondes et affiche `SAFE`. La valeur s
 docker compose -f quickstart.yaml down
 ```
 
-Les données de cet essai étaient en mémoire et disparaissent avec les conteneurs. Pour les retrouver après un arrêt complet, suivez le [guide de persistance](persistance.md).
+Les données de cet essai étaient en mémoire et disparaissent avec les conteneurs. Pour les retrouver après un arrêt complet, suivez le [guide de persistance](persistence.md).
 
 ## Et ensuite
 
-- **Utiliser Legio depuis Java.** [Choisissez vos modules](modules.md), puis [partagez des données](donnees.md) et [distribuez un calcul](calcul.md).
+- **Utiliser Legio depuis Java.** [Choisissez vos modules](modules.md), puis [partagez des données](data.md) et [distribuez un calcul](compute.md).
 - **Déployer.** [Définissez les nœuds de confiance](trusted-nodes.md) et [installez Legio sur Kubernetes](kubernetes.md). Le fichier `quickstart.yaml` sert à un essai sur une seule machine. Son secret de cluster est public et l’API n’a pas de jeton.
-- **Comprendre un état inattendu.** Consultez le [guide de diagnostic](exploitation.md).
+- **Comprendre un état inattendu.** Consultez le [guide de diagnostic](operations.md).
 
 ## Sans Docker
 
@@ -183,4 +183,4 @@ export LEGIO_SEEDS=10.8.0.1:5701,10.8.0.11:5701,10.8.0.21:5701
 
 Avant la mise en service, vérifiez que chaque membre peut contacter les 20 autres sur leur adresse annoncée, y compris dans le sens B vers A et depuis le serveur. Attendez la fin des migrations et contrôlez la redondance. Testez des lectures et écritures croisées, puis mesurez la latence avec la réplication et les calculs prévus. La découverte d’un membre ne garantit ni la disponibilité de ses partitions ni la survie à la perte d’un site entier.
 
-[Résoudre un problème de démarrage](exploitation.md) · [Suite — choisir la cohérence](donnees.md)
+[Résoudre un problème de démarrage](operations.md) · [Suite — choisir la cohérence](data.md)

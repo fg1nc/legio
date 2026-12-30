@@ -64,4 +64,4 @@ Vérifiez une entrée restaurée et `Paris`. Pour valider une sauvegarde réelle
 - Conservez le dossier de données et son identité sur un volume durable propre à chaque membre. Le dossier temporaire de l’exercice convient uniquement à un essai.
 - `LEGIO_FILES_STORE=disk` stocke les blocs de fichiers. Après un arrêt complet, les blocs seuls ne permettent pas de retrouver les noms et l’arborescence. La sauvegarde des maps persistantes ne constitue pas une sauvegarde des fichiers.
 
-[Référence de reprise](../reference/maps.md#maps-persistantes) · [Fichiers](../reference/files.md#fichiers) · [Suite — exploitation](exploitation.md)
+[Référence de reprise](../reference/maps.md#maps-persistantes) · [Fichiers](../reference/files.md#fichiers) · [Suite — exploitation](operations.md)

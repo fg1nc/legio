@@ -6,7 +6,7 @@
 
 *Divide et impera.*
 
-**[Documentation en ligne](https://docs.getlegio.dev/)** · [Index du dépôt](docs/README.md) · [Premier cluster](docs/guides/getting-started.fr.md) · [Calcul en Java](docs/guides/calcul.md) · [Sauvegarde et restauration](docs/guides/persistance.md)
+**[Documentation en ligne](https://docs.getlegio.dev/)** · [Index du dépôt](docs/README.md) · [Premier cluster](docs/guides/getting-started.fr.md) · [Calcul en Java](docs/guides/compute.md) · [Sauvegarde et restauration](docs/guides/persistence.md)
 
 Legio est une grille de données et de calcul distribuée pour la JVM. Le cœur fonctionne avec
 un JDK 25 sans dépendance externe. Les connecteurs et intégrations sont des [modules](#modules) séparés.
@@ -29,7 +29,7 @@ Les deux implémentent [`io.fginc.legio.api.Legio`](legio-api/README.md). Utilis
 [Configuration](docs/reference/configuration.md) · [Maps](docs/reference/maps.md) · [Sécurité](docs/reference/security.md) ·
 [Calcul](docs/reference/compute.md) · [Datasets](docs/reference/datasets.md) · [Streaming](docs/reference/streaming.md) ·
 [Toutes les pages](#référence-par-sujet) · [CLI](#ligne-de-commande) ·
-[Diagnostic](docs/guides/exploitation.md) · [Contribuer](CONTRIBUTING.fr.md)
+[Diagnostic](docs/guides/operations.md) · [Contribuer](CONTRIBUTING.fr.md)
 
 ```java
 import io.fginc.legio.LegioNode;

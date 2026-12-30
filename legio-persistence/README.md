@@ -35,7 +35,7 @@ touchées, ordonne les mutations, réplique les entrées et décide quand les se
 Le format des fichiers est inchangé.
 
 Pour une copie indépendante du disque du membre, ajoutez [legio-backup](../legio-backup/README.md)
-sur le membre qui lance la sauvegarde. Le [guide de reprise](../docs/guides/persistance.md)
+sur le membre qui lance la sauvegarde. Le [guide de reprise](../docs/guides/persistence.md)
 montre comment tester un redémarrage et une restauration.
 
 ```sh

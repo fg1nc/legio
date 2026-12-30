@@ -9,7 +9,7 @@
 
 ## Accès et rétention
 
-Les étapes restent consultables environ dix minutes après la fin du job. Les actions [publiées explicitement](calcul.md) ont une durée de rétention indépendante, de 1 ms à 1 h après leur fin. La recherche fonctionne même lorsque l’historique des étapes est vide.
+Les étapes restent consultables environ dix minutes après la fin du job. Les actions [publiées explicitement](compute.md) ont une durée de rétention indépendante, de 1 ms à 1 h après leur fin. La recherche fonctionne même lorsque l’historique des étapes est vide.
 
 | Affichage | Interprétation |
 | --- | --- |

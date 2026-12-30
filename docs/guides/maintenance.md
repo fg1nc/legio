@@ -108,7 +108,7 @@ redémarrer aussi un processus arrêté volontairement selon sa politique.
 
 Les commandes directes `legio` de cette section utilisent l’accès explicite par jeton.
 
-Avant toute intervention, vous pouvez [simuler le retrait](simulation-maintenance.md)
+Avant toute intervention, vous pouvez [simuler le retrait](maintenance-simulation.md)
 avec **Simuler le retrait** ou `legio maintenance preview <uuid> <génération>`.
 Les écritures restent ouvertes pendant cette estimation.
 
