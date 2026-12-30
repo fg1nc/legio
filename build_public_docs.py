@@ -24,8 +24,8 @@ SECTIONS = {
     "Découvrir Legio": {
         "Premier cluster": "guides/getting-started.md",
         "Modules": "guides/modules.md",
-        "Données": "guides/donnees.md",
-        "Calcul distribué": "guides/calcul.md"
+        "Données": "guides/data.md",
+        "Calcul distribué": "guides/compute.md"
     },
     "Exemples": {
         "Lancer les démos": "examples/demos.md",
@@ -33,14 +33,14 @@ SECTIONS = {
         "Clients HTTP": "examples/http-clients.md"
     },
     "Administrer un cluster": {
-        "Sauvegarde et restauration": "guides/persistance.md",
+        "Sauvegarde et restauration": "guides/persistence.md",
         "Nœuds de confiance": "guides/trusted-nodes.md",
         "Kubernetes": "guides/kubernetes.md",
         "Maintenance": "guides/maintenance.md",
-        "Diagnostic": "guides/exploitation.md"
+        "Diagnostic": "guides/operations.md"
     },
     "Superviser": {
-        "Métriques": "guides/metriques-grafana.md",
+        "Métriques": "guides/metrics-grafana.md",
         "Journaux": "guides/logs-grafana.md",
         "Traces": "guides/traces-grafana.md"
     }
@@ -48,7 +48,8 @@ SECTIONS = {
 # Source path under docs/ -> address of the page on the site.
 PAGES = {source: source.removeprefix("guides/") for pages in SECTIONS.values() for source in pages.values()}
 # Former page names, each served as a redirection to the page that replaced it.
-MOVED = {"demarrage": "getting-started"}
+MOVED = {"demarrage": "getting-started", "donnees": "data", "calcul": "compute", "persistance": "persistence",
+         "exploitation": "operations", "metriques-grafana": "metrics-grafana"}
 INTRO = """# Guide de Legio
 
 Legio est une grille de données et de calcul distribuée pour la JVM. Pour l’essayer, il vous faut Docker et cinq minutes. Deux serveurs démarrent sur votre machine. Vous écrivez une valeur sur l’un, vous la lisez sur l’autre, puis vous arrêtez un serveur sans la perdre.
@@ -58,9 +59,9 @@ Legio est une grille de données et de calcul distribuée pour la JVM. Pour l’
 
 ## Choisir un guide
 
-- **Développer une application** — [Partager des données](donnees.md) puis [distribuer un calcul](calcul.md).
+- **Développer une application** — [Partager des données](data.md) puis [distribuer un calcul](compute.md).
 - **Déployer un cluster** — [Définir les nœuds de confiance](trusted-nodes.md) puis [installer Legio sur Kubernetes](kubernetes.md).
-- **Préparer une reprise** — [Sauvegarder et restaurer les données](persistance.md) et [diagnostiquer un incident](exploitation.md).
+- **Préparer une reprise** — [Sauvegarder et restaurer les données](persistence.md) et [diagnostiquer un incident](operations.md).
 - **Voir Legio à l’œuvre** — [Lancer une démo par fonction](examples/demos.md) ou [appeler un serveur en HTTP depuis six langages](examples/http-clients.md).
 
 [Site de Legio](https://getlegio.dev/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/CHANGELOG.md)

@@ -7,7 +7,7 @@ sont disponibles en Java et dans Prometheus.
 - **Dépend de** : [`legio-core`](../legio-core/README.md) (exposé en `api`) et `java.management`.
   Aucune bibliothèque externe. Module `io.fginc.legio.metrics`.
 - **Déjà branché dans [`legio-server`](../legio-server/README.md)** : `GET /metrics` (jeton opérateur
-  si l'authentification est active) et le MXBean, sauf `LEGIO_JMX=false`.
+  si l'authentification est active) et, avec `LEGIO_JMX=true`, le MXBean.
 
 ## Sonde JVM
 
@@ -41,25 +41,10 @@ try (NodeMetrics.Registration jmx = metrics.register()) {   // MXBean io.fginc.l
 dans JConsole) et n'ouvre aucun port JMX distant. `Registration.close()` est idempotent et lève
 `JMException`.
 
-| Jauges Prometheus | Portée |
-|---|---|
-| `legio_ready` | nœud prêt (1) ou non (0) |
-| `legio_members_alive`, `legio_members_suspect` | membres vus par ce nœud |
-| `legio_partitions_at_risk`, `legio_migrations` | partitions à risque et transferts vus par ce nœud |
-| `legio_file_blocks_at_risk` | blocs de fichiers sans toutes leurs copies, dans les partitions primaires de ce nœud : à additionner sur les nœuds |
-| `legio_primary_partitions`, `legio_backup_partitions` | partitions détenues localement |
-| `legio_primary_entries`, `legio_backup_entries` | entrées locales |
-| `legio_primary_bytes`, `legio_backup_bytes` | octets des clés et valeurs sérialisées locales |
-| `legio_file_blocks`, `legio_file_block_bytes` | blocs des fichiers gardés par ce nœud et leurs octets |
-| `legio_placement_topology_aware` | 1 quand le placement des copies suit la topologie (zone, hôte) de tous les membres de données |
-| `legio_placement_degraded_partitions` | partitions dont deux copies partagent un hôte, un rack ou une zone : pas assez de zones ou d'hôtes |
-| `legio_placement_undeclared_members` | membres de données sans topologie alors que d'autres en déclarent une : la topologie est ignorée |
-| `legio_topology_zones`, `legio_topology_hosts` | zones et hôtes distincts des membres de données |
-| `legio_batch_…`, `legio_voters_absent` | [lots et votants](../REFERENCE.md#métriques-et-traces), sur les nœuds qui ont le service des lots |
+Le [catalogue des séries](../docs/reference/observability.md#métriques-et-traces) décrit chaque jauge de
+`GET /metrics`. Les sections ci-dessous détaillent les séries des échanges TCP et des certificats.
 
 Un module facultatif ajoute ses mesures en fournissant un `MeasureSource`, trouvé par `ServiceLoader`.
-
-Pour le nombre total d'entrées d'un cluster : `sum(legio_primary_entries)` sur ses nœuds.
 
 ## Diagnostiquer les échanges TCP
 
@@ -102,7 +87,7 @@ Présentes seulement si le membre utilise TLS, pour ses liaisons ou pour l'API H
 
 Deux alertes utiles : `legio_tls_reload_failing == 1`, et
 `legio_tls_certificate_expiry_timestamp_seconds - time() < 14 * 86400`.
-[Renouveler les certificats](../REFERENCE.md#renouveler-les-certificats) décrit la marche à suivre.
+[Renouveler les certificats](../docs/reference/security.md#renouveler-les-certificats) décrit la marche à suivre.
 
 ## Configuration
 
@@ -110,6 +95,6 @@ Aucune : le module n'a ni variable ni propriété. Seul `legio-server` lit `LEGI
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
+[Référence](../docs/reference/observability.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
 démo `metrics` de [`legio-examples`](../legio-examples/README.md) : `./gradlew demo -Pdemo=metrics`.
 Traces des opérations : [`legio-otel`](../legio-otel/README.md).

@@ -1,7 +1,7 @@
 # Suivre les traces dans Grafana
 
 `legio-server` envoie un span par opération de map qu'il lance, par OTLP. Grafana les affiche depuis Tempo, à côté des
-[logs](logs-grafana.md) et des [métriques](metriques-grafana.md).
+[logs](logs-grafana.md) et des [métriques](metrics-grafana.md).
 
 ## Essayer avec Docker
 

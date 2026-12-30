@@ -17,7 +17,7 @@ Les magasins PKCS12 seuls fonctionnent sans ce module.
 Le membre exige un fournisseur `PemProvider` unique. Il lui remet les octets
 d’une lecture stable des fichiers et vérifie que la clé correspond au certificat.
 Un échec initial bloque le démarrage. Lors d’un
-[renouvellement](../REFERENCE.md#renouveler-les-certificats), un remplacement
+[renouvellement](../docs/reference/security.md#renouveler-les-certificats), un remplacement
 invalide laisse en service le dernier certificat accepté.
 
 ```sh

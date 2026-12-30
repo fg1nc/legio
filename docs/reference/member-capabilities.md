@@ -1,31 +1,33 @@
+[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+
 # Services et capacités des membres
 
-Pour lancer deux membres, suivez le [guide de démarrage](guides/getting-started.fr.md).
+Pour lancer deux membres, suivez le [guide de démarrage](../guides/getting-started.fr.md).
 
-**Première réalisation.** Le [service d’écho](../legio-service-test/README.md)
+**Première réalisation.** Le [service d’écho](../../legio-service-test/README.md)
 met en œuvre la découverte par membre et l’aller-retour entre deux JVM. Les services
 annoncent directement leurs couples nom/version via SWIM, dans un attribut borné.
 
-**Calcul et Dataset.** [Le calcul](../legio-compute/README.md) et
-[Dataset](../legio-dataset/README.md) sont désormais des fournisseurs activés par membre.
+**Calcul et Dataset.** [Le calcul](../../legio-compute/README.md) et
+[Dataset](../../legio-dataset/README.md) sont désormais des fournisseurs activés par membre.
 Le test `:legio-dataset:moduleSmoke` reproduit le comptage à trois JVM et une lecture
 avec transformation. Le module client contient le planificateur et les contrats Dataset.
 
-**Reprise Dataset.** [La coordination](../legio-coordination/README.md)
-attribue les mandats aux exécuteurs. Les appels [`countRecoverable` et `collectRecoverable`](../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c)
+**Reprise Dataset.** [La coordination](../../legio-coordination/README.md)
+attribue les mandats aux exécuteurs. Les appels [`countRecoverable` et `collectRecoverable`](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c)
 activent cette garantie pour les lectures rejouables. Les actions suivies ordinaires
-gardent leur comportement antérieur. Le consensus Raft est fourni par [`legio-raft`](../legio-raft/README.md).
+gardent leur comportement antérieur. Le consensus Raft est fourni par [`legio-raft`](../../legio-raft/README.md).
 
-**Streaming.** [`legio-stream`](../legio-stream/README.md) exécute les flux
+**Streaming.** [`legio-stream`](../../legio-stream/README.md) exécute les flux
 sur les membres qui activent `Streams.SERVICE`. Les membres de stockage restent
 en dehors des barrières. Avec les votants CP configurés, le registre arbitre la
 reprise entre exécuteurs et la validation des checkpoints.
 
-**Fichiers.** [`legio-files`](../legio-files/README.md) fournit le système de fichiers
+**Fichiers.** [`legio-files`](../../legio-files/README.md) fournit le système de fichiers
 `legio:` et les arborescences sur les membres qui activent `LegioFiles.SERVICE`.
 Les copies des blocs peuvent migrer alors que tous les clients Fichiers sont arrêtés.
 
-**Premier déploiement.** Le [parcours à trois JVM](../scripts/qualification/first-cluster/README.md)
+**Premier déploiement.** Le [parcours à trois JVM](../../scripts/qualification/first-cluster/README.md)
 utilise les artefacts publiés localement. A et B stockent les données. C cumule
 Dataset et Fichiers pour exécuter SQL sur un fichier Parquet.
 
@@ -47,11 +49,11 @@ paramètres de transport que les autres membres. Chaque client dépend du cœur 
 
 | Usage | Dépendance du demandeur | Point d’entrée |
 |---|---|---|
-| Exécuter un plan fini ou interroger une map | [`legio-dataset-client`](../legio-dataset-client/README.md) | `DatasetClient.connect(node)` |
-| Lancer, suivre ou arrêter un flux | [`legio-stream-client`](../legio-stream-client/README.md) | `StreamClient.connect(node)` |
+| Exécuter un plan fini ou interroger une map | [`legio-dataset-client`](../../legio-dataset-client/README.md) | `DatasetClient.connect(node)` |
+| Lancer, suivre ou arrêter un flux | [`legio-stream-client`](../../legio-stream-client/README.md) | `StreamClient.connect(node)` |
 
 Les appels `Datasets.on(node)`, `Streams.on(node)` et `LegioFiles.on(node, ...)` nécessitent
-toujours le service local correspondant. Le [test à deux JVM](../legio-service-test/README.md#soumission-sans-moteur-local)
+toujours le service local correspondant. Le [test à deux JVM](../../legio-service-test/README.md#soumission-sans-moteur-local)
 vérifie la soumission avec seulement le cœur, l’API et les deux clients côté demandeur.
 Un appel perdu peut avoir produit des effets. Le client ne réessaie pas automatiquement.
 Une action Dataset avec reprise distingue l’acceptation par la majorité et
@@ -73,7 +75,7 @@ qui doit l’exécuter avec `LegioConfig.builder().service(...)`.
 
 Les deux clients de soumission ci-dessus contiennent les plans, les contrats
 d’exécution et le code Java de leur domaine. Un flux ne dépend pas du client
-Dataset. Le module [legio-operations-api](../legio-operations-api/README.md)
+Dataset. Le module [legio-operations-api](../../legio-operations-api/README.md)
 fournit les vues Java 17 sur un membre ou sur Nuntius. Un membre de stockage
 seul ne charge aucun de ces modules. L’appel local échoue si le service manque.
 
@@ -110,9 +112,9 @@ sont refusées et le mode passif bloque les deux.
 La préparation locale d’une requête SQL sur `legio:` nécessite Fichiers pour
 consulter les métadonnées. Le demandeur et les exécuteurs qui lisent ce fichier
 doivent posséder les modules requis. Une étape sans accès aux fichiers peut être
-confiée à un autre exécuteur. Le [parcours à cinq JVM](../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm)
+confiée à un autre exécuteur. Le [parcours à cinq JVM](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm)
 vérifie cette configuration avec des ensembles de JAR différents.
-[Une sixième JVM](../scripts/qualification/first-cluster/README.md#soumission-sql-à-six-jvm)
+[Une sixième JVM](../../scripts/qualification/first-cluster/README.md#soumission-sql-à-six-jvm)
 peut préparer la requête et en lire le résultat sans exécuter de tâche.
 
 ## Comment une opération trouve ses exécutants
@@ -134,7 +136,7 @@ ses tâches. Le cœur ne connaît aucun de ces noms.
 
 ### Capacités fournies par les connecteurs
 
-Un [descripteur de connecteur](../legio-core/src/main/java/io/fginc/legio/spi/Connector.java)
+Un [descripteur de connecteur](../../legio-core/src/main/java/io/fginc/legio/spi/Connector.java)
 annonce un contrat versionné sous le nom du service. Le descripteur est découvert
 avec `ServiceLoader`. Seul un service activé sur le membre publie les contrats
 de ses connecteurs. La présence d’un JAR ne démarre aucun service.
@@ -226,7 +228,7 @@ déclenche les échanges périodiques. Les files et topics utilisent les partiti
 ordinaires et leurs sauvegardes. Un membre qui héberge uniquement des maps
 partitionnées peut démarrer avec les deux JAR du cœur.
 
-**Calcul.** Installer [`legio-compute`](../legio-compute/README.md) permet de préparer
+**Calcul.** Installer [`legio-compute`](../../legio-compute/README.md) permet de préparer
 une requête portable ou de déployer une application sans annoncer un exécuteur.
 Un primaire équipé seulement du cœur sait appliquer une modification de texte sur
 clé. Pour charger un processeur déployé, il lui faut aussi le module.
@@ -260,4 +262,4 @@ NIO. Il est donc possible de stocker des blocs sans charger `legio-files`.
 
 ## Tester le placement des calculs
 
-Le [test du premier cluster](../scripts/qualification/first-cluster/README.md) vérifie la réplication et le placement des calculs sur plusieurs JVM.
+Le [test du premier cluster](../../scripts/qualification/first-cluster/README.md) vérifie la réplication et le placement des calculs sur plusieurs JVM.

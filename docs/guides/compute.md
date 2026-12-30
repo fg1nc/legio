@@ -226,7 +226,7 @@ Prévoyez **trois membres de données** pour qu’une panne ne suspende rien. Le
 
 La règle précise est dans [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
 
-Une étape peut lancer une action Dataset, y compris avec les classes d’une [application déployée](../../REFERENCE.md#calcul-distribué).
+Une étape peut lancer une action Dataset, y compris avec les classes d’une [application déployée](../reference/compute.md#calcul-distribué).
 
 ```java
 var definition = JobDefinition.of(ctx -> Datasets.on(ctx.legio())
@@ -427,4 +427,4 @@ Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.md#dist
 vérifie qu’un créneau est libre et que le quota de son application n’est pas atteint.
 Sinon, il s’adresse à un autre membre.
 
-[Calcul distribué](../../REFERENCE.md#calcul-distribué) · [Datasets](../../REFERENCE.md#datasets) · [Streaming](../../REFERENCE.md#streaming) · [Suite — persistance](persistance.md)
+[Calcul distribué](../reference/compute.md#calcul-distribué) · [Datasets](../reference/datasets.md#datasets) · [Streaming](../reference/streaming.md#streaming) · [Suite — persistance](persistence.md)

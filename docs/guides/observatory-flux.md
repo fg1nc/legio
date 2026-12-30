@@ -1,6 +1,6 @@
 # Suivre une clé et observer les flux TCP
 
-Ouvrez **Membres → Flux** dans [Observatory](../../REFERENCE.md#console-web), sur un serveur
+Ouvrez **Membres → Flux** dans [Observatory](../reference/observability.md#console-web), sur un serveur
 ou avec `legio-console --ui`. Un membre lite peut observer les membres de données.
 Sur un serveur protégé, utilisez un jeton opérateur.
 

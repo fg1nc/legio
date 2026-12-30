@@ -100,7 +100,7 @@ def main():
         numbers = ", ".join(map(str, missing))
         raise SystemExit(
             f"Compléter les réponses {numbers} sous « ### Modularité » dans la description de la PR. "
-            "Voir .github/pull_request_template.md et docs/guidelines/modularite.md (§6)."
+            "Voir .github/pull_request_template.md et docs/guidelines/modularity.md (§6)."
         )
     print("Cinq réponses présentes. La décision sur leur contenu revient à la revue.")
 

@@ -349,7 +349,7 @@ Dans la page web, passer par le sélecteur de fichiers pour les échanges locaux
 
 Pour [évacuer un serveur](../docs/guides/maintenance.md), ciblez son URL avec
 `--server` et fournissez le jeton opérateur avec `--token-file`. Relevez l’UUID et
-la génération avec `legio maintenance status`. Pour [simuler le retrait](../docs/guides/simulation-maintenance.md)
+la génération avec `legio maintenance status`. Pour [simuler le retrait](../docs/guides/maintenance-simulation.md)
 sans interrompre les écritures, exécutez `legio maintenance preview <uuid> <génération>`.
 Pour évacuer le serveur, lancez `legio maintenance start <uuid> <génération>`.
 Une fois `READY`, choisissez entre `stop`, `restart` avec supervision ou `resume`
@@ -509,8 +509,8 @@ du nœud contacté. Les trois commandes acceptent `--json`. Les scripts de sauve
 restauration qui lisaient le JSON implicite doivent ajouter cette option.
 Le nom est relatif à `LEGIO_BACKUP_DIR` sur ce nœud. Utiliser un répertoire vide pour
 chaque sauvegarde. Sans nom, `backup` en choisit un en UTC. Seules les maps persistantes
-sont concernées. La restauration fusionne les versions, une suppression plus récente reste
-effective. En HTTP, utiliser le jeton opérateur.
+sont concernées. La restauration fusionne les versions. Une suppression plus récente reste effective tant que
+sa marque est gardée (`tombstoneTtl`, 10 min par défaut). En HTTP, utiliser le jeton opérateur.
 
 ## Jobs Dataset et suivi des étapes
 
@@ -520,6 +520,7 @@ legio dataset run cities distinct
 legio dataset jobs
 legio dataset status <id> --json
 legio dataset watch <id>
+legio dataset outcome <id> --json
 ```
 
 `run` lance un vrai calcul distribué sur une map partitionnée non chiffrée, attend la fin
@@ -530,3 +531,5 @@ puis `dataset watch` pour voir les tâches de chaque étape toutes les secondes.
 Ctrl-C interrompt le suivi. `status` lit un seul état. Les jobs terminés restent visibles
 environ dix minutes. Avec `--json`, le suivi écrit un document par ligne.
 Les données et les actions sont celles de Legio, aucun code Java à transmettre.
+`outcome` lit le [résultat publié](../legio-console/README.md#résultat-publié) d’un job, et
+`status --json` donne les champs qui servent à [repérer une étape lente](../legio-console/README.md#repérer-une-étape-lente).

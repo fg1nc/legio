@@ -81,15 +81,15 @@ The second command waits up to 60 seconds and prints `SAFE`. The value can be re
 docker compose -f quickstart.yaml down
 ```
 
-The data of this trial lived in memory and goes away with the containers. To get it back after a full stop, follow the [persistence guide](persistance.md).
+The data of this trial lived in memory and goes away with the containers. To get it back after a full stop, follow the [persistence guide](persistence.md).
 
 ## Next steps
 
 The other guides are in French for now.
 
-- **Use Legio from Java.** [Pick your modules](modules.md), then [share data](donnees.md) and [distribute a computation](calcul.md).
+- **Use Legio from Java.** [Pick your modules](modules.md), then [share data](data.md) and [distribute a computation](compute.md).
 - **Deploy.** [Define the trusted nodes](trusted-nodes.md) and [install Legio on Kubernetes](kubernetes.md). The file `quickstart.yaml` is for a trial on one machine. Its cluster secret is public and the API has no token.
-- **Understand an unexpected state.** Read the [troubleshooting guide](exploitation.md).
+- **Understand an unexpected state.** Read the [troubleshooting guide](operations.md).
 
 ## Without Docker
 
@@ -146,7 +146,7 @@ Without a secret or TLS, a member listens on the loopback interface only by defa
 
 ### Between two sites or over the Internet
 
-Connect the machines with a private VPN and restrict the cluster port to the authorised members. The secret authenticates the members. To encrypt the traffic in Legio itself, also set up [mTLS between nodes](../../REFERENCE.md#sécurité). Do not expose the compute port to the whole Internet.
+Connect the machines with a private VPN and restrict the cluster port to the authorised members. The secret authenticates the members. To encrypt the traffic in Legio itself, also set up [mTLS between nodes](../reference/security.md#sécurité). Do not expose the compute port to the whole Internet.
 
 Machines A, B and C have the VPN addresses `10.8.0.11`, `10.8.0.12` and `10.8.0.13`. Adapt the first line on each machine. Port `5701` must be free, otherwise Legio may pick the next one.
 
@@ -185,4 +185,4 @@ export LEGIO_SEEDS=10.8.0.1:5701,10.8.0.11:5701,10.8.0.21:5701
 
 Before going live, check that each member can contact the 20 others on their announced address, including from B to A and from the server. Wait for the migrations to finish and check the redundancy. Test reads and writes across sites, then measure the latency with the replication and the computations you plan to run. Discovering a member guarantees neither that its partitions are available nor that the cluster survives the loss of a whole site.
 
-[Troubleshoot a start-up problem](exploitation.md) · [Next: choose the consistency](donnees.md)
+[Troubleshoot a start-up problem](operations.md) · [Next: choose the consistency](data.md)

@@ -190,8 +190,10 @@ class LauncherOptionsTest {
         assertEquals(
                 read, Setting.MEMBER.stream().map(Setting::variable).collect(Collectors.toCollection(TreeSet::new)));
 
-        String reference = Files.readString(Path.of("../REFERENCE.md"));
-        String table = reference.substring(reference.indexOf("\n## Configuration"), reference.indexOf("\n### Logs"));
-        for (String variable : read) assertTrue(table.contains("`" + variable), variable + " is not in REFERENCE.md");
+        String reference = Files.readString(Path.of("../docs/reference/configuration.md"));
+        String table = reference.substring(reference.indexOf("\n# Configuration"), reference.indexOf("\n## Logs"));
+        for (String variable : read) {
+            assertTrue(table.contains("`" + variable), variable + " is not in docs/reference/configuration.md");
+        }
     }
 }

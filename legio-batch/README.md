@@ -84,7 +84,7 @@ Dimensionnez la réservation pour les sorties les plus grandes, erreurs comprise
 
 Le lot utilise les exécuteurs annoncés au démarrage. Chacun traite un seul
 paquet de ce lot à la fois. Avant chaque affectation, le coordinateur vérifie
-qu’un créneau est libre et que le [quota](../docs/guides/calcul.md#partager-les-créneaux-entre-applications)
+qu’un créneau est libre et que le [quota](../docs/guides/compute.md#partager-les-créneaux-entre-applications)
 de l’application n’est pas atteint. Cette indication instantanée peut changer si un autre
 appel soumet du travail entre la vérification et l’envoi. Un membre saturé
 est réévalué après une réponse ou après 25 ms si des crédits restent disponibles.
@@ -532,7 +532,7 @@ La même vue existe en Java et en Nuntius avec `DetachedBatches.on(client).durab
 lot. Dans la console web, l’onglet **Calculs → Lots** montre à l’opérateur tous les lots durables, sans valeur ni texte
 d’erreur.
 
-Pour être prévenu sans regarder l’écran, voir les [deux alertes prêtes à copier](../docs/guides/metriques-grafana.md#surveiller-les-lots-durables).
+Pour être prévenu sans regarder l’écran, voir les [deux alertes prêtes à copier](../docs/guides/metrics-grafana.md#surveiller-les-lots-durables).
 
 ## Reprendre, restaurer et nettoyer
 

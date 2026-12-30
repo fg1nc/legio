@@ -8,6 +8,10 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+# Pages the Gradle build reads: the demo catalogue packaged with legio-examples, the settings table
+# compared with the launcher options, the module inventory of the community check.
+CHECKED_BY_THE_BUILD = (b"docs/examples/demos.fr.md", b"docs/reference/configuration.md", b"docs/COMMUNITY.md")
+
 
 def docs_only(base):
     # Compare the checked-out merge result with the exact base from the event.
@@ -23,9 +27,8 @@ def docs_only(base):
         return False
     return bool(diff) and all(
         path in (b"README.md", b"README.fr.md", b"CONTRIBUTING.md", b"CONTRIBUTING.fr.md", b"ARCHITECTURE.md",
-                 b"CHANGELOG.md", b"ROADMAP.md")
-        # The demo catalogue is packaged with legio-examples and checked by its tests.
-        or (path.startswith(b"docs/") and path.endswith(b".md") and path != b"docs/examples/demos.fr.md")
+                 b"CHANGELOG.md", b"ROADMAP.md", b"SECURITY.md", b"SECURITY.fr.md")
+        or (path.startswith(b"docs/") and path.endswith(b".md") and path not in CHECKED_BY_THE_BUILD)
         for path in diff.rstrip(b"\0").split(b"\0")
     )
 

@@ -4,7 +4,7 @@
 
 Une clé détermine sa partition. Par défaut, Legio répartit 271 partitions et cherche à placer une copie de secours de chaque partition sur un autre membre. `LEGIO_BACKUP_COUNT` règle le nombre de secours. Les membres de données doivent partager ce réglage.
 
-Le choix se fait **par opération sur une clé**. Dans cet extrait, `legio` est une instance démarrée et les deux types proviennent de `io.fginc.legio`.
+Le choix se fait **par opération sur une clé**. Dans cet extrait, `legio` est une instance démarrée et `LegioMap` provient de `io.fginc.legio` et `Consistency` de `io.fginc.legio.api`.
 
 ```java
 LegioMap<String, String> commandes = legio.memberMap("commandes");
@@ -38,4 +38,4 @@ La première démo compare `QUORUM` et `ALL` pendant une indisponibilité. La se
 
 Un délai dépassé peut survenir **après** l’application de l’écriture. Si vous recevez `UnknownOutcomeException`, conservez l’identifiant de l’opération et vérifiez l’état métier avant de décider de réessayer. Par exemple, après un débit, recherchez son identifiant dans le journal des débits. Le seul solde courant ne permet pas de déduire si cette opération précise a réussi. Concevez les effets externes pour qu’un doublon reste sans conséquence.
 
-[Référence des niveaux](../../REFERENCE.md#cohérence-par-opération) · [Suite — calcul en Java](calcul.md)
+[Référence des niveaux](../reference/maps.md#cohérence-par-opération) · [Suite — calcul en Java](compute.md)

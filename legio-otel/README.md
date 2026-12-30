@@ -26,7 +26,7 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
 ```
 
 Chaque opération sur une clé produit un span `legio.map.<Opération>` (par exemple `legio.map.Put`) du
-traceur `io.fginc.legio.otel`, qui englobe le routage et ses nouvelles tentatives. Il est le span courant jusqu'à la fin de
+traceur `io.fginc.legio.otel`, rattaché au contexte courant, qui englobe le routage et ses nouvelles tentatives. Il est le span courant jusqu'à la fin de
 l'opération : les logs écrits pendant ce temps peuvent porter sa trace. Un échec le marque
 `ERROR`. Aucune clé, valeur, nom de map ni exception n'est exportée.
 
@@ -38,6 +38,6 @@ Aucune : tout passe par le `OpenTelemetry` fourni au constructeur.
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
+[Référence](../docs/reference/observability.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
 démo `metrics` de [`legio-examples`](../legio-examples/README.md) (exporteur en mémoire, sans
 collecteur) : `./gradlew demo -Pdemo=metrics`. Mesures locales : [`legio-metrics`](../legio-metrics/README.md).

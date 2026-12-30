@@ -30,7 +30,7 @@ class DailyTest(unittest.TestCase):
 
     def test_only_editorial_markdown(self):
         for name in ("README.md", "README.fr.md", "CONTRIBUTING.md", "CONTRIBUTING.fr.md", "ARCHITECTURE.md",
-                     "CHANGELOG.md", "ROADMAP.md"):
+                     "CHANGELOG.md", "ROADMAP.md", "SECURITY.md", "SECURITY.fr.md"):
             Path(name).write_text("doc")
         Path("docs/a b.md").write_text("guide")
         Path("docs/examples").mkdir()
@@ -40,7 +40,8 @@ class DailyTest(unittest.TestCase):
         self.assertFalse(docs_only(""))
 
     def test_changes_outside_docs(self):
-        for path in ("legio-examples/README.md", "docs/examples/demos.fr.md", ".github/workflows/build.yml",
+        for path in ("legio-examples/README.md", "docs/examples/demos.fr.md", "docs/reference/configuration.md",
+                     "docs/COMMUNITY.md", ".github/workflows/build.yml",
                      "docs/run.sh", "tests/a\nb.md", "gradle/core-surface.txt"):
             with self.subTest(path=path):
                 Path(path).parent.mkdir(exist_ok=True, parents=True)

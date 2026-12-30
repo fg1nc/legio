@@ -21,11 +21,11 @@ Le navigateur ne transmet aucun jeton de console aux autres membres.
 
 | Contrôle | Périmètre | Où poursuivre |
 |---|---|---|
-| Réseau | Disponibilité et suspects vus par l’observateur | [Découverte et liaisons](exploitation.md) |
-| Copies | Partitions et blocs de fichiers du cluster | [Redondance](donnees.md) |
-| Stockage | Persistance et pertes vues localement | [Reprise des volumes](persistance.md) |
+| Réseau | Disponibilité et suspects vus par l’observateur | [Découverte et liaisons](operations.md) |
+| Copies | Partitions et blocs de fichiers du cluster | [Redondance](data.md) |
+| Stockage | Persistance et pertes vues localement | [Reprise des volumes](persistence.md) |
 | Mémoire hors tas | Membres du cluster avec limite atteinte à 90 % ou plus | Comparer les compteurs `storage.offHeap` dans `info --json` |
-| Configuration | Quorums et placement vus par l’observateur | [Quorums](donnees.md) et topologie des membres |
+| Configuration | Quorums et placement vus par l’observateur | [Quorums](../reference/cluster.md#protection-split-brain) et topologie des membres |
 
 Un diagnostic **sain** porte uniquement sur ces contrôles au moment du relevé.
 Si le résultat est **dégradé**, suivez le lien du contrôle en défaut.

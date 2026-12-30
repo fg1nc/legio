@@ -200,7 +200,7 @@ cat legio-core/build/reports/modularity/surface.txt legio-api/build/reports/modu
 ```
 
 Remove the deleted entries so that they cannot come back. Before any addition, prefer a separate
-module and justify each exception following the [modularity guide](docs/guidelines/modularite.md) (in French).
+module and justify each exception following the [modularity guide](docs/guidelines/modularity.md) (in French).
 The check never changes the reference. The architecture tests of the core complete this check:
 they verify the layers, the cycles and the internal types in signatures, generics included.
 See [section 2 of the architecture](ARCHITECTURE.md#2-couches-et-paquets).

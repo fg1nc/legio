@@ -54,6 +54,9 @@ LEGIO_CHAOS_BACKUPS=4 LEGIO_CHAOS_CONSISTENCY=QUORUM \
   ./gradlew :legio-chaos:run -Pscenario=partition -Pduration=36 -Pseed=51
 ```
 
+Pendant la coupure, la minorité ne peut pas réunir trois réponses. Les requêtes refusées ou
+expirées figurent dans `errors`.
+
 ## Ce qui est vérifié
 
 Chaque client écrit sur son nœud, lit à tour de rôle sur les cinq et garde une clé témoin par

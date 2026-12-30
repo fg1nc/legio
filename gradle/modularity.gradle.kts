@@ -118,7 +118,7 @@ subprojects {
                     val stale = expected - actual
                     if (additions.isNotEmpty()) {
                         violations.add("New core surface. Prefer an extension module. " +
-                            "See docs/guidelines/modularite.md before changing gradle/core-surface.txt:")
+                            "See docs/guidelines/modularity.md before changing gradle/core-surface.txt:")
                         violations.addAll(additions)
                     }
                     if (stale.isNotEmpty()) {

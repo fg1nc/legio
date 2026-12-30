@@ -1,0 +1,832 @@
+[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+
+# Maps
+
+Les réglages et les garanties des maps : cohérence, lots, expiration, persistance, requêtes, écouteurs et near cache.
+
+## Cohérence par opération
+
+Avec [l’API commune](../../legio-api/README.md#maps-typées), indiquez le niveau de cohérence
+à l’ouverture de la map avec `legio.map("commandes", Consistency.QUORUM)`.
+Sur un membre, vous pouvez aussi le choisir pour chaque opération avec `withConsistency`.
+L’exemple utilise `io.fginc.legio.LegioMap` et `io.fginc.legio.api.Consistency`.
+
+```java
+LegioMap<String, String> commandes = legio.memberMap("commandes");
+commandes.withConsistency(Consistency.QUORUM).set("42", "payée");
+String etat = commandes.withConsistency(Consistency.ALL).get("42");
+```
+
+Le niveau s’applique aux opérations sur une clé de la vue renvoyée. La map d’origine,
+les parcours, `clear` et les statistiques gardent leur fonctionnement. Sans niveau explicite,
+le primaire attend les tentatives de réplication, au plus `callTimeout / 2`, et tolère les échecs
+de sauvegarde : une sauvegarde figée reçoit l'écriture plus tard.
+Tous les membres doivent partager la même configuration de réplication et prendre en
+charge les niveaux demandés.
+
+| Niveau | Réponses nécessaires, primaire inclus | Pour deux sauvegardes |
+|---|---|---|
+| `ONE` | Primaire seul, réplication asynchrone | 1 |
+| `QUORUM` | Majorité stricte des `1 + backupCount` copies configurées | 2 |
+| `ALL` | Toutes les copies configurées | 3 |
+| `AVAILABLE` | Toutes les copies que les membres présents permettent | 3, ou moins dans un cluster plus petit |
+
+Le seuil reste fixe pendant une coupure. Une lecture renforcée répare les différences
+observées selon la version la plus récente, suppressions comprises. Avec `set`, seule
+l’écriture attend des accusés. Les opérations qui examinent une valeur précédente
+la réconcilient avant de décider. En cas de `LegioException`, une écriture peut avoir
+été appliquée partiellement. Relisez avant de décider de réessayer.
+Le primaire refuse une tentative d’écriture si une version plus récente que l’horodatage
+de départ existe déjà et si l’âge apparent de la tentative **atteint ou dépasse**
+`callTimeout`. Il compare son horloge à la partie physique de l’horodatage d’envoi.
+Avec un délai de 100 ms, 10 ms de trajet et un primaire en avance de 90 ms, ce refus
+peut donc survenir avant l’expiration de l’appel. Avant d’appliquer une tentative aussi âgée,
+le primaire interroge ses copies de secours : une version plus récente sur l’une d’elles la
+fait refuser de même. Si aucune ne confirme qu’il est toujours le primaire de la partition,
+il ne l’applique pas et l’appelant qui attend encore réessaie. Un membre figé puis déclaré mort
+n’applique donc pas, à son réveil, les écritures que d’autres membres lui ont envoyées et qui
+attendaient dans ses connexions, groupées ou non.
+Le délai `callTimeout` vaut 5 s par défaut et doit atteindre au moins 1 ms. Le membre contrôle
+ses minuteries tous les quarts de ce délai, avec un intervalle plafonné à 250 ms.
+Un membre arrêté au moins `callTimeout` (`SIGSTOP`, pause du processus, minuteries bloquées,
+tâches de calcul qui occupent tous les fils porteurs sans rendre la main)
+n’écrit rien pendant `callTimeout` après son réveil. Comme point d’entrée ou comme primaire, il
+refuse les écritures, `clear` et les lectures qui chargent depuis le store de la map
+(`LegioException`, HTTP 503). Les requêtes reçues avant l’arrêt, que leurs appelants ont
+abandonnées, ne sont donc pas appliquées avec une date du réveil. Les lectures simples restent
+servies, éventuellement périmées jusqu’à la mise à jour de sa vue. Le délai se mesure depuis
+le dernier contrôle. Un membre seul dans sa vue n’est pas concerné.
+Sans copie de secours (`backupCount` à 0), le primaire ne peut interroger que sa propre copie. Sans version plus
+récente et avec une copie de secours qui répond, le décalage seul ne déclenche pas ce refus.
+Synchronisez les horloges bien en deçà de `callTimeout`.
+Un délai HTTP plus court ne garantit pas l’annulation de l’écriture.
+
+Sur les routes HTTP d’une entrée (`/maps/…` ou `/v1/maps/…/entries/…`), envoyez
+`X-Legio-Consistency: QUORUM` pour demander le même seuil. Le serveur confirme le
+niveau en réponse et renvoie HTTP 503 si le seuil ne peut pas être atteint.
+
+**Réponse perdue.** Une opération sur une clé s'applique au plus une fois. Si le primaire est
+injoignable avant l'envoi, l'appelant attend le primaire suivant. Si la requête est partie sans
+réponse dans `callTimeout`, seules les lectures et les opérations `set` sans niveau explicite
+repartent. Les opérations `put`, `putIfAbsent`,
+`replace`, `remove`, `compute`, `merge` et `executeOnKey` lèvent une `UnknownOutcomeException`
+(une `LegioException`) : l'écriture a pu être appliquée, relisez avant de réessayer. Un second envoi
+répondrait d'après l'entrée que le premier a écrite (`putIfAbsent` rendrait sa propre valeur,
+`merge` compterait deux fois). Pour `set`, chaque copie de la partition garde un reçu de
+l'écriture : le primaire l'enregistre en l'appliquant et l'envoie aux sauvegardes avec la copie.
+Une relance est reconnue, même après un remplacement, une suppression ou `clear`, et même si une
+sauvegarde est devenue primaire entre-temps : elle répond comme la première tentative, n'écrit
+rien et ne produit pas de second événement. `set` ne lève `UnknownOutcomeException` que si
+aucune copie ne peut plus dire si la tentative perdue a été appliquée : reçu oublié (plus de 1 024
+écritures dans la partition depuis, ou 2 × `operationTimeout` + `callTimeout` écoulés, 45 s par
+défaut), copie revenue du disque après un redémarrage
+sans autre copie, ou copie qui ne l'a jamais reçue (sauvegarde injoignable remise à niveau plus
+tard, perte de toutes les copies).
+
+<a id="arret-propre"></a>
+**Arrêt propre.** `shutdown()` ne perd aucune réponse : le membre qui part répond aux écritures qu'il a
+reçues, et l'appelant renvoie les autres au propriétaire suivant, car il sait qu'elles n'ont pas été
+exécutées. Sur le membre qui part, les appels en cours se terminent et les nouveaux lèvent une
+`LegioException` (« Legio node is stopped ») sans rien écrire. L'arrêt attend ces réponses au plus un
+`callTimeout`. `UnknownOutcomeException` reste possible si un membre est figé pendant l'arrêt, si une
+opération dure plus que `callTimeout` ou si le membre qui part ne prend pas en charge cet arrêt propre.
+Lors d’une mise à jour progressive, cette dernière limite subsiste jusqu’au remplacement du dernier
+membre concerné. Une écriture à niveau `QUORUM` ou `ALL` peut toujours lever `NotEnoughCopiesException` tant que la copie
+partie n'est pas remplacée.
+
+**Valeurs comparées par `equals`.** `replace(k, ancienne, nouvelle)` et `remove(k, v)` comparent
+d'abord les octets sérialisés sur le primaire ; s'ils diffèrent, le primaire rend la valeur qu'il a
+trouvée, comparée par `equals` dans la JVM, puis remplacée seulement si l'entrée garde ces octets. Une
+valeur dont la sérialisation n'est pas unique (un `HashSet` dans un objet `Serializable`, un
+ensemble dans un autre ordre) se compare donc comme en Java, et `compute` et `merge` se terminent.
+Une valeur différente donne `false` sans aller-retour de plus.
+
+Les envois manqués sont rejoués depuis la mémoire du primaire. Si le primaire tombe avant
+la réplication, `ONE` peut perdre une écriture. Les seuils ne remplacent pas un consensus.
+Essayez `./gradlew demo -Pdemo=consistency`.
+
+## Parcours et écritures en lot
+
+```java
+MapPage<Map.Entry<String, Order>> page = orders.page(null, 500);   // 500 entrées au plus
+while (page.hasNext()) {
+    page = orders.page(page.next(), 500);                          // la suite, d'où l'on s'était arrêté
+}
+for (Order o : orders.values()) { … }                              // même lecture, page par page
+orders.putAll(nouvelles);                                          // une requête par membre (≈ 1 Mio par envoi)
+```
+
+- **Par pages.** `entrySet()`, `keySet()`, `values()` et leurs itérateurs lisent la map page par
+  page pendant qu'on les parcourt : 100 entrées d'abord, puis quatre fois plus à chaque page,
+  jusqu'à 10 000. `page(curseur, limite)` donne une page à la fois et le curseur de la suivante
+  (`next()`, `null` à la fin), un texte opaque à repasser tel quel, même à un autre membre ou par
+  HTTP. Une page peut compter moins d'entrées que la limite et avoir une suite (elle s'arrête avant
+  une partition pas encore lisible) : seul `next() == null` marque la fin. Seule la page en cours
+  est en mémoire dans la JVM, et chaque membre en envoie au plus une.
+  L'ordre est celui des partitions, puis des octets des clés, pas celui des clés. Une entrée
+  présente du début à la fin du parcours est lue exactement une fois, même si des partitions
+  changent de membre entre deux pages ; une entrée écrite ou supprimée pendant le parcours peut
+  l'être ou non. `size()` d'une vue est `size()` de la map. `describePage(curseur, limite, filtre)`
+  fait de même avec le rendu texte des consoles et ne garde que les entrées que le filtre accepte.
+- **`putAll`** regroupe les entrées par partition et par membre : une requête par membre et
+  par envoi d'environ 1 Mio de clés et de valeurs, au lieu d'une par clé. Chaque clé est écrite comme par
+  `set` : atomique à elle seule, pas l'ensemble de l'appel, et sans lire l'ancienne valeur. Comme
+  `set`, une réponse perdue fait renvoyer le lot sans niveau explicite : une clé déjà écrite par la
+  première tentative n'est pas réécrite (pas de second événement), et une tentative en retard
+  n'écrase pas une écriture plus récente, y compris après un changement de primaire. Une clé
+  dont le résultat est incertain (mêmes cas que `set`) fait lever `UnknownOutcomeException` pour
+  le lot. Avec un niveau (`withConsistency`), cette exception intervient dès qu'une réponse est
+  perdue. Une partie des entrées a pu être écrite.
+
+## Expiration, taille maximale et statistiques
+
+Chaque map peut avoir ses réglages (`MapConfig`), donnés par code et identiques sur tous les nœuds :
+
+```java
+LegioConfig config = LegioConfig.builder()
+        .map("sessions", MapConfig.builder().maxIdle(Duration.ofMinutes(30)).build())
+        .map("cache-*", MapConfig.builder()                  // toute map dont le nom commence par cache-
+                .timeToLive(Duration.ofMinutes(5))
+                .maxSize(100_000)
+                .evictionPolicy(EvictionPolicy.LFU)
+                .build())
+        .build();
+
+LegioMap<String, Token> tokens = legio.memberMap("tokens");
+tokens.put("t-1", token, Duration.ofSeconds(30));       // TTL de cette entrée
+tokens.set("t-2", token, Duration.ofSeconds(30));       // idem, sans renvoyer l'ancienne valeur
+tokens.putIfAbsent("t-3", token, Duration.ofMinutes(1));
+MapStats stats = tokens.stats();                          // somme sur le cluster ; localStats() : ce nœud
+```
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `timeToLive` | `0` (jamais) | Durée de vie d'une entrée écrite sans TTL. Chaque écriture sans TTL repart de ce délai |
+| `maxIdle` | `0` (jamais) | Une entrée ni lue ni écrite pendant ce délai expire |
+| `maxSize` | `0` (sans limite) | Entrées gardées comme primaire par chaque membre de données |
+| `evictionPolicy` | `LRU` | Entrée évincée au-delà de `maxSize` : `LRU`, `LFU` ou votre `EvictionPolicy` |
+| `storage` | `HEAP` | `OFF_HEAP` : entrées en mémoire native, hors du tas (module `legio-offheap` ; voir [Stockage hors tas](#stockage-hors-tas)) |
+| `encrypted` | `false` | Chiffre la map dans la JVM qui écrit (voir [Chiffrement](security.md#chiffrement)) |
+| `encryptKeys` | `true` | Map chiffrée : stocke le HMAC des clés au lieu des clés ; `false` les laisse en clair |
+| `store` | aucun | Stockage externe derrière la map (`MapStoreConfig`, voir [Map devant une base de données](#map-devant-une-base-de-données)) |
+| `index(attribut, type)` | aucun | Index local d'un attribut des valeurs, `HASH` (égalité) ou `SORTED` (égalité et intervalles), pour les [requêtes](#requêtes) ; refusé sur une map chiffrée |
+| `nearCache(NearCacheConfig)` | aucun | Cache local des entrées lues, dans la JVM qui lit (voir [Near cache](#near-cache)) |
+| `minClusterSize` | `0` (sans protection) | Membres de données qu'un membre doit voir pour servir les opérations protégées de la map ([protection split brain](cluster.md#protection-split-brain)) |
+| `quorumOn` | `WRITES` | Opérations protégées par `minClusterSize` : `WRITES`, `READS` ou `READS_AND_WRITES` |
+| `conflictResolver` | `latestWins()` | Règle qui départage deux copies divergentes d'une entrée : `ConflictResolver.highest(ordre)`, `merging(fusion)` ou la vôtre ([conflits entre copies](cluster.md#conflits-entre-copies)) ; refusé sur une map chiffrée |
+
+Un nom de map peut finir par `*` (`"cache-*"`, `"*"` pour toutes) ; le nom exact l'emporte, puis le
+motif le plus long. `put(k, v, Duration.ZERO)` écrit une entrée qui n'expire jamais, quel que soit
+le TTL de la map. Les motifs ne s'appliquent pas aux maps réservées de Legio (nom commençant
+par `__legio`, comme celles des fichiers) : un `"*"` avec TTL ou taille maximale n'efface pas de
+fichiers.
+
+- **TTL** : l'instant d'expiration est fixé par le primaire à l'écriture et copié avec l'entrée ;
+  primaire et copies sont d'accord, y compris après la panne du primaire. Gardez les horloges
+  synchronisées (NTP) bien en deçà du plus petit TTL utilisé.
+- **Inactivité** : les lectures sont suivies par le primaire de la clé. Après une reprise (panne,
+  départ), le nouveau primaire compte l'inactivité à partir de sa reprise : une entrée inactive peut
+  alors vivre jusqu'à `maxIdle` de plus, jamais de moins.
+- Une entrée expirée est invisible tout de suite pour toutes les opérations (`get`, `size`,
+  `putIfAbsent`…) ; une purge de fond la retire ensuite, au rythme de 10 000 entrées par seconde et
+  par membre au plus (quelques secondes pour une petite map). Elle saute les maps qui respectent
+  leur limite de taille et n’ont ni durée de vie ni suppression récente.
+- **Éviction** : approximative, comme Redis ou Hazelcast. Le primaire tire 15 entrées au hasard et
+  évince celle que désigne la politique. La limite est tenue par partition (`maxSize` divisé par le
+  nombre de partitions primaires du membre, avec un minimum d’une entrée par partition).
+  Après une migration, un membre peut dépasser temporairement sa limite. La purge de fond
+  applique progressivement la même politique d’éviction, même sans nouvelle écriture.
+  Choisissez `maxSize` bien plus grand que le nombre de partitions (271). Réservez l’éviction aux
+  caches. Si une copie de secours manque l’avis d’éviction pendant une coupure réseau, elle peut
+  encore détenir la valeur. À la reconnexion, la comparaison des copies peut réintroduire cette
+  valeur sur le primaire, même sans nouvelle écriture de l’application.
+- **Statistiques** (`MapStats`) : entrées (primaires et copies), mémoire estimée, lectures trouvées
+  ou non, écritures, suppressions, expirations, évictions, traitements (entry processors),
+  événements envoyés aux écouteurs, écouteurs enregistrés. Les compteurs sont tenus par le primaire
+  qui exécute l'opération, depuis le démarrage du nœud.
+
+## Écritures vérifiées par type
+
+Une map partagée par plusieurs applications ou langages peut contenir, pour une même clé, une
+valeur d'un autre type que celui que l'appelant manipule. `putChecked`, `replaceChecked` et
+`removeChecked` n'écrivent que si la valeur en place est du type donné :
+
+```java
+LegioMap<String, String> labels = legio.memberMap("labels");
+labels.putChecked("k", "texte", String.class);                       // ClassCastException si "k" vaut 42
+labels.putChecked("k", "texte", String.class, Duration.ofMinutes(5)); // avec TTL, jamais null
+labels.replaceChecked("k", "autre", String.class);                   // null si la clé est absente
+labels.removeChecked("k", String.class);
+```
+
+- **Atomicité.** La valeur est lue sur le primaire (jamais dans le [near cache](#near-cache)),
+  vérifiée dans la JVM, puis l'écriture n'est appliquée que si l'entrée contient encore exactement
+  les octets vérifiés. Si une autre écriture passe entre les deux, la nouvelle valeur est vérifiée à
+  son tour, au plus 100 fois ; au-delà, `LegioException` et rien n'est écrit.
+- **Refus.** `ClassCastException`, sans rien écrire, quand la valeur en place est d'un autre type
+  ou ne peut pas être lue dans cette JVM (classe absente, sérialisation Java désactivée).
+- **Coût.** Un aller-retour de plus qu'un `put` pour modifier une valeur existante.
+- `ReplicatedMap` a `putChecked` et `removeChecked`, vérifiés sur la copie locale.
+
+Les routes texte du serveur (`/maps`, `/map-ops`, `/replicated`) et les consoles s'en servent avec
+`String.class` (voir [`legio-server`](../../legio-server/README.md)).
+
+## Map devant une base de données
+
+Une map peut être adossée à un stockage externe (base de données, service) par deux interfaces de
+`io.fginc.legio.spi`, sans dépendance : `MapLoader<K, V>` (`load`, `loadAll`, `loadAllKeys`) pour lire
+ce que la map n'a pas, et `MapStore<K, V>` (`store`, `delete`, `storeAll`, `deleteAll`) pour y
+renvoyer les écritures. La démo `mapstore` en donne une implémentation JDBC (`JdbcMapStore`) sur H2.
+
+```java
+LegioConfig config = LegioConfig.builder()
+        .map("accounts", MapConfig.builder()
+                .store(MapStoreConfig.builder(new AccountsTable(dataSource)).build())   // write-through
+                .build())
+        .map("visits", MapConfig.builder()
+                .store(MapStoreConfig.builder(new VisitsTable(dataSource))
+                        .writeDelay(Duration.ofSeconds(2))                              // write-behind
+                        .writeBatchSize(500)
+                        .build())
+                .build())
+        .build();
+accounts.get("alice");      // absente de la mémoire : chargée depuis la table sur son primaire
+accounts.loadAll();         // charge toutes les clés de loadAllKeys(), par lots, sur leurs primaires
+```
+
+| Réglage (`MapStoreConfig`) | Défaut | Rôle |
+|---|---|---|
+| `builder(impl)` | — | Un `MapLoader` (lecture seule) ou un `MapStore` (écritures aussi), présent sur chaque membre de données |
+| `writeDelay` | `0` | `0` : écriture immédiate (write-through) ; positif : écriture différée (write-behind) d'au moins ce délai |
+| `writeBatchSize` | `500` | Entrées au plus par appel `storeAll` / `deleteAll` en écriture différée |
+
+- **Où.** Le stockage est appelé par le **primaire** de la clé, jamais par la JVM qui appelle : sa
+  classe doit être sur chaque membre de données, avec la même configuration. Il reçoit les clés et
+  valeurs de l'application (une clé d'affinité telle quelle).
+- **Lecture à la demande (read-through).** Une opération qui ne trouve pas de valeur vivante en
+  mémoire (jamais lue, supprimée, expirée, évincée) et qui a besoin de la valeur courante (toutes
+  sauf `set`) appelle `load` hors du verrou de partition, puis garde la valeur comme une entrée
+  (TTL de la map), copiée aux sauvegardes, sans événement et sans la réécrire dans le stockage. Si
+  la mémoire a changé pendant le chargement, il recommence. Une absence n'est pas retenue : relire
+  une clé inexistante rappelle `load`. Un lot (`executeOnKeys`, `loadAll`) charge ses clés
+  manquantes d'un seul `loadAll` par partition. Un échec du chargement fait échouer l'opération.
+  Si la clé et la valeur chargée dépassent ensemble la limite de taille d'une entrée, la map
+  refuse le chargement et ne conserve pas cette valeur.
+- **Écriture immédiate (write-through, `writeDelay` à 0).** Le primaire appelle `store` ou `delete`
+  sous le verrou de partition, après avoir vérifié la taille de l'entrée et avant tout changement en
+  mémoire. Une entrée trop grande est donc refusée sans modifier le stockage externe. Si
+  le stockage lève une exception, la map ne change pas, aucun événement ne part, l'appel échoue
+  avec le message du stockage et n'est pas rejoué. Une écriture acquittée a donc atteint le
+  stockage. Toute opération de la partition attend l’appel. Gardez un stockage rapide ou
+  choisissez l’écriture différée.
+
+  **Une écriture refusée faute de place peut déjà être en base.** Si `store` réussit puis que le
+  primaire ne peut pas conserver la nouvelle entrée en mémoire, l’appel échoue et la base conserve
+  la valeur écrite. Une panne après `store` peut aussi laisser la base en avance. Une fois la place
+  disponible, une lecture qui ne trouve pas la clé en mémoire peut charger cette valeur. Vérifiez
+  donc la base avant de réessayer une opération qui dépend de la valeur précédente.
+- **Écriture différée (write-behind).** L'écriture se termine en mémoire tout de suite et la clé
+  entre dans la file de sa partition avec sa nouvelle valeur ; une écriture suivante de la même
+  clé remplace la valeur en attente et garde sa place (regroupement). Chaque membre stocke les clés
+  dont il est primaire au moins `writeDelay` après leur première écriture en attente, les plus
+  anciennes d'abord, par lots de `writeBatchSize`. Un lot en échec reste en file et repart après
+  `writeDelay`, doublé à chaque échec jusqu'à une minute. Une clé ayant une écriture en attente
+  n'est jamais chargée : sa valeur en attente est la valeur courante.
+- **Garanties de l'écriture différée.** La file est une map ordinaire,
+  `__legio.mapstore/<map>`, de mêmes clés : elle est écrite sous le même verrou que la valeur,
+  copiée aux sauvegardes avec chaque écriture, déplacée par les migrations et comparée par
+  l'anti-entropie. Une écriture en attente survit donc à ce qui fait survivre la valeur elle-même
+  (panne du primaire, départ, rééquilibrage). **Au moins une fois** (un lot rejoué, ou réécrit par
+  un nouveau primaire après une panne, peut arriver deux fois : `store` doit être un upsert,
+  `delete` d'une clé absente sans effet) et **dans l'ordre par clé** ; le stockage finit avec la
+  dernière valeur de chaque clé. Un arrêt propre attend la fin d'un lot en cours (au plus
+  `operationTimeout`) puis stocke toute la file de ses partitions. Un lot qui aboutit après que sa
+  partition a changé de primaire (rééquilibrage) a pu arriver après la valeur plus récente écrite
+  par le nouveau primaire : le membre demande alors au primaire du moment de remettre en file la
+  valeur courante de ces clés, que le stockage reçoit de nouveau. Une map
+  protégée par `minClusterSize` garde sa file sur un membre sans quorum ([protection split
+  brain](cluster.md#protection-split-brain)). Chaque membre tient en mémoire, par partition servie, l'ordre
+  des échéances de la file : un passage (toutes les 100 ms) ne lit que les clés dues, pas les
+  marqueurs des clés déjà stockées. Limites :
+  un appel encore en cours sur un membre **tombé** peut arriver après la nouvelle écriture du
+  primaire suivant ; la console montre la file (`__legio.mapstore/<map>`, une entrée par clé en
+  attente).
+- **Expiration, éviction, `clear()`** ne retirent que la mémoire, jamais du stockage ; un accès
+  suivant recharge la clé.
+- **Traitements, écouteurs.** Un traitement (`executeOnKey`) voit la valeur chargée et son écriture
+  part au stockage comme un `put`. Les écouteurs reçoivent les écritures, pas les chargements.
+- **Map chiffrée.** Les membres n'ont pas les clés de chiffrement : le stockage reçoit les octets
+  stockés, `byte[]` pour la clé (HMAC, ou clé sérialisée si les clés restent en clair) et `byte[]`
+  pour la valeur scellée, et doit rendre exactement ces octets. La base ne voit jamais de clair.
+  Mettez `encrypted(true)` dans la `MapConfig` de cette map sur chaque membre de données.
+
+## Maps persistantes
+
+Pour un membre embarqué, ajoutez [`io.fginc.legio:legio-persistence`](../../legio-persistence/README.md)
+sur chaque membre de données. Le serveur et la console l’incluent déjà.
+
+Sur un système de fichiers POSIX, Legio crée les nouveaux répertoires de stockage avec les droits
+`0700` et leurs fichiers avec les droits `0600`, sous réserve des restrictions du système.
+Cela couvre les journaux et instantanés des maps et de Raft, les blocs et les sauvegardes, les
+fichiers de shuffle des datasets qui débordent sur disque, et l'identité du nœud (`node.id`, son
+verrou et leur dossier). Les fichiers que vous demandez d'écrire (`FileStreamSink`, sinks CSV et
+Parquet, téléchargements) gardent les droits habituels, selon l'umask.
+Les chemins existants gardent leurs permissions. Lors d’une mise à jour, vérifiez leurs droits
+et utilisez le même compte pour accéder aux données ou transférez-en la propriété.
+
+Une map persistante survit à l'arrêt de ses nœuds, même brutal (`kill -9`, coupure de courant). Le
+choix se fait map par map, sur chaque membre de données :
+
+```java
+LegioConfig.builder()
+        .persistentMaps("orders", "audit-*")                    // LEGIO_PERSISTENT_MAPS
+        .persistenceSync(LegioConfig.PersistenceSync.ALWAYS)    // LEGIO_PERSISTENCE_SYNC
+        .mapConfig("invoices", MapConfig.builder().persistent(true).build())
+        .build();
+```
+
+Chaque membre de données écrit les copies qu'il détient (primaires et secours) dans
+`<data dir>/maps` : un journal par partition, où chaque changement est ajouté (avec une somme de
+contrôle CRC32C) avant d'être appliqué en mémoire, puis un instantané de la partition quand le
+journal dépasse `persistenceLogBytes` ; l'instantané remplace les journaux qu'il couvre. Si un
+instantané ne peut pas être écrit (disque plein), le suivant de la partition attend 1 s, puis deux
+fois plus après chaque échec, jusqu'à 1 min. Au
+démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluster.
+
+- **Garanties selon `persistenceSync`.** `always` : une écriture confirmée est sur le disque de
+  chacune de ses copies ; une coupure de courant n'en perd aucune. `interval` (défaut) : le système
+  reçoit l'écriture aussitôt, sauf pendant le `fsync` périodique du journal de sa partition, où
+  elle attend en mémoire pour ne pas bloquer l'écrivain et part dès la fin du `fsync` ; un
+  `kill -9` ne perd donc que les écritures faites pendant ce `fsync` (quelques millisecondes). Une
+  coupure de courant peut perdre les écritures des derniers `persistenceSyncInterval` (100 ms) plus
+  la durée d'un `fsync`. `none` : seul le système décide ; une coupure de courant peut tout perdre
+  depuis le dernier instantané, jamais l'instantané lui-même (il est synchronisé avant que ses
+  journaux soient supprimés).
+- **Disque en panne.** Si un `fsync` échoue, le membre ne fait plus confiance à ses journaux : il
+  refuse toute écriture des maps persistantes (erreur `Refused` qui cite la cause) jusqu'à son
+  redémarrage, et le journalise en `ERROR`. Les lectures continuent. Une écriture refusée ainsi
+  ne revient pas au redémarrage. Le bilan de redondance porte sur des partitions entières.
+  Tant que le membre refuse ces écritures, ses copies ne comptent plus comme actives
+  dans `clusterInfo()`, même si le disque a retrouvé de la place. Les partitions concernées
+  maintiennent le cluster en `AT_RISK`. La première erreur de synchronisation conserve sa
+  trace. Si les refus continuent, le journal émet au plus un rappel par minute.
+  Vérifiez le disque, redémarrez le membre concerné et attendez le retour à `SAFE`
+  avant d’arrêter le suivant.
+- **Fin de journal coupée, octets abîmés.** Un enregistrement coupé à la fin d'un journal (coupure
+  pendant l'écriture) est ignoré. Un enregistrement abîmé ailleurs arrête la relecture de sa
+  partition à cet endroit. Le membre signale les partitions touchées. Le stockage tente de
+  déplacer le journal endommagé et les suivants dans `maps/corrupt/`. Si le déplacement échoue,
+  il tente de supprimer le fichier. Consultez les avertissements pour connaître le chemin de
+  chaque fichier déplacé, les suppressions réussies et les échecs des deux opérations.
+  Si le nettoyage reste impossible, le démarrage peut échouer. Après la reprise, les autres
+  copies disponibles complètent les données au rattrapage.
+- **Redémarrage d'un nœud.** Le membre enregistre sur disque son premier signe de vie avant
+  de servir des écritures, même si le processus s'arrête avant la première mise à jour périodique.
+  Au redémarrage, il retrouve ses copies et rattrape les autres membres (la dernière
+  écriture gagne). Si le cluster a tourné sans lui plus longtemps que `tombstoneTtl` (10 min par
+  défaut), il jette ses données comme pour les [blocs sur disque](files.md#blocs-sur-disque) : les
+  suppressions faites pendant son absence pourraient être oubliées des autres, et ses entrées
+  reviendraient. Tant qu'il n'a pas décidé, il ne donne ni ne reçoit aucune copie. `clear()` d'une
+  map persistante laisse une marque de suppression par entrée, comme `remove` : un membre absent
+  pendant le `clear()` et revenu dans le délai ne fait pas revenir les entrées.
+- **Arrêt de tout le cluster.** Chaque membre note sur disque les membres de données avec qui il
+  tourne (sa « ligne de base » ; un membre mort y reste une minute, un départ propre en sort tout
+  de suite). Au redémarrage, quelle que soit la durée de l'arrêt, il attend ces membres sans
+  occuper de partition : tant qu'aucun n'est revenu, aucune map n'est servie, et les maps
+  persistantes ne le sont qu'une fois tous revenus. Chaque copie tire alors celles de tous les
+  membres, propriétaires ou non, avant la première lecture : une lecture ne rend jamais une version
+  plus ancienne qu'une écriture confirmée, même si le premier membre revenu est celui qui s'était
+  arrêté le premier. Un membre dont les données ont plus de `tombstoneTtl` de retard sur le plus
+  récent des autres les jette, que ceux-ci attendent encore ou soient déjà prêts à servir. Pendant `tombstoneTtl` après la reprise, les marques de suppression
+  des maps persistantes ne sont pas purgées, le temps que toutes les copies se rejoignent.
+- **Machine remplacée.** Après un arrêt de tout le cluster, un membre au répertoire de données vide
+  peut démarrer avec les autres. Donnez-lui le même `nodeId` que l'ancien, sinon les autres attendent
+  l'ancien jusqu'à `persistenceRecoveryTimeout`. Il cesse de servir les maps persistantes dès qu'il
+  voit un membre qui relit ses données, puis en reçoit les copies. Démarré seul, il ne peut pas savoir
+  que d'autres ont des données : il sert des maps vides. N'ouvrez donc pas l'application tant que les
+  autres ne sont pas là, et démarrez-les dans les cinq minutes. Les horloges des machines doivent être
+  à l'heure.
+- **Membres absents.** Après `persistenceRecoveryTimeout` (5 min, `LEGIO_PERSISTENCE_RECOVERY_TIMEOUT_MS`),
+  les présents servent sans les absents. Les partitions dont toutes les copies étaient sur des
+  absents, ou sur des machines revenues avec un disque vide, sont perdues. Tous les membres les
+  refusent alors : leurs opérations échouent avec un message qui nomme ceux qui les détenaient. Le
+  refus survit au redémarrage des membres. Il cesse seul dès qu'un de ces détenteurs revient avec son
+  disque : il garde ses copies, même anciennes, et les autres les reprennent avant de servir ces
+  partitions. Sinon un opérateur accepte la perte, sur n'importe quel membre qui garde des maps
+  persistantes : `legio.acceptDataLoss()` ou `POST /cluster/persistence/accept-loss` ; elles
+  repartent vides. Une sauvegarde est refusée tant qu'il reste des partitions perdues. `legio.persistence()` et `GET /cluster/persistence` donnent l'étape (`RECOVERING`,
+  `WAITING`, `SERVING`), les membres attendus, les partitions perdues et l'échéance.
+- **Sauvegarde et restauration.** En mode embarqué, ajoutez [`legio-backup`](../../legio-backup/README.md)
+  au membre qui lance l’opération. Le serveur et la console l’incluent déjà.
+  `legio.backupMaps(dir)` écrit une copie cohérente de toutes les
+  maps persistantes du cluster dans un dossier neuf ou vide du membre qui l'appelle : le cluster
+  passe `PASSIVE` le temps de la copie (les écritures sont refusées), puis revient à son état ; la
+  sauvegarde contient toutes les écritures confirmées avant elle et aucune après. Si le membre qui
+  sauvegarde meurt, quitte le cluster ou redémarre pendant la copie, les autres membres remettent
+  le cluster dans son état d'avant. Une seule sauvegarde à la fois : une seconde, lancée depuis un
+  autre membre, est refusée. Les files d'écriture différée (`MapStore` en write-behind) ne sont ni
+  sauvegardées ni restaurées : une écriture encore en attente au moment de la sauvegarde est dans
+  la map sauvegardée, mais une restauration ne la renvoie pas à la base externe. Un fichier par
+  partition (enregistrements vérifiés par CRC32C), puis un manifeste écrit en dernier.
+  Si un primaire est encore en cours de synchronisation ou que sa copie est incomplète,
+  la sauvegarde échoue sans publier de manifeste. Attendez la fin de la migration et recommencez
+  dans un dossier vide.
+  La restauration contrôle tous les fichiers avant la première écriture. Gardez le dossier intact
+  pendant les deux lectures. Une panne pendant la seconde lecture ou l'envoi peut laisser des
+  données partiellement restaurées. Le message indique les partitions confirmées et celles qui ont
+  pu être appliquées. Après correction de la cause, relancez la restauration.
+  `legio.restoreMaps(dir)` fusionne la sauvegarde dans un cluster de même nombre de partitions,
+  comme une migration : dans un cluster vide, les maps redeviennent ce que la sauvegarde contient ;
+  dans un cluster qui tourne, une entrée écrite depuis garde sa version plus récente, et une entrée
+  supprimée depuis (`remove`, `clear()`) reste supprimée tant que sa marque de suppression est
+  gardée, soit `tombstoneTtl`. Au-delà, la marque est purgée et la restauration ramène la version
+  de la sauvegarde. Pour retrouver exactement une sauvegarde, restaurez dans un cluster neuf.
+  Avant toute écriture, la restauration vérifie que chaque map du manifeste est persistante sur
+  la cible. Une seule map incompatible fait échouer toute la restauration. Pour importer
+  volontairement ces maps en mémoire seule, utilisez en Java
+  `legio.restoreMaps(dir, RestoreMode.ALLOW_VOLATILE_MAPS)`. Ces maps seront perdues après un
+  redémarrage complet et exclues de la prochaine sauvegarde.
+  Par nom, sous `LEGIO_BACKUP_DIR` : `legio.backupMaps("nightly")`, `POST
+  /cluster/persistence/backup?name=nightly` (nom par défaut `backup-<heure UTC>`), `POST
+  /cluster/persistence/restore?name=nightly`, `legio backup nightly`, `legio restore nightly` ;
+  dans la console, `backup <dossier>` et `restore <dossier>`. Une map chiffrée est sauvegardée
+  scellée : la restaurer demande les mêmes clés.
+- **Suivi.** `GET /cluster/persistence` et la commande `persistence` de la console donnent aussi le
+  journal du membre : octets de journal et d'instantanés, `fsync` (nombre, durée totale et plus
+  longue), instantanés écrits et date du dernier, entrées relues au démarrage et durée. `/metrics`
+  les expose en `legio_persistence_*` (`phase`, `lost_partitions`, `log_bytes`, `snapshot_bytes`,
+  `syncs_total`, `sync_seconds_total`, `sync_max_seconds`, `snapshots_total`,
+  `last_snapshot_timestamp_seconds`, `recovery_seconds`).
+- **Règles de conflit.** Les copies se rejoignent par les mêmes fusions que les migrations : une map
+  qui a son [`ConflictResolver`](cluster.md#conflits-entre-copies) le voit appelé sur les versions concurrentes.
+- **Expiration, éviction.** Une entrée garde son heure d'expiration absolue ; `maxIdle` repart du
+  redémarrage (les lectures ne sont pas journalisées). Le journal local enregistre les expirations
+  et les évictions. Le membre qui a enregistré une éviction écarte la clé à la relecture du journal.
+  Une autre copie qui a manqué l’éviction peut encore la réintroduire après une coupure réseau.
+- **Index, écouteurs, near cache.** Les index sont reconstruits à la première requête ; la relecture
+  ne déclenche aucun écouteur.
+- **Map devant une base, map chiffrée.** La file d'écriture différée d'une map persistante
+  (`__legio.mapstore/<map>`) est persistante avec elle. Une map chiffrée est écrite scellée : le
+  disque ne voit jamais de clair.
+- **Maps internes.** Les motifs ne désignent jamais les maps `__legio.*` ; les métadonnées des
+  fichiers restent donc en mémoire.
+
+Mesures sur un Apple M4 Pro (3 nœuds dans une JVM, une copie de secours, valeurs de 100 octets) :
+
+| `persistenceSync` | 1 client | 16 clients |
+|---|---|---|
+| map non persistante | 7 200 écritures/s | 70 700/s |
+| `none` | 6 000/s | 62 700/s |
+| `interval` | 1 000/s, p99 18 ms | 50 700/s, p99 0,5 ms |
+| `always` | 92/s, p50 9 ms | 275/s, p50 51 ms |
+
+Sur macOS, `fsync` vide aussi le cache du disque (`F_FULLFSYNC`, 4 à 12 ms) et bloque les écritures
+du même fichier pendant ce temps. En `interval`, les écritures d'une partition dont le journal est
+en cours de `fsync` attendent donc en mémoire au lieu de bloquer (la ligne `interval` du tableau
+date d'avant) : au niveau du journal seul (un membre, 271 partitions, valeurs de 100 octets,
+machine partagée chargée), `interval` passe de 2 900 à 8 900 écritures/s à 31 000 à 36 000 pour un
+client, et de 36 000 à 57 000 à 126 000 à 345 000 pour 16, autant ou plus que `none`. Relecture au démarrage : un million d'entrées (154 Mo) en 1 s.
+
+## Stockage hors tas
+
+Le module [`legio-offheap`](../../legio-offheap/README.md) (API Foreign Function & Memory)
+garde les entrées des maps choisies en mémoire native : le ramasse-miettes ne les voit plus, et un
+membre tient des gigaoctets d’entrées avec un petit tas. Ajoutez le module (`io.fginc.legio:legio-offheap`,
+déjà dans `legio-server` et son image), puis nommez les maps, map par map :
+
+```java
+LegioConfig.builder()
+        .map("sessions", MapConfig.builder()
+                .storage(MapConfig.Storage.OFF_HEAP)       // hors tas
+                .maxSize(5_000_000)                        // évince à la limite au lieu de refuser
+                .build())
+        .offHeapMaps("cache-*")                            // LEGIO_OFFHEAP_MAPS
+        .offHeapMaxBytes(4L << 30)                         // LEGIO_OFFHEAP_MAX_BYTES : 4 Gio par membre
+        .build();
+```
+
+Les autres maps restent dans le tas. Le cœur trouve le store par `ServiceLoader` ; sans le module, un
+nœud à qui l’on demande des maps hors tas refuse de démarrer en disant ce qui manque.
+Donnez le même réglage à tous les membres de données. Les lectures copient la valeur dans le tas,
+comme d’habitude ; une map hors tas peut aussi être [persistante](#maps-persistantes).
+
+**Limite.** `LEGIO_OFFHEAP_MAX_BYTES` borne la mémoire native de ces maps sur un membre (copies
+primaires et de secours). **Par défaut il n’y a pas de limite** : cette mémoire n’est pas dans le tas,
+`-Xmx` ne la borne pas, et seule la mémoire de la machine ou du conteneur l’arrête (le processus est
+alors tué). Réglez-la, et laissez-lui la place à côté du tas (dans Kubernetes, voir
+`offHeap.maxBytes` du [chart](../../charts/legio/README.md#maps-hors-tas)). Passé 7/8 de la limite, chaque
+écriture dans une map qui a un `maxSize` évince deux entrées de sa partition ; à la limite, elle
+évince dans sa partition jusqu’à trouver la place. Une map sans `maxSize` refuse alors l’écriture
+(`LegioException` : « Off-heap store full … give *map* a maxSize … or raise LEGIO_OFFHEAP_MAX_BYTES ») ;
+un retrait passe toujours. `ClusterInfo` (table `OFF-HEAP`), `/info`, la console web (carte « Hors tas »)
+et les métriques `legio_offheap_used_bytes`, `legio_offheap_reserved_bytes`, `legio_offheap_max_bytes`
+montrent la mémoire de chaque membre. Démo : `./gradlew :legio-examples:run -Pdemo=offheap`.
+
+**Persistance et refus.** Quand une map hors tas est persistante, le membre réserve la place
+avant de journaliser la nouvelle valeur. Une tentative refusée faute de place n’est donc pas
+rejouée au redémarrage. Si le membre doit évincer une entrée avant de réessayer, l’éviction est
+journalisée avant la nouvelle valeur. Le [MapStore en écriture directe](#map-devant-une-base-de-données)
+écrit toujours dans la base avant le stockage local.
+
+**Reprise d’un ancien journal.** Les versions qui journalisaient avant de réserver la mémoire
+ont pu enregistrer une valeur refusée sans la distinguer d’une écriture acceptée. La mise à jour
+ne peut pas identifier ces enregistrements a posteriori. Si un membre a refusé une écriture hors
+tas sur une map persistante, avant de le remettre en service, procédez ainsi.
+
+1. Membre arrêté, conservez une copie complète de son répertoire de données et de son répertoire
+   de persistance si celui-ci est distinct.
+2. Contrôlez les clés concernées sur une copie isolée du cluster et de ses clients, à partir des
+   écritures confirmées par l’application. Relever la limite peut permettre le démarrage tout en
+   rendant visible une valeur refusée.
+3. En cas d’écart, restaurez une [sauvegarde](#maps-persistantes) vérifiée dans un cluster vide du
+   même nombre de partitions. Une restauration par fusion peut conserver une valeur rejetée de
+   version plus récente. Rejouez les écritures confirmées depuis cette sauvegarde. Sans source
+   fiable, gardez le membre isolé pour réconciliation. Ne tronquez pas le journal, qui peut aussi
+   contenir des écritures valides ultérieures.
+
+Mesuré sur 10 millions d’entrées (valeurs de 128 octets) : 4 Mio de tas au lieu de 3 Go, 235 octets
+par entrée au lieu de 319, et en 30 s de lectures et d’écritures des pauses de 12 ms au plus
+(0,1 s au total) au lieu de 300 ms (3 s au total), pour un débit du même ordre. Le nœud rend la
+mémoire à son arrêt. `OffHeapPartitionStore` reste utilisable seul, comme `partitionStore` de toutes
+les maps d’un nœud.
+
+## Traitements sur le primaire (entry processors)
+
+Un `EntryProcessor` est du code envoyé au primaire de la clé, qui lit et modifie l'entrée sur place,
+sous le verrou de sa partition : une lecture-modification-écriture atomique en un seul aller-retour,
+sans boucle de compare-and-set ni valeur qui fait l'aller et le retour.
+
+```java
+LegioMap<String, Integer> stock = legio.memberMap("stock");
+int left = stock.executeOnKey("apples", entry -> {
+    int n = entry.exists() ? entry.value() : 0;
+    if (n == 0) throw new IllegalStateException("plus de pommes");  // rien n'est écrit, l'exception revient ici
+    entry.setValue(n - 1);                                          // gardé au retour, puis copié aux sauvegardes
+    return n - 1;                                                   // renvoyé à l'appelant
+});
+Map<String, Integer> some = stock.executeOnKeys(Set.of("pears", "plums"), processor);  // une requête par membre
+Map<String, Integer> all = stock.executeOnEntries(processor);                          // chaque entrée, sur son primaire
+```
+
+- **Où.** Sur le primaire, verrou de partition tenu : aucune autre écriture de la partition ne passe
+  entre la lecture et l'écriture. Gardez le traitement court ; il ne doit ni attendre ni appeler le
+  cluster (pas d'opération de map dedans). Les sauvegardes reçoivent la **valeur écrite**, avec
+  l'époque du primaire, jamais le traitement. Le niveau de cohérence de la map (`withConsistency`)
+  s'applique comme pour un `put` : `QUORUM` et `ALL` réconcilient les copies avant le traitement et
+  attendent leurs accusés après.
+- **Code.** Comme une tâche (`Mandatum`) : sérialisation Java, variables capturées comprises. Le
+  primaire désérialise le traitement, la clé et la valeur : leurs classes doivent être sur son
+  classpath, ou venir d'une application déployée (`legio.applications().processor("billing-v1", p)`).
+  Un processeur déployé exige `legio-compute` sur chaque primaire potentiel.
+  Le résultat revient par le sérialiseur configuré.
+- **Échecs.** Une exception du traitement n'écrit rien et est relancée chez l'appelant (une
+  exception vérifiée enveloppée dans une `LegioException`). `executeOnKey` exécute le traitement au
+  plus une fois : si sa réponse se perd (primaire tombé après l'avoir appliqué, ou muet pendant
+  `callTimeout`), l'appelant lève une `UnknownOutcomeException` au lieu de le relancer.
+  `executeOnKeys` et `executeOnEntries` non plus : chaque membre traite sa part pendant au plus un
+  quart de `callTimeout`, rend ce qui est fait et la suite repart aussitôt, à partir de la clé où
+  il s'est arrêté (un lot de plusieurs millions d'entrées ne fait donc pas expirer l'appel). Un
+  membre qui a reçu sa part et ne répond pas fait lever une `UnknownOutcomeException` ; seule une
+  part qui n'a pas pu partir est renvoyée.
+- **Plusieurs clés.** `executeOnKeys` traite chaque clé, présente ou non, atomiquement pour elle
+  seule ; `executeOnEntries` visite chaque partition une fois sur son primaire du moment (une entrée
+  supprimée avant son tour est sautée, une entrée ajoutée pendant le parcours peut l'être ou non). Les
+  résultats `null` ne sont pas dans la map rendue. Si le traitement échoue sur certaines clés, les
+  autres gardent leurs changements et la méthode lève une `LegioException` (première cause, les
+  suivantes en `suppressed`).
+- **Map chiffrée** : refusé avant tout envoi, les membres n'ont pas la clé.
+- `MapStats.processorRuns()` compte les traitements exécutés par chaque primaire (console web :
+  carte « Traitements »).
+
+## Clés d'affinité
+
+Une clé tombe dans la partition que donnent ses octets, la même dans toutes les maps. Une clé qui
+implémente `AffinityKey` va là où va son affinité : les commandes d'un client rejoignent le client,
+dans la même partition, donc sur le même primaire et les mêmes sauvegardes. Un traitement, une tâche
+`submitToKeyOwner` ou un `executeOnKeys` sur des clés liées restent alors sur un seul membre.
+
+```java
+record OrderKey(String orderId, String customerId) implements AffinityKey {
+    public Object affinityKey() { return customerId; }
+}
+customers.put("C-7", customer);                      // partition de "C-7"
+orders.put(new OrderKey("O-1", "C-7"), order);       // même partition
+orders.partitionOf(new OrderKey("O-1", "C-7"));      // == customers.partitionOf("C-7")
+orders.ownerOf(new OrderKey("O-1", "C-7"));          // primaire du moment (Optional<Member>)
+executor.submitToKeyOwner("customers", "C-7", ctx -> /* lit les commandes de C-7 en local */);
+```
+
+- **Règles.** Seuls comptent les octets de l'affinité, sérialisée comme une clé : une clé simple égale
+  à l'affinité (`"C-7"`) est dans la même partition. Une affinité qui est elle-même une `AffinityKey`
+  est suivie (au plus 16 étapes ; une boucle est refusée). `null` : pas d'affinité. Deux clés ne sont
+  égales que si leurs octets le sont ; l'affinité ne choisit que la partition. Beaucoup de clés pour
+  une seule affinité font une grosse partition : prenez une affinité aux nombreuses valeurs (un client,
+  pas un pays).
+- **Stockage.** La clé est stockée derrière un en-tête de 9 octets (`0x3D`, le hachage de placement
+  et son complément), lu par tous les membres sans les classes de l'application. Les autres clés ne
+  changent pas. Un sérialiseur remplacé (`LegioConfig.Builder.serializer`) ne doit pas écrire de clé
+  qui commence ainsi (le sérialiseur intégré n'en écrit jamais).
+- **Map chiffrée** qui protège ses clés : l'en-tête porte un HMAC du hachage de l'affinité, le même
+  dans toutes les maps. Les clés d'affinités égales restent ensemble entre maps chiffrées ; une clé
+  simple d'une telle map ne les rejoint pas (son HMAC dépend de la map). Les membres voient quelles
+  entrées partagent une affinité, jamais laquelle.
+- Pas encore de transaction sur plusieurs clés : l'affinité en est la condition, pas la garantie.
+
+## Requêtes
+
+Pour un premier cluster embarqué, ajoutez [`legio-query`](../../legio-query/README.md)
+à l’appelant et à chaque membre de données. Le serveur et la console l’incluent.
+Le cœur seul suffit pour les opérations sur clé et les parcours simples.
+
+Une requête s'exécute **là où sont les données** : chaque membre de données teste, en parallèle des
+autres, les entrées dont il est primaire, et ne renvoie que ce qu'on lui demande. Rien d'autre ne
+traverse le réseau : ni les entrées qui ne correspondent pas, ni, pour une projection ou une
+agrégation, les entrées elles-mêmes.
+
+```java
+import io.fginc.legio.query.Aggregators;
+import static io.fginc.legio.query.Predicates.*;
+
+LegioMap<String, Person> people = legio.memberMap("people");
+Collection<Person> adults = people.values((id, p) -> p.age() >= 18);           // n'importe quel code
+Set<String> parisians    = people.keySet(equal("city", "Paris"));             // peut utiliser un index
+Set<Map.Entry<String, Person>> young = people.entrySet(and(equal("city", "Lyon"), between("age", 18, 25)));
+List<String> names       = people.project(Projection.attribute("name"), greaterThan("age", 90));
+long count               = people.aggregate(Aggregators.count(), in("city", "Lille", "Brest"));
+double meanAge           = people.aggregate(Aggregators.avg("age"));
+Map<String, Long> byCity = people.aggregate(Aggregators.groupBy("city", Aggregators.count()));
+```
+
+- **Prédicats.** Une lambda `EntryPredicate` (clé, valeur) teste n'importe quoi ; les conditions de
+  `Predicates` (`equal`, `notEqual`, `in`, `greaterThan`, `greaterOrEqual`, `lessThan`, `lessOrEqual`,
+  `between`, `and`, `or`, `not`) nomment un **attribut** : composant de record, getter (`name()`,
+  `getName()`, `isName()`), champ public ou clé d'une `Map`, chemin pointé pour un objet imbriqué
+  (`"address.city"`), `"__key"` pour la clé, `"this"` pour la valeur. Les nombres se comparent par
+  leur valeur quel que soit leur type (`30`, `30L` et `30.0` sont égaux), exactement, sauf un attribut
+  `double` (ou `float`, élargi en `double`) face à une constante décimale qu'aucun `double` ne porte
+  (`new BigDecimal("0.1")`) : elle est d'abord arrondie au `double` le plus proche, comme `==` et `<` en
+  Java le verraient ; un `BigDecimal` ou un `long` reste comparé exactement ; les autres valeurs par leur
+  ordre naturel, contre une valeur de la même classe seulement ; un attribut `null` ne vérifie
+  aucune condition (donc vérifie son `not`).
+- **Projections et agrégations.** `project` renvoie une valeur par entrée retenue, calculée sur son
+  primaire (`Projection.attribute("name")` ou une lambda). `aggregate` replie les entrées de chaque
+  partition sur son primaire et combine ici un résultat partiel par partition : `Aggregators.count`,
+  `longSum`, `doubleSum`, `avg`, `min`, `max`, `distinct`, `groupBy(attribut, agrégateur)`, ou votre
+  `Aggregator` (zéro, ajout, combinaison, résultat). Les entrées dont l'attribut est `null` sont
+  ignorées (sauf par `count`).
+- **Index.** Déclarés par map sur chaque membre (`MapConfig.builder().index("city", IndexType.HASH)`,
+  `.index("age", IndexType.SORTED)`). Chaque membre indexe les partitions dont il est primaire : il les
+  construit dans la seconde où il le devient (ou à la première requête qui en a besoin), les tient à
+  jour à chaque changement de la partition (écriture, suppression, expiration, éviction, copie reçue
+  en migration), et les oublie quand la partition part. Une condition `equal`/`in` utilise un index
+  hash ou trié, un intervalle un index trié ; `and` croise les index de ses conditions, `or` réunit
+  ceux de toutes ses branches. L'index ne donne que des candidats, que la requête teste en entier :
+  sans index, les réponses sont les mêmes, par parcours. Coût : chaque écriture d'une map indexée
+  désérialise la valeur sur son primaire.
+- **Ce que voit une requête.** Chaque partition est lue une fois, à un instant, sur le membre qui en
+  est le primaire actif (un primaire qui se synchronise après une migration est attendu). Une partition
+  dont le primaire a changé avant d'être lue est redemandée à son nouveau primaire, jusqu'à
+  `operationTimeout` : le résultat couvre chaque partition exactement une fois, même pendant une panne
+  ou une migration. Ce n'est pas un instantané de toute la map : une écriture faite pendant la requête
+  peut y être ou non. Une réponse de membre reste bornée (8 Mo, ou la moitié de `callTimeout`) : les
+  partitions restantes sont redemandées aussitôt.
+- **Code.** Comme un traitement : sérialisation Java, variables capturées comprises ; les membres
+  désérialisent le prédicat, la projection ou l'agrégateur, les clés et les valeurs : leurs classes
+  doivent être sur leur classpath. Les valeurs projetées et les résultats partiels reviennent par le
+  sérialiseur configuré. Une exception du code fait échouer la requête et est relancée chez l'appelant.
+  Le code doit être une fonction pure de l'entrée : il peut tourner sur n'importe quel membre.
+- **Map chiffrée** : requêtes refusées avant tout envoi (les membres n'ont que des valeurs scellées),
+  index refusés à la configuration. Lisez les entrées (`entrySet()`) et filtrez dans votre JVM.
+- Démo `queries` : sur trois nœuds et 40 000 produits, `category = tools` (5 000 résultats) répond en
+  ~4 ms avec l'index contre ~16 ms en parcours, et `tools` entre 1 et 5 (200 résultats) en ~2 ms
+  contre ~16 ms.
+
+## Écouteurs d'entrées
+
+Un écouteur est prévenu de chaque changement d'une map, où qu'il soit fait :
+
+```java
+LegioMap<String, Integer> stock = legio.memberMap("stock");
+ListenerRegistration registration = stock.addEntryListener(new EntryListener<>() {
+    @Override
+    public void onEvent(EntryEvent<String, Integer> e) {      // ADDED, UPDATED, REMOVED, EXPIRED, EVICTED
+        log.info("{} {} : {} -> {}", e.type(), e.key(), e.oldValue(), e.newValue());
+    }
+
+    @Override
+    public void onLost(EventsLost loss) {                     // des événements d'une partition ne viendront pas
+        log.warn("{} événement(s) perdus sur la partition {}", loss.count(), loss.partition());
+    }
+}, true);                                                     // true : avec l'ancienne et la nouvelle valeur
+registration.close();
+
+stock.addLocalEntryListener(e -> recompute(e.key()), false);  // les clés dont ce nœud est primaire
+```
+
+- **D'où.** Le primaire de la clé publie l'événement quand il fait le changement : écriture,
+  suppression, expiration (purge ou lecture d'une entrée expirée), éviction. `addEntryListener`
+  reçoit ceux de toute la map, par le réseau ; `addLocalEntryListener` ceux des partitions dont son
+  nœud est primaire, sans réseau, au moment du changement (rien sur un membre « lite »).
+- **Ordre et livraison.** L'écouteur est appelé sur un thread de son nœud, un événement après
+  l'autre, dans l'ordre des changements de chaque clé. Chaque événement a une place dans le flux de
+  sa partition (époque du primaire, numéro) : un événement reçu deux fois est écarté, un événement
+  en retard est attendu (`callTimeout`), et ceux qui ne viendront pas sont signalés par `onLost`.
+  Rien n'est perdu en silence, sauf l'événement d'une écriture que son primaire n'a ni envoyé ni
+  répliqué avant de tomber en panne : l'écriture est perdue avec lui.
+- **Changement de primaire.** Un départ ou une arrivée ne perd rien : le membre qui part envoie ses
+  derniers événements avant de quitter, et celui qui prend une partition reçoit les abonnements
+  avec la copie. Après une panne, le nouveau primaire repart de la dernière place qu'il connaît
+  (copiée avec les écritures) : l'écouteur reçoit la suite, ou un `onLost` pour l'écart.
+- **Au moins une fois.** Une écriture relancée après un changement de primaire (le client n'a pas
+  eu de réponse) produit un deuxième événement, avec la même nouvelle valeur.
+- **Files bornées.** Le primaire garde au plus 10 000 événements et 64 Mio de clés et valeurs par
+  abonné injoignable ou lent ; au delà, les plus anciens sont retirés et l'abonné reçoit `onLost`
+  pour chaque partition touchée, même si elle ne change plus. Côté abonné, un écouteur qui a
+  10 000 appels ou 64 Mio en retard n'accuse plus les lots reçus : le primaire les garde, puis
+  signale ce qu'il a dû retirer. Un écouteur local en retard d'autant reçoit `onLost` pour les
+  événements qu'il n'a pas pu garder, une fois rattrapé.
+- **Map chiffrée.** Les événements partent scellés et sont ouverts dans la JVM de l'écouteur, qui a
+  les clés : il reçoit les clés et valeurs en clair. Avec `encryptKeys` (par défaut), la clé
+  d'origine n'est que dans la valeur scellée : les événements transportent donc la valeur même si
+  l'écouteur ne la demande pas (elle ne lui est pas remise).
+- **Statistiques.** `MapStats.events()` compte les événements envoyés (un par écouteur atteint),
+  `MapStats.listeners()` les écouteurs enregistrés ; la console web les affiche.
+- **Limites.** `clear()` ne publie pas d'événement par entrée. Une partition qui change de primaire
+  pendant l'enregistrement de l'écouteur commence à son premier événement reçu. Une entrée expirée
+  remarquée par une copie pendant une synchronisation, ou purgée par une copie de secours, ne publie
+  rien. Pas encore de filtre par prédicat (avec les requêtes).
+
+## Near cache
+
+Un membre embarqué qui configure un cache local doit ajouter [`io.fginc.legio:legio-nearcache`](../../legio-nearcache/README.md).
+Le starter Spring Boot le fournit déjà.
+
+Une application qui lit une map bien plus qu'elle ne l'écrit (un membre « lite », un référentiel de
+prix, de droits, de paramètres) garde dans sa mémoire les entrées qu'elle a lues : la lecture
+suivante ne passe plus par le réseau. Le réglage ne concerne que les JVM qui lisent ; les membres de
+données n'en ont pas besoin.
+
+```java
+LegioConfig.builder()
+    .liteMember(true)
+    .map("catalogue", MapConfig.builder()
+        .nearCache(NearCacheConfig.builder().maxSize(50_000).build())
+        .build())
+
+LegioMap<String, Produit> catalogue = legio.memberMap("catalogue");
+catalogue.get("p7");                                   // primaire, puis gardé ici
+catalogue.get("p7");                                   // mémoire locale, sans réseau
+NearCacheStats stats = catalogue.nearCacheStats();     // succès, échecs, invalidations, remises à zéro
+```
+
+| Réglage (`NearCacheConfig`) | Défaut | Rôle |
+|---|---|---|
+| `maxSize` | `10 000` | Entrées gardées ; au-delà, éviction |
+| `evictionPolicy` | `LRU` | La moins récemment lue de sa partition part ; `LFU` ou votre `EvictionPolicy` choisit parmi les 16 moins récentes de la partition |
+| `timeToLive` | `5 min` | Durée maximale d'une entrée dans le cache depuis sa lecture ; `0` : sans limite |
+| `maxIdle` | `0` (jamais) | Une entrée non relue dans le cache pendant ce délai part |
+| `cacheMisses` | `false` | Retient aussi les clés absentes |
+| `invalidateOnChange` | `true` | Abonne la JVM aux changements. Avec `false`, `timeToLive` devient obligatoire et la durée de vie de la valeur reste respectée. |
+
+- **Ce qui passe par le cache.** `get` et `containsKey` d'une clé, au niveau par défaut ou `ONE`.
+  `QUORUM` et `ALL`, les requêtes, `entrySet`, `size`, les traitements et les statistiques vont
+  toujours aux membres, comme la lecture qui décide une [écriture vérifiée](#écritures-vérifiées-par-type)
+  ou la comparaison de `replace(k, ancienne, nouvelle)` et `remove(k, v)` d'une map chiffrée. Un succès du cache ne compte pas comme une lecture sur le primaire
+  (`MapStats.hits`, durée d'inactivité, éviction LRU de la map).
+- **Expiration.** Le primaire indique la durée de vie restante de la valeur, limitée par le
+  délai d’inactivité de la map. Le cache la décompte dès le départ de la requête et vérifie
+  aussi ses propres limites. Une lecture locale ne prolonge pas l’échéance fixée par le primaire.
+  Si l’ancien primaire ne communique aucune durée, la JVM retourne la valeur sans la garder.
+- **Invalidation.** À la première lecture, la JVM s'abonne au flux d'événements de la map (le même
+  que les [écouteurs](#écouteurs-dentrées), sans les valeurs). Chaque changement fait par un
+  primaire (écriture, suppression, expiration, éviction, traitement, `clear`) retire la clé du
+  cache, en général en moins d'une milliseconde sur un réseau local. Toute la partition est retirée
+  quand le flux montre un trou, quand un nouveau primaire prend la partition, quand un primaire
+  fusionne des copies (retour d'une coupure réseau, comparaison des copies, réparation à la
+  lecture) et quand la map est vidée. Une écriture faite par la JVM retire sa propre copie avant de
+  partir et au retour : elle relit ce qu'elle a écrit.
+- **Course lecture/écriture.** Une lecture réserve sa clé avant de partir ; une invalidation qui
+  arrive avant la réponse annule la réservation, et la valeur lue n'est pas gardée. Une réponse
+  d'un primaire d'une époque plus ancienne que celle du flux (table en retard) n'est pas gardée.
+- **Garantie.** Cohérence finale : une lecture servie par le cache renvoie une valeur que la map a
+  eue, éventuellement en retard. Le retard est borné par l'arrivée de l'invalidation, ou de la
+  remise à zéro de la partition (au plus `callTimeout` après le retour du flux, réenregistré chaque
+  seconde) ; et, quoi qu'il arrive, par `timeToLive`, filet pour une perte qu'aucun flux ne
+  montre (un primaire qui tombe avec une écriture ni répliquée ni annoncée, un `clear` pendant une
+  migration). Pas de lecture monotone d'une JVM à l'autre.
+- **Map chiffrée.** Le cache est sous la couche de chiffrement : il garde les valeurs scellées et
+  les HMAC des clés, jamais le texte en clair ; chaque succès rouvre la valeur (AES-GCM).
+- **Protection split brain.** Une map qui protège ses lectures (`quorumOn` `READS` ou
+  `READS_AND_WRITES`) ne sert rien depuis le cache tant que la JVM ne voit pas `minClusterSize`
+  membres de données : le cache de la map est vidé et la lecture échoue en `QuorumException`, comme
+  sans near cache. Avec `WRITES` (défaut), les lectures ne sont pas protégées et le cache sert.
+- **MapLoader.** Le cache est au-dessus du chemin de lecture normal : une valeur chargée par le
+  primaire est gardée comme une autre. Un chargement ne publie pas d'événement : avec
+  `cacheMisses`, une clé retenue absente puis chargée ailleurs (ligne ajoutée à la base sans passer
+  par Legio, `loadAll` lancé par une autre JVM) n'est vue qu'après `timeToLive`.
+- **Statistiques.** `nearCacheStats()` : entrées, octets, succès, échecs, invalidations, remises à
+  zéro de partitions, évictions, expirations, et `hitRatio()`.
+- **Limites.** Valeurs gardées sérialisées : chaque succès désérialise (pas encore d'option
+  « objets tels quels » pour des valeurs immuables). Une partition dont deux membres se disent
+  primaires après une coupure (époques en désaccord) n'est plus gardée en cache jusqu'à la prochaine
+  prise de la partition : ses lectures vont au primaire.

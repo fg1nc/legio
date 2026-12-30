@@ -171,11 +171,12 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | suivre les guides | [docs.getlegio.dev](https://docs.getlegio.dev/) ou l’[index des guides](docs/README.md) |
 | lancer les démos | [Exemples](docs/examples/demos.fr.md) |
 | choisir les modules de mon application | [Modules](docs/guides/modules.md) |
-| distribuer un calcul | [Calcul et streaming](docs/guides/calcul.md) |
+| distribuer un calcul | [Calcul et streaming](docs/guides/compute.md) |
 | déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.md) et le [chart Helm](charts/legio/README.md) |
 | retrouver une option ou une commande | [Référence](REFERENCE.md) |
 | comprendre la conception | [Architecture](ARCHITECTURE.md) |
 | voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
 | construire depuis les sources et contribuer | [Contribuer](CONTRIBUTING.fr.md) |
+| signaler un problème de sécurité | [Politique de sécurité](SECURITY.fr.md) |
 
 Legio est publié sous [licence Apache 2.0](LICENSE).
