@@ -11,7 +11,9 @@ import java.util.Objects;
 
 /**
  * A voting member of a Raft group: the Raft id of its storage, and the member that held it when
- * it joined the group (its address may have changed since; the uuid has not).
+ * it joined the group. Its address may have changed since, and its uuid too when the member keeps
+ * its Raft state but not its identity: compare peers by {@link #id}, and see {@link
+ * RaftService#current} for the member that holds it now.
  *
  * <p>Two processes of the same member with different Raft ids are different peers: a member that
  * keeps its Raft state in memory and restarts comes back with a new id and an empty log, so it

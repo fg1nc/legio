@@ -27,9 +27,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -68,7 +70,8 @@ import java.util.random.RandomGenerator;
  * <p><b>Replacement.</b> The leader of each group checks every {@link RaftSettings#review()}
  * whether one of its CP members left for good (dead or left in the membership, or restarted with
  * another Raft id); if so it removes it, then adds the first candidate that is not a CP member,
- * each change in its own log entry, never two in flight.
+ * each change in its own log entry, never two in flight. The Raft id names a CP member: one that
+ * comes back on its disk under another uuid or address is the same CP member.
  */
 public final class RaftService implements Consensus {
 
@@ -95,6 +98,9 @@ public final class RaftService implements Consensus {
     private long agreedSince = -1;
     /** The lists this member proposed, by identifier: if others form one of them, it is among its initial members. */
     private final Map<String, List<Peer>> proposed = new HashMap<>();
+
+    /** The members that publish a Raft id, by that id, as of the last tick: read without any lock. */
+    private volatile Map<String, Member> holders = Map.of();
 
     private String published;
     private final EngineRegistry.Client registry;
@@ -236,6 +242,21 @@ public final class RaftService implements Consensus {
         messenger.register(ForwardResponse.TYPE);
     }
 
+    /**
+     * Publishes the Raft id of a member whose disk makes it a CP member; before the member joins. The
+     * others then never see it without its id, which a leader would take for the loss of a CP member.
+     * Any other member publishes at its first tick: an id without the formation it belongs to could
+     * let members that have not seen that formation propose their own.
+     */
+    void announce() {
+        if (store.boot() != null && eligible(member)) {
+            String state = state();
+            if (!state.isEmpty()) {
+                publish(state);
+            }
+        }
+    }
+
     /** Starts the timers; once the member joined the cluster. */
     public void start() {
         running = true;
@@ -267,6 +288,7 @@ public final class RaftService implements Consensus {
         }
         try {
             long now = now();
+            holders = publishedIds();
             form(now);
             for (RaftNode node : nodes()) {
                 node.tick(now);
@@ -296,6 +318,19 @@ public final class RaftService implements Consensus {
         list.sort(Comparator.comparingLong(Candidate::generation)
                 .thenComparing(c -> c.peer().member().uuid()));
         return list;
+    }
+
+    /** The member that holds each published Raft id: its latest process when the view still counts an earlier one. */
+    private Map<String, Member> publishedIds() {
+        Map<String, Participant> latest = new HashMap<>();
+        for (Participant r : membership.participants()) {
+            if (r.storageId() != null) {
+                latest.merge(r.storageId(), r, (a, b) -> a.generation() >= b.generation() ? a : b);
+            }
+        }
+        Map<String, Member> members = new HashMap<>();
+        latest.forEach((id, r) -> members.put(id, r.member()));
+        return Map.copyOf(members);
     }
 
     /** The identifier of a list of initial CP members. */
@@ -476,11 +511,16 @@ public final class RaftService implements Consensus {
         List<Peer> peers = node.peers();
         Map<String, Participant> records = new HashMap<>();
         for (Participant r : membership.participants()) records.put(r.member().uuid(), r);
+        Set<String> held = publishedIds().keySet();
+        Set<String> seen = new HashSet<>();
         for (Peer p : peers) {
-            if (p.id().equals(self.id())) continue;
+            // one storage listed twice would count twice in the majorities
+            boolean twice = !seen.add(p.id());
+            if (!twice && (p.id().equals(self.id()) || held.contains(p.id()))) continue;
             Participant r = records.get(p.member().uuid());
-            boolean gone = r == null || (r.storageId() != null && !r.storageId().equals(p.id()));
-            if (gone) {
+            // counted, but its Raft id has not reached this member yet: wait for it
+            boolean unknown = r != null && r.storageId() == null;
+            if (twice || !unknown) {
                 List<Peer> next = new ArrayList<>(peers);
                 next.remove(p);
                 node.changeMembers(peers, List.copyOf(next));
@@ -491,7 +531,8 @@ public final class RaftService implements Consensus {
             for (Candidate c : candidates()) {
                 boolean member = false;
                 for (Peer p : peers) {
-                    if (p.member().uuid().equals(c.peer().member().uuid())) {
+                    if (p.id().equals(c.peer().id())
+                            || p.member().uuid().equals(c.peer().member().uuid())) {
                         member = true;
                         break;
                     }
@@ -779,8 +820,15 @@ public final class RaftService implements Consensus {
         }
     }
 
-    /** The member of {@code peer} at its current address, as the membership knows it. */
+    /**
+     * The member that holds the Raft id of {@code peer} now, at its current address; as the peer
+     * recorded it while none publishes that id. Takes no lock: called under the lock of a group.
+     */
     Member current(Peer peer) {
+        Member holder = holders.get(peer.id());
+        if (holder != null) {
+            return holder;
+        }
         for (Member m : membership.members()) {
             if (m.uuid().equals(peer.member().uuid())) {
                 return m;

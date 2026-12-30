@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.CpGroupInfo;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.internal.cluster.CpAttribute;
+import io.fginc.legio.internal.cluster.MemberRecord;
 import io.fginc.legio.raft.ChainMachine;
 import io.fginc.legio.raft.RaftProbe;
 import java.nio.file.Path;
@@ -301,6 +303,78 @@ class SimulatedRaftTest {
                     cluster.awaitConverged(WITHIN);
                     assertTrue(cluster.cpMembers().contains(back), "still a CP member");
                     assertEquals(10, cluster.values(back).size());
+                });
+    }
+
+    @Test
+    void cpMembersOnDiskAllRestartedUnderOtherUuidsAreTheSamePeers() {
+        Seeds.check(
+                b -> b.nodes(n -> n.cpMemberCount(3)
+                        .operationTimeout(Duration.ofSeconds(5))
+                        .persistentMaps("kept")
+                        .persistenceDir(Path.of(Simulation.MAPS_DIR).toAbsolutePath())),
+                sim -> {
+                    RaftCluster cluster = new RaftCluster(sim);
+                    List<SimNode> nodes = List.of(cluster.start(), cluster.start(), cluster.start());
+                    sim.awaitMembers(3, nodes.toArray(SimNode[]::new));
+                    cluster.awaitLeader(WITHIN);
+                    submitAll(cluster, range(1, 5), true);
+                    Set<String> ids = new HashSet<>(RaftProbe.peers(cluster.group(cluster.leader())));
+                    assertEquals(3, ids.size());
+
+                    nodes.forEach(cluster::crash);
+                    List<SimNode> back = nodes.stream()
+                            .map(n -> cluster.register(sim.startAnew(n.host())))
+                            .toList();
+                    cluster.awaitLeader(WITHIN);
+                    cluster.run(Duration.ofSeconds(20)); // the leader reviews its CP members several times
+                    cluster.awaitConverged(WITHIN);
+                    for (SimNode n : back) {
+                        List<String> peers = RaftProbe.peers(cluster.group(n));
+                        assertEquals(3, peers.size(), () -> "three CP members" + cluster.describe());
+                        assertEquals(ids, new HashSet<>(peers), () -> "the same storages" + cluster.describe());
+                    }
+
+                    // every one of them counts: the group goes on without any one
+                    submitAll(cluster, range(100, 5), true);
+                    cluster.crash(cluster.leader());
+                    cluster.awaitLeader(WITHIN);
+                    submitAll(cluster, range(200, 5), true);
+                    assertEquals(15, cluster.values(cluster.awaitLeader(WITHIN)).size());
+                });
+    }
+
+    @Test
+    void aCpMemberBackOnItsDiskShowsItsRaftIdFromTheFirstRecordTheOthersSee() {
+        Seeds.check(
+                b -> b.nodes(n -> n.cpMemberCount(3)
+                        .operationTimeout(Duration.ofSeconds(5))
+                        .persistentMaps("kept")
+                        .persistenceDir(Path.of(Simulation.MAPS_DIR).toAbsolutePath())),
+                sim -> {
+                    RaftCluster cluster = fiveNodes(sim);
+                    cluster.run(Duration.ofSeconds(5));
+                    for (SimNode member : cluster.cpMembers()) {
+                        String id = RaftProbe.selfId(cluster.group(member));
+                        cluster.crash(member);
+                        // no wait between its start and this look: a leader may review its CP members at any time
+                        SimNode back = cluster.register(sim.startAnew(member.host()));
+                        String uuid = back.member().uuid();
+                        int seen = 0;
+                        for (SimNode other : cluster.alive()) {
+                            for (MemberRecord record : other.membership().records()) {
+                                if (record.uuid().equals(uuid)) {
+                                    seen++;
+                                    assertEquals(
+                                            Optional.of(id),
+                                            CpAttribute.of(record).map(CpAttribute::raftId),
+                                            () -> back + " as " + other + " sees it");
+                                }
+                            }
+                        }
+                        assertTrue(seen > 1, "seen by another member");
+                        cluster.run(Duration.ofSeconds(20));
+                    }
                 });
     }
 
