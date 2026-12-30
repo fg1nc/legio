@@ -14,6 +14,7 @@ from legio_client import (
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
     MAP_SET_TTL,
+    MULTIMAP,
     QUEUE_OFFER_WAIT,
     SET_CONTAINS,
     SET_SIZE,
@@ -585,6 +586,66 @@ class ClientTest(unittest.TestCase):
                 cities.set_ttl("FR", 0)
         sent = [(h["X-Legio-Ttl-Millis"], h.get("X-Legio-Max-Idle-Millis")) for _, _, h, _ in self.server.requests]
         self.assertEqual([("0", "500")] * 3 + [("0", None)], sent)
+
+    def test_multimap_keeps_distinct_values_in_order(self):
+        with Nuntius(self.url) as client:
+            orders = client.multi_map("orders", keys=INTEGER, values=LONG)
+            self.assertEqual("orders", orders.name())
+            self.server.replies = [(200, b"true\n", {}), (200, b"false\n", {})]
+            self.assertTrue(orders.add(-7, 42))
+            self.assertFalse(orders.remove(-7, 42))
+            self.server.replies = [(200, b"+NDI.+LTE\n", {}), (200, b"\n", {}), (200, b"2\n", {})]
+            self.assertEqual([42, -1], orders.values(-7))
+            self.assertEqual([], orders.remove_all(-7))
+            self.assertEqual(2, orders.count(-7))
+            self.server.reply = 200, b"+KzU\n", {}
+            with self.assertRaises(ValueError):
+                orders.values(-7)
+            self.server.reply = 409, b"full", {}
+            with self.assertRaises(LegioError) as full:
+                orders.add(-7, 1)
+            self.assertEqual(409, full.exception.status)
+            before = len(self.server.requests)
+            for name in ("", " ", "__legio.files"):
+                with self.assertRaises(ValueError):
+                    client.multi_map(name)
+            with self.assertRaises(TypeError):
+                client.multi_map("orders").add("k", None)
+            self.assertEqual(before, len(self.server.requests))
+        base = "/structures/multimap/orders/"
+        self.assertEqual(
+            [
+                ("POST", base + "add/-7", b"42"),
+                ("POST", base + "remove/-7", b"42"),
+                ("GET", base + "values/-7?format=fields", b""),
+                ("POST", base + "removeAll/-7?format=fields", b""),
+                ("GET", base + "count/-7", b""),
+            ],
+            [(method, path, body) for method, path, _, body in self.server.requests[:5]],
+        )
+
+    def test_a_multimap_needs_a_server_that_offers_it(self):
+        with Nuntius(self.url) as client:
+            orders = client.multi_map("orders")
+            for status in (404, 405):
+                self.server.reply = status, b"Unknown structure", {}
+                for call in (
+                    lambda: orders.add("k", "v"),
+                    lambda: orders.remove("k", "v"),
+                    lambda: orders.values("k"),
+                    lambda: orders.count("k"),
+                    lambda: orders.remove_all("k"),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(MULTIMAP, refused.exception.capability)
+        older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+        self.server.requests.clear()
+        with Nuntius([self.url]) as client:
+            self.server.reply = older
+            with self.assertRaises(UnsupportedCapability):
+                client.multi_map("orders").add("k", "v")
+        self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
 
     def test_pool_picks_a_server_that_offers_the_capability(self):
         older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}

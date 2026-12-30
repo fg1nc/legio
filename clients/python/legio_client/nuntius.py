@@ -38,6 +38,7 @@ from .services import (
     Feed,
     Files,
     MapRegistration,
+    MultiMap,
     Observation,
     OperatorReports,
     Queue,
@@ -232,6 +233,20 @@ class Nuntius(EntryTransport):
     def topic(self, name: str, capacity: int, *, codec: Codec[V]) -> Topic[V]: ...
     def topic(self, name: str, capacity: int, *, codec: Codec[Any] = TEXT) -> Topic[Any]:
         return Topic(self, name, capacity, codec)
+
+    @overload
+    def multi_map(self, name: str) -> MultiMap[str, str]: ...
+    @overload
+    def multi_map(self, name: str, *, keys: Codec[K]) -> MultiMap[K, str]: ...
+    @overload
+    def multi_map(self, name: str, *, values: Codec[V]) -> MultiMap[str, V]: ...
+    @overload
+    def multi_map(self, name: str, *, keys: Codec[K], values: Codec[V]) -> MultiMap[K, V]: ...
+    def multi_map(
+        self, name: str, *, keys: Codec[Any] = TEXT, values: Codec[Any] = TEXT
+    ) -> MultiMap[Any, Any]:
+        """Several distinct values per key. Its calls need a server that offers MULTIMAP."""
+        return MultiMap(self, name, keys, values)
 
     def next_id(self) -> str:
         return self._request("GET", "/structures/id")

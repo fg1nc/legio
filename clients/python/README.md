@@ -56,6 +56,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Maps | `map`, `replicated_map` |
 | Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
+| Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
@@ -82,6 +83,10 @@ demandent `SET_CONTAINS` et `SET_SIZE`. L’attente d’une file va de 0 à 300 
 Elle demande `COUNTER_SESSION`. Si aucun serveur joignable n’en a vu autant, elle lève `StaleReplica` sans rien changer.
 `restart()` repart de la copie trouvée, sans toucher au total. Un compteur rend toujours le
 [total d’une copie](../../docs/reference/services.fr.md#compteurs-et-sessions), jamais celui du cluster.
+`multi_map(name)` associe plusieurs valeurs distinctes à une clé, dans leur ordre d’ajout. `add` renvoie `False`
+si la valeur est déjà là et lève `LegioError` 409 si la clé est pleine : 10 000 valeurs ou 1 Mio de texte.
+`multi_map` demande la capacité `MULTIMAP`, avec la même exception sur un serveur antérieur à la 0.10.0.
+Voir [ses garanties](../../docs/reference/multimap.fr.md).
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.

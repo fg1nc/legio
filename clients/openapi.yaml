@@ -482,6 +482,64 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/multimap/{name}/add/{key}:
+    post:
+      summary: Ajouter une valeur à une clé et indiquer si la clé a changé
+      description: |
+        Les cinq opérations de la MultiMap demandent la capacité `multimap/1`. Les valeurs d’une clé sont
+        distinctes, dans leur ordre d’ajout : une valeur déjà présente rend `false` et garde sa place.
+        Une clé porte au plus 10 000 valeurs et 1 Mio de texte UTF-8.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
+        '409': {description: "Clé pleine, en nombre ou en octets. Rien n’a changé"}
+        '413': {description: Valeur de plus de 1 Mio. Rien n’a changé}
+        '414': {$ref: '#/components/responses/KeyTooLarge'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/multimap/{name}/remove/{key}:
+    post:
+      summary: Retirer une valeur d’une clé et indiquer si la clé a changé
+      description: |
+        La clé disparaît avec sa dernière valeur.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
+        '413': {description: Valeur de plus de 1 Mio. Rien n’a changé}
+        '414': {$ref: '#/components/responses/KeyTooLarge'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/multimap/{name}/removeAll/{key}:
+    post:
+      summary: Retirer une clé et rendre ses valeurs sur une ligne de champs
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
+        '414': {$ref: '#/components/responses/KeyTooLarge'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/multimap/{name}/values/{key}:
+    get:
+      summary: Lire les valeurs d’une clé, dans leur ordre d’ajout, sur une ligne de champs
+      description: |
+        Ligne vide pour une clé sans valeur.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
+        '414': {$ref: '#/components/responses/KeyTooLarge'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/multimap/{name}/count/{key}:
+    get:
+      summary: Compter les valeurs d’une clé
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
+        '414': {$ref: '#/components/responses/KeyTooLarge'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/maps/{name}:
     get:
       summary: Écouter les changements de la map
