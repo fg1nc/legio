@@ -27,6 +27,7 @@ import io.fginc.legio.sample.Shocks;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -263,18 +264,27 @@ class ParentBatchesTest extends DurableCluster {
         var plan = Plan.decode(store.get(Plan.KIND, digest));
 
         // Another member cancels while this one is about to create the job.
-        var cancelling = new Catalog(node, "objects", store, before("submit", id -> assertTrue(parent.cancel(id))));
+        var reached = new HashSet<String>();
+        var cancelling = new Catalog(node, "objects", store, before("submit", id -> {
+            reached.add(id);
+            assertTrue(parent.cancel(id));
+        }));
         assertTrue(cancelling.accept("submitted", plan, digest, "parent/close").created());
         assertEquals(State.CANCELLED, parent.child("submitted").state());
 
-        // The same when the batch lost its job: here, its submitter stops before creating it.
+        // The same when the batch lost its job: here, its submitter stops before creating it. A member that
+        // has just joined puts lost jobs back once, by itself: a batch it took first proves nothing.
         var stopping = new Catalog(node, "objects", store, before("submit", id -> {
             throw new LegioException("stopped");
         }));
-        assertThrows(UnknownOutcomeException.class, () -> stopping.accept("resumed", plan, digest, "parent/close"));
-        assertEquals(State.WAITING, parent.child("resumed").state());
-        cancelling.recover();
-        assertEquals(State.CANCELLED, parent.child("resumed").state());
+        String resumed = null;
+        for (int round = 0; round < 10 && !reached.contains(resumed); round++) {
+            String id = resumed = "resumed-" + round;
+            assertThrows(UnknownOutcomeException.class, () -> stopping.accept(id, plan, digest, "parent/close"));
+            cancelling.recover();
+        }
+        assertTrue(reached.contains(resumed), "every batch was put back by another member");
+        assertEquals(State.CANCELLED, parent.child(resumed).state());
     }
 
     /// The jobs of the first member, where something happens before one operation.
