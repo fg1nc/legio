@@ -550,8 +550,14 @@ public sealed interface MapOperation {
 
         @Override
         public Outcome apply(Versioned current, Stamp stamp) {
+            return run(current, stamp, 0);
+        }
+
+        /** Runs the command on a primary that claimed the partition under {@code epoch}. */
+        Outcome run(Versioned current, Stamp stamp, long epoch) {
+            var primary = new EntryCommand.Primary(stamp.timestamp(), stamp.writer() + "/" + epoch);
             byte[] value = live(current);
-            var result = command.apply(value);
+            var result = command.apply(value, primary);
             if (isRead() && (result.written() != null || result.removed()))
                 throw new IllegalStateException("Read attempted to write");
             boolean writes = result.written() != null || result.removed() && value != null;

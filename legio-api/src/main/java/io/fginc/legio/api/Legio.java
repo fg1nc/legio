@@ -75,6 +75,23 @@ public interface Legio extends AutoCloseable, Services {
         return LegioReference.encoded(atomicReference(name), codec);
     }
 
+    /**
+     * Opens a text ring buffer: a bounded log read by sequence. The first element added fixes its capacity,
+     * which every later handle must repeat.
+     *
+     * @param capacity elements kept, from 1 to {@link LegioRingBuffer#MAX_CAPACITY}
+     * @throws UnsupportedCapabilityException without {@link Capabilities#RINGBUFFER}. A client reports it on the
+     *                                        first operation
+     */
+    default LegioRingBuffer<String> ringBuffer(String name, int capacity) {
+        throw new UnsupportedCapabilityException(Capabilities.RINGBUFFER, null);
+    }
+
+    /** The same ring buffer for elements of another type. */
+    default <E> LegioRingBuffer<E> ringBuffer(String name, int capacity, Codec<E> codec) {
+        return new EncodedRingBuffer<>(ringBuffer(name, capacity), codec);
+    }
+
     /** Release the resource opened by the caller. Closing a client never stops a server. */
     @Override
     void close();

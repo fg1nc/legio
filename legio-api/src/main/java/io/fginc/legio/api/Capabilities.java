@@ -74,6 +74,9 @@ public final class Capabilities {
     /** {@link Compute#runs(String)}. */
     public static final String SCHEDULE_RUNS = "schedule-runs/1";
 
+    /** Every operation of {@link LegioRingBuffer}. */
+    public static final String RINGBUFFER = "ringbuffer/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -91,5 +94,6 @@ public final class Capabilities {
             ATOMIC_REFERENCE,
             TOPIC_PUBLISH_ALL,
             SCHEDULE,
-            SCHEDULE_RUNS);
+            SCHEDULE_RUNS,
+            RINGBUFFER);
 }

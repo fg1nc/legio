@@ -31,6 +31,9 @@ public final class BufferCommands implements EntryCommand.Provider {
             case MultiMapCommands.RemoveAll.CODE -> new MultiMapCommands.RemoveAll();
             case MultiMapCommands.Values.CODE -> new MultiMapCommands.Values();
             case MultiMapCommands.Count.CODE -> new MultiMapCommands.Count();
+            case RingCommands.Add.CODE ->
+                new RingCommands.Add(in.readInt(), in.readBoolean(), Fields.readBytes(in));
+            case RingCommands.Read.CODE -> new RingCommands.Read(in.readInt(), in.readLong(), in.readInt());
             default -> throw new IOException("Unknown collection operation " + code);
         };
     }

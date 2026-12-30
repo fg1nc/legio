@@ -32,12 +32,25 @@ public interface EntryCommand {
 
     record Reply(byte[] value, boolean flag) {}
 
+    /// What the primary knows besides the entry.
+    ///
+    /// @param timestamp hybrid clock timestamp of this execution, later than the version of the entry:
+    ///     milliseconds since 1970 in the upper 48 bits, a counter in the lower 16
+    /// @param term names the time during which this member has been the primary with the same copies.
+    ///     Another primary has another term, and so has this one after a change of copies
+    record Primary(long timestamp, String term) {}
+
     /// Reads can be replayed after a lost response. Writes cannot.
     default boolean isRead() {
         return false;
     }
 
     Outcome apply(byte[] current);
+
+    /// Override to use what the primary knows. The outcome depends on the two arguments only.
+    default Outcome apply(byte[] current, Primary primary) {
+        return apply(current);
+    }
 
     byte code();
 

@@ -19,4 +19,6 @@ public interface MemberStructures {
     <E> ReliableTopic<E> topic(String name, int capacity);
 
     io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name);
+
+    io.fginc.legio.api.LegioRingBuffer<String> ringBuffer(String name, int capacity);
 }
