@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 
@@ -15,8 +16,8 @@ import java.util.List;
  * The value of the map entry that holds one queue or topic: its capacity, the sequence the next
  * element gets, and the elements kept (oldest first, each with its sequence and serialized
  * payload). A topic's subscriber cursors are entries of their own. Read and written in place on
- * the primary by {@link BufferCommands.BufferRead}, {@link BufferCommands.BufferAppend} and
- * {@link BufferCommands.BufferPoll}; whole by the clients' rarer compare-and-set loops.
+ * the primary by {@link BufferCommands.BufferRead}, {@link BufferCommands.BufferAppend},
+ * {@link BufferCommands.BufferPoll} and {@link BufferCommands.BufferDrain}; whole by the clients' rarer compare-and-set loops.
  *
  * <p>Layout: capacity (int), next sequence (long), element count (int), then per element its
  * sequence (long), payload length (int) and payload.
@@ -26,14 +27,17 @@ public final class BufferEntry {
     /** An element: its sequence, the length of its payload. */
     private static final int ITEM_MIN_BYTES = Long.BYTES + Integer.BYTES;
 
+    /** Where the element count is stored: after the capacity and the next sequence. */
+    private static final int COUNT_OFFSET = Integer.BYTES + Long.BYTES;
+
     /** Capacity, next sequence, element count. */
-    private static final int HEADER_BYTES = Integer.BYTES + Long.BYTES + Integer.BYTES;
+    private static final int HEADER_BYTES = COUNT_OFFSET + Integer.BYTES;
 
     /** One element kept, with its sequence. */
     public record Item(long sequence, byte[] payload) {}
 
     /**
-     * What a {@link BufferCommands.BufferRead} found: the oldest sequence kept, the sequence the next
+     * What a {@link BufferCommands.BufferRead} or a {@link BufferCommands.BufferDrain} found: the oldest sequence kept, the sequence the next
      * element will get, and the payloads from sequence {@code first} on, in order.
      */
     public record Slice(long oldest, long next, long first, List<byte[]> payloads) {
@@ -59,7 +63,7 @@ public final class BufferEntry {
             return bytes.toByteArray();
         }
 
-        /** The slice a {@link BufferCommands.BufferRead} returned. */
+        /** The slice a {@link BufferCommands.BufferRead} or a {@link BufferCommands.BufferDrain} returned. */
         public static Slice decode(byte[] raw) {
             try (BoundedInput in = new BoundedInput(raw)) {
                 long oldest = in.readLong();
@@ -97,13 +101,12 @@ public final class BufferEntry {
     }
 
     /**
-     * What a {@link BufferCommands.BufferPoll} took: the head of a queue, and the entry without it.
+     * The first elements of a queue, and the entry without them.
      *
-     * @param sequence the sequence of the element taken
-     * @param payload  the element taken
-     * @param rest     the stored entry without it
+     * @param slice the elements, and the bounds of the queue once they are taken
+     * @param rest  the stored entry without them
      */
-    record Polled(long sequence, byte[] payload, byte[] rest) {}
+    record Taken(Slice slice, byte[] rest) {}
 
     private final int capacity;
     private long next;
@@ -193,38 +196,56 @@ public final class BufferEntry {
     }
 
     /**
-     * The head of the queue stored as {@code raw}, and the stored entry without it, cut from the
-     * stored bytes without reading the other elements; {@code null} when the queue is empty.
+     * Cuts the first elements off the queue stored as {@code raw}, without reading the others.
+     *
+     * @param expected -1, or the sequence that the first element must have. The following ones must then
+     *     carry the next numbers: the cut stops before a hole
+     * @param max      most elements to take
+     * @param maxBytes most bytes of payloads to take. The first element is taken whatever its size
      */
-    static Polled pollHead(byte[] raw) {
+    static Taken take(byte[] raw, long expected, int max, int maxBytes) {
         ByteBuffer in = ByteBuffer.wrap(raw);
         int capacity = in.getInt();
         long next = in.getLong();
         int count = in.getInt();
-        if (count <= 0) {
-            return null;
+        List<byte[]> payloads = new ArrayList<>();
+        long first = next;
+        long oldest = next;
+        long bytes = 0;
+        int cut = in.position();
+        for (int i = 0; i < count; i++) {
+            long sequence = in.getLong();
+            int length = in.getInt();
+            if (length < 0 || length > in.remaining()) {
+                throw new UncheckedIOException(new IOException("Corrupt queue entry"));
+            }
+            oldest = sequence;
+            if (i == 0) first = sequence;
+            bytes += length;
+            if (i >= max || i > 0 && bytes > maxBytes || expected != -1 && sequence != expected + i) {
+                break;
+            }
+            byte[] payload = new byte[length];
+            in.get(payload);
+            payloads.add(payload);
+            cut = in.position();
+            oldest = next;
         }
-        long sequence = in.getLong();
-        int length = in.getInt();
-        if (length < 0 || length > in.remaining()) {
-            throw new UncheckedIOException(new IOException("Corrupt queue entry"));
-        }
-        byte[] payload = new byte[length];
-        in.get(payload);
-        int restStart = in.position();
-        byte[] rest = new byte[HEADER_BYTES + raw.length - restStart];
-        ByteBuffer.wrap(rest).putInt(capacity).putLong(next).putInt(count - 1);
-        System.arraycopy(raw, restStart, rest, HEADER_BYTES, raw.length - restStart);
-        return new Polled(sequence, payload, rest);
+        byte[] rest = new byte[HEADER_BYTES + raw.length - cut];
+        ByteBuffer.wrap(rest).putInt(capacity).putLong(next).putInt(count - payloads.size());
+        System.arraycopy(raw, cut, rest, HEADER_BYTES, raw.length - cut);
+        return new Taken(new Slice(oldest, next, first, payloads), rest);
     }
 
-    /** The queue stored as {@code raw}, with its head only. */
-    static byte[] head(byte[] raw) {
-        Polled head = pollHead(raw);
-        BufferEntry entry = new BufferEntry(capacity(raw));
-        entry.next = ByteBuffer.wrap(raw).getLong(Integer.BYTES);
-        entry.items.add(new Item(head.sequence(), head.payload()));
-        return entry.encode();
+    /** The queue stored as {@code before}, with only the elements cut off its head to get {@code after}. */
+    static byte[] removed(byte[] before, byte[] after) {
+        byte[] head = Arrays.copyOf(before, HEADER_BYTES + before.length - after.length);
+        ByteBuffer.wrap(head).putInt(COUNT_OFFSET, count(before) - count(after));
+        return head;
+    }
+
+    private static int count(byte[] raw) {
+        return ByteBuffer.wrap(raw).getInt(COUNT_OFFSET);
     }
 
     /** The queue stored as {@code after}, with only the elements that an append put after {@code before}. */

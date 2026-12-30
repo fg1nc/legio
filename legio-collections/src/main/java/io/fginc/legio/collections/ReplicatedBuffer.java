@@ -14,8 +14,8 @@ import java.util.Objects;
 /**
  * One partition entry per small queue or topic ({@link BufferEntry}). CAS commits contents and
  * positions together, using the map primary's atomic operations and backup policy. Appends and
- * reads by sequence and taking a queue's head run on the primary ({@link BufferCommands.BufferAppend},
- * {@link BufferCommands.BufferRead}, {@link BufferCommands.BufferPoll}): only the elements concerned
+ * reads by sequence and taking a queue's first elements run on the primary ({@link BufferCommands.BufferAppend},
+ * {@link BufferCommands.BufferRead}, {@link BufferCommands.BufferPoll}, {@link BufferCommands.BufferDrain}): only the elements concerned
  * cross the network, not the whole entry. A topic subscriber's cursor is an entry of its own, in
  * the map {@code <reserved>.<kind>-cursors}: moving it writes 8 bytes, not the topic. The rarer
  * whole-entry changes (removing an element in the middle by the iterator) read the entry and write
@@ -95,9 +95,13 @@ final class ReplicatedBuffer<E> {
     List<byte[]> encode(List<? extends E> values) {
         List<byte[]> payloads = new ArrayList<>(values.size());
         for (E value : values) {
-            payloads.add(node.serializer().toBytes(Objects.requireNonNull(value)));
+            payloads.add(encode(value));
         }
         return payloads;
+    }
+
+    byte[] encode(E value) {
+        return node.serializer().toBytes(Objects.requireNonNull(value));
     }
 
     /** {@link #appendAll} for elements already serialized. */
@@ -128,6 +132,33 @@ final class ReplicatedBuffer<E> {
 
     /** What {@link #poll(long)} answers when the head is not the one expected. */
     static final byte[] NOT_HEAD = new byte[0];
+
+    /** Most elements that one operation takes from a queue or adds to it: what a lost answer can lose. */
+    static final int BATCH = 128;
+
+    /** Most bytes of elements for one operation on a queue. A larger element goes alone. */
+    static final int BATCH_BYTES = 1024 * 1024;
+
+    /**
+     * Takes the first elements of a queue on the primary, at most {@code max} and one batch.
+     *
+     * @param expected the sequence of the first one, -1 for any: see {@link BufferCommands.BufferDrain}
+     */
+    BufferEntry.Slice drain(long expected, int max) {
+        return drain(expected, max, false);
+    }
+
+    /** What {@link #drain} would take, left in the queue. */
+    BufferEntry.Slice peek(int max) {
+        return drain(-1, max, true);
+    }
+
+    private BufferEntry.Slice drain(long expected, int max, boolean peek) {
+        EntryCommand.Reply result = maps.execute(
+                map, key, new BufferCommands.BufferDrain(capacity, expected, Math.min(max, BATCH), BATCH_BYTES, peek));
+        if (!result.flag()) checkCapacity(ByteBuffer.wrap(result.value()).getInt());
+        return BufferEntry.Slice.decode(result.value());
+    }
 
     /** The key of {@code subscriber}'s cursor: this structure's name, then the subscriber's. */
     private byte[] cursorKey(String subscriber) {

@@ -26,6 +26,8 @@ public final class BufferCommands implements EntryCommand.Provider {
             case BufferRead.CODE -> new BufferRead(in.readInt(), in.readLong(), in.readInt());
             case BufferAppend.CODE -> BufferAppend.readArguments(in);
             case BufferPoll.CODE -> new BufferPoll(in.readInt(), in.readLong());
+            case BufferDrain.CODE ->
+                new BufferDrain(in.readInt(), in.readLong(), in.readInt(), in.readInt(), in.readBoolean());
             case MultiMapCommands.Add.CODE -> new MultiMapCommands.Add(Fields.readBytes(in));
             case MultiMapCommands.Remove.CODE -> new MultiMapCommands.Remove(Fields.readBytes(in));
             case MultiMapCommands.RemoveAll.CODE -> new MultiMapCommands.RemoveAll();
@@ -170,20 +172,17 @@ public final class BufferCommands implements EntryCommand.Provider {
             if (BufferEntry.capacity(value) != capacity) {
                 return otherCapacity(BufferEntry.decode(value));
             }
-            BufferEntry.Polled polled = BufferEntry.pollHead(value);
-            if (polled == null) {
+            BufferEntry.Taken taken = BufferEntry.take(value, expected, 1, Integer.MAX_VALUE);
+            if (taken.slice().payloads().isEmpty()) {
                 return Outcome.read(null, expected == -1);
             }
-            if (expected != -1 && polled.sequence() != expected) {
-                return Outcome.read(null, false);
-            }
-            return new Outcome(polled.rest(), polled.payload(), true);
+            return new Outcome(taken.rest(), taken.slice().payloads().getFirst(), true);
         }
 
         /** The element taken. */
         @Override
         public Change change(byte[] before, byte[] after) {
-            return new Change(BufferEntry.head(before), null);
+            return new Change(BufferEntry.removed(before, after), null);
         }
 
         @Override
@@ -195,6 +194,63 @@ public final class BufferCommands implements EntryCommand.Provider {
         public void writeArguments(DataOutput out) throws IOException {
             out.writeInt(capacity);
             out.writeLong(expected);
+        }
+    }
+
+    /**
+     * Takes the first elements of a queue ({@link BufferEntry}) on its primary, in one write: at most
+     * {@code max} elements and {@code maxBytes} bytes, but at least one element when there is one. The rest of
+     * the entry goes to the backups once, whatever the number taken.
+     *
+     * <p>With {@code peek}, takes nothing: a caller that checks the elements first reads them so, then
+     * takes them with {@code expected}, the sequence of the first one. Only elements that follow one another from
+     * that sequence are then taken, so none that the caller has not seen. {@code expected} -1: whatever they are.
+     *
+     * <p>Value = the {@link BufferEntry.Slice} of the elements, with the bounds of the queue without them:
+     * nothing is left when {@code oldest} is {@code next}. Flag = true; when the entry was made with another
+     * capacity, flag = false and value = that capacity (4 bytes).
+     */
+    record BufferDrain(int capacity, long expected, int max, int maxBytes, boolean peek) implements EntryCommand {
+        static final byte CODE = 22;
+
+        @Override
+        public Outcome apply(byte[] value) {
+            if (value == null) {
+                return Outcome.read(BufferEntry.empty(capacity).slice(0, 0).encode(), true);
+            }
+            if (BufferEntry.capacity(value) != capacity) {
+                return otherCapacity(BufferEntry.decode(value));
+            }
+            BufferEntry.Taken taken = BufferEntry.take(value, expected, max, maxBytes);
+            byte[] answer = taken.slice().encode();
+            return peek || taken.slice().payloads().isEmpty()
+                    ? Outcome.read(answer, true)
+                    : new Outcome(taken.rest(), answer, true);
+        }
+
+        /** The elements taken. */
+        @Override
+        public Change change(byte[] before, byte[] after) {
+            return new Change(BufferEntry.removed(before, after), null);
+        }
+
+        @Override
+        public boolean isRead() {
+            return peek;
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeInt(capacity);
+            out.writeLong(expected);
+            out.writeInt(max);
+            out.writeInt(maxBytes);
+            out.writeBoolean(peek);
         }
     }
 }
