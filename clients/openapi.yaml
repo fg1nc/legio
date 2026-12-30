@@ -479,20 +479,6 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
-  /metrics:
-    get:
-      summary: Mesures locales du membre au format texte Prometheus 0.0.4
-      description: |
-        Jeton opérateur, ou client avec le droit metrics de LEGIO_HTTP_CLIENTS. Ce droit seul
-        n’ouvre aucune autre route de ce contrat (403).
-      responses:
-        '200':
-          description: Une cible par membre. Aucun nom de map ni clé.
-          content:
-            text/plain:
-              schema: {type: string}
-        '401': {description: Jeton absent ou invalide.}
-        '403': {description: Jeton connu sans le droit metrics.}
   /info:
     get:
       summary: Rapport du cluster
@@ -520,6 +506,44 @@ paths:
       parameters: [{$ref: '#/components/parameters/ReportFormat'}]
       responses:
         '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Mesures de ce membre au format texte Prometheus 0.0.4
+      description: |
+        Lecture locale, sans appel aux autres membres. Les en-têtes X-Legio-Member,
+        X-Legio-Generation et X-Legio-Sampled-At nomment le processus mesuré et l’heure du relevé.
+        Ils n’accompagnent que le statut 200, en GET comme en HEAD. Un serveur antérieur
+        à la 0.10.0 ne les envoie pas et le corps reste le même.
+
+        Jeton opérateur, ou client avec le droit metrics de LEGIO_HTTP_CLIENTS. Ce droit seul
+        n’ouvre aucune autre route de ce contrat (403).
+      responses:
+        '200':
+          description: Séries de ce membre. Une cible par membre, aucun nom de map ni clé.
+          headers:
+            X-Legio-Member:
+              description: Identifiant du membre qui a répondu, conservé après un redémarrage.
+              schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,253}$'}
+              example: 0b6f3a52-7c1e-4d0a-9a55-2f7f1f6f9c10
+            X-Legio-Generation:
+              description: |
+                Génération du processus de ce membre, celle de /info. Une autre valeur signale que les
+                compteurs ont pu repartir de zéro. À comparer par égalité.
+              schema: {type: integer, format: int64}
+              example: 1798617600123
+            X-Legio-Sampled-At:
+              description: |
+                Heure de ce membre juste avant la lecture de la première mesure, en millisecondes
+                depuis 1970 UTC. Toutes les valeurs du corps ont été lues ensuite.
+              schema: {type: integer, format: int64}
+              example: 1798621200456
+          content:
+            text/plain:
+              schema: {type: string}
+        '401': {description: Jeton absent ou invalide.}
+        '403': {description: Jeton connu sans le droit metrics.}
         default: {$ref: '#/components/responses/ServiceFailure'}
   /cluster/metrics:
     get:

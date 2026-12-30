@@ -57,7 +57,9 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>{@code GET /health/live}: 200 while the process runs</li>
  *   <li>{@code GET /health/ready}: 200 once the node is part of a cluster, 503 before</li>
- *   <li>{@code GET /metrics}: local Prometheus gauges; operator, or a client with the {@code metrics} right</li>
+ *   <li>{@code GET /metrics}: local Prometheus gauges; operator, or a client with the {@code metrics} right.
+ *       The headers {@value #MEMBER}, {@value #GENERATION} and {@value #SAMPLED_AT} name the process that
+ *       answered and the time of the sample</li>
  *   <li>{@code GET /members}: one member per line, sorted by address</li>
  *   <li>{@code GET /info}: the cluster state ({@link LegioNode#clusterInfo()}) as JSON; {@code ?format=text}
  *       gives the aligned text table instead</li>
@@ -106,6 +108,21 @@ public final class HttpApi implements AutoCloseable {
      * {@code http://10.0.0.11:8080/}; members without the API do not publish it.
      */
     public static final String URL_ATTRIBUTE = "http.url";
+
+    /** On a successful {@code /metrics} answer: the uuid of the member measured, kept across its restarts. */
+    static final String MEMBER = "X-Legio-Member";
+
+    /**
+     * On a successful {@code /metrics} answer: the {@link io.fginc.legio.MemberInfo#generation()} of that
+     * member, in decimal. Another value means that the counters may have restarted from zero.
+     */
+    static final String GENERATION = "X-Legio-Generation";
+
+    /**
+     * On a successful {@code /metrics} answer: the clock of that member just before it read the first
+     * measure, in milliseconds since the epoch (UTC). Every measure of the body was read after it.
+     */
+    static final String SAMPLED_AT = "X-Legio-Sampled-At";
 
     /** For a server that sends nothing. */
     static final Telemetry NO_TELEMETRY = new Telemetry() {
@@ -331,11 +348,10 @@ public final class HttpApi implements AutoCloseable {
             if (!ex.getRequestURI().getRawPath().equals("/metrics")) {
                 send(ex, 404, "");
             } else if (Http.readOnly(ex)) {
-                Http.sendBytes(
-                        ex,
-                        200,
-                        metrics.prometheus().getBytes(StandardCharsets.UTF_8),
-                        "text/plain; version=0.0.4; charset=utf-8");
+                long sampledAt = System.currentTimeMillis();
+                byte[] body = metrics.prometheus().getBytes(StandardCharsets.UTF_8);
+                identify(legio, sampledAt, ex);
+                Http.sendBytes(ex, 200, body, "text/plain; version=0.0.4; charset=utf-8");
             }
         });
         var audit = new AdminAudit(legio, security.audit(), security.operations());
@@ -665,6 +681,24 @@ public final class HttpApi implements AutoCloseable {
                     return null;
                 });
         };
+    }
+
+    /** Names the local process and the time of its sample in the headers of a {@code /metrics} answer. */
+    private static void identify(LegioNode legio, long sampledAt, HttpExchange ex) {
+        String uuid = legio.localMember().uuid();
+        Long generation = legio.memberGenerations().get(uuid);
+        if (generation == null) {
+            // Once this member has left, only the full report still lists it.
+            generation = legio.info().members().stream()
+                    .filter(io.fginc.legio.MemberInfo::local)
+                    .findFirst()
+                    .orElseThrow()
+                    .generation();
+        }
+        var headers = ex.getResponseHeaders();
+        headers.set(MEMBER, uuid);
+        headers.set(GENERATION, Long.toString(generation));
+        headers.set(SAMPLED_AT, Long.toString(sampledAt));
     }
 
     /** A context for the operator only, behind the authenticator when there is one. */

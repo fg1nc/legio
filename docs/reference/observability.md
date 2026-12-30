@@ -105,6 +105,75 @@ rate(legio_jvm_cpu_seconds_total[5m]) / avg_over_time(legio_jvm_available_proces
 This rate is independent of the CPU percentage of [Observatory](../guides/observatory-jvm.md), which covers a few
 seconds and shows a dash after ten seconds without a measurement. Collecting one does not change the other.
 
+### Identify the process that answered
+
+A member keeps its identity when it restarts, and its counters start again from zero. If they exceed their former
+value before the next read, nothing in the body reveals the restart. Each successful answer of `GET /metrics`
+therefore names, in its headers, the process that was measured. The case of the header names does not matter.
+
+```sh
+curl -sS -o /dev/null -D - http://localhost:8080/metrics
+```
+
+```text
+HTTP/1.1 200 OK
+X-legio-member: 0b6f3a52-7c1e-4d0a-9a55-2f7f1f6f9c10
+X-legio-generation: 1798617600123
+X-legio-sampled-at: 1798621200456
+Content-type: text/plain; version=0.0.4; charset=utf-8
+```
+
+| Header | Meaning |
+|---|---|
+| `X-Legio-Member` | Identifier of the member that answered, a UUID or the fixed `nodeId`. It survives a restart |
+| `X-Legio-Generation` | Generation of its process, the one of `MemberInfo.generation()` and of `GET /info`: a decimal integer drawn from its start time. It changes at each restart |
+| `X-Legio-Sampled-At` | Time of the sample on the clock of this member, in milliseconds since 1 January 1970 UTC |
+
+The time is taken on the server just before the first measure is read. Every value of the body was therefore read at that
+time or later, before the answer was sent. The values are read one after the other: they do not form an atomic
+snapshot. Compare the times of one process only, because two members may have clocks that differ.
+
+The headers describe the member that produced the body, without any call to the others. They go with `GET` and `HEAD`,
+with status 200 only: a refused request (401, 403), another path or another method does not carry them, nor
+does any other route. They are not in the body, which gains no label. Prometheus ignores them; they serve the collectors
+that read the HTTP answer.
+
+This client gives a rate only between two samples of the same process. Otherwise, start a new series.
+
+```python
+import os
+import urllib.request
+
+
+def scrape(url):
+    request = urllib.request.Request(url)
+    token = os.environ.get("LEGIO_HTTP_TOKEN")
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(request, timeout=5) as answer:
+        member = answer.headers["X-Legio-Member"]
+        generation = answer.headers["X-Legio-Generation"]
+        sampled_at = answer.headers["X-Legio-Sampled-At"]
+        lines = answer.read().decode().splitlines()
+    process = (member, generation) if member and generation else None
+    values = dict(line.rsplit(" ", 1) for line in lines if not line.startswith("#"))
+    return process, int(sampled_at) if sampled_at else None, values
+
+
+def rate(before, after, counter):
+    if before[0] is None or before[0] != after[0] or after[1] <= before[1]:
+        return None
+    return (float(after[2][counter]) - float(before[2][counter])) * 1000 / (after[1] - before[1])
+```
+
+Compare the generations for equality, not for order. If the clock of the machine went back between two starts, the member
+may first show a lower generation, then take a higher one when it hears of the former one from the others. The collector then
+sees one more change, without having confused two processes.
+
+A server older than 0.10.0 answers with the same body without these headers, and a proxy may remove them. The values
+remain valid, but the client no longer knows which process they come from: it must neither invent an identity
+from the address nor claim that there was no restart. Here, `rate` returns `None`.
+
 ## Web console
 
 **Legio Observatory** opens at `http://<nœud>:8080/` for each server. The page is
