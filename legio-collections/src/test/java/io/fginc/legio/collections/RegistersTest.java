@@ -3,11 +3,13 @@ package io.fginc.legio.collections;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.fginc.legio.EntryEvent;
 import io.fginc.legio.collections.Replicas.Change;
 import io.fginc.legio.engine.Codec;
 import io.fginc.legio.spi.Expiry;
@@ -31,8 +33,11 @@ class RegistersTest {
     /** One member: what it holds, and what it saw expire. */
     private static final class Copy {
         final List<String> expired = new ArrayList<>();
-        final Registers registers =
-                new Registers("map/m", (name, key, value) -> expired.add(text(key.array()) + "=" + text(value)));
+        final List<String> changes = new ArrayList<>();
+        final Registers registers = new Registers("map/m", (key, type, before, after) -> {
+            changes.add(type + " " + (before == null ? "" : text(before)) + ">" + (after == null ? "" : text(after)));
+            if (type == EntryEvent.Type.EXPIRED) expired.add(text(key.array()) + "=" + text(before));
+        });
 
         Change write(String value, long at, long ttl) {
             return write(value, at, ttl, "w");
@@ -251,6 +256,24 @@ class RegistersTest {
     }
 
     @Test
+    void onlyWhatTheReadersOfThisCopySeeChangeIsTold() {
+        var a = new Copy();
+        Change first = a.write("1", T, 0);
+        Change second = a.write("2", T + 1, 0);
+        a.write("2", T + 2, 0);
+        Change removal = a.write(null, T + 3, 0);
+        a.write(null, T + 4, 0);
+        a.write("3", T + 5, 100);
+        a.write("4", T + 200, 0);
+        assertEquals(List.of("ADDED >1", "UPDATED 1>2", "REMOVED 2>", "ADDED >3", "EXPIRED 3>", "ADDED >4"), a.changes);
+
+        // Received late, twice or out of order, an older version shows nothing.
+        var b = new Copy();
+        for (Change c : List.of(second, first, second, removal, second, removal)) b.registers.merge(c, T + 10);
+        assertEquals(List.of("ADDED >2", "REMOVED 2>"), b.changes);
+    }
+
+    @Test
     void membersThatExpireOrForgetApartHoldTheSameParts() {
         var a = new Copy();
         var b = new Copy();
@@ -265,6 +288,19 @@ class RegistersTest {
         // Whichever clock counts, as long as it is not further behind than the drop delay.
         for (long horizon = T + 100 + Registers.RETENTION_MILLIS + 20; horizon < T + FORGOTTEN * 2; horizon += 10_000)
             assertSameParts(a, b, horizon);
+    }
+
+    /** Each change starts from where the one before ended, and the last one ends on what is shown. */
+    private static void assertChangesFollowOneAnother(Copy copy, long now, String message) {
+        String shown = "";
+        for (String change : copy.changes) {
+            String[] sides = change.substring(change.indexOf(' ') + 1).split(">", -1);
+            assertEquals(shown, sides[0], message + " " + copy.changes);
+            assertNotEquals(sides[0], sides[1], message);
+            shown = sides[1];
+        }
+        String read = copy.read(now);
+        assertEquals(read == null ? "" : read, shown, message + " " + copy.changes);
     }
 
     /** Random writes delivered to three members in any order, doubled, at any time: the same end for all. */
@@ -313,6 +349,7 @@ class RegistersTest {
             }
             for (Copy copy : copies) {
                 copy.sweep(end + 10 * FORGOTTEN);
+                assertChangesFollowOneAnother(copy, end + 10 * FORGOTTEN, "seed " + seed);
                 assertSameParts(copies.getFirst(), copy, end + 10 * FORGOTTEN);
             }
         }

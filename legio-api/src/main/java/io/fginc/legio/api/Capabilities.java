@@ -77,6 +77,15 @@ public final class Capabilities {
     /** Every operation of {@link LegioRingBuffer}. */
     public static final String RINGBUFFER = "ringbuffer/1";
 
+    /** {@link LegioEntries#addEntryListener} of a replicated map, for the whole map, one key or a predicate. */
+    public static final String REPLICATED_ENTRY_LISTENER = "replicated-entry-listener/1";
+
+    /** {@link LegioQueue#addItemListener}. */
+    public static final String QUEUE_ITEM_LISTENER = "queue-item-listener/1";
+
+    /** {@link LegioSet#addItemListener}. */
+    public static final String SET_ITEM_LISTENER = "set-item-listener/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -95,5 +104,8 @@ public final class Capabilities {
             TOPIC_PUBLISH_ALL,
             SCHEDULE,
             SCHEDULE_RUNS,
-            RINGBUFFER);
+            RINGBUFFER,
+            REPLICATED_ENTRY_LISTENER,
+            QUEUE_ITEM_LISTENER,
+            SET_ITEM_LISTENER);
 }

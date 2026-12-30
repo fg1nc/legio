@@ -272,6 +272,12 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
             public List<String> values() {
                 return set.stream().map(String.class::cast).sorted().toList();
             }
+
+            @Override
+            public io.fginc.legio.api.MapRegistration addItemListener(
+                    io.fginc.legio.api.ItemListener<String> listener, boolean includeValue) {
+                return addSetListener(name, new TextItems(listener), includeValue);
+            }
         };
     }
 
@@ -304,7 +310,33 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
                 return queue.poll(
                         io.fginc.legio.api.Services.waitMillis(wait), java.util.concurrent.TimeUnit.MILLISECONDS);
             }
+
+            @Override
+            public io.fginc.legio.api.MapRegistration addItemListener(
+                    io.fginc.legio.api.ItemListener<String> listener, boolean includeValue) {
+                return addQueueListener(name, new TextItems(listener), includeValue);
+            }
         };
+    }
+
+    /** A queue or a set may also hold Java objects: a text view cannot show them. */
+    private record TextItems(io.fginc.legio.api.ItemListener<String> text)
+            implements io.fginc.legio.api.ItemListener<String> {
+        TextItems {
+            Objects.requireNonNull(text, "listener");
+        }
+
+        @Override
+        public void onEvent(io.fginc.legio.api.ItemEvent<String> event) {
+            Object value = ((io.fginc.legio.api.ItemEvent<?>) event).value();
+            if (value == null || value instanceof String) text.onEvent(event);
+            else text.onLost(1);
+        }
+
+        @Override
+        public void onLost(long count) {
+            text.onLost(count);
+        }
     }
 
     @Override
@@ -434,6 +466,36 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     /// @return a handle to the shared first-in, first-out queue
     public <E> BlockingQueue<E> memberQueue(String name) {
         return memberQueue(name, Integer.MAX_VALUE);
+    }
+
+    /// Calls `listener` for each element that appears in or disappears from this member's copy of a [#memberSet].
+    /// The events of a copy come in the order it applied the changes. Adding an element that is already
+    /// there, or removing one that a concurrent addition keeps, gives nothing. See
+    /// [ReplicatedMap#addEntryListener(EntryListener, boolean)] for the scope and the losses, which are the same.
+    ///
+    /// @param <E> type of elements exchanged through the structure
+    /// @param name name of the set
+    /// @param listener callback receiving the elements added and removed
+    /// @param includeValue whether the events carry the element
+    /// @return a registration to close when notifications are no longer needed
+    public <E> io.fginc.legio.api.MapRegistration addSetListener(
+            String name, io.fginc.legio.api.ItemListener<E> listener, boolean includeValue) {
+        return structures().listenSet(name, listener, includeValue);
+    }
+
+    /// Calls `listener` for each element added to or taken from a [#memberQueue], by any member or client, in the
+    /// order of the queue. The primary of the queue sends the events, with the order, the queues and the losses of
+    /// [LegioMap#addEntryListener(Object, EntryListener, boolean)]. The queue is neither created nor consumed.
+    ///
+    /// @param <E> type of elements exchanged through the structure
+    /// @param name name of the queue, whatever its capacity
+    /// @param listener callback receiving the elements added and removed
+    /// @param includeValue whether the events carry the element. Without it the element travels but is not decoded
+    /// @return a registration to close when notifications are no longer needed
+    /// @throws LegioException when a data member did not register the listener within `operationTimeout`
+    public <E> io.fginc.legio.api.MapRegistration addQueueListener(
+            String name, io.fginc.legio.api.ItemListener<E> listener, boolean includeValue) {
+        return structures().listenQueue(name, listener, includeValue);
     }
 
     /// A bounded replay log with a replicated position per subscriber name.

@@ -38,4 +38,20 @@ public interface LegioQueue<E> {
     }
 
     int size() throws IOException, InterruptedException;
+
+    /**
+     * Calls {@code listener} for every element added or taken after this returns, whoever does it, in the order
+     * of the queue. It takes nothing: the elements still go to the readers. The registration lives as long as this
+     * member or client.
+     *
+     * <p>When the member that holds the queue fails, an element announced as taken can come back and be
+     * announced again, or an element announced as added can be gone, if no copy knew of the change.
+     *
+     * @param includeValue whether the events carry the element. Without it the element is not decoded
+     * @throws UnsupportedCapabilityException without {@link Capabilities#QUEUE_ITEM_LISTENER}
+     */
+    default MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+            throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.QUEUE_ITEM_LISTENER, null);
+    }
 }

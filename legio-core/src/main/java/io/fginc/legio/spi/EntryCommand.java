@@ -52,6 +52,16 @@ public interface EntryCommand {
         return apply(current);
     }
 
+    /// What the listeners of the entry receive for a write of this command. Either value may be null.
+    record Change(byte[] before, byte[] after) {}
+
+    /// The change to send to the listeners, both whole values by default. A command that touches a small part of
+    /// a large value returns that part only, in the format its listeners read. Called on the primary under the
+    /// partition lock, only when someone listens.
+    default Change change(byte[] before, byte[] after) {
+        return new Change(before, after);
+    }
+
     byte code();
 
     void writeArguments(DataOutput out) throws IOException;

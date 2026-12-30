@@ -1,5 +1,9 @@
 package io.fginc.legio.collections;
 
+import io.fginc.legio.EntryEvent;
+import io.fginc.legio.api.ItemEvent;
+import io.fginc.legio.api.ItemListener;
+import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.spi.Serializer;
 import java.util.AbstractSet;
 import java.util.Iterator;
@@ -25,6 +29,30 @@ final class CrdtSet<E> extends AbstractSet<E> {
     @Override
     public boolean remove(Object e) {
         return replicas.updateSet(name, serializer.toBytes(Objects.requireNonNull(e)), false);
+    }
+
+    @SuppressWarnings("unchecked")
+    MapRegistration listen(ItemListener<E> listener, boolean includeValue) {
+        Objects.requireNonNull(listener, "listener");
+        return replicas.listen(name, null, false, new LocalListener.Sink() {
+            @Override
+            public void changed(LocalListener.Change change) {
+                E element;
+                try {
+                    element = includeValue ? (E) serializer.fromBytes(change.key()) : null;
+                } catch (RuntimeException | LinkageError unreadable) {
+                    listener.onLost(1);
+                    throw unreadable;
+                }
+                var type = change.type() == EntryEvent.Type.REMOVED ? ItemEvent.Type.REMOVED : ItemEvent.Type.ADDED;
+                listener.onEvent(new ItemEvent<>(type, element));
+            }
+
+            @Override
+            public void lost(long count) {
+                listener.onLost(count);
+            }
+        })::close;
     }
 
     @Override

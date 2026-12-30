@@ -264,6 +264,13 @@ public final class MapEvents implements MembershipListener, Handover {
         return new EventStamp(position.mark(), places);
     }
 
+    /** Whether a change of the map made here would reach a listener. */
+    boolean listened(String map) {
+        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        CopyOnWriteArrayList<Listener> local = locals.get(map);
+        return remote != null && !remote.isEmpty() || local != null && !local.isEmpty();
+    }
+
     /**
      * Records the places a primary gave out for a change, on a backup: once primary, this member
      * tells the subscribers how far their streams went. Caller holds the partition lock.

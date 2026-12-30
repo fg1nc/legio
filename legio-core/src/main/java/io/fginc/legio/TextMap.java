@@ -190,7 +190,7 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
     }
 
     /** A change of an entry that is not text is reported lost: the map may also hold Java objects. */
-    private record Texts(MapListener<String, String> listener) implements EntryListener<String, String> {
+    record Texts(MapListener<String, String> listener) implements EntryListener<String, String> {
         Texts {
             Objects.requireNonNull(listener, "listener");
         }

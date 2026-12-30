@@ -1,5 +1,6 @@
 package io.fginc.legio.collections;
 
+import io.fginc.legio.ListenerRegistration;
 import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.CounterSession;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -169,6 +171,9 @@ final class Replicas implements PeerReplication {
     }
 
     private final Map<String, Registers> state = new ConcurrentHashMap<>();
+    /** Called under the monitor of the structure they follow. */
+    private final Map<String, List<LocalListener>> listeners = new ConcurrentHashMap<>();
+
     private final MemberContext member;
     private final Channel channel;
     private final java.util.concurrent.atomic.AtomicBoolean active = new java.util.concurrent.atomic.AtomicBoolean();
@@ -214,8 +219,38 @@ final class Replicas implements PeerReplication {
     }
 
     private Registers structure(String name) {
-        // Nothing on this member listens to the values that expire.
-        return state.computeIfAbsent(name, n -> new Registers(n, (map, key, value) -> {}));
+        return state.computeIfAbsent(
+                name,
+                n -> new Registers(n, (key, type, before, after) -> {
+                    var local = listeners.get(n);
+                    if (local != null) for (LocalListener l : local) l.offer(key, type, before, after);
+                }));
+    }
+
+    /**
+     * Hands the later changes of what this member shows of {@code name} to {@code sink}.
+     *
+     * @param only   the key to follow, {@code null} for all
+     * @param values whether {@code sink} reads the values
+     */
+    ListenerRegistration listen(String name, byte[] only, boolean values, LocalListener.Sink sink) {
+        var listener =
+                new LocalListener(name, member.scheduler(), only == null ? null : ByteBuffer.wrap(only), values, sink);
+        synchronized (structure(name)) {
+            checkRunning();
+            listeners.compute(name, (n, list) -> {
+                List<LocalListener> all = list == null ? new CopyOnWriteArrayList<>() : list;
+                all.add(listener);
+                return all;
+            });
+        }
+        return () -> {
+            listener.close();
+            listeners.computeIfPresent(name, (n, list) -> {
+                list.remove(listener);
+                return list.isEmpty() ? null : list;
+            });
+        };
     }
 
     private long now() {

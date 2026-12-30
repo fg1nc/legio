@@ -117,6 +117,12 @@ public final class BufferCommands implements EntryCommand.Provider {
             return new Outcome(entry.encode(), answer, true);
         }
 
+        /** For a queue, the elements added. A topic drops others at the same time: both whole values. */
+        @Override
+        public Change change(byte[] before, byte[] after) {
+            return overwrite ? new Change(before, after) : new Change(null, BufferEntry.added(before, after));
+        }
+
         @Override
         public byte code() {
             return CODE;
@@ -172,6 +178,12 @@ public final class BufferCommands implements EntryCommand.Provider {
                 return Outcome.read(null, false);
             }
             return new Outcome(polled.rest(), polled.payload(), true);
+        }
+
+        /** The element taken. */
+        @Override
+        public Change change(byte[] before, byte[] after) {
+            return new Change(BufferEntry.head(before), null);
         }
 
         @Override

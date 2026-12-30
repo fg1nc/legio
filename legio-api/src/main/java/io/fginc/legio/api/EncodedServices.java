@@ -43,6 +43,12 @@ final class EncodedServices {
         public int size() throws IOException, InterruptedException {
             return text.size();
         }
+
+        @Override
+        public MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+                throws IOException, InterruptedException {
+            return text.addItemListener(new Items<>(listener, codec), includeValue);
+        }
     }
 
     record Elements<E>(LegioSet<String> text, Codec<E> codec) implements LegioSet<E> {
@@ -78,6 +84,41 @@ final class EncodedServices {
                         return value;
                     })
                     .toList();
+        }
+
+        @Override
+        public MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+                throws IOException, InterruptedException {
+            return text.addItemListener(new Items<>(listener, codec), includeValue);
+        }
+    }
+
+    /** An element that the codec cannot read is reported lost. */
+    private record Items<E>(ItemListener<E> listener, Codec<E> codec) implements ItemListener<String> {
+        Items {
+            Objects.requireNonNull(listener, "listener");
+        }
+
+        @Override
+        public void onEvent(ItemEvent<String> event) {
+            E value;
+            try {
+                value = decode(codec, event.value());
+            } catch (RuntimeException unreadable) {
+                listener.onLost(1);
+                return;
+            }
+            listener.onEvent(new ItemEvent<>(event.type(), value));
+        }
+
+        @Override
+        public void onLost(long count) {
+            listener.onLost(count);
+        }
+
+        @Override
+        public void onEnd(LegioException cause) {
+            listener.onEnd(cause);
         }
     }
 
