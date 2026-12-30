@@ -49,6 +49,7 @@ from .nuntius import (
 )
 from .services import (
     COUNTER_SESSION,
+    LIST,
     MULTIMAP,
     QUEUE_ITEM_LISTENER,
     QUEUE_OFFER_WAIT,
@@ -63,6 +64,7 @@ from .services import (
     Registration,
     RingBuffer,
     SequenceGone,
+    SharedList,
     Target,
     TopicMessage,
 )
@@ -74,6 +76,7 @@ __all__ = [
     "CP_MAP_WRITES",
     "CP_SEMAPHORE_PERMITS",
     "INTEGER",
+    "LIST",
     "LONG",
     "MAP_ENTRY_LISTENER",
     "MAP_EVICT",
@@ -131,6 +134,7 @@ __all__ = [
     "SequenceGone",
     "SessionLost",
     "SessionMap",
+    "SharedList",
     "StaleReplica",
     "SubmissionUnknown",
     "Target",

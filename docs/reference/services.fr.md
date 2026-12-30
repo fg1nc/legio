@@ -41,6 +41,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Topic : `publish`, `publishAsync`, `subscribe` et `addMessageListener` à un curseur | oui | oui | oui |
 | Topic : `publishAll`, `publishAllAsync` | oui | oui | capacité `topic-publish-all/1` |
 | [RingBuffer](ring-buffer.fr.md) : `add`, `read`, `readOne`, `bounds` | oui | oui | capacité `ringbuffer/1` |
+| [List](list.fr.md) : `add`, `get`, `set`, `remove`, `size`, `page` | oui | oui | capacité `list/1` |
 | `watch`, `nextId` | oui | oui | oui |
 | Vues typées des files, ensembles, topics et maps CP, par un `Codec` | oui | oui | oui |
 | Session CP : verrous, sémaphores, compteurs, maps, `transact` | oui | oui | oui, réservée à l'opérateur |

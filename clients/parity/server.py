@@ -15,6 +15,7 @@ from pathlib import Path
 
 from legio_client import (
     INTEGER,
+    LIST,
     LONG,
     MAP_ENTRY_LISTENER,
     MAP_EVICT,
@@ -605,6 +606,26 @@ class ServerTest(unittest.TestCase):
             with self.assertRaises(LegioError) as capacity:
                 client.ring_buffer("ring", 3).bounds()
             self.assertEqual("Existing capacity is 2", capacity.exception.code)
+            steps = client.list("steps", INTEGER)
+            self.assertIn(LIST, client.capabilities())
+            self.assertEqual([0, 1, 2], [steps.add(n) for n in (7, 7, -8)])
+            steps.insert(1, 5)
+            self.assertEqual((4, 5), (steps.size(), steps.get(1)))
+            self.assertEqual(7, steps.set(0, 6))
+            first = steps.page(limit=3)
+            self.assertEqual([6, 5, 7], first.elements)
+            steps.add(9)
+            rest = steps.page(first.next)
+            self.assertEqual(([-8, 9], None), (rest.elements, rest.next))
+            self.assertEqual(5, steps.remove(1))
+            with self.assertRaises(LegioError) as moved:
+                steps.page(first.next)
+            self.assertEqual(409, moved.exception.status)
+            for outside in (lambda: steps.get(4), lambda: steps.insert(5, 1), lambda: steps.remove(4)):
+                with self.assertRaises(LegioError) as refused:
+                    outside()
+                self.assertEqual(416, refused.exception.status)
+            self.assertEqual(["6", "7", "-8", "9"], client.list("steps").page(limit=10000).elements)
             with client.topic("numbers", 4, codec=INTEGER).subscribe() as readings:
                 client.topic("numbers", 4).publish("42")
                 while (reading := readings.poll()) is None:

@@ -15,6 +15,7 @@ from legio_client import (
     CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
     INTEGER,
+    LIST,
     LONG,
     MAP_ENTRY_LISTENER,
     MAP_EVICT,
@@ -882,6 +883,81 @@ class ClientTest(unittest.TestCase):
             ],
             [(path, body) for _, path, _, body in self.server.requests[1:8]],
         )
+
+    def test_a_list_is_read_and_changed_by_index(self):
+        with Nuntius(self.url) as client:
+            steps = client.list("steps", INTEGER)
+            self.assertEqual("steps", steps.name())
+            replies = [b"4\n", b"2\n", b"-7\n", b"8\n", b"9\n", b"3\n"]
+            # "2.1f", "-7", "42", then the last page: null, "8"
+            replies += [b"+Mi4xZg.+LTc.+NDI\n", b"~.+OA\n", b"~\n"]
+            self.server.replies = [(200, reply, {}) for reply in replies]
+            self.assertEqual(4, steps.add(-7))
+            steps.insert(2, 8)
+            self.assertEqual((-7, 8, 9), (steps.get(0), steps.set(1, 5), steps.remove(2)))
+            self.assertEqual(3, steps.size())
+            first = steps.page(limit=2)
+            self.assertEqual(([-7, 42], "2.1f"), (first.elements, first.next))
+            last = steps.page(first.next, 10000)
+            self.assertEqual(([8], None), (last.elements, last.next))
+            empty = steps.page()
+            self.assertEqual(([], None), (empty.elements, empty.next))
+            for status, call in (
+                (416, lambda: steps.get(9)),
+                (409, lambda: steps.add(1)),
+                (409, lambda: steps.page("2.1f")),
+            ):
+                self.server.reply = status, b'{"error":"why"}', {}
+                with self.assertRaises(LegioError) as refused:
+                    call()
+                self.assertEqual((status, "why"), (refused.exception.status, refused.exception.code))
+            sent = len(self.server.requests)
+            for error, refused_here in (
+                (IndexError, lambda: steps.get(-1)),
+                (IndexError, lambda: steps.insert(-1, 5)),
+                (IndexError, lambda: steps.set(1 << 31, 5)),
+                (IndexError, lambda: steps.remove(-1)),
+                (ValueError, lambda: steps.page("")),
+                (ValueError, lambda: steps.page(limit=0)),
+                (ValueError, lambda: steps.page(limit=10001)),
+                (ValueError, lambda: steps.add("7")),
+                (ValueError, lambda: client.list("__legio.files")),
+            ):
+                with self.assertRaises(error):
+                    refused_here()
+            self.assertEqual(sent, len(self.server.requests))
+        base = "/structures/list/steps/"
+        self.assertEqual(
+            [
+                ("POST", base + "add", b"-7"),
+                ("POST", base + "insert?index=2", b"8"),
+                ("GET", base + "get?index=0", b""),
+                ("POST", base + "set?index=1", b"5"),
+                ("POST", base + "remove?index=2", b""),
+                ("GET", base + "size", b""),
+                ("GET", base + "page?limit=2&format=fields", b""),
+                ("GET", base + "page?limit=10000&format=fields&cursor=2.1f", b""),
+            ],
+            [(method, path, body) for method, path, _, body in self.server.requests[:8]],
+        )
+
+    def test_a_list_needs_a_server_that_offers_it(self):
+        with Nuntius(self.url) as client:
+            steps = client.list("steps")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for call in (
+                    lambda: steps.add("a"),
+                    lambda: steps.insert(0, "a"),
+                    lambda: steps.get(0),
+                    lambda: steps.set(0, "a"),
+                    lambda: steps.remove(0),
+                    steps.size,
+                    steps.page,
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(LIST, refused.exception.capability)
 
     def test_codecs_translate_the_elements_of_services(self):
         with Nuntius(self.url) as client:

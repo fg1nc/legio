@@ -2836,6 +2836,14 @@ est un trou, que l’appelant reçoit en `SequenceGoneException`. Une série s�
 milliseconde, ce qui garde les numéros derrière l’horloge. L’attente d’une lecture relit le primaire toutes les 10 à 200 ms.
 Un topic garde sa propre règle : après la perte de toutes les copies, ses séquences repartent de zéro.
 
+`SharedList` range chaque liste dans une entrée de la map réservée `__legio.service-data:collections/lists` : l’ordre, le terme de
+la dernière écriture, le nombre d’éléments, puis la longueur et les octets UTF-8 de chacun. `ListCommands.Insert`, `Set`, `Remove`
+et `Read` (types 40 à 43) s’exécutent sur le primaire. Une écriture recopie les octets autour de l’élément concerné, sans décoder
+les autres. L’ordre est un nombre qui nomme une disposition des éléments. Il est tiré de l’horloge hybride et du terme, et change à
+la création, à une insertion avant la fin, à un retrait et à la première écriture d’un autre terme. Un ajout à la fin et un
+remplacement le gardent. Le curseur d’un parcours porte l’indice suivant et l’ordre : `Read` refuse une page si l’ordre a changé,
+ou si la liste est devenue plus courte que l’indice, ce qui arrive quand un primaire en retard n’a encore rien écrit.
+
 La console passe le relevé du cluster à `CollectionCounts.from`. Le module compte
 les entrées des deux maps de stockage et exclut les curseurs. L’affichage ne
 dépend donc pas des noms internes des maps.

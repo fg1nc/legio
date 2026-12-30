@@ -772,6 +772,136 @@ paths:
         '200': {$ref: '#/components/responses/Service'}
         '400': {description: Le journal existe avec une autre capacité}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/add:
+    post:
+      summary: Ajouter un élément à la fin d’une liste et rendre son indice
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Une liste garde au plus 10 000 éléments et 1 Mio de texte UTF-8, doublons compris.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '409': {description: La liste est pleine. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/insert:
+    post:
+      summary: Insérer un élément avant celui d’un indice
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Les éléments suivants avancent d’un rang. L’indice égal à la taille ajoute à la fin.
+        Une liste garde au plus 10 000 éléments et 1 Mio de texte UTF-8, doublons compris.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice du nouvel élément, de 0 à la taille de la liste.
+          schema: {type: integer, minimum: 0, maximum: 10000}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '409': {description: La liste est pleine. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        '416': {description: La liste n’a pas cet indice. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/set:
+    post:
+      summary: Remplacer l’élément d’un indice et rendre le précédent
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Une liste garde au plus 10 000 éléments et 1 Mio de texte UTF-8, doublons compris.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice de l’élément, à partir de 0.
+          schema: {type: integer, minimum: 0, maximum: 9999}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '409': {description: La liste est pleine. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        '416': {description: La liste n’a pas cet indice. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/remove:
+    post:
+      summary: Retirer l’élément d’un indice et le rendre
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Les éléments suivants reculent d’un rang.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice de l’élément, à partir de 0.
+          schema: {type: integer, minimum: 0, maximum: 9999}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '416': {description: La liste n’a pas cet indice. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/get:
+    get:
+      summary: Lire l’élément d’un indice
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice de l’élément, à partir de 0.
+          schema: {type: integer, minimum: 0, maximum: 9999}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '416': {description: La liste n’a pas cet indice}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/size:
+    get:
+      summary: Compter les éléments d’une liste
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/page:
+    get:
+      summary: Lire des éléments consécutifs et le curseur de la page suivante
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Avec `format=fields`, la ligne porte le curseur de la page suivante, ou `~` après le dernier élément,
+        puis les éléments. Une page est lue en une fois : `limit=10000` donne toute la liste à un même instant.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/Fields'
+        - name: cursor
+          in: query
+          required: false
+          description: Curseur rendu par la page précédente, tel quel. Absent pour la première page.
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: false
+          description: Nombre maximal d’éléments. 64 par défaut.
+          schema: {type: integer, minimum: 1, maximum: 10000}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '400': {description: Curseur illisible ou limite hors bornes}
+        '409': {description: "Des éléments ont changé de place depuis la page précédente : recommencez à la première"}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/maps/{name}:
     get:
       summary: Écouter les changements de la map

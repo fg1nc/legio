@@ -99,6 +99,7 @@ io.fginc.legio.LegioNode.isReady(): boolean
 io.fginc.legio.LegioNode.jobs(): io.fginc.legio.ClusterJobs
 io.fginc.legio.LegioNode.jvmInfo(java.lang.String, long): java.util.concurrent.CompletableFuture<io.fginc.legio.JvmInfo>
 io.fginc.legio.LegioNode.keyActivity(java.lang.String, java.lang.Object): java.util.concurrent.CompletableFuture<io.fginc.legio.KeyActivity>
+io.fginc.legio.LegioNode.list(java.lang.String): io.fginc.legio.api.LegioList<java.lang.String>
 io.fginc.legio.LegioNode.localMapNames(): java.util.Set<java.lang.String>
 io.fginc.legio.LegioNode.localMember(): io.fginc.legio.Member
 io.fginc.legio.LegioNode.maintenanceStatus(): io.fginc.legio.MaintenanceStatus
@@ -265,6 +266,7 @@ io.fginc.legio.MemberMap
 io.fginc.legio.MemberStructures
 io.fginc.legio.MemberStructures.bind(io.fginc.legio.MemberContext, io.fginc.legio.engine.PeerReplication$Channel): io.fginc.legio.engine.PeerReplication
 io.fginc.legio.MemberStructures.counter(java.lang.String): io.fginc.legio.CrdtCounter
+io.fginc.legio.MemberStructures.list(java.lang.String): io.fginc.legio.api.LegioList<java.lang.String>
 io.fginc.legio.MemberStructures.listenQueue(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
 io.fginc.legio.MemberStructures.listenSet(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
 io.fginc.legio.MemberStructures.multiMap(java.lang.String): io.fginc.legio.api.LegioMultiMap<java.lang.String, java.lang.String>
@@ -375,6 +377,8 @@ io.fginc.legio.api.Legio.capabilities(): java.util.Set<java.lang.String>
 io.fginc.legio.api.Legio.close(): void
 io.fginc.legio.api.Legio.compute(): io.fginc.legio.api.Compute
 io.fginc.legio.api.Legio.countDownLatch(java.lang.String): io.fginc.legio.api.LegioCountDownLatch
+io.fginc.legio.api.Legio.list(java.lang.String): io.fginc.legio.api.LegioList<java.lang.String>
+io.fginc.legio.api.Legio.list(java.lang.String, io.fginc.legio.api.Codec<E>): io.fginc.legio.api.LegioList<E>
 io.fginc.legio.api.Legio.map(java.lang.String): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
 io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioMap<K, V>
 io.fginc.legio.api.Legio.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<K, V>
@@ -392,6 +396,8 @@ io.fginc.legio.api.LegioEntries
 io.fginc.legio.api.LegioException
 io.fginc.legio.api.LegioFeed
 io.fginc.legio.api.LegioFeed$Message
+io.fginc.legio.api.LegioList
+io.fginc.legio.api.LegioList$Page
 io.fginc.legio.api.LegioMap
 io.fginc.legio.api.LegioMultiMap
 io.fginc.legio.api.LegioQueue
@@ -469,6 +475,22 @@ io.fginc.legio.api.protocol.FollowWire.read(java.lang.String, io.fginc.legio.api
 io.fginc.legio.api.protocol.FollowWire.removed(int, java.lang.String): java.lang.String
 io.fginc.legio.api.protocol.FollowWire.stale(int): java.lang.String
 io.fginc.legio.api.protocol.FollowWire.unreadable(int): java.lang.String
+io.fginc.legio.api.protocol.ListWire
+io.fginc.legio.api.protocol.ListWire$Position
+io.fginc.legio.api.protocol.ListWire$Position.cursor(): java.lang.String
+io.fginc.legio.api.protocol.ListWire$Position.equals(java.lang.Object): boolean
+io.fginc.legio.api.protocol.ListWire$Position.hashCode(): int
+io.fginc.legio.api.protocol.ListWire$Position.index(): int
+io.fginc.legio.api.protocol.ListWire$Position.order(): long
+io.fginc.legio.api.protocol.ListWire$Position.toString(): java.lang.String
+io.fginc.legio.api.protocol.ListWire.element(java.lang.String): [B
+io.fginc.legio.api.protocol.ListWire.encode(io.fginc.legio.api.LegioList$Page<java.lang.String>): java.lang.String
+io.fginc.legio.api.protocol.ListWire.index(int): int
+io.fginc.legio.api.protocol.ListWire.limit(int): int
+io.fginc.legio.api.protocol.ListWire.moved(java.lang.String): java.util.ConcurrentModificationException
+io.fginc.legio.api.protocol.ListWire.page(java.lang.String): io.fginc.legio.api.LegioList$Page<java.lang.String>
+io.fginc.legio.api.protocol.ListWire.position(java.lang.String): io.fginc.legio.api.protocol.ListWire$Position
+io.fginc.legio.api.protocol.ListWire.tooManyBytes(): java.lang.IllegalStateException
 io.fginc.legio.api.protocol.MapWire
 io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String): [Ljava.lang.String;
 io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String, java.lang.String): java.lang.String

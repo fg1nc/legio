@@ -81,6 +81,8 @@ def service_reply(path):
         return fields("positions/v1", "positions", 3, "b" * 64)
     if path.startswith("/batches/submit?"):
         return fields("id", "a" * 64, stamp, "true")
+    if path.startswith("/structures/list/") and "/page?" in path:
+        return fields("7.1f", "é", "")
     if path.startswith("/structures/ringbuffer/"):
         return fields(9, 10, 2) if "/bounds?" in path else fields(11, 9, "é", 10, "")
     if path.startswith("/structures/set/typed/list?"):
@@ -406,6 +408,17 @@ def cases(local):
     yield "ringBuffer.readOne", 9
     yield "ringBuffer.readOne", 9, 0
     yield ("ringBuffer.bounds",)
+    yield "list", name
+    yield "list", name, "INTEGER"
+    yield ("list.name",)
+    yield "list.add", "é"
+    yield "list.add", 3, "é"
+    yield "list.get", 3
+    yield "list.set", 3, "é"
+    yield "list.remove", 3
+    yield ("list.size",)
+    yield "list.page", None, 64
+    yield "list.page", "7.1f", 10000
     yield "observe.jvmInfo", "uuid"
     yield "observe.stats", name
     yield "observe.route", name, "clé"
@@ -687,7 +700,7 @@ def run(server, local):
         if kind == "ringBuffer" and method in ("read", "readOne"):
             types = ["long"] + (["int"] if method == "read" else [])
             types += ["Duration"] * (len(args) - len(types))
-        if method in ("crdtSet", "queue", "topic", "ringBuffer") and args[-1] == "INTEGER":
+        if method in ("crdtSet", "queue", "topic", "ringBuffer", "list") and args[-1] == "INTEGER":
             types[-1] = "Codec"
         if kind == "observe" and method == "page":
             types[1:3] = ["MapKind", "Columns"]
@@ -787,6 +800,8 @@ def run(server, local):
                 target = client.count_down_latch("a /é")
             if kind == "ringBuffer":
                 target = client.ring_buffer("a /é", 5)
+            if kind == "list":
+                target = client.list("a /é")
             if kind == "cp":
                 target = client.open_session(30000)
             if kind == "typedSet":
@@ -803,6 +818,8 @@ def run(server, local):
                 args = [Target(args[0], 7)]
             python_name = re.sub(r"[A-Z]", lambda m: "_" + m[0].lower(), method)
             python_name = {"await": "wait"}.get(python_name, python_name)  # a Python keyword
+            if kind == "list" and method == "add" and len(args) == 2:
+                python_name = "insert"
             function = getattr(target, python_name)
             covered.setdefault(type(target), set()).add(python_name)
             try:
@@ -845,6 +862,7 @@ def run(server, local):
                     "atomicReference",
                     "countDownLatch",
                     "ringBuffer",
+                    "list",
                 ):
                     result = "ServiceView"
                 if method == "restart":

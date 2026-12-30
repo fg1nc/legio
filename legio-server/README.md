@@ -212,7 +212,7 @@ renvoie HTTP 410. Voir [les règles de coordination](../legio-api/README.md#sess
 ## Structures distribuées
 
 Les règles `read=nom` et `rw=nom` portent sur le nom exact de la structure. Ce nom donne
-les mêmes droits pour une map, une multimap, une file, un compteur, un ensemble, un topic et un journal circulaire. Choisissez des
+les mêmes droits pour une map, une multimap, une file, un compteur, un ensemble, un topic, un journal circulaire et une liste. Choisissez des
 noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, les requêtes
 `POST` exigent `rw`, sauf `contains` et `sessionGet`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
 
@@ -235,6 +235,10 @@ noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, 
 | `POST /structures/ringbuffer/<nom>/add?ringCapacity=1000` | Séquence de l'élément en corps. Avec `overflow=refuse`, `-1` si le journal est plein |
 | `GET /structures/ringbuffer/<nom>/read?ringCapacity=1000&from=-1&max=64` | Éléments à partir de cette position, et position suivante. `timeoutMillis` attend le premier, de 0 à 300000 ms. HTTP 410 si des éléments manquent |
 | `GET /structures/ringbuffer/<nom>/bounds?ringCapacity=1000` | Plus ancienne séquence, plus récente et nombre d'éléments |
+| `POST /structures/list/<nom>/add`, `…/insert?index=2` | Indice de l'élément en corps, ajouté à la fin ou inséré avant cet indice. HTTP 409 si la liste est pleine |
+| `POST /structures/list/<nom>/set?index=2`, `…/remove?index=2` | Élément remplacé par le corps, ou retiré |
+| `GET /structures/list/<nom>/get?index=2`, `…/size` | Élément, ou nombre d'éléments |
+| `GET /structures/list/<nom>/page?limit=64&cursor=<curseur>` | Éléments consécutifs et curseur de la page suivante. Sans `cursor`, la première page. HTTP 409 si des éléments ont changé de place depuis la page précédente |
 | `GET /structures/id` | Nouvel identifiant du membre |
 
 Encodez le nom et la clé comme segments UTF-8. Les valeurs sont du texte UTF-8 limité à 1 Mio par requête.
@@ -253,6 +257,9 @@ utilise ces routes en mode ponctuel et dans le shell.
 Pour un [journal circulaire](../docs/reference/ring-buffer.fr.md), `ringCapacity` est obligatoire. `read` et `bounds` rendent un objet
 JSON dont les séquences sont des chaînes. L'erreur HTTP 410 donne `oldest`, la plus ancienne séquence gardée,
 et `resumeAt`, la position où reprendre.
+
+Pour une [liste](../docs/reference/list.fr.md), un indice qu'elle n'a pas donne HTTP 416, sans rien changer. `page` rend un objet JSON :
+`elements`, et `next`, qui vaut `null` après le dernier élément. Avec `format=fields`, la ligne porte le curseur, ou `~`, puis les éléments.
 
 ## Événements en direct
 

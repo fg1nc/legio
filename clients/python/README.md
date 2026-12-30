@@ -62,6 +62,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Compte à rebours | `count_down_latch(name)` avec `try_set_count`, `count_down`, `get_count`, `wait` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size`, `add_item_listener` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
 | Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
+| Liste ordonnée | `list(name)` avec `name`, `add`, `insert`, `get`, `set`, `remove`, `size`, `page` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
 | Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
@@ -105,6 +106,10 @@ Voir [ses garanties](../../docs/reference/multimap.fr.md).
 `ring_buffer(name, capacity)` garde les derniers éléments et les rend par numéro de séquence. `read(position, limit)`
 renvoie un lot dont `next` est la position suivante, et lève `SequenceGone` si des éléments manquent à cette position.
 Il demande la capacité `RINGBUFFER`. Voir [ses garanties](../../docs/reference/ring-buffer.fr.md).
+`list(name)` garde des éléments dans l’ordre, doublons compris. `insert(index, element)` décale les suivants et `page(cursor, limit)`
+renvoie des éléments et `next`, le curseur de la page suivante, `None` à la fin. `LegioError` 416 signale un indice que la liste n’a pas,
+409 une liste pleine ou, pour `page`, des éléments qui ont changé de place : recommencez à la première page.
+Elle demande la capacité `LIST`. Voir [ses garanties](../../docs/reference/list.fr.md).
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 
@@ -292,8 +297,8 @@ avec propagation asynchrone. Les opérations conditionnelles, les lots et les pa
 sont réservés aux maps partitionnées. La vue `ReplicatedMap` propose `name`, `get`, `put`,
 `remove`, `contains_key`, `size` et `clear`. Son interface exclut les méthodes de lot et le TTL.
 
-`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)`, `topic(nom, 128, codec=INTEGER)` et
-`ring_buffer(nom, 1000, codec=INTEGER)` utilisent les mêmes codecs.
+`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)`, `topic(nom, 128, codec=INTEGER)`,
+`ring_buffer(nom, 1000, codec=INTEGER)` et `list(nom, INTEGER)` utilisent les mêmes codecs.
 `poll()` retire l’élément même si le codec ne sait pas le lire.
 
 ### Calcul distant et coordination

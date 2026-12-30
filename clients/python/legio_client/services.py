@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 COUNTER_SESSION = "counter-session/1"
 QUEUE_OFFER_WAIT = "queue-offer-wait/1"
+LIST = "list/1"
 MULTIMAP = "multimap/1"
 RINGBUFFER = "ringbuffer/1"
 SET_CONTAINS = "set-contains/1"
@@ -1228,6 +1229,80 @@ class RingBuffer(_Structure, Generic[V]):
     def bounds(self) -> Bounds:
         head, tail, size = _strings(self._call("bounds", "&format=fields"))
         return Bounds(int(head), int(tail), int(size))
+
+
+@dataclass(frozen=True)
+class Page(Generic[V]):
+    """Consecutive elements, and the cursor of the following page, None after the last element."""
+
+    elements: list[V]
+    next: str | None
+
+
+class SharedList(_Structure, Generic[V]):
+    """An ordered list with duplicates, read and changed by index from 0 to `size() - 1`.
+
+    An index designates an element of the list as it is when the call runs: an insertion or a removal
+    by someone else moves the elements after it. The list holds at most 10,000 elements and 1 MiB
+    of UTF-8 text.
+
+    An index that the list does not have raises LegioError 416, and a list that is full 409: nothing
+    has changed. After a network failure a write may have been done: read the list before a
+    second call. Without a server that offers LIST, calls raise UnsupportedCapability.
+    """
+
+    _kind = "list"
+
+    def __init__(self, client: Nuntius, name: str, codec: Codec[V]):
+        super().__init__(client, name)
+        self._name = name
+        self._codec = codec
+
+    def _call(self, operation: str, body: str | None = None) -> str:
+        return self._run(operation, body, capability=LIST)
+
+    @staticmethod
+    def _at(operation: str, index: int) -> str:
+        if type(index) is not int or not 0 <= index <= 2147483647:
+            raise IndexError("Invalid index")
+        return f"{operation}?index={index}"
+
+    def name(self) -> str:
+        return self._name
+
+    def add(self, element: V) -> int:
+        """Add the element at the end and return its index at this moment."""
+        return int(self._call("add", self._codec.encode(element)))
+
+    def insert(self, index: int, element: V) -> None:
+        """Insert before the element at this index, or at the end when the index is the size."""
+        self._call(self._at("insert", index), self._codec.encode(element))
+
+    def get(self, index: int) -> V:
+        return self._codec.decode(self._call(self._at("get", index)))
+
+    def set(self, index: int, element: V) -> V:
+        """Replace the element at this index and return the one it was."""
+        return self._codec.decode(self._call(self._at("set", index), self._codec.encode(element)))
+
+    def remove(self, index: int) -> V:
+        """Remove the element at this index and return it. The following ones move down by one."""
+        return self._codec.decode(self._call(self._at("remove", index), ""))
+
+    def size(self) -> int:
+        return int(self._call("size"))
+
+    def page(self, cursor: str | None = None, limit: int = 64) -> Page[V]:
+        """Read at most `limit` elements, 10,000 at most: from the first one, then from `page.next`.
+
+        LegioError 409 tells that elements have moved since the previous page: start again. A page is
+        read in one step, so a limit of 10,000 gives the whole list at one moment.
+        """
+        if cursor == "" or type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("Invalid page")
+        path = f"page?limit={limit}&format=fields" + _option("cursor", cursor)
+        following, *elements = _fields(self._call(path))
+        return Page([self._codec.decode(_required(text)) for text in elements], following)
 
 
 class Files(_View):

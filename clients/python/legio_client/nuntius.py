@@ -44,6 +44,7 @@ from .services import (
     Queue,
     Registration,
     RingBuffer,
+    SharedList,
     StringSet,
     Topic,
     _fields,
@@ -413,6 +414,15 @@ class Nuntius(EntryTransport):
             if not self._closed:
                 feed.stopped.wait(delay)
                 delay = min(5.0, delay * 2)
+
+    # Last, because the annotations that follow it would take this name for the type.
+    @overload
+    def list(self, name: str) -> SharedList[str]: ...
+    @overload
+    def list(self, name: str, codec: Codec[V]) -> SharedList[V]: ...
+    def list(self, name: str, codec: Codec[Any] = TEXT) -> SharedList[Any]:
+        """An ordered list, read and changed by index. Its calls need a server that offers LIST."""
+        return SharedList(self, name, codec)
 
 
 class _Entries(Generic[K, V]):

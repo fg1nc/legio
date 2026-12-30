@@ -14,6 +14,7 @@ import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioFeed;
+import io.fginc.legio.api.LegioList;
 import io.fginc.legio.api.LegioQueue;
 import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.LegioSet;
@@ -122,7 +123,7 @@ class Reference {
                 continue;
             Class<?>[] params = method.getParameterTypes();
             // The fixture uses the text variants of the typed contracts.
-            if (LegioEntries.class.isAssignableFrom(type) || type == LegioReference.class || Set.of("crdtSet", "queue", "topic", "multiMap", "ringBuffer").contains(kind))
+            if (LegioEntries.class.isAssignableFrom(type) || type == LegioReference.class || Set.of("crdtSet", "queue", "topic", "multiMap", "ringBuffer", "list").contains(kind))
                 Arrays.setAll(params, i -> params[i] == Object.class ? String.class : params[i]);
             if (kind.startsWith("typed"))
                 Arrays.setAll(params, i -> params[i] != Object.class ? params[i] : typed(kind, i));
@@ -171,6 +172,7 @@ class Reference {
         collect(methods,"queue",Services.Queue.class,null);
         collect(methods,"topic",Services.Topic.class,null);
         collect(methods,"ringBuffer",LegioRingBuffer.class,null);
+        collect(methods,"list",LegioList.class,null);
         collect(methods,"typedSet",LegioSet.class,null);
         collect(methods,"typedQueue",LegioQueue.class,null);
         collect(methods,"typedTopic",LegioTopic.class,null);
@@ -224,6 +226,7 @@ class Reference {
                     case "queue" -> client.queue("a /é",5);
                     case "topic" -> client.topic("a /é",5);
                     case "ringBuffer" -> client.ringBuffer("a /é",5);
+                    case "list" -> client.list("a /é");
                     case "typedSet" -> client.crdtSet("typed", Codec.INTEGER);
                     case "typedQueue" -> client.queue("typed", 5, Codec.INTEGER);
                     case "typedTopic" -> client.topic("typed", 5, Codec.INTEGER);
@@ -266,7 +269,7 @@ class Reference {
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();
                     if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
-                            || result instanceof LegioTopic<?> || result instanceof LegioRingBuffer<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
+                            || result instanceof LegioTopic<?> || result instanceof LegioRingBuffer<?> || result instanceof LegioList<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
                             || result instanceof LegioReference<?> || result instanceof LegioCountDownLatch || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
                     if (result instanceof Record && !(result instanceof MapPage<?>)) result = result.toString();
