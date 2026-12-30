@@ -92,6 +92,19 @@ public interface Legio extends AutoCloseable, Services {
         return new EncodedRingBuffer<>(ringBuffer(name, capacity), codec);
     }
 
+    /**
+     * The latch {@code name}, kept by the CP members and shared by the whole cluster. The cluster needs
+     * CP members, and an HTTP client needs the operator token.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#COUNT_DOWN_LATCH}. A client may
+     *     learn it at the first operation only.
+     * @throws IllegalStateException if the cluster has no CP members; a client learns it at the first
+     *     operation
+     */
+    default LegioCountDownLatch countDownLatch(String name) {
+        throw new UnsupportedCapabilityException(Capabilities.COUNT_DOWN_LATCH, null);
+    }
+
     /** Release the resource opened by the caller. Closing a client never stops a server. */
     @Override
     void close();

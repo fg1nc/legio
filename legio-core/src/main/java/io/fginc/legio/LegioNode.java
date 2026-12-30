@@ -48,6 +48,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     }
 
     @Override
+    public io.fginc.legio.api.LegioCountDownLatch countDownLatch(String name) {
+        return cp().countDownLatch(name);
+    }
+
+    @Override
     public io.fginc.legio.api.Observation observe() {
         return new MemberServices(this);
     }

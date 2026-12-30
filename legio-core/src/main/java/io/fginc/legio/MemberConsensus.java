@@ -1,6 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.Coordination;
+import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.StateMachine;
@@ -26,6 +27,8 @@ public interface MemberConsensus {
     CpSemaphore semaphore(String name);
 
     LegioReference<String> atomicReference(String name);
+
+    LegioCountDownLatch countDownLatch(String name);
 
     <K, V> CpMap<K, V> map(String name);
 

@@ -47,6 +47,12 @@ public final class TextEntries {
         return value;
     }
 
+    /** The count that opens a round of a {@link LegioCountDownLatch}: at least 1. */
+    public static int latchCount(int count) {
+        if (count < 1) throw new IllegalArgumentException("A latch counts from 1 at least");
+        return count;
+    }
+
     public static long ttlMillis(Duration ttl) {
         if (ttl.isNegative()) throw new IllegalArgumentException("Negative TTL");
         return millis(ttl);

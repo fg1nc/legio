@@ -15,7 +15,7 @@ package io.fginc.legio.api;
  * came, or it has not answered for {@code operationTimeout}. The task may have run, once, or not at
  * all; {@link #map()} is then {@code null}.
  *
- * <p>So does a change of a consensus-backed counter or reference that got no answer from a majority
+ * <p>So does a change of a consensus-backed counter, reference or latch that got no answer from a majority
  * in time, or whose caller was interrupted: it is applied once or not at all, possibly shortly after
  * this failure. {@link #map()} is {@code null} there too.
  *

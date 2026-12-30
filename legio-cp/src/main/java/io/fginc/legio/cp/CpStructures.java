@@ -4,12 +4,15 @@ import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
+import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
+import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_ADD;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_CAS;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
@@ -26,6 +29,7 @@ import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
+import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.drained;
 import static io.fginc.legio.cp.CpStructuresProtocol.sessionCommand;
 
@@ -40,7 +44,10 @@ import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -85,6 +92,10 @@ import java.util.function.Supplier;
  * the waiting thread blocks on a future. A timed wait that ends first gives its place up with a
  * {@code CANCEL}. A lock taken with no wait ({@code tryLock}) never queues.
  *
+ * <p><b>Latches.</b> A wait needs no session and no command: it reads the open round, then watches its
+ * end by its number, so an end that comes between the two is not missed, nor one followed at once by
+ * another round. A count down reads the round too, and counts for that one only.
+ *
  * <p><b>Grants nobody uses.</b> A lock or acquire whose caller is gone (its operation timed out
  * while the command may have applied, or its thread was interrupted) is given up by a {@code
  * CANCEL} of its sequence, sent again until the group answers or the session ends: the group
@@ -102,7 +113,7 @@ import java.util.function.Supplier;
  */
 public final class CpStructures {
 
-    /** Name of the Raft group of sessions, locks, semaphores, atomic longs and references. */
+    /** Name of the Raft group of sessions, locks, semaphores, atomic longs, references and latches. */
     public static final String GROUP = "cp-structures";
 
     /** The fencing token of an acquisition that failed: real tokens are log indexes, from 1. */
@@ -144,6 +155,9 @@ public final class CpStructures {
     private long held;
     /** The lock holds given to the callers of the current session and not released yet. */
     private final Map<Holder, Hold> holds = new HashMap<>();
+
+    /** The latch waits in progress: closing this member ends them. */
+    private final Set<CompletableFuture<Boolean>> latchWaits = new HashSet<>();
 
     private long lastUse;
     private ServiceScheduler.Cancellable heartbeat;
@@ -496,6 +510,69 @@ public final class CpStructures {
                 REFERENCE_SET, out -> out.writeString(name).writeNullable(value).writeBoolean(answerReplaced));
     }
 
+    // --- latches ---
+
+    /** Opens a round of {@code count} on latch {@code name} if none is open; whether it did. */
+    boolean trySetCount(String name, int count) {
+        return payloadBoolean(
+                awaitChange(change(LATCH_SET, out -> out.writeString(name).writeInt(count))));
+    }
+
+    /** Takes 1 from the count of the round of latch {@code name} open now, if there is one. */
+    void countDown(String name) {
+        Round open = round(await(readLatch(name)));
+        if (open.count() > 0) {
+            awaitChange(change(LATCH_COUNT_DOWN, out -> out.writeString(name).writeLong(open.number())));
+        }
+    }
+
+    /** What is left to count on latch {@code name}, 0 when no round is open (linearizable read). */
+    int getCount(String name) {
+        return round(await(readLatch(name))).count();
+    }
+
+    /**
+     * Waits until the round of latch {@code name} open now is over, at most {@code timeout}; whether it
+     * is, or none was open. The first read is retried for the operation timeout, whatever the limit.
+     */
+    boolean awaitLatch(String name, Duration timeout) throws InterruptedException {
+        if (Thread.interrupted()) {
+            throw new InterruptedException();
+        }
+        long deadline = waitDeadline(timeout);
+        Round open = round(awaitInterruptibly(readLatch(name)));
+        if (open.count() == 0) {
+            return true;
+        }
+        CompletableFuture<Boolean> over = new CompletableFuture<>();
+        synchronized (this) {
+            if (closed) {
+                throw new LegioException("The CP structures of this member are closed");
+            }
+            latchWaits.add(over);
+        }
+        try {
+            new LatchWait(name, open.number(), deadline, over).watch(clock.millis());
+            return awaitInterruptibly(over);
+        } finally {
+            synchronized (this) {
+                latchWaits.remove(over);
+            }
+        }
+    }
+
+    /** A round of a latch and what is left to count; both 0 when none is open. */
+    private record Round(long number, int count) {}
+
+    private CompletableFuture<byte[]> readLatch(String name) {
+        return query(new Out(QUERY_LATCH).writeString(name).toBytes());
+    }
+
+    private static Round round(byte[] answer) {
+        In in = new In(skipStatus(answer));
+        return new Round(in.readLong(), in.readInt());
+    }
+
     // --- functions and asynchronous calls ---
 
     /** Changes a value of this group with a function of the caller, retried for the operation timeout. */
@@ -559,11 +636,13 @@ public final class CpStructures {
     public void close() {
         long id;
         long key;
+        List<CompletableFuture<Boolean>> waits;
         synchronized (this) {
             if (closed) {
                 return;
             }
             closed = true;
+            waits = List.copyOf(latchWaits);
             id = session;
             key = secret;
             session = 0;
@@ -572,6 +651,8 @@ public final class CpStructures {
                 heartbeat.cancel();
             }
         }
+        // the timers that would end them stop with the member
+        waits.forEach(wait -> wait.completeExceptionally(new LegioException("This member stops")));
         if (id == 0) {
             return;
         }
@@ -810,15 +891,112 @@ public final class CpStructures {
     }
 
     /**
+     * Something waited for in the group, watched on the leader until it comes, the deadline passes or
+     * nobody waits for it any more. No log entry, and no thread meanwhile.
+     */
+    private abstract class Watching {
+        final byte[] query;
+        final long waitDeadline;
+
+        Watching(byte[] query, long waitDeadline) {
+            this.query = query;
+            this.waitDeadline = waitDeadline;
+        }
+
+        /** Whether nobody waits any more. */
+        abstract boolean over();
+
+        abstract void answered(byte[] answer);
+
+        /** The deadline passed first. */
+        abstract void timedOut();
+
+        /** The group did not answer for the operation timeout, or this member stops. */
+        abstract void failed(LegioException cause);
+
+        /** Asks the leader once more; {@code since}: when the watches started failing, or now. */
+        final void watch(long since) {
+            if (over()) {
+                return;
+            }
+            long left = waitDeadline - clock.millis();
+            if (left <= 0) {
+                timedOut();
+                return;
+            }
+            Duration wait = left < maxWatch.toMillis() ? Duration.ofMillis(left) : maxWatch;
+            CompletableFuture<byte[]> sent;
+            try {
+                sent = group.watch(query, wait);
+            } catch (RuntimeException e) {
+                sent = CompletableFuture.failedFuture(e);
+            }
+            sent.whenComplete((answer, failure) -> {
+                if (failure != null) {
+                    again(since, unwrap(failure));
+                } else if (answer.length == 0) {
+                    watch(clock.millis());
+                } else {
+                    answered(answer);
+                }
+            });
+        }
+
+        private void again(long since, Throwable cause) {
+            if (clock.millis() - since < operationTimeout.toMillis() && cause instanceof LegioException) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "CP watch failed, asked again: {0}",
+                        cause.getClass().getSimpleName());
+                scheduler.schedule(RETRY_DELAY, () -> watch(since));
+            } else {
+                failed(
+                        cause instanceof LegioException legio
+                                ? legio
+                                : new LegioException("CP operation failed", cause));
+            }
+        }
+    }
+
+    /** The end of one round of a latch, for one caller. */
+    private final class LatchWait extends Watching {
+        final CompletableFuture<Boolean> result;
+
+        LatchWait(String name, long round, long waitDeadline, CompletableFuture<Boolean> result) {
+            super(new Out(WATCH_LATCH).writeString(name).writeLong(round).toBytes(), waitDeadline);
+            this.result = result;
+        }
+
+        @Override
+        boolean over() {
+            return result.isDone();
+        }
+
+        @Override
+        void answered(byte[] answer) {
+            result.complete(true);
+        }
+
+        @Override
+        void timedOut() {
+            result.complete(false);
+        }
+
+        @Override
+        void failed(LegioException cause) {
+            result.completeExceptionally(cause);
+        }
+    }
+
+    /**
      * A command queued in the group as {@code sequence} of session {@code open}: watched on the
      * leader until it is granted, its session ends or its caller stops waiting. Exactly one of
      * the grant and the giving up settles it.
      */
-    private final class Waiting {
+    private final class Waiting extends Watching {
         final byte type;
         final Consumer<Out> fields;
         final int grants;
-        final long waitDeadline;
         final CompletableFuture<byte[]> result;
         final Session open;
         final long sequence;
@@ -832,10 +1010,10 @@ public final class CpStructures {
                 CompletableFuture<byte[]> result,
                 Session open,
                 long sequence) {
+            super(new Out(WATCH_GRANT).writeLong(open.id()).writeLong(sequence).toBytes(), waitDeadline);
             this.type = type;
             this.fields = fields;
             this.grants = grants;
-            this.waitDeadline = waitDeadline;
             this.result = result;
             this.open = open;
             this.sequence = sequence;
@@ -850,55 +1028,27 @@ public final class CpStructures {
             return true;
         }
 
-        /** Asks the leader once more; {@code since}: when the watches started failing, or now. */
-        void watch(long since) {
-            if (settled.get()) {
-                return;
-            }
-            long now = clock.millis();
-            long left = waitDeadline - now;
-            if (left <= 0) {
-                if (giveUp()) {
-                    result.complete(CpStructuresProtocol.status(WAIT));
-                }
-                return;
-            }
-            Duration wait = left < maxWatch.toMillis() ? Duration.ofMillis(left) : maxWatch;
-            byte[] query = new Out(WATCH_GRANT)
-                    .writeLong(open.id())
-                    .writeLong(sequence)
-                    .toBytes();
-            CompletableFuture<byte[]> sent;
-            try {
-                sent = group.watch(query, wait);
-            } catch (RuntimeException e) {
-                sent = CompletableFuture.failedFuture(e);
-            }
-            sent.whenComplete((answer, failure) -> {
-                if (failure != null) {
-                    failed(since, unwrap(failure));
-                } else if (answer.length == 0) {
-                    watch(clock.millis());
-                } else {
-                    answered(answer);
-                }
-            });
+        @Override
+        boolean over() {
+            return settled.get();
         }
 
-        private void failed(long since, Throwable cause) {
-            if (clock.millis() - since < operationTimeout.toMillis() && cause instanceof LegioException) {
-                LOG.log(
-                        System.Logger.Level.DEBUG,
-                        "CP watch failed, asked again: {0}",
-                        cause.getClass().getSimpleName());
-                scheduler.schedule(RETRY_DELAY, () -> watch(since));
-            } else if (giveUp()) {
-                result.completeExceptionally(
-                        cause instanceof LegioException ? cause : new LegioException("CP operation failed", cause));
+        @Override
+        void timedOut() {
+            if (giveUp()) {
+                result.complete(CpStructuresProtocol.status(WAIT));
             }
         }
 
-        private void answered(byte[] answer) {
+        @Override
+        void failed(LegioException cause) {
+            if (giveUp()) {
+                result.completeExceptionally(cause);
+            }
+        }
+
+        @Override
+        void answered(byte[] answer) {
             if (answer[0] == OK) {
                 if (!settled.compareAndSet(false, true)) {
                     return; // given up meanwhile: the cancel undoes the grant
@@ -1078,7 +1228,7 @@ public final class CpStructures {
         return result;
     }
 
-    /** Submits or queries again on failure, the same bytes, until {@code deadline}. */
+    /** Submits or queries again on failure, the same bytes, until {@code deadline} or this member closes. */
     private void retry(
             boolean submit, byte[] bytes, long deadline, CompletableFuture<byte[]> result, AtomicBoolean uncertain) {
         CompletableFuture<byte[]> sent;
@@ -1098,7 +1248,9 @@ public final class CpStructures {
                 return;
             }
             uncertain.set(true);
-            if (cause instanceof LegioException && clock.millis() + RETRY_DELAY.toMillis() < deadline) {
+            if (cause instanceof LegioException
+                    && !isClosed() // its scheduler may be stopped: a later attempt would never come
+                    && clock.millis() + RETRY_DELAY.toMillis() < deadline) {
                 scheduler.schedule(RETRY_DELAY, () -> retry(submit, bytes, deadline, result, uncertain));
             } else {
                 result.completeExceptionally(

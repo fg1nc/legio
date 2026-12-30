@@ -107,6 +107,9 @@ public final class Capabilities {
     /** {@link LegioMap#follow}. */
     public static final String MAP_FOLLOW = "map-follow/1";
 
+    /** {@link Legio#countDownLatch(String)} and every operation of {@link LegioCountDownLatch}. */
+    public static final String COUNT_DOWN_LATCH = "count-down-latch/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -133,6 +136,7 @@ public final class Capabilities {
             MAP_PUT_TRANSIENT,
             MAP_FLUSH,
             MAP_LOAD_KEYS,
+            MAP_FOLLOW,
             CP_MAP_WRITES,
-            MAP_FOLLOW);
+            COUNT_DOWN_LATCH);
 }

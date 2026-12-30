@@ -1,6 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.internal.node.Node;
 import java.util.List;
@@ -127,6 +128,18 @@ public final class CpSubsystem {
     /// @throws IllegalStateException while the subsystem is off
     public <T> LegioReference<T> atomicReference(String name, Codec<T> codec) {
         return LegioReference.encoded(provider().atomicReference(name), codec);
+    }
+
+    /// The latch `name`, shared by every member and by HTTP clients, at zero until its count is set. It is the
+    /// one of [io.fginc.legio.api.Legio#countDownLatch(String)]; see [LegioCountDownLatch] for the rounds and
+    /// the failures.
+    ///
+    /// @param name shared name used to obtain this primitive
+    /// @return a handle to the named consensus-backed latch
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
+    /// @throws IllegalStateException while the subsystem is off
+    public LegioCountDownLatch countDownLatch(String name) {
+        return provider().countDownLatch(name);
     }
 
     /// The CP map `name`, shared by every member, empty until written; see [CpMap] for its transactions
