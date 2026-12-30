@@ -4,12 +4,14 @@ import static io.fginc.legio.query.Predicates.and;
 import static io.fginc.legio.query.Predicates.equal;
 import static io.fginc.legio.query.Predicates.lessThan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.fginc.legio.ClusterState;
 import io.fginc.legio.EntryEvent;
 import io.fginc.legio.EntryPredicate;
 import io.fginc.legio.EntryProcessor;
@@ -19,6 +21,7 @@ import io.fginc.legio.MapConfig;
 import io.fginc.legio.MapConfig.IndexType;
 import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.NearCacheConfig;
+import io.fginc.legio.QuorumException;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
@@ -325,6 +328,30 @@ class MatchingEntriesSimulationTest {
             assertTrue(refused.getMessage().contains("encrypted"), refused.getMessage());
             assertThrows(LegioException.class, () -> map.executeOnEntries(e -> 1, (k, v) -> true));
             assertEquals("v", map.get("k"));
+        }
+    }
+
+    /** Without enough members, or read-only, nothing changes and the refusal is plain. */
+    @Test
+    void aProtectedOrReadOnlyMapRefusesWithoutChangingAnything() {
+        try (var sim = Simulation.builder(48)
+                .nodes(c -> c.map("m", MapConfig.builder().minClusterSize(2).build()))
+                .build()) {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            sim.awaitMembers(2, a, b);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            LegioMap<Integer, Integer> map = a.map("m");
+            map.putAll(zeros(50));
+            a.membership().setClusterState(ClusterState.PASSIVE);
+            LegioException passive = assertThrows(LegioException.class, () -> map.removeAll((k, v) -> true));
+            assertFalse(passive instanceof UnknownOutcomeException, passive.toString());
+            a.membership().setClusterState(ClusterState.ACTIVE);
+            b.shutdown();
+            sim.awaitMembers(1, a);
+            assertThrows(QuorumException.class, () -> map.removeAll((k, v) -> true));
+            assertThrows(QuorumException.class, () -> map.executeOnEntries(INCREMENT, EVEN));
+            assertEquals(50, map.size());
         }
     }
 
