@@ -10,8 +10,8 @@ Ce qu’un membre expose pour être observé.
 
 Chaque `legio-server` expose `GET /metrics` sur son port HTTP, au format texte Prometheus 0.0.4.
 Pour un serveur local sans authentification, essayez `curl http://localhost:8080/metrics`.
-Si les jetons sont activés, utilisez le jeton opérateur dans l’en-tête `Authorization: Bearer …`
-sur HTTPS. Les jetons limités à des maps ne permettent pas cette lecture. Un nœud peut aussi
+Si les jetons sont activés, donnez à Prometheus un client [avec le seul droit `metrics`](../guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques),
+dans l’en-tête `Authorization: Bearer …` sur HTTPS. Le jeton opérateur convient aussi, pas les jetons limités à des maps. Un nœud peut aussi
 [envoyer ces mesures par OTLP](../guides/metrics-grafana.fr.md).
 
 Configurez une cible par nœud. Ces mesures ne portent aucun nom de map ou de lot ni aucune clé.
@@ -169,7 +169,7 @@ sur la boucle locale, sans authentification.
 Sur `legio-server`, utilisez `https://` lorsque TLS est actif. Si les droits HTTP sont actifs
 (`LEGIO_HTTP_TOKEN` ou `LEGIO_HTTP_CLIENTS`), la console (`/` et `/ui/`) et les routes globales
 (`/info`, `/members`, `/metrics`, `/cluster/state`, `/cluster/persistence`, `/api/files`, `/api/network`, `/api/observatory`, `/api/datasets`, `/applications`) exigent le jeton
-opérateur dans l’en-tête `Authorization: Bearer <jeton>` ; les sondes `/health/…` restent ouvertes.
+opérateur dans l’en-tête `Authorization: Bearer <jeton>` (pour `/metrics`, le droit `metrics` suffit) ; les sondes `/health/…` restent ouvertes.
 `/api/maps`, que la console appelle pour la page **Données**, suit les droits par map de l'identité : un
 client de `LEGIO_HTTP_CLIENTS` y voit ses maps, mais la console elle-même lui répond 403.
 La console ne propose pas de formulaire de connexion. Il faut donc fournir cet en-tête à chaque

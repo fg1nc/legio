@@ -52,8 +52,9 @@ record HttpSecurity(
      *   <li>{@code LEGIO_HTTP_TOKEN}: optional operator token with unrestricted access, at least
      *       {@value #MIN_TOKEN_LENGTH} characters</li>
      *   <li>{@code LEGIO_HTTP_CLIENTS}: optional clients, one per line, for example
-     *       {@code desk:token:read=prices,rw=orders}. May coexist with the operator. Same minimum
-     *       length for each token.</li>
+     *       {@code desk:token:read=prices,rw=orders} or {@code prometheus:token:metrics}, which only
+     *       reads {@code GET /metrics}. May coexist with the operator. Same minimum length for each
+     *       token.</li>
      *   <li>{@code LEGIO_HTTP_ALLOWED_HOSTS}: without a token, the host names a request may address
      *       besides IP addresses, {@code localhost} and the server's own names, separated by commas;
      *       {@code *} for any ({@link BrowserGuard})</li>

@@ -479,6 +479,20 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /metrics:
+    get:
+      summary: Mesures locales du membre au format texte Prometheus 0.0.4
+      description: |
+        Jeton opérateur, ou client avec le droit metrics de LEGIO_HTTP_CLIENTS. Ce droit seul
+        n’ouvre aucune autre route de ce contrat (403).
+      responses:
+        '200':
+          description: Une cible par membre. Aucun nom de map ni clé.
+          content:
+            text/plain:
+              schema: {type: string}
+        '401': {description: Jeton absent ou invalide.}
+        '403': {description: Jeton connu sans le droit metrics.}
   /info:
     get:
       summary: Rapport du cluster

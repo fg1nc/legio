@@ -7,7 +7,7 @@ sont disponibles en Java et dans Prometheus.
 - **Dépend de** : [`legio-core`](../legio-core/README.md) (exposé en `api`) et `java.management`.
   Aucune bibliothèque externe. Module `io.fginc.legio.metrics`.
 - **Déjà branché dans [`legio-server`](../legio-server/README.md)** : `GET /metrics` (jeton opérateur
-  si l'authentification est active) et, avec `LEGIO_JMX=true`, le MXBean.
+  ou [droit `metrics`](../docs/guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques) si l'authentification est active) et, avec `LEGIO_JMX=true`, le MXBean.
 
 ## Sonde JVM
 

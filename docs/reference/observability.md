@@ -10,8 +10,8 @@ What a member exposes to be observed.
 
 Each `legio-server` exposes `GET /metrics` on its HTTP port, in the Prometheus 0.0.4 text format.
 For a local server without authentication, try `curl http://localhost:8080/metrics`.
-If tokens are enabled, use the operator token in the `Authorization: Bearer …` header
-over HTTPS. Tokens limited to maps do not allow this read. A node can also
+If tokens are enabled, give Prometheus a client [with the `metrics` right alone](../guides/metrics-grafana.md#allow-prometheus-to-read-the-metrics),
+in the `Authorization: Bearer …` header over HTTPS. The operator token works too, tokens limited to maps do not. A node can also
 [send these metrics over OTLP](../guides/metrics-grafana.md).
 
 Configure one target per node. These metrics carry no map or batch name and no key.
@@ -169,7 +169,7 @@ on the loopback interface, without authentication.
 On `legio-server`, use `https://` when TLS is active. If the HTTP rights are active
 (`LEGIO_HTTP_TOKEN` or `LEGIO_HTTP_CLIENTS`), the console (`/` and `/ui/`) and the global routes
 (`/info`, `/members`, `/metrics`, `/cluster/state`, `/cluster/persistence`, `/api/files`, `/api/network`, `/api/observatory`, `/api/datasets`, `/applications`) require the operator
-token in the `Authorization: Bearer <jeton>` header; the `/health/…` probes stay open.
+token in the `Authorization: Bearer <jeton>` header (for `/metrics`, the `metrics` right is enough); the `/health/…` probes stay open.
 `/api/maps`, which the console calls for the **Données** page, follows the per-map rights of the identity: a
 client of `LEGIO_HTTP_CLIENTS` sees its maps there, but the console itself answers it with 403.
 The console offers no login form. So you must supply this header with each

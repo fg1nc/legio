@@ -26,4 +26,19 @@ public interface Access {
     default boolean batch(String id, boolean control) {
         return false;
     }
+
+    /** Whether the caller may read the measures of each member, {@code GET /metrics}. Opens nothing else. */
+    default boolean metrics() {
+        return false;
+    }
+
+    /**
+     * Whether the caller may only read the metrics. The server then refuses it every other route outside
+     * {@code /health}, including those that any known caller may use, such as the list of its own maps
+     * or a new identifier. By default, a caller that reads the metrics is confined to them: return
+     * {@code false} for one that also has rights on maps or batches.
+     */
+    default boolean metricsOnly() {
+        return metrics();
+    }
 }

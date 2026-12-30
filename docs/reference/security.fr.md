@@ -269,6 +269,29 @@ vendeur:$vendeur:rw=prix,read=produits"
   montre une lecture autorisée puis une écriture refusée. Redémarrez les serveurs pour changer
   les droits. Ces contrôles s’appliquent aux clients HTTP, les membres du cluster sont de confiance.
 
+**Métriques seulement.** `metrics` laisse un client lire `GET /metrics` sur chaque serveur, et rien d’autre : ni
+maps, ni fichiers, ni logs, ni vues du cluster, ni administration (403 partout hors `/health`).
+
+```bash
+prometheus=$(openssl rand -hex 32)
+export LEGIO_HTTP_CLIENTS="prometheus:$prometheus:metrics"
+```
+
+- Sur la même ligne que `read`, `rw` ou un droit sur un lot (`read=prix,metrics`), il s’y ajoute. Le jeton opérateur
+  lit toujours les métriques, et les clients sans ce droit y sont toujours refusés.
+- Comme tout autre client, il rend un jeton obligatoire sur toute l’API. Déclaré seul, il ne laisse aucun
+  opérateur : définissez aussi `LEGIO_HTTP_TOKEN` pour la console web et l’administration, et donnez un jeton aux
+  applications qui n’en avaient pas.
+- Les serveurs antérieurs à 0.10.0 refusent cette règle et s’arrêtent au démarrage : mettez-les tous à jour avant de l’ajouter.
+- Une extension du serveur l’accorde avec `Access.metrics()`. Son appelant est alors limité aux métriques, sauf si
+  `metricsOnly()` renvoie `false`.
+- **Rotation.** Les identifiants, même dans un fichier (`LEGIO_HTTP_CLIENTS_FILE`), ne sont lus qu’au démarrage. Ajoutez
+  une deuxième ligne avec un autre nom et un autre jeton, redémarrez les serveurs un par un, donnez le nouveau jeton
+  à Prometheus, puis retirez l’ancienne ligne et redémarrez à nouveau. Le **retrait** suit la même règle : un ancien
+  jeton reste accepté par chaque serveur jusqu’à son redémarrage.
+
+[Configuration de Prometheus](../guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques).
+
 Le chart Helm monte les magasins et les secrets depuis des Secrets Kubernetes existants (valeurs
 `security.*`, voir [son README](../../charts/legio/README.md#sécurité)). Démonstration :
 `./gradlew demo -Pdemo=secure-cluster`.
