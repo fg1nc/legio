@@ -15,6 +15,7 @@ base {
 dependencies {
     testRuntimeOnly(project(":legio-persistence"))
     testImplementation(project(":legio-query"))
+    testImplementation(project(":legio-query-cache"))
     testImplementation(project(":legio-cp"))
     testImplementation(project(":legio-raft"))
     testImplementation(project(":legio-backup"))

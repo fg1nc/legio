@@ -1101,6 +1101,9 @@ public final class MapEvents implements MembershipListener, Handover {
         /** See {@link Item#LOADED}. */
         void loaded(int partition, byte[] last, long pass);
 
+        /** Whether the end of this pass is what the partition waits for. Called under the lock of the streams. */
+        boolean awaits(int partition, long pass);
+
         /** This member stops: nothing comes after. */
         void stopped();
     }
@@ -1316,6 +1319,16 @@ public final class MapEvents implements MembershipListener, Handover {
                 return;
             }
             if (mark.epoch() < last.epoch()) {
+                if (sink instanceof FollowingSink following) {
+                    // What the later epoch stated stands, unless the primary asked for the state of the
+                    // partition is of this one: every copy was lost, or a split left it none. Follow it.
+                    if (item.kind() == Item.LOADED && following.awaits(p, item.pass())) {
+                        stream.last = mark;
+                        stream.previous = null;
+                        reset(p);
+                    }
+                    return;
+                }
                 // An earlier primary, already left behind here: its events beyond what was seen or
                 // reported of its epoch are lost to this subscriber (delivering them now would break
                 // the order of their keys).
@@ -1458,10 +1471,21 @@ public final class MapEvents implements MembershipListener, Handover {
             enqueue(() -> sink.reset(partition, 0));
         }
 
+        /** The last call, made at once or after the one in progress: this member's tasks end now. */
         void stopped() {
-            if (sink instanceof FollowingSink following) {
-                enqueue(following::stopped);
+            if (!(sink instanceof FollowingSink following) || closed) {
+                return;
             }
+            synchronized (pending) {
+                pending.clear();
+                pendingBytes = 0;
+                pending.addLast(new Call(following::stopped, 0));
+                if (dispatching) {
+                    return;
+                }
+                dispatching = true;
+            }
+            dispatch();
         }
 
         private void lost(int p, long count) {

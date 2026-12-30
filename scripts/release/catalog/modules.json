@@ -12,6 +12,7 @@
   "Données et stockage": {
     "legio-collections": "Maps répliquées, compteurs, ensembles, files et topics partagés.",
     "legio-query": "Requêtes sur les maps, projections, agrégations et index secondaires.",
+    "legio-query-cache": "Vues locales des entrées qui vérifient un prédicat, tenues à jour par le cluster.",
     "legio-files": "Arborescences partagées et accès aux fichiers du cluster par Java NIO.",
     "legio-persistence": "Journaux, instantanés des maps et blocs de fichiers sur disque.",
     "legio-backup": "Sauvegarde et restauration des maps persistantes.",

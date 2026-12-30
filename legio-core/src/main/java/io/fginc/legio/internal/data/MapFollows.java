@@ -234,6 +234,11 @@ final class MapFollows {
         }
 
         @Override
+        public synchronized boolean awaits(int p, long pass) {
+            return !closed && pass == parts[p].pass && !parts[p].loaded;
+        }
+
+        @Override
         public void stopped() {
             if (closed) return;
             closed = true;
