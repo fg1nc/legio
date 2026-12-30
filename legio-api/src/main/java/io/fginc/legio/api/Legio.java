@@ -105,6 +105,21 @@ public interface Legio extends AutoCloseable, Services {
         throw new UnsupportedCapabilityException(Capabilities.COUNT_DOWN_LATCH, null);
     }
 
+    /**
+     * Opens a text list, read and changed by index. Its name does not collide with the maps.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#LIST}. A client reports it on the
+     *                                        first operation
+     */
+    default LegioList<String> list(String name) {
+        throw new UnsupportedCapabilityException(Capabilities.LIST, null);
+    }
+
+    /** The same list for elements of another type. */
+    default <E> LegioList<E> list(String name, Codec<E> codec) {
+        return new EncodedList<>(list(name), codec);
+    }
+
     /** Release the resource opened by the caller. Closing a client never stops a server. */
     @Override
     void close();

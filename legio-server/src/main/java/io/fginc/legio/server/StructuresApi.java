@@ -5,12 +5,14 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.LegioList;
 import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.LegioRingBuffer.Overflow;
 import io.fginc.legio.api.SequenceGoneException;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TextEntries;
+import io.fginc.legio.api.protocol.ListWire;
 import io.fginc.legio.api.protocol.MapWire;
 import io.fginc.legio.api.protocol.RingBufferWire;
 import io.fginc.legio.api.protocol.ServiceWire;
@@ -19,6 +21,7 @@ import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ConcurrentModificationException;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,6 +70,10 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
             }
             if (parts[2].equals("ringbuffer")) {
                 ringBuffer(ex, name, method + " " + parts[4], json);
+                return;
+            }
+            if (parts[2].equals("list")) {
+                sharedList(ex, name, method + " " + parts[4], json);
                 return;
             }
             boolean queue = parts[2].equals("queue");
@@ -253,6 +260,59 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
                                 .field("resumeAt", Long.toString(gone.resumeAt()))
                                 .end());
         }
+    }
+
+    /**
+     * Runs one operation of a list whose map access is already checked. An index that the list does not have
+     * answers 416, a full list 409, and so does a page whose elements have moved since the previous one.
+     */
+    private void sharedList(HttpExchange ex, String name, String operation, boolean json) throws IOException {
+        var list = node.list(name);
+        try {
+            switch (operation) {
+                case "POST add" -> {
+                    String element = body(ex);
+                    if (element != null) scalar(ex, list.add(element), json);
+                }
+                case "POST insert" -> {
+                    int index = index(ex);
+                    String element = body(ex);
+                    if (element == null) return;
+                    list.add(index, element);
+                    scalar(ex, index, json);
+                }
+                case "POST set" -> {
+                    int index = index(ex);
+                    String element = body(ex);
+                    if (element != null) string(ex, list.set(index, element), json);
+                }
+                case "POST remove" -> string(ex, list.remove(index(ex)), json);
+                case "GET get" -> string(ex, list.get(index(ex)), json);
+                case "GET size" -> scalar(ex, list.size(), json);
+                case "GET page" -> {
+                    int limit = number(ex, "limit", 64, 1, LegioList.MAX_SIZE);
+                    var page = list.page(Http.queryParameter(ex, "cursor"), limit);
+                    if (fields(ex)) send(ex, ListWire.encode(page), false);
+                    else {
+                        var out = new Json().object().field("next", page.next());
+                        out.name("elements").array();
+                        page.elements().forEach(out::value);
+                        Http.sendJson(ex, 200, out.end().end());
+                    }
+                }
+                default -> Http.sendError(ex, 405, "Unsupported structure operation");
+            }
+        } catch (IndexOutOfBoundsException outside) {
+            Http.sendError(ex, 416, outside.getMessage());
+        } catch (IllegalStateException | ConcurrentModificationException conflict) {
+            Http.sendError(ex, 409, conflict.getMessage());
+        }
+    }
+
+    private static int index(HttpExchange ex) {
+        String index = Http.queryParameter(ex, "index");
+        if (index == null) throw new IllegalArgumentException("Missing index");
+        return Integer.parseInt(index);
     }
 
     private static boolean fields(HttpExchange ex) {

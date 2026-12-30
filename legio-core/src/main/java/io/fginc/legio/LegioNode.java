@@ -427,6 +427,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     }
 
     @Override
+    public io.fginc.legio.api.LegioList<String> list(String name) {
+        return structures().list(io.fginc.legio.api.TextEntries.mapName(name));
+    }
+
+    @Override
     public Feed watch(String name, String key) {
         return LocalEvents.watch(memberMap(io.fginc.legio.api.TextEntries.mapName(name)), key, false);
     }

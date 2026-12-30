@@ -637,6 +637,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new RemoteRingBuffer(this, name, capacity);
     }
 
+    /** Its operations need the capability {@link Capabilities#LIST}. */
+    @Override
+    public io.fginc.legio.api.LegioList<String> list(String name) {
+        return new RemoteList(this, TextEntries.mapName(name));
+    }
+
     public String nextId() throws IOException, InterruptedException {
         return structure("id", null, 0);
     }

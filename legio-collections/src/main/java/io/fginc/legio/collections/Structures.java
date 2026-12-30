@@ -58,6 +58,11 @@ public final class Structures implements MemberStructures {
     }
 
     @Override
+    public io.fginc.legio.api.LegioList<String> list(String name) {
+        return new SharedList(member, name);
+    }
+
+    @Override
     public <E> Registration listenSet(String name, ItemListener<E> listener, boolean includeValue) {
         replicas.activate();
         return new CrdtSet<E>(name, replicas, member.serializer()).listen(listener, includeValue);
