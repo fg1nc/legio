@@ -289,6 +289,11 @@ final class CpStructuresProtocol {
         return new Out(OK).writeLong(value).toBytes();
     }
 
+    /** An {@link #OK} answer carrying {@code value} or its absence. */
+    static byte[] okNullable(byte[] value) {
+        return new Out(OK).writeNullable(value).toBytes();
+    }
+
     /** An {@link #OK} answer carrying {@code value}. */
     static byte[] ok(boolean value) {
         return new Out(OK).writeBoolean(value).toBytes();
@@ -307,11 +312,6 @@ final class CpStructuresProtocol {
             throw new IllegalArgumentException("A CP name takes at most 65535 bytes", tooLong);
         }
         return name;
-    }
-
-    /** An {@link #OK} answer carrying {@code value} or its absence. */
-    static byte[] okNullable(byte[] value) {
-        return new Out(OK).writeNullable(value).toBytes();
     }
 
     /** The header of a command of {@code session}. */

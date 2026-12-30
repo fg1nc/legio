@@ -20,7 +20,10 @@ import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_MAX;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFUSED;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INCREASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INIT;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_REDUCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.STALE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
@@ -492,6 +495,53 @@ class CpStructuresStateMachineTest {
     }
 
     @Test
+    void aSnapshotKeepsAdjustedSemaphoresAndReferencesTogether() {
+        long a = open();
+        long b = open();
+        command(SEMAPHORE_INIT, a, ++sequence, out -> out.writeString("s").writeInt(3));
+        command(SEMAPHORE_DRAIN, a, ++sequence, out -> out.writeString("s"));
+        command(SEMAPHORE_REDUCE, b, ++sequence, out -> out.writeString("s").writeInt(2));
+        long waits = ++sequence;
+        byte[] queued = command(
+                SEMAPHORE_ACQUIRE,
+                b,
+                waits,
+                out -> out.writeString("s").writeInt(1).writeBoolean(true));
+        assertEquals(QUEUED, queued[0]);
+        byte[] withoutReferences = machine.snapshot();
+        assertEquals(1, withoutReferences[0], "changed permits alone keep the first version");
+        CpStructuresStateMachine first = new CpStructuresStateMachine();
+        first.restore(withoutReferences);
+        assertArrayEquals(withoutReferences, first.snapshot());
+
+        refer(a, ++sequence, "r", "é", false);
+        assertEquals(2, machine.snapshot()[0]);
+        CpStructuresStateMachine copy = new CpStructuresStateMachine();
+        copy.restore(machine.snapshot());
+        assertArrayEquals(machine.snapshot(), copy.snapshot());
+        assertEquals(-2, permits(copy, "s"), "three held, one in total");
+        assertEquals(
+                "é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+
+        // Two permits more serve nobody yet, the third goes to the waiter of the snapshot.
+        byte[] watch = new Out(WATCH_GRANT).writeLong(b).writeLong(waits).toBytes();
+        for (int permits : new int[] {2, 1}) {
+            assertNull(copy.watch(watch));
+            long seq = ++sequence;
+            byte[] increase = CpStructuresProtocol.sessionCommand(SEMAPHORE_INCREASE, a, SECRET, seq, seq)
+                    .writeString("s")
+                    .writeInt(permits)
+                    .toBytes();
+            assertArrayEquals(apply(increase), copy.apply(index, time, increase));
+            assertEquals(0, permits(copy, "s"));
+            assertArrayEquals(machine.snapshot(), copy.snapshot());
+        }
+        assertEquals(OK, copy.watch(watch)[0]);
+        assertEquals(
+                "é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+    }
+
+    @Test
     void aReferenceBeyondTheLimitIsRefusedBeforeItEntersTheLog() {
         byte[] largest = new byte[REFERENCE_MAX];
         byte[] tooLong = new byte[REFERENCE_MAX + 1];
@@ -613,7 +663,11 @@ class CpStructuresStateMachineTest {
     }
 
     private int permits(String name) {
-        return payload(machine.query(new Out(QUERY_SEMAPHORE).writeString(name).toBytes()))
+        return permits(machine, name);
+    }
+
+    private static int permits(CpStructuresStateMachine of, String name) {
+        return payload(of.query(new Out(QUERY_SEMAPHORE).writeString(name).toBytes()))
                 .readInt();
     }
 
