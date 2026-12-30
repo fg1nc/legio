@@ -144,7 +144,7 @@ final class ConflictResolution implements Conflicts {
             if (resolvers == null) {
                 return newer;
             }
-            value = resolvers.resolve(map, key, older, newer);
+            value = resolvers.resolve(map, key, StoreMarks.unmarked(older), StoreMarks.unmarked(newer));
         } catch (Exception | LinkageError e) {
             LOG.log(
                     System.Logger.Level.WARNING,

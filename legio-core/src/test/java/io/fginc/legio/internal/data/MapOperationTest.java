@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -259,13 +260,15 @@ class MapOperationTest {
         assertFalse(StoreMarks.isTransient(stored));
         Versioned kept = mark(inMemory, stored);
         assertTrue(StoreMarks.isTransient(kept));
-        assertEquals("w", StoreMarks.member(kept));
+        assertEquals("w", StoreMarks.unmarked(kept).writer());
+        assertSame(kept.value(), StoreMarks.unmarked(kept).value());
+        assertSame(stored, StoreMarks.unmarked(stored));
         assertTrue(StoreMarks.isTransient(mark(new MapOperation.SetTtl(5), kept)), "still out of the store");
         assertFalse(StoreMarks.isTransient(mark(new MapOperation.SetTtl(5), stored)));
         assertFalse(StoreMarks.isTransient(mark(set, kept)), "an ordinary write is stored");
         Versioned removed = mark(new MapOperation.Remove(), kept);
         assertTrue(StoreMarks.isDeletion(removed));
-        assertEquals("w", StoreMarks.member(removed));
+        assertEquals("w", StoreMarks.unmarked(removed).writer());
         for (Versioned live : List.of(stored, kept)) {
             assertFalse(StoreMarks.isDeletion(mark(new MapOperation.Evict(), live)), "the store keeps its row");
             assertFalse(StoreMarks.isDeletion(live.asRemoved()), "expired");

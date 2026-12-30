@@ -7,7 +7,7 @@ import io.fginc.legio.spi.Versioned;
  * write: a suffix of its writer, so that it follows the version on every copy, in the journal and in the backups.
  * The writer only breaks ties between versions, and one member never writes two versions of a key at one time.
  */
-public final class StoreMarks {
+final class StoreMarks {
 
     private static final String TRANSIENT = "/t";
     private static final String DELETION = "/d";
@@ -39,11 +39,11 @@ public final class StoreMarks {
         return new Versioned(version.value(), version.timestamp(), version.writer() + mark, version.expiry());
     }
 
-    /** The id of the member that wrote {@code version}. */
-    public static String member(Versioned version) {
+    /** {@code version}, its writer the id of the member alone; same value array. */
+    static Versioned unmarked(Versioned version) {
         String writer = version.writer();
-        return writer.endsWith(TRANSIENT) || writer.endsWith(DELETION)
-                ? writer.substring(0, writer.length() - TRANSIENT.length())
-                : writer;
+        if (!writer.endsWith(TRANSIENT) && !writer.endsWith(DELETION)) return version;
+        String member = writer.substring(0, writer.length() - TRANSIENT.length());
+        return new Versioned(version.value(), version.timestamp(), member, version.expiry());
     }
 }
