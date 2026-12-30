@@ -393,7 +393,9 @@ public final class RaftService implements Consensus {
             install(id, initial);
             return;
         }
-        adopted(id);
+        if (keep(id)) {
+            bootAll(id);
+        }
         LOG.log(System.Logger.Level.INFO, () -> "Joined the CP groups formed by the CP members " + id);
     }
 
@@ -435,19 +437,25 @@ public final class RaftService implements Consensus {
         nodes().forEach(n -> n.boot(id, initial));
     }
 
-    /** A group of this member joined groups formed by others: keeps their identifier. */
-    void adopted(String id) {
+    /**
+     * Keeps the identifier of groups that others formed, before this member answers in one of them.
+     * True when it had none: the caller then calls {@link #bootAll}.
+     */
+    boolean keep(String id) {
         if (store.boot() != null) {
-            return;
+            return false;
         }
         try {
             store.saveBoot(new RaftStore.Boot(id, List.of()));
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot keep the CP members", e);
         }
-        for (RaftNode n : nodes()) {
-            n.boot(id, List.of());
-        }
+        return true;
+    }
+
+    /** Every group of this member joins {@code id}. Locks each group in turn: call it without the lock of any. */
+    void bootAll(String id) {
+        nodes().forEach(n -> n.boot(id, List.of()));
     }
 
     private void publish(String state) {
