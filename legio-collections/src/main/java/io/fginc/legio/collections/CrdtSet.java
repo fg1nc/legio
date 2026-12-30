@@ -3,7 +3,7 @@ package io.fginc.legio.collections;
 import io.fginc.legio.EntryEvent;
 import io.fginc.legio.api.ItemEvent;
 import io.fginc.legio.api.ItemListener;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.spi.Serializer;
 import java.util.AbstractSet;
 import java.util.Iterator;
@@ -32,7 +32,7 @@ final class CrdtSet<E> extends AbstractSet<E> {
     }
 
     @SuppressWarnings("unchecked")
-    MapRegistration listen(ItemListener<E> listener, boolean includeValue) {
+    Registration listen(ItemListener<E> listener, boolean includeValue) {
         Objects.requireNonNull(listener, "listener");
         return replicas.listen(name, null, false, new LocalListener.Sink() {
             @Override
@@ -52,7 +52,7 @@ final class CrdtSet<E> extends AbstractSet<E> {
             public void lost(long count) {
                 listener.onLost(count);
             }
-        })::close;
+        });
     }
 
     @Override

@@ -37,15 +37,14 @@ from .services import (
     Event,
     Feed,
     Files,
-    MapRegistration,
     MultiMap,
     Observation,
     OperatorReports,
     Queue,
+    Registration,
     RingBuffer,
     StringSet,
     Topic,
-    TopicRegistration,
     _register,
     _strings,
 )
@@ -85,7 +84,7 @@ class Nuntius(EntryTransport):
         timeout: float = 30,
     ):
         super().__init__(url, token=token, timeout=timeout)
-        self._feeds: set[Feed[Any] | MapRegistration | TopicRegistration] = set()
+        self._feeds: set[Feed[Any] | Registration] = set()
         self._sessions: set[Coordination] = set()
 
     def close(self) -> None:
@@ -342,7 +341,7 @@ class Nuntius(EntryTransport):
         self,
         path: str,
         output: Output,
-        feed: Feed[Any] | MapRegistration | TopicRegistration,
+        feed: Feed[Any] | Registration,
         capability: str | None = None,
     ) -> None:
         """A feed stays with its server. Each connection of a listener goes to a ready one, that
@@ -355,7 +354,7 @@ class Nuntius(EntryTransport):
         delay = 0.25
         while not self._closed and not feed.stopped.is_set():
             try:
-                if connected and (capability is not None or isinstance(feed, TopicRegistration)):
+                if connected and isinstance(feed, Registration):
                     owner = self._select(capability)
                 with self._open("GET", path, owner=owner, headers=headers, timeout=10) as response:
                     _check(response, 200)
@@ -533,7 +532,7 @@ class _Entries(Generic[K, V]):
         include_value: bool = True,
         on_lost: Callable[[int, int], object] | None = None,
         on_end: Callable[[Exception], object] | None = None,
-    ) -> MapRegistration:
+    ) -> Registration:
         """Call `on_event` for each later change of the map, of one key, or of what `where` selects.
 
         `where` is the text of Query. An entry that starts to match is ADDED, one that no longer

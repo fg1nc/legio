@@ -274,7 +274,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
             }
 
             @Override
-            public io.fginc.legio.api.MapRegistration addItemListener(
+            public io.fginc.legio.api.Registration addItemListener(
                     io.fginc.legio.api.ItemListener<String> listener, boolean includeValue) {
                 return addSetListener(name, new TextItems(listener), includeValue);
             }
@@ -312,7 +312,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
             }
 
             @Override
-            public io.fginc.legio.api.MapRegistration addItemListener(
+            public io.fginc.legio.api.Registration addItemListener(
                     io.fginc.legio.api.ItemListener<String> listener, boolean includeValue) {
                 return addQueueListener(name, new TextItems(listener), includeValue);
             }
@@ -367,7 +367,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
             }
 
             @Override
-            public io.fginc.legio.api.TopicRegistration addMessageListener(
+            public io.fginc.legio.api.Registration addMessageListener(
                     long next, io.fginc.legio.api.TopicListener<String> listener) {
                 return topic.addMessageListener(next, new TextListener(listener));
             }
@@ -478,7 +478,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     /// @param listener callback receiving the elements added and removed
     /// @param includeValue whether the events carry the element
     /// @return a registration to close when notifications are no longer needed
-    public <E> io.fginc.legio.api.MapRegistration addSetListener(
+    public <E> io.fginc.legio.api.Registration addSetListener(
             String name, io.fginc.legio.api.ItemListener<E> listener, boolean includeValue) {
         return structures().listenSet(name, listener, includeValue);
     }
@@ -493,7 +493,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     /// @param includeValue whether the events carry the element. Without it the element travels but is not decoded
     /// @return a registration to close when notifications are no longer needed
     /// @throws LegioException when a data member did not register the listener within `operationTimeout`
-    public <E> io.fginc.legio.api.MapRegistration addQueueListener(
+    public <E> io.fginc.legio.api.Registration addQueueListener(
             String name, io.fginc.legio.api.ItemListener<E> listener, boolean includeValue) {
         return structures().listenQueue(name, listener, includeValue);
     }

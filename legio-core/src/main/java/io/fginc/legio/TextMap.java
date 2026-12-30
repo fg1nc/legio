@@ -5,7 +5,7 @@ import io.fginc.legio.api.MapEvent;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.TextEntries;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -160,20 +160,20 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
     }
 
     @Override
-    public MapRegistration addEntryListener(MapListener<String, String> listener, boolean includeValue) {
-        return entries.addEntryListener(new Texts(listener), includeValue)::close;
+    public Registration addEntryListener(MapListener<String, String> listener, boolean includeValue) {
+        return entries.addEntryListener(new Texts(listener), includeValue);
     }
 
     @Override
-    public MapRegistration addEntryListener(String key, MapListener<String, String> listener, boolean includeValue) {
-        return entries.addEntryListener(TextEntries.key(key), new Texts(listener), includeValue)::close;
+    public Registration addEntryListener(String key, MapListener<String, String> listener, boolean includeValue) {
+        return entries.addEntryListener(TextEntries.key(key), new Texts(listener), includeValue);
     }
 
     @Override
-    public MapRegistration addEntryListener(
+    public Registration addEntryListener(
             MapPredicate predicate, MapListener<String, String> listener, boolean includeValue) {
         EntryPredicate<String, String> condition = QuerySupport.require().where(predicate.where());
-        return entries.addEntryListener(condition, new Texts(listener), includeValue)::close;
+        return entries.addEntryListener(condition, new Texts(listener), includeValue);
     }
 
     @Override

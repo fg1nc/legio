@@ -140,7 +140,7 @@ caractères pour chaque processus qui a un jour changé le compteur, redémarrag
 
 ```java
 LegioTopic<String> news = legio.topic("news", 128);
-TopicRegistration listener = news.addMessageListener(new TopicListener<>() {
+Registration listener = news.addMessageListener(new TopicListener<>() {
     public void onMessage(TopicMessage<String> message) {
         show(message.sequence(), message.value());
     }
@@ -201,7 +201,7 @@ Un écouteur est appelé pour chaque élément qui entre ou qui sort, quel que s
 
 ```java
 LegioQueue<Integer> jobs = legio.queue("jobs", 32, Codec.INTEGER);
-MapRegistration registration = jobs.addItemListener(new ItemListener<>() {
+Registration registration = jobs.addItemListener(new ItemListener<>() {
     @Override
     public void onEvent(ItemEvent<Integer> e) {
         show(e.type(), e.value());                  // ADDED 12, then REMOVED 12

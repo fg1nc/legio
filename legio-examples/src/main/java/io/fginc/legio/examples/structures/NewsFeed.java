@@ -2,7 +2,7 @@ package io.fginc.legio.examples.structures;
 
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioTopic;
-import io.fginc.legio.api.TopicRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.examples.DemoOutput;
 import io.fginc.legio.examples.Demos;
 import java.util.ArrayList;
@@ -49,7 +49,7 @@ public final class NewsFeed {
     static List<String> alerts(Legio legio) throws Exception {
         LegioTopic<String> alerts = legio.topic("alerts", 4);
         var received = new LinkedBlockingQueue<String>();
-        TopicRegistration listener = alerts.addMessageListener(message -> received.add(message.value()));
+        Registration listener = alerts.addMessageListener(message -> received.add(message.value()));
         try {
             alerts.publishAsync("rain");
             alerts.publishAllAsync(List.of("wind", "snow"));

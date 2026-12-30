@@ -10,7 +10,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapEvent;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.Services.Event;
 import io.fginc.legio.api.Services.Kind;
 import io.fginc.legio.api.TopicListener;
@@ -180,7 +180,7 @@ class EventStreamTest {
                     URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
             var map = client.map("cities");
             var calls = new AtomicInteger();
-            var own = new CompletableFuture<MapRegistration>();
+            var own = new CompletableFuture<Registration>();
             var done = new CompletableFuture<Boolean>();
             own.complete(map.addEntryListener(
                     "FR",

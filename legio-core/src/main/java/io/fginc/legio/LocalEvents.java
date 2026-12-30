@@ -3,7 +3,7 @@ package io.fginc.legio;
 import io.fginc.legio.api.ItemEvent;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.Services.Event;
 import io.fginc.legio.api.Services.Kind;
 import java.util.ArrayDeque;
@@ -69,8 +69,8 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
      *
      * @param source registers the listener it is given
      */
-    static MapWatch items(Function<ItemListener<String>, MapRegistration> source, boolean reconnect) {
-        return new MapWatch(reconnect, watch -> source.apply(watch.items())::close);
+    static MapWatch items(Function<ItemListener<String>, Registration> source, boolean reconnect) {
+        return new MapWatch(reconnect, watch -> source.apply(watch.items()));
     }
 
     /** First pause of a topic stream with nothing new; doubled after each empty read, up to {@link #IDLE_MAX_MS}. */
@@ -151,9 +151,9 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
         private final Queue<Event> lines = new ArrayDeque<>();
         private long dropped;
         private boolean closed;
-        private final ListenerRegistration registration;
+        private final Registration registration;
 
-        private MapWatch(boolean reconnect, Function<MapWatch, ListenerRegistration> register) {
+        private MapWatch(boolean reconnect, Function<MapWatch, Registration> register) {
             if (reconnect) lines.add(Event.lost(0, -1, -1));
             registration = register.apply(this);
         }

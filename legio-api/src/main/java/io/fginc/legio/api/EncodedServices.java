@@ -45,7 +45,7 @@ final class EncodedServices {
         }
 
         @Override
-        public MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+        public Registration addItemListener(ItemListener<E> listener, boolean includeValue)
                 throws IOException, InterruptedException {
             return text.addItemListener(new Items<>(listener, codec), includeValue);
         }
@@ -87,7 +87,7 @@ final class EncodedServices {
         }
 
         @Override
-        public MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+        public Registration addItemListener(ItemListener<E> listener, boolean includeValue)
                 throws IOException, InterruptedException {
             return text.addItemListener(new Items<>(listener, codec), includeValue);
         }
@@ -155,7 +155,7 @@ final class EncodedServices {
         }
 
         @Override
-        public TopicRegistration addMessageListener(long next, TopicListener<E> listener)
+        public Registration addMessageListener(long next, TopicListener<E> listener)
                 throws IOException, InterruptedException {
             return text.addMessageListener(next, new Listener<>(listener, codec));
         }

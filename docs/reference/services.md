@@ -140,7 +140,7 @@ characters for each process that has ever changed the counter, restarts included
 
 ```java
 LegioTopic<String> news = legio.topic("news", 128);
-TopicRegistration listener = news.addMessageListener(new TopicListener<>() {
+Registration listener = news.addMessageListener(new TopicListener<>() {
     public void onMessage(TopicMessage<String> message) {
         show(message.sequence(), message.value());
     }
@@ -201,7 +201,7 @@ A listener is called for each element that enters or leaves, whoever makes the c
 
 ```java
 LegioQueue<Integer> jobs = legio.queue("jobs", 32, Codec.INTEGER);
-MapRegistration registration = jobs.addItemListener(new ItemListener<>() {
+Registration registration = jobs.addItemListener(new ItemListener<>() {
     @Override
     public void onEvent(ItemEvent<Integer> e) {
         show(e.type(), e.value());                  // ADDED 12, then REMOVED 12

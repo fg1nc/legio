@@ -84,7 +84,7 @@ membre. Une fusion qui ne change rien de visible n'annonce rien. Les changements
 
 ```java
 ReliableTopic<String> actu = node.memberTopic("actu", 128);
-TopicRegistration ecoute = actu.addMessageListener("lecteur", message -> afficher(message.value()));
+Registration ecoute = actu.addMessageListener("lecteur", message -> afficher(message.value()));
 actu.publishAsync("bonjour").thenAccept(sequence -> afficher("publié en " + sequence));
 ecoute.close();
 ```

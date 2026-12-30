@@ -43,7 +43,7 @@ public interface LegioSet<E> {
      * @param includeValue whether the events carry the element
      * @throws UnsupportedCapabilityException without {@link Capabilities#SET_ITEM_LISTENER}
      */
-    default MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+    default Registration addItemListener(ItemListener<E> listener, boolean includeValue)
             throws IOException, InterruptedException {
         throw new UnsupportedCapabilityException(Capabilities.SET_ITEM_LISTENER, null);
     }

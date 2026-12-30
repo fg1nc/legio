@@ -1,8 +1,8 @@
 package io.fginc.legio.collections;
 
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.TopicListener;
-import io.fginc.legio.api.TopicRegistration;
 import io.fginc.legio.api.protocol.OrderedCalls;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -60,14 +60,14 @@ final class Topic<E> extends io.fginc.legio.ReliableTopic<E> {
     }
 
     @Override
-    public TopicRegistration addMessageListener(String subscriber, TopicListener<E> listener) {
+    public Registration addMessageListener(String subscriber, TopicListener<E> listener) {
         Objects.requireNonNull(subscriber, "subscriber");
         Objects.requireNonNull(listener, "listener");
         return new TopicDelivery<>(node, buffer, name, subscriber, -1, listener).start();
     }
 
     @Override
-    public TopicRegistration addMessageListener(long next, TopicListener<E> listener) {
+    public Registration addMessageListener(long next, TopicListener<E> listener) {
         Objects.requireNonNull(listener, "listener");
         if (next < -1) throw new IllegalArgumentException("Invalid cursor");
         return new TopicDelivery<>(node, buffer, name, null, next, listener).start();

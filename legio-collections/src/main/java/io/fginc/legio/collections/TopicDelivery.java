@@ -3,9 +3,9 @@ package io.fginc.legio.collections;
 import io.fginc.legio.LocalEvents;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicMessage;
-import io.fginc.legio.api.TopicRegistration;
 import java.time.Duration;
 
 /**
@@ -17,7 +17,7 @@ import java.time.Duration;
  * middle leaves the message to the next listener of that name. When something else moved the cursor, the
  * delivery goes on from there.
  */
-final class TopicDelivery<E> implements TopicRegistration {
+final class TopicDelivery<E> implements Registration {
     private static final System.Logger LOG = System.getLogger(TopicDelivery.class.getName());
     private static final int BATCH = 32;
 
@@ -58,7 +58,7 @@ final class TopicDelivery<E> implements TopicRegistration {
         announced = position;
     }
 
-    TopicRegistration start() {
+    Registration start() {
         node.scheduler().execute("topic-listener", this::run);
         return this;
     }

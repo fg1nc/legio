@@ -1047,7 +1047,7 @@ sur un membre et avec Nuntius :
 
 ```java
 LegioMap<String, String> cities = legio.map("cities");           // a member, or Nuntius.connect(uri, token)
-MapRegistration paris = cities.addEntryListener(new MapPredicate("this = 'Paris'"), new MapListener<>() {
+Registration paris = cities.addEntryListener(new MapPredicate("this = 'Paris'"), new MapListener<>() {
     @Override
     public void onEvent(MapEvent<String, String> e) {
         show(e.type(), e.key(), e.newValue());

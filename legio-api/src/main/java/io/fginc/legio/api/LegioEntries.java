@@ -30,7 +30,7 @@ public interface LegioEntries<K, V> {
      * @param includeValue whether the events carry the old and new values
      * @throws UnsupportedCapabilityException without {@link Capabilities#REPLICATED_ENTRY_LISTENER}
      */
-    default MapRegistration addEntryListener(MapListener<K, V> listener, boolean includeValue) {
+    default Registration addEntryListener(MapListener<K, V> listener, boolean includeValue) {
         throw new UnsupportedCapabilityException(Capabilities.REPLICATED_ENTRY_LISTENER, null);
     }
 
@@ -39,7 +39,7 @@ public interface LegioEntries<K, V> {
      *
      * @throws UnsupportedCapabilityException without {@link Capabilities#REPLICATED_ENTRY_LISTENER}
      */
-    default MapRegistration addEntryListener(K key, MapListener<K, V> listener, boolean includeValue) {
+    default Registration addEntryListener(K key, MapListener<K, V> listener, boolean includeValue) {
         throw new UnsupportedCapabilityException(Capabilities.REPLICATED_ENTRY_LISTENER, null);
     }
 
@@ -50,7 +50,7 @@ public interface LegioEntries<K, V> {
      * @throws IllegalArgumentException if the predicate cannot be read
      * @throws UnsupportedCapabilityException without {@link Capabilities#REPLICATED_ENTRY_LISTENER}
      */
-    default MapRegistration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
+    default Registration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
         throw new UnsupportedCapabilityException(Capabilities.REPLICATED_ENTRY_LISTENER, null);
     }
 }

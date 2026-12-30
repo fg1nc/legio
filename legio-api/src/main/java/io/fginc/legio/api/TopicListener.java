@@ -25,7 +25,7 @@ public interface TopicListener<E> {
     default void onLost(long cursor, long count) {}
 
     /**
-     * The registration ended without {@link TopicRegistration#close}: nothing comes after this call. The
+     * The registration ended without {@link Registration#close}: nothing comes after this call. The
      * topic cannot be read any more, for instance because a server refused the client when it reconnected.
      * Stopping the member or closing the client does not call it.
      */

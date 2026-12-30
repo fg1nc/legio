@@ -1,7 +1,7 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.TopicListener;
-import io.fginc.legio.api.TopicRegistration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -54,14 +54,14 @@ public abstract class ReliableTopic<E> {
     /// @param subscriber name of the cursor, created at the oldest retained message if absent
     /// @param listener called on a thread of its own, one message at a time
     /// @return the registration, to close when the messages are no longer wanted
-    public abstract TopicRegistration addMessageListener(String subscriber, TopicListener<E> listener);
+    public abstract Registration addMessageListener(String subscriber, TopicListener<E> listener);
 
     /// Calls `listener` for each message from sequence `next` on. The position stays in this process.
     ///
     /// @param next first sequence to receive, or -1 for the oldest retained message
     /// @param listener called on a thread of its own, one message at a time
     /// @return the registration, to close when the messages are no longer wanted
-    public abstract TopicRegistration addMessageListener(long next, TopicListener<E> listener);
+    public abstract Registration addMessageListener(long next, TopicListener<E> listener);
 
     /**
      * Opens a named cursor at the oldest retained message, or resumes the existing cursor. Reuse the name on

@@ -16,11 +16,11 @@ import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioFeed;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicMessage;
-import io.fginc.legio.api.TopicRegistration;
 import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
@@ -743,7 +743,7 @@ class CommonServicesContractTest {
     void aListenerClosesItself(Mode mode) throws Exception {
         try (var link = new Link(mode)) {
             var topic = link.legio.topic(name(), 8);
-            var registration = new CompletableFuture<TopicRegistration>();
+            var registration = new CompletableFuture<Registration>();
             var received = new Recorder<String>() {
                 @Override
                 public void onMessage(TopicMessage<String> message) {

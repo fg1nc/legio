@@ -59,15 +59,15 @@ class EncodedEntries<K, V> implements LegioEntries<K, V> {
         text.clear();
     }
 
-    public MapRegistration addEntryListener(MapListener<K, V> listener, boolean includeValue) {
+    public Registration addEntryListener(MapListener<K, V> listener, boolean includeValue) {
         return text.addEntryListener(decoding(listener), includeValue);
     }
 
-    public MapRegistration addEntryListener(K key, MapListener<K, V> listener, boolean includeValue) {
+    public Registration addEntryListener(K key, MapListener<K, V> listener, boolean includeValue) {
         return text.addEntryListener(key(key), decoding(listener), includeValue);
     }
 
-    public MapRegistration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
+    public Registration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
         return text.addEntryListener(predicate, decoding(listener), includeValue);
     }
 

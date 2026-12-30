@@ -2,7 +2,7 @@ package io.fginc.legio.collections;
 
 import io.fginc.legio.*;
 import io.fginc.legio.api.ItemListener;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.engine.PeerReplication;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -58,13 +58,13 @@ public final class Structures implements MemberStructures {
     }
 
     @Override
-    public <E> MapRegistration listenSet(String name, ItemListener<E> listener, boolean includeValue) {
+    public <E> Registration listenSet(String name, ItemListener<E> listener, boolean includeValue) {
         replicas.activate();
         return new CrdtSet<E>(name, replicas, member.serializer()).listen(listener, includeValue);
     }
 
     @Override
-    public <E> MapRegistration listenQueue(String name, ItemListener<E> listener, boolean includeValue) {
+    public <E> Registration listenQueue(String name, ItemListener<E> listener, boolean includeValue) {
         return QueueEvents.listen(member, name, listener, includeValue);
     }
 }

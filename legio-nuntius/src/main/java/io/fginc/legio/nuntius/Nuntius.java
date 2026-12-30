@@ -14,11 +14,11 @@ import io.fginc.legio.api.MapEvent;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.api.TopicListener;
-import io.fginc.legio.api.TopicRegistration;
+import io.fginc.legio.api.TopicMessage;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.MapWire;
@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * HTTP client without discovery, listening sockets or cluster membership.
@@ -237,11 +238,16 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     private final Set<RemoteListener> listeners = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    private MapRegistration listen(
+    private Registration listen(
             String path, String filter, String capability, MapListener<String, String> listener, boolean includeValue) {
         java.util.Objects.requireNonNull(listener, "listener");
         try {
-            return open(path + "?format=fields&values=" + includeValue + filter, capability, listener);
+            return open(
+                    path + "?format=fields&values=" + includeValue + filter,
+                    -1,
+                    capability,
+                    event -> tell(listener, event),
+                    listener::onEnd);
         } catch (HttpStatusException refused) {
             checkCapability(refused, capability);
             if (refused.statusCode() == 400) throw new IllegalArgumentException("Invalid key or predicate", refused);
@@ -254,33 +260,57 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
     }
 
+    private static void tell(MapListener<String, String> listener, Event event) {
+        switch (event.kind()) {
+            case ADDED, UPDATED, REMOVED, EXPIRED, EVICTED ->
+                listener.onEvent(new MapEvent<>(
+                        MapEvent.Type.valueOf(event.kind().name()), event.key(), event.oldValue(), event.value()));
+            default -> listener.onLost(event.partition(), event.count());
+        }
+    }
+
     /** The elements that enter and leave the queue or the set of {@code path}. */
-    private MapRegistration listenItems(
+    private Registration listenItems(
             String path, String capability, ItemListener<String> listener, boolean includeValue)
             throws IOException, InterruptedException {
         java.util.Objects.requireNonNull(listener, "listener");
         try {
-            return open(path + "?format=fields&values=" + includeValue, capability, new MapListener<>() {
-                @Override
-                public void onEvent(MapEvent<String, String> event) {
-                    boolean added = event.type() == MapEvent.Type.ADDED;
-                    listener.onEvent(new ItemEvent<>(
-                            added ? ItemEvent.Type.ADDED : ItemEvent.Type.REMOVED,
-                            added ? event.newValue() : event.oldValue()));
-                }
-
-                @Override
-                public void onLost(int partition, long count) {
-                    listener.onLost(count);
-                }
-
-                @Override
-                public void onEnd(LegioException cause) {
-                    listener.onEnd(cause);
-                }
-            });
+            return open(
+                    path + "?format=fields&values=" + includeValue,
+                    -1,
+                    capability,
+                    event -> {
+                        switch (event.kind()) {
+                            case ADDED -> listener.onEvent(new ItemEvent<>(ItemEvent.Type.ADDED, event.value()));
+                            case REMOVED -> listener.onEvent(new ItemEvent<>(ItemEvent.Type.REMOVED, event.oldValue()));
+                            default -> listener.onLost(event.count());
+                        }
+                    },
+                    listener::onEnd);
         } catch (HttpStatusException refused) {
             checkCapability(refused, capability);
+            throw refused;
+        }
+    }
+
+    /** The messages of the topic of {@code path} from sequence {@code next} on, -1 for the oldest retained one. */
+    private Registration listenMessages(String path, long next, TopicListener<String> listener)
+            throws IOException, InterruptedException {
+        java.util.Objects.requireNonNull(listener, "listener");
+        if (next < -1) throw new IllegalArgumentException("Invalid cursor");
+        try {
+            return open(
+                    path,
+                    next,
+                    null,
+                    event -> {
+                        if (event.kind() == Kind.MESSAGE)
+                            listener.onMessage(new TopicMessage<>(event.cursor() - 1, event.value()));
+                        else listener.onLost(event.cursor(), event.count());
+                    },
+                    listener::onEnd);
+        } catch (HttpStatusException refused) {
+            if (refused.statusCode() == 400) throw new IllegalArgumentException("Invalid cursor or capacity", refused);
             throw refused;
         }
     }
@@ -288,12 +318,18 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     /** A server counts a stream just closed until it writes to it again: waits for its place. */
     private static final Duration STREAM_PATIENCE = Duration.ofSeconds(6);
 
-    private RemoteListener open(String path, String capability, MapListener<String, String> listener)
+    /**
+     * @param next       where the stream starts, -1 to leave it to the server
+     * @param capability {@code null} when every server has the stream
+     */
+    private Registration open(
+            String path, long next, String capability, Consumer<Event> receiver, Consumer<LegioException> onEnd)
             throws IOException, InterruptedException {
         long deadline = System.nanoTime() + STREAM_PATIENCE.toNanos();
         while (true) {
             if (closed) throw new IllegalStateException("Client is closed");
-            var remote = new RemoteListener(http, new ListenerRequests(path, capability), listener, listeners);
+            var remote =
+                    new RemoteListener(http, new ListenerRequests(path, next, capability), receiver, onEnd, listeners);
             try {
                 remote.start();
                 if (!closed) return remote;
@@ -309,11 +345,13 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     /** Each connection of a listener goes to a ready server that offers {@code capability}, the same or another. */
     private final class ListenerRequests implements EventStream.Requests {
         private final String path;
+        private final long next;
         private final String capability;
         private boolean first = true;
 
-        ListenerRequests(String path, String capability) {
+        ListenerRequests(String path, long next, String capability) {
             this.path = path;
+            this.next = next;
             this.capability = capability;
         }
 
@@ -333,6 +371,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                     .timeout(Duration.ofSeconds(30))
                     .header("Accept", "text/event-stream");
             if (token != null) request.header("Authorization", "Bearer " + token);
+            if (next >= 0) request.header("Last-Event-ID", Long.toString(next));
             return request;
         }
     }
@@ -424,7 +463,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             }
 
             @Override
-            public MapRegistration addItemListener(ItemListener<String> listener, boolean includeValue)
+            public Registration addItemListener(ItemListener<String> listener, boolean includeValue)
                     throws IOException, InterruptedException {
                 return listenItems(
                         "/events/sets/" + segment(name), Capabilities.SET_ITEM_LISTENER, listener, includeValue);
@@ -463,7 +502,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             }
 
             @Override
-            public MapRegistration addItemListener(ItemListener<String> listener, boolean includeValue)
+            public Registration addItemListener(ItemListener<String> listener, boolean includeValue)
                     throws IOException, InterruptedException {
                 return listenItems(
                         "/events/queues/" + segment(name), Capabilities.QUEUE_ITEM_LISTENER, listener, includeValue);
@@ -503,10 +542,9 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             }
 
             @Override
-            public TopicRegistration addMessageListener(long next, TopicListener<String> listener)
+            public Registration addMessageListener(long next, TopicListener<String> listener)
                     throws IOException, InterruptedException {
-                if (next < -1) throw new IllegalArgumentException("Invalid cursor");
-                return listen(events, next, java.util.Objects.requireNonNull(listener, "listener"));
+                return listenMessages(events, next, listener);
             }
 
             private long send(String body) throws IOException, InterruptedException {
@@ -526,65 +564,6 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     @Override
     public io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name) {
         return new RemoteMultiMap(this, TextEntries.mapName(name));
-    }
-
-    private final Set<RemoteTopicListener> topicListeners = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /** A server counts a stream just closed until it writes to it again: waits this long for a place. */
-    private static final Duration TOPIC_STREAM_PATIENCE = Duration.ofSeconds(6);
-
-    private TopicRegistration listen(String path, long next, TopicListener<String> listener)
-            throws IOException, InterruptedException {
-        long deadline = System.nanoTime() + TOPIC_STREAM_PATIENCE.toNanos();
-        while (true) {
-            if (closed) throw new IllegalStateException("Client is closed");
-            var remote = new RemoteTopicListener(http, new TopicRequests(path, next), listener, topicListeners);
-            try {
-                remote.start();
-                if (closed) {
-                    remote.close();
-                    throw new IllegalStateException("Client is closed");
-                }
-                return remote;
-            } catch (HttpStatusException refused) {
-                if (refused.statusCode() == 400)
-                    throw new IllegalArgumentException("Invalid cursor or capacity", refused);
-                if (refused.statusCode() != 429 || System.nanoTime() - deadline > 0) throw refused;
-            }
-            Thread.sleep(250);
-        }
-    }
-
-    /** Each connection of a topic listener goes to a ready server, the same or another. */
-    private final class TopicRequests implements EventStream.Requests {
-        private final String path;
-        private final long next;
-        private boolean first = true;
-
-        TopicRequests(String path, long next) {
-            this.path = path;
-            this.next = next;
-        }
-
-        @Override
-        public HttpRequest.Builder next() throws IOException, InterruptedException {
-            URI target;
-            try {
-                target = endpoint();
-            } catch (LegioException unavailable) {
-                boolean denied = unavailable.getCause() instanceof HttpStatusException status
-                        && (status.statusCode() == 401 || status.statusCode() == 403);
-                if (first || denied) throw unavailable;
-                throw new IOException(unavailable); // none is ready for now: ask again later
-            }
-            first = false;
-            var request = HttpRequest.newBuilder(target.resolve(path))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Accept", "text/event-stream");
-            if (token != null) request.header("Authorization", "Bearer " + token);
-            if (next >= 0) request.header("Last-Event-ID", Long.toString(next));
-            return request;
-        }
     }
 
     /** Its operations need the capability {@link Capabilities#RINGBUFFER}. */
@@ -801,23 +780,22 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         @Override
-        public MapRegistration addEntryListener(MapListener<String, String> listener, boolean includeValue) {
+        public Registration addEntryListener(MapListener<String, String> listener, boolean includeValue) {
             return listen("", listener, includeValue);
         }
 
         @Override
-        public MapRegistration addEntryListener(
-                String key, MapListener<String, String> listener, boolean includeValue) {
+        public Registration addEntryListener(String key, MapListener<String, String> listener, boolean includeValue) {
             return listen("&key=" + segment(TextEntries.key(key)), listener, includeValue);
         }
 
         @Override
-        public MapRegistration addEntryListener(
+        public Registration addEntryListener(
                 MapPredicate predicate, MapListener<String, String> listener, boolean includeValue) {
             return listen("&where=" + segment(predicate.where()), listener, includeValue);
         }
 
-        private MapRegistration listen(String filter, MapListener<String, String> listener, boolean includeValue) {
+        private Registration listen(String filter, MapListener<String, String> listener, boolean includeValue) {
             String kind = replicated ? "replicated/" : "entries/";
             String capability = replicated ? Capabilities.REPLICATED_ENTRY_LISTENER : Capabilities.MAP_ENTRY_LISTENER;
             return Nuntius.this.listen("/events/" + kind + segment(name), filter, capability, listener, includeValue);
@@ -1029,7 +1007,6 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         closed = true;
         feeds.forEach(RemoteFeed::close);
         listeners.forEach(RemoteListener::close);
-        topicListeners.forEach(RemoteTopicListener::close);
         for (var session : List.copyOf(sessions)) {
             try {
                 session.close();

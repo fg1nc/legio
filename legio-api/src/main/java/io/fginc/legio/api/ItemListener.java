@@ -22,7 +22,7 @@ public interface ItemListener<E> {
     default void onLost(long count) {}
 
     /**
-     * The registration ended without {@link MapRegistration#close}: nothing comes after this call. On a
+     * The registration ended without {@link Registration#close}: nothing comes after this call. On a
      * client, the server refused the listener when it reconnected, for instance a token withdrawn. A
      * member never calls it.
      */

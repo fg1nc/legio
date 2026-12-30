@@ -1,7 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.ItemListener;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.engine.PeerReplication;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -24,7 +24,7 @@ public interface MemberStructures {
 
     io.fginc.legio.api.LegioRingBuffer<String> ringBuffer(String name, int capacity);
 
-    <E> MapRegistration listenSet(String name, ItemListener<E> listener, boolean includeValue);
+    <E> Registration listenSet(String name, ItemListener<E> listener, boolean includeValue);
 
-    <E> MapRegistration listenQueue(String name, ItemListener<E> listener, boolean includeValue);
+    <E> Registration listenQueue(String name, ItemListener<E> listener, boolean includeValue);
 }

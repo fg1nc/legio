@@ -4,7 +4,7 @@ import io.fginc.legio.MemberContext;
 import io.fginc.legio.ServiceMaps;
 import io.fginc.legio.api.ItemEvent;
 import io.fginc.legio.api.ItemListener;
-import io.fginc.legio.api.MapRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.spi.Serializer;
 import java.nio.charset.StandardCharsets;
 import java.util.Deque;
@@ -21,14 +21,13 @@ record QueueEvents<E>(String queue, Serializer serializer, ItemListener<E> liste
         implements ServiceMaps.DataListener {
     private static final System.Logger LOG = System.getLogger(QueueEvents.class.getName());
 
-    static <E> MapRegistration listen(
-            MemberContext node, String queue, ItemListener<E> listener, boolean includeValue) {
+    static <E> Registration listen(MemberContext node, String queue, ItemListener<E> listener, boolean includeValue) {
         Objects.requireNonNull(listener, "listener");
         return node.maps(BufferCommands.SERVICE)
                 .listenData(
                         BufferCommands.QUEUES,
                         queue.getBytes(StandardCharsets.UTF_8),
-                        new QueueEvents<>(queue, node.serializer(), listener, includeValue))::close;
+                        new QueueEvents<>(queue, node.serializer(), listener, includeValue));
     }
 
     @Override

@@ -18,14 +18,13 @@ import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.LegioSet;
 import io.fginc.legio.api.LegioTopic;
 import io.fginc.legio.api.TopicListener;
-import io.fginc.legio.api.TopicRegistration;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.SessionMap;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
-import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.LegioMultiMap;
 import io.fginc.legio.api.LegioReference;
@@ -174,11 +173,8 @@ class Reference {
         resources.add(LegioFeed.class);
         resources.add(LegioFeed.Message.class);
         var registration = new TreeMap<String, Method>();
-        collect(registration,"registration",MapRegistration.class,null);
+        collect(registration,"registration",Registration.class,null);
         if (!registration.keySet().equals(Set.of("registration.close()"))) throw new AssertionError(registration);
-        var topicRegistration = new TreeMap<String, Method>();
-        collect(topicRegistration,"registration",TopicRegistration.class,null);
-        if (!topicRegistration.keySet().equals(Set.of("registration.close()"))) throw new AssertionError(topicRegistration);
         // A new resource must be covered itself, not just its factory method.
         for (var resource : resources) {
             for (var method : resource.getMethods()) {

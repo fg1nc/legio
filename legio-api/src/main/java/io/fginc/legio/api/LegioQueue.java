@@ -50,7 +50,7 @@ public interface LegioQueue<E> {
      * @param includeValue whether the events carry the element. Without it the element is not decoded
      * @throws UnsupportedCapabilityException without {@link Capabilities#QUEUE_ITEM_LISTENER}
      */
-    default MapRegistration addItemListener(ItemListener<E> listener, boolean includeValue)
+    default Registration addItemListener(ItemListener<E> listener, boolean includeValue)
             throws IOException, InterruptedException {
         throw new UnsupportedCapabilityException(Capabilities.QUEUE_ITEM_LISTENER, null);
     }
