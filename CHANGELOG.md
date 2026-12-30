@@ -9,8 +9,9 @@ version pour les membres du cluster, les clients et la console.
 ### Essayer Legio
 
 - **Java.** Avec le JDK 25, ajoutez `io.fginc.legio:legio:0.9.0` pour rejoindre le cluster.
-  Pour accéder au serveur par HTTP depuis Java 21 ou plus récent, utilisez
-  `io.fginc.legio:legio-nuntius:0.9.0`. Les modules sont sur GitHub Packages.
+  Pour accéder au serveur par HTTP depuis Java 17 ou plus récent, utilisez
+  `io.fginc.legio:legio-nuntius:0.9.0`. Les modules sont disponibles sur le
+  [dépôt Maven public](https://maven.getlegio.dev/io/fginc/legio/legio-nuntius/maven-metadata.xml) et sur GitHub Packages.
 - **Serveur et console.** Les images `ghcr.io/fg1nc/legio:0.9.0` et
   `ghcr.io/fg1nc/legio-console:0.9.0` ciblent Linux amd64 et arm64. Le chart Helm
   permet de déployer le serveur sur Kubernetes.

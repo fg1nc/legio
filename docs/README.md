@@ -2,7 +2,7 @@
 
 Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, lancez deux consoles avec `--data` sur votre machine. Vous pourrez écrire dans l’une, lire dans l’autre et observer ce qui se passe quand un membre quitte le cluster.
 
-**[Commencer avec deux consoles →](guides/demarrage.md)** · [Démarrage rapide](../README.md) · [Référence du projet](../REFERENCE.md) · [Catalogue des démos](../legio-examples/README.md)
+**[Commencer avec deux consoles →](guides/demarrage.md)** · [Démarrage rapide](../README.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Catalogue des démos](../legio-examples/README.md)
 
 ## Choisir un parcours
 

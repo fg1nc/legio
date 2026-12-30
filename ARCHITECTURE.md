@@ -1,7 +1,7 @@
 # Architecture de Legio
 
 Ce document décrit l'architecture cible : un cluster **sans maître**, où tous les nœuds sont égaux.
-La version 0.1 avait un maître (le plus ancien membre) ; l'appartenance SWIM l'a remplacé. La section
+Le prototype interne 0.1 avait un maître (le plus ancien membre). SWIM l’a remplacé avant la bêta publique 0.9.0. La section
 [Passage depuis la 0.1](#passage-depuis-la-01) donne l'ordre des changements et ce qui est fait.
 
 ## 1. Principes

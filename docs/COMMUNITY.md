@@ -7,6 +7,8 @@ serveur de licence et sans connexion à un service de Legio.
 
 ## Fonctions livrées
 
+La [première bêta publique 0.9.0](../CHANGELOG.md#090) inclut les fonctions suivantes.
+
 | Fonction | Community | Modules |
 | --- | :---: | --- |
 | Cluster sans maître, maps distribuées, réplication, expiration | ✓ | Cœur |
@@ -15,8 +17,8 @@ serveur de licence et sans connexion à un service de Legio.
 | Maps persistantes, sauvegarde et restauration | ✓ | `legio-persistence`, `legio-backup` |
 | Requêtes, SQL, Dataset et streaming | ✓ | `legio-query`, `legio-sql`, `legio-dataset`, `legio-stream` |
 | Tâches et lots adaptatifs | ✓ | `legio-compute`, `legio-batch` |
-| 1.5 : lots détachés, reprise à chaud, pilotage par HTTP, Nuntius, Python et `legio batch` | ✓ | `legio-batch`, `legio-server` |
-| 1.6 : lots durables, repris après l’arrêt de toutes les machines ou depuis une sauvegarde | ✓ | `legio-batch`, `legio-server` |
+| Lots détachés, reprise à chaud, pilotage par HTTP, Nuntius, Python et `legio batch` | ✓ | `legio-batch`, `legio-server` |
+| Lots durables, repris après l’arrêt de toutes les machines ou depuis une sauvegarde | ✓ | `legio-batch`, `legio-server` |
 | Ligne de commande, HTTP, clients Java et Python | ✓ | `legio-cli`, `legio-server`, `legio-nuntius` |
 | Observatory, métriques, logs et OpenTelemetry | ✓ | `legio-reports`, `legio-metrics`, `legio-otel`, `legio-otlp` |
 | TLS, chiffrement, droits par jeton et journal d’administration | ✓ | Cœur, `legio-crypto`, `legio-pem`, `legio-trust`, `legio-server` |
