@@ -38,7 +38,6 @@ import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -471,7 +470,8 @@ public final class CpStructures {
 
     /** The value of reference {@code name}, null while it has none (linearizable read). */
     byte[] getReference(String name) {
-        return payloadNullable(await(query(referenceQuery(name))));
+        return payloadNullable(
+                await(query(new Out(QUERY_REFERENCE).writeString(name).toBytes())));
     }
 
     /** Gives reference {@code name} a value, or none for null. */
@@ -494,15 +494,6 @@ public final class CpStructures {
     private CompletableFuture<byte[]> changeReference(String name, byte[] value, boolean answerReplaced) {
         return change(
                 REFERENCE_SET, out -> out.writeString(name).writeNullable(value).writeBoolean(answerReplaced));
-    }
-
-    /**
-     * The query that reads reference {@code name}.
-     *
-     * @throws UncheckedIOException if the name does not fit in a command
-     */
-    static byte[] referenceQuery(String name) {
-        return new Out(QUERY_REFERENCE).writeString(name).toBytes();
     }
 
     // --- functions and asynchronous calls ---

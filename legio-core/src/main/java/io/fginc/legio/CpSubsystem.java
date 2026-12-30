@@ -123,6 +123,7 @@ public final class CpSubsystem {
     /// @param name shared name used to obtain this primitive
     /// @param codec deterministic text form of the values, the same for all the users of the reference
     /// @return a handle to the named consensus-backed reference
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
     /// @throws IllegalStateException while the subsystem is off
     public <T> LegioReference<T> atomicReference(String name, Codec<T> codec) {
         return LegioReference.encoded(provider().atomicReference(name), codec);

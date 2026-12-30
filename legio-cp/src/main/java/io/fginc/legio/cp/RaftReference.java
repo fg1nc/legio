@@ -4,7 +4,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.api.TextEntries;
-import java.io.UncheckedIOException;
 
 /** A reference of the CP group, as text. Arguments are checked here, before anything is sent. */
 final class RaftReference implements LegioReference<String> {
@@ -12,13 +11,8 @@ final class RaftReference implements LegioReference<String> {
     private final CpStructures structures;
 
     RaftReference(String name, CpStructures structures) {
-        this.name = TextEntries.mapName(name);
+        this.name = CpStructuresProtocol.checkedName(TextEntries.mapName(name));
         this.structures = structures;
-        try {
-            CpStructures.referenceQuery(name);
-        } catch (UncheckedIOException tooLong) {
-            throw new IllegalArgumentException("The name of the reference is too long", tooLong);
-        }
     }
 
     @Override
