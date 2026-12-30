@@ -3,6 +3,7 @@ package io.fginc.legio.compute;
 import io.fginc.legio.*;
 import io.fginc.legio.compute.protocol.DeferredSubmission;
 import io.fginc.legio.spi.Serializer;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,17 +13,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /// Java submission and fan-out on the member's compute engine.
 final class TaskExecutor implements ClusterExecutor, DeferredSubmission {
     private final ComputeService compute;
     private final MemberContext member;
+    private final Supplier<ClusterInfo> info;
     private final Serializer serializer;
 
-    TaskExecutor(ComputeService compute, MemberContext member) {
+    TaskExecutor(ComputeService compute, MemberContext member, Supplier<ClusterInfo> info) {
         this.compute = compute;
         this.member = member;
+        this.info = info;
         this.serializer = member.serializer();
     }
 
@@ -55,9 +59,31 @@ final class TaskExecutor implements ClusterExecutor, DeferredSubmission {
 
     @Override
     public <R> Map<Member, CompletableFuture<R>> broadcast(Mandatum<R> task) {
-        byte[] bytes = MemberContext.encodeTask(Objects.requireNonNull(task, "task"));
+        return answers(compute.broadcast(MemberContext.encodeTask(Objects.requireNonNull(task, "task"))));
+    }
+
+    @Override
+    public <R> Map<Member, CompletableFuture<R>> submitToMembers(Collection<Member> members, Mandatum<R> task) {
+        List<Member> group = List.copyOf(members);
+        return answers(compute.submitToMembers(group, MemberContext.encodeTask(Objects.requireNonNull(task, "task"))));
+    }
+
+    @Override
+    public <R> Map<Member, CompletableFuture<R>> submitToMembers(Predicate<MemberInfo> selector, Mandatum<R> task) {
+        Objects.requireNonNull(selector, "selector");
+        List<Member> workers = compute.workers();
+        return submitToMembers(
+                info.get().members().stream()
+                        .filter(candidate -> workers.contains(candidate.member()))
+                        .filter(selector)
+                        .map(MemberInfo::member)
+                        .toList(),
+                task);
+    }
+
+    private <R> Map<Member, CompletableFuture<R>> answers(Map<Member, CompletableFuture<byte[]>> tasks) {
         Map<Member, CompletableFuture<R>> futures = new LinkedHashMap<>();
-        compute.broadcast(bytes).forEach((member, future) -> futures.put(member, link(future, this::<R>decode)));
+        tasks.forEach((member, future) -> futures.put(member, link(future, this::<R>decode)));
         return futures;
     }
 

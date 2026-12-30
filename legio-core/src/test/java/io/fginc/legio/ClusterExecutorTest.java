@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.compute.ComputeAccess;
 import io.fginc.legio.compute.protocol.SubmissionQueue;
 import io.fginc.legio.engine.Compute;
@@ -575,6 +576,208 @@ class ClusterExecutorTest {
         ExecutionException e = assertThrows(ExecutionException.class, timed::get);
         assertInstanceOf(TimeoutException.class, e.getCause());
         await("timed out task interrupted", () -> INTERRUPTED.contains(timedId));
+    }
+
+    @Test
+    void aSelectorChoosesTheWorkersOfAGroupByAttributeOrRole() throws Exception {
+        int[] ports = TestPorts.free(4);
+        LegioNode a = start(ports[0], ports);
+        LegioNode b = start(ports[1], ports);
+        LegioNode lite = start(baseConfig(ports[2]).liteMember(true), ports);
+        LegioNode storage = start(baseConfig(ports[3]).computeWorker(false), ports);
+        for (LegioNode n : List.of(b, lite, storage)) n.setMemberAttribute("role", "pricing");
+        await(
+                "three workers and three roles",
+                () -> a.serviceDirectory().targets(ClusterExecutor.SERVICE).size() == 3
+                        && a.info().members().stream()
+                                        .filter(ClusterExecutorTest::pricing)
+                                        .count()
+                                == 3);
+
+        String id = run;
+        List<Member> offered = new ArrayList<>();
+        var group = a.executor()
+                .submitToMembers(
+                        info -> {
+                            offered.add(info.member());
+                            return pricing(info);
+                        },
+                        ctx -> {
+                            trace(id, ctx.member().uuid());
+                            return ctx.member();
+                        });
+        assertEquals(Set.of(b.localMember(), lite.localMember()), group.keySet());
+        assertEquals(3, offered.size(), "each worker is offered once, the member without compute never");
+        assertFalse(offered.contains(storage.localMember()));
+        for (var answer : group.entrySet())
+            assertEquals(answer.getKey(), answer.getValue().get(10, TimeUnit.SECONDS));
+        assertEquals(2, EXECUTIONS.get(id).size());
+
+        assertEquals(
+                Set.of(a.localMember(), b.localMember()),
+                a.executor()
+                        .submitToMembers(info -> !info.member().lite(), TaskContext::member)
+                        .keySet());
+        assertTrue(
+                a.executor().submitToMembers(info -> false, TaskContext::member).isEmpty());
+        var refusal = assertThrows(
+                IllegalStateException.class,
+                () -> a.executor()
+                        .submitToMembers(
+                                info -> {
+                                    throw new IllegalStateException("broken selector");
+                                },
+                                ctx -> trace(id, "never")));
+        assertEquals("broken selector", refusal.getMessage());
+        assertEquals(2, EXECUTIONS.get(id).size());
+    }
+
+    private static boolean pricing(MemberInfo info) {
+        return "pricing".equals(info.attributes().get("role"));
+    }
+
+    @Test
+    void aGroupRunsTheTaskOncePerDistinctMemberGivenAtTheCall() throws Exception {
+        int[] ports = TestPorts.free(3);
+        LegioNode a = start(ports[0], ports);
+        LegioNode b = start(ports[1], ports);
+        LegioNode c = start(ports[2], ports);
+        awaitMembers(3, a, b, c);
+        String id = run;
+        List<Member> members = new ArrayList<>(List.of(c.localMember(), b.localMember(), c.localMember()));
+        var group = a.executor()
+                .submitToMembers(members, ctx -> trace(id, ctx.member().uuid()));
+        members.add(a.localMember());
+        assertEquals(List.of(c.localMember(), b.localMember()), List.copyOf(group.keySet()));
+        for (var answer : group.values()) assertTrue(answer.get(10, TimeUnit.SECONDS));
+        assertEquals(
+                List.of(b.localMember().uuid(), c.localMember().uuid()).stream()
+                        .sorted()
+                        .toList(),
+                EXECUTIONS.get(id).stream().sorted().toList());
+
+        assertTrue(a.executor()
+                .submitToMembers(List.of(), ctx -> trace(id, "never"))
+                .isEmpty());
+        List<Member> withNull = new ArrayList<>();
+        withNull.add(b.localMember());
+        withNull.add(null);
+        assertThrows(
+                NullPointerException.class, () -> a.executor().submitToMembers(withNull, ctx -> trace(id, "never")));
+        Object notSerializable = new Object();
+        assertThrows(
+                LegioException.class,
+                () -> a.executor().submitToMembers(List.of(b.localMember()), ctx -> notSerializable.hashCode()));
+        assertEquals(2, EXECUTIONS.get(id).size());
+    }
+
+    @Test
+    void eachMemberOfAGroupAnswersForItself() throws Exception {
+        int[] ports = TestPorts.free(3);
+        LegioNode a = start(ports[0], ports);
+        LegioNode b = start(ports[1], ports);
+        LegioNode storage = start(baseConfig(ports[2]).computeWorker(false), ports);
+        await(
+                "two workers among three members",
+                () -> a.members().size() == 3
+                        && a.serviceDirectory().targets(ClusterExecutor.SERVICE).size() == 2);
+        Member unknown = new Member(UUID.randomUUID().toString(), "127.0.0.1", ports[2], false);
+        String failing = b.localMember().uuid();
+        var group = a.executor()
+                .submitToMembers(List.of(unknown, storage.localMember(), b.localMember(), a.localMember()), ctx -> {
+                    if (ctx.member().uuid().equals(failing)) throw new IllegalStateException("broken here");
+                    return ctx.member();
+                });
+        assertEquals(4, group.size());
+        assertEquals(a.localMember(), group.get(a.localMember()).get(10, TimeUnit.SECONDS));
+        Throwable thrown = failure(group.get(b.localMember()));
+        assertInstanceOf(IllegalStateException.class, thrown);
+        assertEquals("broken here", thrown.getMessage());
+        for (Member neverStarted : List.of(unknown, storage.localMember())) {
+            Throwable refused = failure(group.get(neverStarted));
+            assertEquals(LegioException.class, refused.getClass(), refused.toString());
+        }
+    }
+
+    @Test
+    void oneMemberOfAGroupIsCancelledOrTimedOutAlone() throws Exception {
+        int[] ports = TestPorts.free(3);
+        LegioNode a = start(ports[0], ports);
+        LegioNode b = start(ports[1], ports);
+        LegioNode c = start(ports[2], ports);
+        awaitMembers(3, a, b, c);
+        String id = run;
+        GATES.put(id, new CountDownLatch(1));
+        var group = a.executor().submitToMembers(info -> true, ctx -> waitAtGate(id, ctx));
+        await("three tasks running", () -> executions(id) == 3);
+
+        assertTrue(group.get(b.localMember()).cancel(true));
+        await(
+                "cancelled task interrupted",
+                () -> INTERRUPTED.contains(id + b.localMember().uuid()));
+        assertInstanceOf(
+                TimeoutException.class, failure(group.get(c.localMember()).orTimeout(100, TimeUnit.MILLISECONDS)));
+        await(
+                "timed out task interrupted",
+                () -> INTERRUPTED.contains(id + c.localMember().uuid()));
+
+        assertFalse(group.get(a.localMember()).isDone());
+        GATES.get(id).countDown();
+        assertEquals(a.localMember(), group.get(a.localMember()).get(10, TimeUnit.SECONDS));
+        assertFalse(INTERRUPTED.contains(id + a.localMember().uuid()));
+        assertThrows(CancellationException.class, group.get(b.localMember())::join);
+    }
+
+    @Test
+    void aMemberThatLeavesItsGroupMidTaskMayHaveRunIt() throws Exception {
+        int[] ports = TestPorts.free(3);
+        LegioNode a = start(ports[0], ports);
+        LegioNode b = start(baseConfig(ports[1]).taskConcurrency(2), ports);
+        LegioNode c = start(baseConfig(ports[2]).taskConcurrency(2), ports);
+        awaitMembers(3, a, b, c);
+        String id = run;
+        GATES.put(id, new CountDownLatch(1));
+        List<Member> members = List.of(b.localMember(), c.localMember());
+        var group = a.executor().submitToMembers(members, ctx -> waitAtGate(id, ctx));
+        var everywhere = a.executor().broadcast(ctx -> waitAtGate(id, ctx));
+        await("five tasks running", () -> executions(id) == 5);
+        c.node().crash();
+
+        Throwable uncertain = failure(group.get(c.localMember()));
+        assertInstanceOf(UnknownOutcomeException.class, uncertain);
+        assertTrue(uncertain.getMessage().contains("may have run"), uncertain.getMessage());
+        assertEquals(
+                LegioException.class, failure(everywhere.get(c.localMember())).getClass());
+        GATES.get(id).countDown();
+        assertEquals(b.localMember(), group.get(b.localMember()).get(10, TimeUnit.SECONDS));
+        assertEquals(5, executions(id), "the task of the member that left runs nowhere else");
+
+        // Gone before the call: it never started.
+        await("the member is gone", () -> !a.members().contains(c.localMember()));
+        Throwable gone = failure(
+                a.executor().submitToMembers(members, TaskContext::member).get(c.localMember()));
+        assertEquals(LegioException.class, gone.getClass(), gone.toString());
+    }
+
+    /** Records the executing member, then waits until the gate of {@code id} opens. */
+    private static Member waitAtGate(String id, TaskContext ctx) throws InterruptedException {
+        trace(id, ctx.member().uuid());
+        try {
+            GATES.get(id).await(2, TimeUnit.MINUTES);
+        } catch (InterruptedException e) {
+            INTERRUPTED.add(id + ctx.member().uuid());
+            throw e;
+        }
+        return ctx.member();
+    }
+
+    private static int executions(String id) {
+        return EXECUTIONS.getOrDefault(id, List.of()).size();
+    }
+
+    private static Throwable failure(CompletableFuture<?> task) {
+        return assertThrows(ExecutionException.class, () -> task.get(30, TimeUnit.SECONDS))
+                .getCause();
     }
 
     @Test
