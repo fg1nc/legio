@@ -141,7 +141,7 @@ legio cluster resume node-02
 legio cluster revoke node-02
 ```
 
-Les autres membres coupent aussi les connexions existantes à la mise à jour des autorisations. L’affichage de la topologie peut demander un délai supplémentaire. Un certificat de membre expire après 90 jours. Pour le remplacer, invitez une nouvelle identité avant l’échéance et retirez l’ancienne après migration. La rotation n’est pas automatique, et le [rechargement des certificats](../../README.md#renouveler-les-certificats) ne s’applique pas à ces profils.
+Les autres membres coupent aussi les connexions existantes à la mise à jour des autorisations. L’affichage de la topologie peut demander un délai supplémentaire. Un certificat de membre expire après 90 jours. Pour le remplacer, invitez une nouvelle identité avant l’échéance et retirez l’ancienne après migration. La rotation n’est pas automatique, et le [rechargement des certificats](../../REFERENCE.md#renouveler-les-certificats) ne s’applique pas à ces profils.
 
 **Limites de la révocation.** Chaque membre approuvé peut exécuter des tâches sur les autres. N’approuvez que des postes et des applications de confiance. Retirer un certificat n’efface ni les copies de données ni le secret de découverte déjà reçus, et n’arrête pas le processus ou les calculs en cours. En cas de compromission, isolez le poste, évaluez l’exposition des autres membres et renouvelez les secrets concernés. Sauvegardez l’autorité hors ligne de façon chiffrée et cohérente. Restaurer un registre ancien peut réactiver des accès retirés depuis la sauvegarde.
 

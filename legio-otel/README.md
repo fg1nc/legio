@@ -12,7 +12,7 @@ et l'arrêt.
 
 ## Utilisation
 
-Utilisez la [version du cluster](../README.md#dépendance-gradle-et-publication).
+Utilisez la [version du cluster](../REFERENCE.md#dépendance-gradle-et-publication).
 
 ```kotlin
 dependencies { implementation("io.fginc.legio:legio-otel:$legioVersion") }
@@ -38,6 +38,6 @@ Aucune : tout passe par le `OpenTelemetry` fourni au constructeur.
 
 ## Voir aussi
 
-[README racine](../README.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
+[Référence](../REFERENCE.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
 démo `metrics` de [`legio-examples`](../legio-examples/README.md) (exporteur en mémoire, sans
 collecteur) : `./gradlew demo -Pdemo=metrics`. Mesures locales : [`legio-metrics`](../legio-metrics/README.md).

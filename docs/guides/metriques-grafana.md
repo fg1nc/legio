@@ -5,7 +5,7 @@ chaque valeur compte deux fois dans les sommes.
 
 | Chemin | À choisir quand |
 |---|---|
-| Prometheus lit `GET /metrics` sur chaque nœud ([mode d'emploi](../../README.md#métriques-et-traces)) | Prometheus peut joindre les nœuds |
+| Prometheus lit `GET /metrics` sur chaque nœud ([mode d'emploi](../../REFERENCE.md#métriques-et-traces)) | Prometheus peut joindre les nœuds |
 | Chaque nœud envoie ses mesures par OTLP, décrit ici | les nœuds sont derrière un pare-feu, ou un collecteur OpenTelemetry existe déjà |
 
 Les noms et les valeurs sont les mêmes des deux côtés.

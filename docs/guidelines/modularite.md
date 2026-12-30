@@ -69,7 +69,7 @@ Si la PR ajoute une SPI au cœur et crée un module, évaluer séparément la SP
 Dans la section `### Modularité`, remplir le tableau du modèle ou écrire cinq réponses numérotées
 de 1 à 5 sur des lignes distinctes. Si la PR crée une SPI et son implémentation, prévoir une colonne
 pour chacune. Même une modification limitée aux tests, au build ou à la documentation du cœur
-mérite une réponse courte indiquant son effet sur le contrat. Le [contrôle de présence](../../README.md#modularité)
+mérite une réponse courte indiquant son effet sur le contrat. Le [contrôle de présence](../../REFERENCE.md#modularité)
 repère les modifications des deux modules du cœur et les nouveaux fichiers `build.gradle` ou
 `build.gradle.kts` dans les sous-projets de premier niveau. La revue humaine tranche sur le fond.
 

@@ -20,7 +20,7 @@ l'interface `io.fginc.legio.spi.TaskRuntime` du cœur :
 
 ## Utilisation
 
-Utilisez la [version du cluster](../README.md#dépendance-gradle-et-publication).
+Utilisez la [version du cluster](../REFERENCE.md#dépendance-gradle-et-publication).
 
 ```kotlin
 dependencies { implementation("io.fginc.legio:legio-python:$legioVersion") }
@@ -68,6 +68,6 @@ export LEGIO_PYTHON="$PWD/build/python/bin/python"
 
 ## Voir aussi
 
-[README racine](../README.md#code-et-langages) · [ARCHITECTURE.md](../ARCHITECTURE.md) ·
+[Référence](../REFERENCE.md#code-et-langages) · [ARCHITECTURE.md](../ARCHITECTURE.md) ·
 démos de [`legio-examples`](../legio-examples/README.md) : `python` (`./gradlew demo -Pdemo=python`) et
 `arrow`.

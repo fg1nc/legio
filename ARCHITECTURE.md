@@ -267,7 +267,7 @@ terminaux. Pour le client HTTP, `GET /api/maps?format=names` applique les droits
 **Options des lanceurs.** La table `Setting.MEMBER` de `legio-reports` associe chaque variable d'un membre à
 son option. `LauncherOptions` en tire l'analyse et l'aide avec Picocli, par son API de programmation, pour
 `legio-server` et `legio-console`. Les options forment un environnement complété, que `LegioConfig` lit comme
-les variables. Un test compare la table aux variables que la configuration demande et au tableau du README.
+les variables. Un test compare la table aux variables que la configuration demande et au [tableau de configuration](REFERENCE.md#configuration).
 Le client natif `legio` n'embarque pas cette table. Il a la sienne, `Commands` : les arguments, les options
 et l'action de chaque commande. Picocli en tire l'analyse et l'aide, la complétion la lit aussi.
 

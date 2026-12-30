@@ -15,7 +15,7 @@ et activez les services correspondants.
 ## Utilisation
 
 ```kotlin
-// build.gradle.kts : dépôt GitHub Packages et version, voir « Dépendance Gradle et publication » du README racine
+// build.gradle.kts : dépôt GitHub Packages et version, voir « Dépendance Gradle et publication » de REFERENCE.md
 dependencies { implementation("io.fginc.legio:legio:$legioVersion") }
 ```
 
@@ -32,13 +32,13 @@ Chaque nœud qui démarre avec le même nom de cluster le rejoint (multicast sur
 | Méthode | Donne | Voir |
 |---|---|---|
 | `map(nom)`, `map(nom, clés, valeurs)` | Map de chaînes ou map typée avec codecs, commune avec Nuntius | [Contrat Java 17](../legio-api/README.md) |
-| `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../README.md#fonctionnalités) |
-| `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../README.md#structures-distribuées) |
-| `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../README.md#structures-distribuées) |
-| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../README.md#requêtes) |
-| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../README.md#calcul-distribué) |
+| `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../REFERENCE.md#fonctionnalités) |
+| `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../REFERENCE.md#structures-distribuées) |
+| `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../REFERENCE.md#structures-distribuées) |
+| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../REFERENCE.md#requêtes) |
+| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../REFERENCE.md#calcul-distribué) |
 | `keyActivity(nom, clé)` | Placement et compteurs temporaires des copies, sans lecture de la valeur | [Flux](../docs/guides/observatory-flux.md) |
-| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../README.md#état-du-cluster) |
+| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../REFERENCE.md#état-du-cluster) |
 
 Les extensions se branchent par `LegioConfig.Builder` : `Serializer` et `TypeSerializer`, `Transport`,
 `Discovery`, `PartitionStore`, `BlockStore`, `KeyProvider` (chiffrement), `MapTracer`, `Clock`
@@ -70,7 +70,7 @@ Un membre qui se contente de répliquer les valeurs chiffrées peut fonctionner 
 et sans `legio-crypto`. Le mTLS avec magasins PKCS12 directement configurés fonctionne
 sans `legio-pem` ni `legio-trust`.
 
-Sur le chemin des modules : `requires io.fginc.legio;` (voir [Modules Java](../README.md#modules-java)).
+Sur le chemin des modules : `requires io.fginc.legio;` (voir [Modules Java](../REFERENCE.md#modules-java)).
 
 ## Services entre membres
 
@@ -112,8 +112,8 @@ règle la même chose par code (le cœur ne lit aucune propriété système). Le
 | `LEGIO_BIND_ADDRESS` | `127.0.0.1` sans secret ni TLS, sinon `0.0.0.0` | Adresse d'écoute du transport TCP ; sans secret ni TLS, hors boucle locale, le nœud refuse de démarrer sauf `LEGIO_INSECURE=true` |
 | `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Groupe et port de la découverte multicast |
 
-Le [tableau complet](../README.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
-secret de cluster, versions du protocole…) est dans le README racine. Les réglages par map
+Le [tableau complet](../REFERENCE.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
+secret de cluster, versions du protocole…) est dans REFERENCE.md. Les réglages par map
 (`MapConfig`, expiration, taille maximale) et par arborescence (`FileTreeConfig`) se font par code.
 
 ## Développer le module
@@ -133,7 +133,7 @@ depuis l'API) est vérifiée par `ArchitectureTest`. Voir [ARCHITECTURE.md](../A
 ### Lire les résultats de simulation
 
 En local, `check` exécute `simTest`. Avec `Seeds.check`, il parcourt les graines 1 à 5. Sur GitHub,
-le build des PR et de main n'exécute pas `simTest` : les simulations tournent [à part](../README.md#rejouer-une-simulation).
+le build des PR et de main n'exécute pas `simTest` : les simulations tournent [à part](../REFERENCE.md#rejouer-une-simulation).
 La campagne complète demande 1 à 1 000 et 1 000 graines nouvelles tirées de la date. Les boucles propres à un
 test (`Seeds.seeds(n)`, `Seeds.seeds(n, plafond)`) suivent les mêmes réglages. Le nombre de tests JUnit n'est pas le
 nombre de graines, car les essais d'un scénario s'exécutent dans la même méthode.

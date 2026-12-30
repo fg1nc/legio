@@ -169,7 +169,7 @@ class LauncherOptionsTest {
 
     /** The table cannot miss a setting: this map records every variable the configuration asks for. */
     @Test
-    void everyVariableOfTheMemberHasItsOptionAndItsLineInTheReadme() throws Exception {
+    void everyVariableOfTheMemberHasItsOptionAndItsLineInTheReference() throws Exception {
         var read = new TreeSet<String>();
         Map<String, String> recorder = new AbstractMap<>() {
             @Override
@@ -190,8 +190,8 @@ class LauncherOptionsTest {
         assertEquals(
                 read, Setting.MEMBER.stream().map(Setting::variable).collect(Collectors.toCollection(TreeSet::new)));
 
-        String readme = Files.readString(Path.of("../README.md"));
-        String table = readme.substring(readme.indexOf("\n## Configuration"), readme.indexOf("\n### Logs"));
-        for (String variable : read) assertTrue(table.contains("`" + variable), variable + " is not in the README");
+        String reference = Files.readString(Path.of("../REFERENCE.md"));
+        String table = reference.substring(reference.indexOf("\n## Configuration"), reference.indexOf("\n### Logs"));
+        for (String variable : read) assertTrue(table.contains("`" + variable), variable + " is not in REFERENCE.md");
     }
 }

@@ -35,7 +35,7 @@ pas de texte SQL : passez par la console ou par une application Java. Voir [les 
 ## Application Java
 
 Partez du cœur. Il suffit pour les maps partitionnées, leur réplication et les opérations atomiques sur une clé.
-Configurez [GitHub Packages et la version de Legio](../../README.md#dépendance-gradle-et-publication) dans votre projet Gradle.
+Configurez [GitHub Packages et la version de Legio](../../REFERENCE.md#dépendance-gradle-et-publication) dans votre projet Gradle.
 
 ```kotlin
 dependencies {
@@ -160,7 +160,7 @@ public class Ventes {
 
 - **Exécuter sur des `legio-server`.** Remplacez `legio-dataset` par `legio-dataset-client`, retirez
   `service(Datasets.SERVICE)` et utilisez `LegioSql.on(DatasetClient.connect(node))`. L’application rejoint le cluster,
-  par exemple comme [membre léger](../../README.md#membre--lite-).
+  par exemple comme [membre léger](../../REFERENCE.md#membre--lite-).
 - **Lire du Parquet dans `legio:/`.** Ajoutez `legio-files` et `service(LegioFiles.SERVICE)` sur le membre qui prépare la
   requête et sur les exécuteurs.
 
@@ -175,9 +175,9 @@ public class Ventes {
 | `Files unavailable on this member` | Ajouter `legio-files` si besoin, puis `service(LegioFiles.SERVICE)` |
 | `CP membership requires legio-raft on this member` | Ajouter `legio-cp` pour les structures CP, ou `legio-raft` pour un simple votant |
 | `Map indexes require legio-query on all data members` | Ajouter `legio-query` aux membres de données |
-| `class … is not allowed` | Le module est bien là. Autoriser vos classes sur chaque membre, par exemple `javaSerializationAllow("com.acme.**")`. Voir [Sécurité](../../README.md#sécurité) |
+| `class … is not allowed` | Le module est bien là. Autoriser vos classes sur chaque membre, par exemple `javaSerializationAllow("com.acme.**")`. Voir [Sécurité](../../REFERENCE.md#sécurité) |
 
 Les modules de chiffrement, de cache local, de certificats PEM, de membres administrés et de stockage hors tas bloquent
 le démarrage s’ils sont configurés mais absents. Legio ne continue pas silencieusement sans eux.
 
-[Référence des modules](../../README.md#modules) · [Rôles des membres](../CAPACITES-DES-MEMBRES.md#façades-et-contrats) · [Modules Java (JPMS)](../../README.md#modules-java)
+[Référence des modules](../../REFERENCE.md#modules) · [Rôles des membres](../CAPACITES-DES-MEMBRES.md#façades-et-contrats) · [Modules Java (JPMS)](../../REFERENCE.md#modules-java)

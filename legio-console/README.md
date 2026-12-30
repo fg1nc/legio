@@ -105,7 +105,7 @@ Utilisez la même capacité sur tous les membres et à chaque appel, y compris p
 
 Les commandes de calcul envoient des tâches aux membres de données, qui n'ont pas besoin des
 classes de la console. Avant chaque commande, la console range ses classes de calcul dans le
-cluster ([`applications()`](../README.md#code-et-langages), identifiant
+cluster ([`applications()`](../REFERENCE.md#code-et-langages), identifiant
 `legio-console-<empreinte>`, une fois par version) et y enveloppe ses tâches. Un `legio-server`, ou
 toute autre application, peut donc être membre de données. La console qui range une nouvelle version
 retire les anciennes avec `retain("legio-console-", 1)`. Deux
@@ -114,7 +114,7 @@ commande, et une commande de l'autre qui tourne à cet instant peut échouer («
 deployed »). Relancez alors la commande. `apps` liste les applications déployées (classes, octets, date),
 `undeploy <id>` en retire une. Un membre qui ne peut pas charger une
 classe (versions de Legio mélangées) donne une erreur d'une ligne,
-`total failed: a member cannot load class …`. Exemple complet dans [Essayer](../README.md#essayer).
+`total failed: a member cannot load class …`. Exemple complet dans [Essayer](../REFERENCE.md#essayer).
 
 ## Interface web
 
@@ -149,7 +149,7 @@ indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lance
 
 | Page | Onglet | Contenu |
 |---|---|---|
-| **Accueil** | | [Legio Observatory](../README.md#console-web) : état du cluster, courbe, derniers événements, répartition des données, diagnostic |
+| **Accueil** | | [Legio Observatory](../REFERENCE.md#console-web) : état du cluster, courbe, derniers événements, répartition des données, diagnostic |
 | **Membres** | Liste | États, stockage, copies ; le volet d’un membre donne ses ressources JVM, ses copies et sa [maintenance](../docs/guides/maintenance.md#depuis-la-console-web) |
 | | Liaisons | Tests directs depuis le membre embarqué et échanges entre deux membres |
 | | Flux | [Suivi d’une clé, réplication et trafic TCP animé](../docs/guides/observatory-flux.md) |
@@ -459,7 +459,7 @@ suffit. Node.js ne sert qu’au build ; à l’exécution, la console envoie des
 
 ## Configuration
 
-La console lit les [variables du cœur](../README.md#configuration), notamment
+La console lit les [variables du cœur](../REFERENCE.md#configuration), notamment
 `LEGIO_CLUSTER_NAME`, `LEGIO_SEEDS` si le multicast est bloqué, `LEGIO_LITE_MEMBER=false` pour un
 membre de données, `LEGIO_BANNER`…
 
@@ -474,7 +474,7 @@ JLine (sinon Java affiche un avertissement).
 
 ## Voir aussi
 
-[README racine](../README.md#essayer) · [ARCHITECTURE.md](../ARCHITECTURE.md) · les démos de
+[Référence](../REFERENCE.md#essayer) · [ARCHITECTURE.md](../ARCHITECTURE.md) · les démos de
 [`legio-examples`](../legio-examples/README.md) montrent les mêmes fonctions en code (`map`, `files`,
 `compute`, `lite`) ; la console n'a pas de démo propre.
 

@@ -79,7 +79,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 
 ## Limites
 
-Ces limites sont techniques et valent pour tout le monde. Voir aussi les [limites connues](../README.md#limites-connues).
+Ces limites sont techniques et valent pour tout le monde. Voir aussi les [limites connues](../REFERENCE.md#limites-connues).
 
 - **Sauvegarde.** Le cluster refuse les écritures pendant la copie. Chaque sauvegarde est complète.
 - **Audit.** Chaque serveur garde les 256 dernières demandes d’administration en mémoire et les copie dans ses logs.
