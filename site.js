@@ -1,72 +1,19 @@
-// The demo prints a new port each time. Only insert a validated port into the shell snippets.
-const port = document.getElementById("port");
-const hint = document.getElementById("hint");
-const snippets = document.querySelectorAll(".sample mark");
-function validPort() {
-  return /^[1-9][0-9]{0,4}$/.test(port.value) && Number(port.value) <= 65535;
-}
-function updatePort(requireValue = false) {
-  const valid = validPort();
-  const error = !valid && (requireValue || port.value !== "");
-  port.setAttribute("aria-invalid", String(error));
-  hint.classList.toggle("error", error);
-  hint.textContent = error
-    ? "Saisissez le port de la démo, entre 1 et 65535."
-    : valid
-      ? "Les quatre scripts utilisent ce port."
-      : "Le port s’applique aux quatre exemples.";
-  snippets.forEach((node) => {
-    node.textContent = valid ? port.value : "PORT";
-  });
-}
-port.addEventListener("input", () => updatePort());
-window.addEventListener("pageshow", () => updatePort());
-
-const languages = document.querySelector(".languages");
-const buttons = languages.querySelectorAll("button");
-function selectLanguage(id) {
-  buttons.forEach((button) => {
-    const target = button.getAttribute("aria-controls");
-    const selected = id === target;
-    document.getElementById(target).hidden = !selected;
-    button.setAttribute("aria-pressed", String(selected));
-  });
-}
-buttons.forEach((button) =>
-  button.addEventListener("click", () => selectLanguage(button.getAttribute("aria-controls"))),
-);
-languages.hidden = false;
-function followFragment() {
-  const target = document.getElementById(location.hash.slice(1));
-  if (target?.classList.contains("sample")) {
-    selectLanguage(target.id);
-    languages.scrollIntoView({ block: "center" });
-  }
-}
-selectLanguage("java");
-followFragment();
-window.addEventListener("hashchange", followFragment);
-
+// Copy buttons: a terminal block gives its commands only, without the prompt or the expected output.
 document.querySelectorAll(".copy").forEach((button) => {
   button.hidden = false;
   const code = button.closest(".editor").querySelector("code");
   const label = button.querySelector("span");
   let reset;
   button.addEventListener("click", async () => {
-    if (code.querySelector("mark")) {
-      updatePort(true);
-      if (!validPort()) {
-        port.focus();
-        port.scrollIntoView({ block: "center" });
-        return;
-      }
-    }
+    const commands = code.querySelectorAll(".cmd");
+    const text = commands.length
+      ? Array.from(commands, (line) => line.textContent).join("\n")
+      : code.textContent;
     try {
-      await navigator.clipboard.writeText(code.textContent);
+      await navigator.clipboard.writeText(text);
       label.textContent = "Copié !";
     } catch {
-      const selection = getSelection();
-      selection.selectAllChildren(code);
+      getSelection().selectAllChildren(code);
       label.textContent = "Texte sélectionné";
     }
     clearTimeout(reset);
@@ -75,3 +22,19 @@ document.querySelectorAll(".copy").forEach((button) => {
     }, 2000);
   });
 });
+
+// File tabs of the Java example. Without this script the three files are shown one under the other.
+const tabs = document.querySelector(".tabs");
+const buttons = tabs.querySelectorAll("button");
+function showFile(id) {
+  buttons.forEach((button) => {
+    const target = button.getAttribute("aria-controls");
+    document.getElementById(target).hidden = target !== id;
+    button.setAttribute("aria-pressed", String(target === id));
+  });
+}
+buttons.forEach((button) =>
+  button.addEventListener("click", () => showFile(button.getAttribute("aria-controls"))),
+);
+tabs.hidden = false;
+showFile("fichier-java");
