@@ -42,6 +42,21 @@ public interface Legio extends AutoCloseable, Services {
         return new EncodedEntries<>(replicatedMap(name), keys, values);
     }
 
+    /**
+     * Opens a text multimap: several values under one key. Its name does not collide with the maps.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MULTIMAP}. A client reports it on the
+     *                                        first operation
+     */
+    default LegioMultiMap<String, String> multiMap(String name) {
+        throw new UnsupportedCapabilityException(Capabilities.MULTIMAP, null);
+    }
+
+    /** The same multimap for other types: equal values must give the same text. */
+    default <K, V> LegioMultiMap<K, V> multiMap(String name, Codec<K> keys, Codec<V> values) {
+        return new EncodedMultiMap<>(multiMap(name), keys, values);
+    }
+
     /** Release the resource opened by the caller. Closing a client never stops a server. */
     @Override
     void close();

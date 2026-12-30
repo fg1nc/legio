@@ -17,4 +17,6 @@ public interface MemberStructures {
     <E> BlockingQueue<E> queue(String name, int capacity, Class<E> elementType);
 
     <E> ReliableTopic<E> topic(String name, int capacity);
+
+    io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name);
 }

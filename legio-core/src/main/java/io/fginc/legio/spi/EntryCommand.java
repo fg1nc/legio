@@ -9,10 +9,24 @@ import java.io.IOException;
 /// The primary applies it under the partition lock. No I/O, waits, re-entry or mutation of
 /// the input bytes. Only the member assigns a version and replicates the updated value.
 public interface EntryCommand {
-    /// A null written value leaves the entry unchanged.
-    record Outcome(byte[] written, byte[] value, boolean flag) {
+    /// A null written value leaves the entry unchanged, unless `removed` asks to delete it. Deleting an
+    /// absent entry does nothing.
+    record Outcome(byte[] written, byte[] value, boolean flag, boolean removed) {
+        public Outcome {
+            if (removed && written != null) throw new IllegalArgumentException("Either written or removed");
+        }
+
+        public Outcome(byte[] written, byte[] value, boolean flag) {
+            this(written, value, flag, false);
+        }
+
         public static Outcome read(byte[] value, boolean flag) {
             return new Outcome(null, value, flag);
+        }
+
+        /// Deletes the entry, as the removal of a map entry does.
+        public static Outcome removal(byte[] value, boolean flag) {
+            return new Outcome(null, value, flag, true);
         }
     }
 

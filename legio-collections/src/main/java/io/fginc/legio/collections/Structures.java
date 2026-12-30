@@ -44,4 +44,9 @@ public final class Structures implements MemberStructures {
     public <E> ReliableTopic<E> topic(String name, int capacity) {
         return new Topic<>(member, name, capacity);
     }
+
+    @Override
+    public io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name) {
+        return new MultiMap(member, name);
+    }
 }

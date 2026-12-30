@@ -550,10 +550,12 @@ public sealed interface MapOperation {
 
         @Override
         public Outcome apply(Versioned current, Stamp stamp) {
-            var result = command.apply(live(current));
-            if (isRead() && result.written() != null) throw new IllegalStateException("Read attempted to write");
-            return new Outcome(
-                    result.written() == null ? null : stamp.version(result.written()), result.value(), result.flag());
+            byte[] value = live(current);
+            var result = command.apply(value);
+            if (isRead() && (result.written() != null || result.removed()))
+                throw new IllegalStateException("Read attempted to write");
+            boolean writes = result.written() != null || result.removed() && value != null;
+            return new Outcome(writes ? stamp.version(result.written()) : null, result.value(), result.flag());
         }
 
         @Override
