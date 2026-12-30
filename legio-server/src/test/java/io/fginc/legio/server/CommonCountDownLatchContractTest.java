@@ -348,7 +348,8 @@ class CommonCountDownLatchContractTest {
         Member old = leader(null);
         var progress = new AtomicInteger();
         var stop = new AtomicBoolean();
-        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        var threads = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             assertTrue(latch.trySetCount(1));
             String held = name();
             assertTrue(second.countDownLatch(held).trySetCount(1));
@@ -390,6 +391,8 @@ class CommonCountDownLatchContractTest {
             assertFalse(waiter.isDone(), "the change of leader does not end a wait");
             lite.countDownLatch(held).countDown();
             assertTrue(waiter.get(30, TimeUnit.SECONDS));
+        } finally {
+            threads.shutdownNow(); // a wait still in progress would hide the failure
         }
         awaitWholeCluster();
     }

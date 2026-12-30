@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
@@ -86,7 +88,7 @@ class SimulatedCpCountDownLatchTest {
         node.run("caller", () -> {
             try {
                 result.complete(call.call());
-            } catch (Exception e) {
+            } catch (Exception | AssertionError e) {
                 result.completeExceptionally(e);
             }
         });
@@ -267,6 +269,42 @@ class SimulatedCpCountDownLatchTest {
             assertFalse(waiter.isDone());
             sim.heal();
             assertTrue(sim.result(waiter, WITHIN));
+        });
+    }
+
+    /** The leader runs rounds of one party itself, is cut from the others until they elect another one, then comes back. */
+    @Test
+    void aLeaderThatIsCutForAMomentGoesOnWithItsRounds() {
+        Seeds.check(CP, sim -> {
+            List<SimNode> nodes = fiveNodes(sim);
+            SimNode cut = leader(nodes);
+            List<SimNode> others = nodes.stream().filter(n -> n != cut).toList();
+            assertTrue(cut.cp().countDownLatch("held").trySetCount(1));
+            CompletableFuture<Boolean> held =
+                    start(cut, () -> cut.cp().countDownLatch("held").await(LONG));
+            AtomicInteger rounds = new AtomicInteger();
+            AtomicBoolean stop = new AtomicBoolean();
+            CompletableFuture<Boolean> running = start(cut, () -> {
+                while (!stop.get()) {
+                    assertTrue(latch(cut).trySetCount(1), "only this caller opens rounds");
+                    assertEquals(1, latch(cut).getCount());
+                    latch(cut).countDown();
+                    assertTrue(latch(cut).await(LONG), "the round is over");
+                    rounds.incrementAndGet();
+                }
+                return true;
+            });
+            sim.await("some rounds", () -> rounds.get() > 3 || running.isDone(), WITHIN);
+            sim.network().isolate(cut.host());
+            sim.await("another leader", () -> leader(others) != null || running.isDone(), WITHIN);
+            sim.heal();
+            int resumed = rounds.get();
+            sim.await("more rounds", () -> rounds.get() > resumed + 3 || running.isDone(), WITHIN);
+            stop.set(true);
+            assertTrue(sim.result(running, WITHIN));
+            assertFalse(held.isDone(), "the change of leader does not end a wait");
+            others.getFirst().cp().countDownLatch("held").countDown();
+            assertTrue(sim.result(held, WITHIN));
         });
     }
 
