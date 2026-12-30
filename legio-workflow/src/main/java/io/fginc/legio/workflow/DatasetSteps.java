@@ -15,6 +15,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 
 /// Runs each Dataset step as a Dataset job, from its beginning at each attempt.
@@ -28,7 +29,7 @@ import java.util.function.Consumer;
 record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
     /// Attempts of one conductor that the cluster, not the task, made fail.
     private static final int ATTEMPTS = 3;
-    private static final Duration LOOK = Duration.ofSeconds(1);
+    static final Duration LOOK = Duration.ofSeconds(1);
 
     /// A result that no other attempt would improve.
     private static final class Refusal extends Exception {
@@ -39,21 +40,26 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
         }
     }
 
-    private String child(DatasetStep step) {
+    private String child(Definition.Task step) {
         return batches.child(step);
+    }
+
+    /// {@return the frozen classes, for the plans made here}
+    StepClasses planning() {
+        return StepClasses.planning(
+                batches.member(),
+                batches.batches(),
+                batches.definition().id(),
+                objects,
+                batches.definition().code(),
+                batches.classes());
     }
 
     Progress.Step run(DatasetStep step, Consumer<String> waiting) throws InterruptedException {
         String id = child(step);
         String name = batches.published(step.name());
         var parent = batches.batches();
-        var classes = StepClasses.planning(
-                batches.member(),
-                parent,
-                batches.definition().id(),
-                objects,
-                batches.definition().code(),
-                batches.classes());
+        var classes = planning();
         var published = answered(waiting, () -> parent.published(name));
         for (int lost = 0; published == null; ) {
             long attempt = answered(waiting, () -> parent.attempt(id));
@@ -116,7 +122,7 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
     }
 
     /// {@return the map to read for each input or step the task names}
-    private Map<String, String> inputs(DatasetStep step) {
+    Map<String, String> inputs(Definition.Task step) {
         var rows = new HashMap<String, String>();
         for (var node : batches.definition().nodes()) {
             if (!step.dependsOn().contains(node.name())) continue;
@@ -128,12 +134,32 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
     /// {@return the number of entries written}
     private long compute(DatasetStep step, StepClasses classes, Map<String, String> inputs, String rows)
             throws ExecutionException, InterruptedException {
-        CompletableFuture<Long> job;
+        return await(this.<DatasetTask<?, ?>, Long>started(step, classes, inputs, (task, in) -> {
+            var result = task.plan(in);
+            if (result == null) throw noDataset();
+            return write(result, rows);
+        }));
+    }
+
+    static IllegalArgumentException noDataset() {
+        return new IllegalArgumentException("Its plan gives no dataset");
+    }
+
+    /// Starts the job that a task describes, with the frozen classes.
+    ///
+    /// @param inputs map to read for each input or step the task names
+    /// @throws ExecutionException with what the task threw, or what refused the job
+    @SuppressWarnings("unchecked")
+    <T, R> CompletableFuture<R> started(
+            Definition.Task step,
+            StepClasses classes,
+            Map<String, String> inputs,
+            BiFunction<T, DatasetInputs, CompletableFuture<R>> job)
+            throws ExecutionException, InterruptedException {
         try {
-            job = classes.run(() -> {
+            return classes.run(() -> {
                 var datasets = Datasets.on(node).requiring(Workflows.COORDINATION);
-                var task = (DatasetTask<?, ?>) Tasks.read(batches.member(), classes, step);
-                var result = task.plan(new DatasetInputs() {
+                return job.apply((T) Tasks.read(batches.member(), classes, step), new DatasetInputs() {
                     @Override
                     public <K, V> KeyedDataset<K, V> dataset(Output<K, V> output) {
                         return datasets.<byte[], byte[]>fromMap(inputs.get(output.name()))
@@ -141,14 +167,16 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
                                 .toKeyed(new StepRows.Key<K>(), new StepRows.Value<V>());
                     }
                 });
-                if (result == null) throw new IllegalArgumentException("Its plan gives no dataset");
-                return write(result, rows);
             });
         } catch (InterruptedException stopping) {
             throw stopping;
         } catch (Exception | LinkageError failure) {
             throw new ExecutionException(failure);
         }
+    }
+
+    /// Cancels the job if this member stops conducting.
+    <R> R await(CompletableFuture<R> job) throws ExecutionException, InterruptedException {
         try {
             while (true) {
                 batches.requireConducting();
@@ -177,7 +205,7 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
     }
 
     /// Asks again until the maps answer. A missing copy can come back with its machine or from a backup.
-    private <T> T answered(Consumer<String> waiting, Callable<T> question) throws InterruptedException {
+    <T> T answered(Consumer<String> waiting, Callable<T> question) throws InterruptedException {
         for (int turn = 0; ; turn++) {
             batches.requireConducting();
             try {
@@ -196,7 +224,7 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
     }
 
     /// Its job stopped with the conductor that followed it, or goes on without effect.
-    long settle(DatasetStep step) throws InterruptedException {
+    long settle(Definition.Task step) throws InterruptedException {
         return answered(reason -> {}, () -> batches.batches().attempts(child(step)));
     }
 }

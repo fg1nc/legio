@@ -26,7 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/// Runs workflows of batch and Dataset steps to their end, whatever happens to the members.
+/// Runs workflows of batch, Dataset and export steps to their end, whatever happens to the members.
 ///
 /// ```java
 /// var workflows = Workflows.on(node, "risk-objects");
@@ -41,9 +41,11 @@ import java.util.stream.Collectors;
 /// One member conducts each workflow, and another takes over when it leaves. Independent steps run at the
 /// same time, up to 32 per workflow. After the stop of every member, the steps already finished keep their
 /// output. The others go on: a batch step after its last committed segment, a Dataset step from its beginning.
+/// An export starts again under the same identifier, so that its destination keeps it once.
 ///
-/// Every member that computes enables [#COORDINATION] and has this module. With a Dataset step, it also
-/// enables [Datasets#SERVICE], which needs the module `legio-dataset`. The cluster otherwise follows the
+/// Every member that computes enables [#COORDINATION] and has this module. With a Dataset or export step, it
+/// also enables [Datasets#SERVICE], which needs the module `legio-dataset`, and has each [ExportDestination]
+/// that the workflow names. The cluster otherwise follows the
 /// rules of [DurableBatches], with one persistent family of maps: `risk-objects*`. A workflow starts and
 /// ends with the same Legio version and major Java version.
 ///
@@ -109,8 +111,11 @@ public final class Workflows {
         var known = read(id);
         if (known != null) return known(known, digest);
 
-        requireService(id, COORDINATION, "Workflows.COORDINATION");
-        if (definition.needsDatasets()) requireService(id, Datasets.SERVICE, "Datasets.SERVICE");
+        requireService(id, COORDINATION, "enable Workflows.COORDINATION on");
+        if (definition.needsDatasets()) requireService(id, Datasets.SERVICE, "enable Datasets.SERVICE on");
+        for (String destination : definition.destinations()) {
+            requireService(id, Destinations.capability(destination), "put the destination '" + destination + "' on");
+        }
         var batches = conductors.batches(id, objects);
         var classes = conductors.verified(definition, batches);
         batches.define(bytes);
@@ -157,7 +162,7 @@ public final class Workflows {
 
     /// A member that computes without this service would fail the first packet it receives, or could not take
     /// the workflow over.
-    private void requireService(String id, Capability service, String name) throws InterruptedException {
+    private void requireService(String id, Capability service, String advice) throws InterruptedException {
         var host = provider.host();
         long deadline = host.clock().nanos() + PATIENCE.toNanos();
         while (true) {
@@ -171,10 +176,7 @@ public final class Workflows {
             if (missing.isEmpty()) return;
             if (host.clock().nanos() - deadline >= 0) {
                 throw new JobRefusedException(
-                        id,
-                        Reason.UNAVAILABLE,
-                        "enable " + name + " on every member that computes: " + missing + " lack it",
-                        null);
+                        id, Reason.UNAVAILABLE, advice + " every member that computes: " + missing + " lack it", null);
             }
             host.scheduler().sleep(Duration.ofMillis(50));
         }
@@ -215,17 +217,18 @@ public final class Workflows {
             var step = progress.steps().get(steps.size());
             String name = task.name();
             String id = BatchSteps.child(definition.id(), name, keys.get(name));
-            // A Dataset step has no batch to name.
-            boolean dataset = task instanceof Definition.DatasetStep;
-            String child = dataset ? null : id;
+            boolean batched = task instanceof Definition.BatchStep;
+            boolean exported = task instanceof Definition.ExportStep;
+            String child = batched ? id : null;
+            if (exported) child = ExportSteps.writeId(definition.id(), name, keys.get(name));
             long attempts = step.attempts();
             String error = step.error();
             switch (step.state()) {
                 case PENDING -> child = null;
                 case RUNNING -> {
-                    var batch = dataset ? null : batches.child(id);
+                    var batch = batched ? batches.child(id) : null;
                     if (batch != null) attempts = batch.attempts();
-                    if (dataset) attempts = batches.attempts(id);
+                    if (!batched) attempts = batches.attempts(id);
                 }
                 case FAILED -> culprits.put(name, name);
                 case BLOCKED -> {
@@ -240,10 +243,11 @@ public final class Workflows {
                 }
                 case CANCELLED -> {
                     if (attempts == 0) child = null;
+                    else if (exported) error = "It had started: its destination can have received all of it";
                 }
                 case SUCCEEDED -> {}
             }
-            String output = step.state() == StepState.SUCCEEDED ? batches.output(id) : null;
+            String output = step.state() == StepState.SUCCEEDED && !exported ? batches.output(id) : null;
             steps.add(new WorkflowStatus.Step(name, step.state(), child, attempts, error, output));
         }
         return steps;
@@ -252,6 +256,8 @@ public final class Workflows {
     /// Stops a workflow for good. The cancellation is on the disk of a majority of the voters when this method
     /// returns. The steps in progress then stop, even if every member stops meanwhile: the state goes from
     /// `CANCELLING` to `CANCELLED`. An index being computed may still end, and what a task did elsewhere stays.
+    /// An export in progress is not undone: if its destination was already receiving it, it can end there in the
+    /// seconds that follow.
     ///
     /// @return true if the workflow is cancelled, by this call or an earlier one. False if it ended before, or
     ///     if no workflow of these objects has this identifier

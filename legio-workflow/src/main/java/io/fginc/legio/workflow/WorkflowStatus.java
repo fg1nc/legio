@@ -50,9 +50,9 @@ public record WorkflowStatus(String id, String definition, Instant acceptedAt, S
         PENDING,
         /// Being computed, or about to be.
         RUNNING,
-        /// Its output is complete and will not change.
+        /// Its output is complete and will not change, or its export is in the destination.
         SUCCEEDED,
-        /// It has no output.
+        /// It has no output. For an export, the destination may still hold it: see [Step#child].
         FAILED,
         /// It will never run: a step it reads, directly or not, failed.
         BLOCKED,
@@ -69,13 +69,14 @@ public record WorkflowStatus(String id, String definition, Instant acceptedAt, S
     ///
     /// @param name its name in the workflow
     /// @param state where it stands
-    /// @param child identifier of the durable batch that computes it, or null for a Dataset step and for a step
-    ///     that never started
+    /// @param child identifier of the durable batch that computes it, or, for an export, the one it has in its
+    ///     destination, given to [io.fginc.legio.dataset.api.DataSink] as `writeId`. Null for a Dataset step and
+    ///     for a step that never started
     /// @param attempts times a member started it. A takeover after the loss of a member counts one more, unless
     ///     nothing was left to compute
     /// @param error why it failed or is blocked, or what it waits for while it runs, or null
     /// @param output map holding the entries of a Dataset step, or one [io.fginc.legio.batch.Batch.Result] per
-    ///     index of a batch step. Null until the step succeeds. Never write to it, and read it with
-    ///     [io.fginc.legio.LegioNode#memberMap]
+    ///     index of a batch step. Null for an export and until the step succeeds. Never write to it, and
+    ///     read it with [io.fginc.legio.LegioNode#memberMap]
     public record Step(String name, StepState state, String child, long attempts, String error, String output) {}
 }

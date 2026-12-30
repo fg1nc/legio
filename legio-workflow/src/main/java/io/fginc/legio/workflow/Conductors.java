@@ -173,6 +173,13 @@ final class Conductors implements Conducting {
             warn(id, "waits for a member with Datasets.SERVICE");
             return;
         }
+        if (!progress.cancelled()) {
+            for (String destination : loaded.definition().destinations()) {
+                if (Destinations.find(destination) != null) continue;
+                warn(id, "waits for a member with the destination '" + destination + "'");
+                return;
+            }
+        }
         var claimed = provider.mandates().claim(entry, entry.checkpoint());
         if (claimed == null) return;
         seen.remove(id);
@@ -238,7 +245,8 @@ final class Conductors implements Conducting {
                 loaded.classes(),
                 loaded.definition().keys(),
                 () -> holder[0].conducting());
-        var work = new Steps(batches, new DatasetSteps(provider.node(), batches, loaded.objects()));
+        var datasets = new DatasetSteps(provider.node(), batches, loaded.objects());
+        var work = new Steps(batches, datasets, new ExportSteps(datasets));
         var conductor = new Conductor(
                 provider.mandates(), host.scheduler(), host.clock(), loaded.definition(), work, entry, this::available);
         holder[0] = conductor;
