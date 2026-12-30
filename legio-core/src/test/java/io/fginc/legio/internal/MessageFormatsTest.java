@@ -4,13 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import io.fginc.legio.internal.data.DataMessages.Backup;
+import io.fginc.legio.internal.data.DataMessages.Discard;
+import io.fginc.legio.internal.data.DataMessages.Dropped;
 import io.fginc.legio.internal.data.DataMessages.MapResponse;
+import io.fginc.legio.internal.data.EventStamp;
 import io.fginc.legio.internal.net.Wire;
+import io.fginc.legio.internal.partition.EventMark;
 import io.fginc.legio.spi.Message;
 import io.fginc.legio.spi.MessageType;
+import io.fginc.legio.spi.Versioned;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +66,29 @@ class MessageFormatsTest {
         assertEquals(7L, response.epoch());
         assertEquals(0L, response.cacheMillis());
         assertArrayEquals(new byte[] {1}, response.value());
+    }
+
+    @Test
+    void aBackupOrARemovalOfAMemberWithoutFilteredListenersIsRead() throws IOException {
+        EventMark mark = new EventMark(3, 8);
+        EventStamp event = new EventStamp(mark, List.of(new EventStamp.Place("s", new EventMark(3, 2))));
+        byte[] key = {1};
+        Backup backup = new Backup("m", 4, 3, key, new Versioned(null, 5, "w"), event, null);
+        Discard discard = new Discard(4, 3, List.of(new Dropped("m", key, 5, "w", true, event)));
+        int places = Integer.BYTES + 2 + 1 + 2 * Long.BYTES; // what the older member does not write
+
+        assertEquals(event, ((Backup) cut(backup, 0)).event());
+        assertEquals(event, ((Discard) cut(discard, 0)).entries().getFirst().event());
+        assertEquals(new EventStamp(mark, List.of()), ((Backup) cut(backup, places)).event());
+        assertEquals(
+                new EventStamp(mark, List.of()),
+                ((Discard) cut(discard, places)).entries().getFirst().event());
+    }
+
+    private static Message cut(Message message, int missing) throws IOException {
+        byte[] bytes = MessageSamples.encode(message);
+        MessageType<?> type = message instanceof Backup ? Backup.TYPE : Discard.TYPE;
+        return type.reader().read(new DataInputStream(new ByteArrayInputStream(bytes, 0, bytes.length - missing)));
     }
 
     @Test

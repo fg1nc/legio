@@ -22,21 +22,31 @@ public record EventStamp(EventMark mark, List<Place> filtered) {
 
     public static final EventStamp NONE = new EventStamp(EventMark.NONE, List.of());
 
-    static EventStamp read(DataInput in) throws IOException {
-        EventMark mark = EventMark.read(in);
+    static EventStamp of(EventMark mark) {
+        return mark.equals(EventMark.NONE) ? NONE : new EventStamp(mark, List.of());
+    }
+
+    EventStamp with(List<Place> filtered) {
+        return filtered.isEmpty() ? this : new EventStamp(mark, filtered);
+    }
+
+    /**
+     * The {@link #filtered} places alone: messages carry them after every other field, for a member of the
+     * previous generation, which knows the mark only.
+     */
+    static List<Place> readFiltered(DataInput in) throws IOException {
         int n = BoundedInput.count(in, 1);
         if (n == 0) {
-            return mark.equals(EventMark.NONE) ? NONE : new EventStamp(mark, List.of());
+            return List.of();
         }
         List<Place> filtered = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             filtered.add(new Place(in.readUTF(), EventMark.read(in)));
         }
-        return new EventStamp(mark, filtered);
+        return filtered;
     }
 
-    void write(DataOutput out) throws IOException {
-        mark.write(out);
+    void writeFiltered(DataOutput out) throws IOException {
         out.writeInt(filtered.size());
         for (Place place : filtered) {
             out.writeUTF(place.subscription());

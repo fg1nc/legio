@@ -8,6 +8,7 @@ import io.fginc.legio.ReplicaState;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.internal.net.Wire;
 import io.fginc.legio.internal.partition.CopyStatus;
+import io.fginc.legio.internal.partition.EventMark;
 import io.fginc.legio.internal.partition.PartitionService.BackupVerdict;
 import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.spi.Message;
@@ -452,8 +453,21 @@ public final class DataMessages {
                         in.readLong(),
                         Wire.readBytes(in),
                         Wire.readVersioned(in),
-                        EventStamp.read(in),
-                        in.readBoolean() ? WriteReceipt.read(in) : null));
+                        EventStamp.of(EventMark.read(in)),
+                        in.readBoolean() ? WriteReceipt.read(in) : null,
+                        Wire.appended(in, EventStamp::readFiltered, List.of())));
+
+        private Backup(
+                String map,
+                int partition,
+                long epoch,
+                byte[] key,
+                Versioned value,
+                EventStamp event,
+                WriteReceipt receipt,
+                List<EventStamp.Place> filtered) {
+            this(map, partition, epoch, key, value, event.with(filtered), receipt);
+        }
 
         /** A copy without event nor receipt: a repair, a hint. */
         public Backup(String map, int partition, long epoch, byte[] key, Versioned value) {
@@ -467,9 +481,10 @@ public final class DataMessages {
             out.writeLong(epoch);
             Wire.writeBytes(out, key);
             Wire.writeVersioned(out, value);
-            event.write(out);
+            event.mark().write(out);
             out.writeBoolean(receipt != null);
             if (receipt != null) receipt.write(out);
+            event.writeFiltered(out);
         }
     }
 
@@ -649,12 +664,13 @@ public final class DataMessages {
                         in.readBoolean(),
                         EventStamp.NONE));
             }
-            List<EventStamp> events = Wire.appended(in, Discard::readEvents, List.of());
+            List<EventMark> events = Wire.appended(in, Discard::readEvents, List.of());
             if (!events.isEmpty() && events.size() != n) {
                 throw new IOException("Discard of " + n + " entries carries " + events.size() + " events");
             }
             for (int i = 0; i < events.size(); i++) {
-                entries.set(i, entries.get(i).withEvent(events.get(i)));
+                List<EventStamp.Place> filtered = Wire.appended(in, EventStamp::readFiltered, List.of());
+                entries.set(i, entries.get(i).withEvent(new EventStamp(events.get(i), filtered)));
             }
             return new Discard(partition, epoch, entries);
         });
@@ -674,15 +690,18 @@ public final class DataMessages {
             }
             out.writeInt(entries.size());
             for (Dropped d : entries) {
-                d.event().write(out);
+                d.event().mark().write(out);
+            }
+            for (Dropped d : entries) {
+                d.event().writeFiltered(out);
             }
         }
 
-        private static List<EventStamp> readEvents(DataInput in) throws IOException {
+        private static List<EventMark> readEvents(DataInput in) throws IOException {
             int n = BoundedInput.count(in, 1);
-            List<EventStamp> events = new ArrayList<>(n);
+            List<EventMark> events = new ArrayList<>(n);
             for (int i = 0; i < n; i++) {
-                events.add(EventStamp.read(in));
+                events.add(EventMark.read(in));
             }
             return events;
         }

@@ -39,6 +39,7 @@ class SimulatedFilteredListenerTest {
 
     /** Type of the message that carries events to a subscriber. */
     private static final short EVENTS = 92;
+
     private static final short SUBSCRIBE = 90;
 
     private static final EntryPredicate<String, Integer> EVEN = (key, value) -> value % 2 == 0;
