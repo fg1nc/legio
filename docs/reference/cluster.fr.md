@@ -338,7 +338,8 @@ Démo : `./gradlew demo -Pdemo=cp-raft`.
 
 Avec des membres CP (`cpMemberCount`), `legio.cp()` donne trois structures tenues par Raft,
 utilisables depuis tout membre (membre CP ou non) ; sans membres CP, ces méthodes lèvent
-`IllegalStateException`. Une quatrième, la [référence atomique](#références-atomiques), a sa propre section :
+`IllegalStateException`. Deux autres, la [référence atomique](#références-atomiques) et le
+[compte à rebours](#comptes-à-rebours), ont leur propre section :
 
 ```java
 CpSubsystem cp = legio.cp();
@@ -603,6 +604,63 @@ try {
 Il n'y a pas de variante à fonction ni asynchrone : bouclez sur `get` et `compareAndSet`.
 
 Démo : `./gradlew demo -Pdemo=cp-reference`.
+
+### Comptes à rebours
+
+`legio.countDownLatch(nom)` donne un `LegioCountDownLatch` : un nombre partagé par tout le cluster, qui libère
+ensemble tous ceux qui attendent quand il arrive à zéro. Le même code tourne sur un membre, un membre lite et un
+[client Nuntius](../../legio-nuntius/README.md#compte-à-rebours). Sur un membre,
+`legio.cp().countDownLatch(nom)` donne le même compte à rebours.
+
+```java
+LegioCountDownLatch loads = legio.countDownLatch("loads-2026-12-31");
+loads.trySetCount(3);                               // avant le départ des trois chargements
+
+// chaque chargement, une fois, à la fin de son travail :
+loads.countDown();
+
+// qui a besoin des trois chargements :
+if (!loads.await(Duration.ofMinutes(5))) {
+    // un chargement tarde, ou son membre est mort avant de compter : il en manque loads.getCount()
+}
+```
+
+| Opération | Réponse | Ce qu'un appel envoie |
+|---|---|---|
+| `trySetCount(count)` | `true` si cet appel a fixé le compte, `false` s'il n'était pas à zéro | Une commande Raft |
+| `countDown()` | rien | Une lecture linéarisable, puis une commande Raft si le compte n'est pas à zéro |
+| `getCount()` | ce qui reste à compter | Une lecture linéarisable, sans entrée de journal |
+| `await(timeout)` | `true` à zéro, `false` une fois le délai passé | Une lecture linéarisable, puis une attente chez le leader, sans entrée de journal |
+
+- **Compte initial.** Le compte vaut zéro jusqu'à `trySetCount`, et `await` rend alors `true` aussitôt : fixez le
+  compte avant que quelqu'un attende. Il va de 1 à `Integer.MAX_VALUE`, et `countDown` ne le fait jamais passer sous zéro.
+- **Tours.** À zéro, `trySetCount` peut ouvrir un autre tour sous le même nom. Les tours ne se mélangent pas : un
+  appelant attend la fin du tour qu'il a trouvé ouvert, même si le suivant s'ouvre aussitôt, et un
+  `countDown` retardé par une panne ne compte jamais dans un tour postérieur à celui qu'il a trouvé ouvert. Un appel fait après
+  l'ouverture du tour suivant compte pour celui-là : si des participants peuvent tarder, prenez un nom par tour, comme la date ci-dessus.
+- **Attente.** De 0 à 300 secondes, sur tout membre et tout client. Un changement de leader ne l'interrompt pas. Si aucune
+  majorité ne répond pendant `operationTimeout`, `await` lève une `LegioException`, qui peut arriver après sa limite.
+  Au-delà de 300 secondes, rappelez-le : avec un nom par tour, aucune fin ne peut être manquée.
+- **Échecs.** Le membre renvoie une commande dont la réponse s'est perdue, pendant `operationTimeout` : elle est
+  appliquée une fois et garde sa première réponse. Sans réponse d'une majorité, ou si son thread est interrompu, un changement
+  lève `UnknownOutcomeException` : il est appliqué une fois ou pas du tout, peut-être peu après. Ne rappelez pas
+  `countDown` dans ce cas : si le premier appel a compté, le second compterait pour un autre participant et libérerait les
+  appelants trop tôt. Toute autre `LegioException` signifie que le compte n'a pas été changé.
+- **Membres morts.** Le compte n'appartient à personne. Ce qu'un membre a compté reste quand il meurt, et personne ne compte à sa
+  place : donnez toujours à `await` une limite adaptée au travail. Un tour que personne ne termine reste ouvert, en mémoire, sur chaque
+  membre CP : pour le fermer, appelez `countDown` jusqu'à ce que `getCount()` vaille zéro, ce qui libère ceux qui l'attendent.
+- **Redémarrage.** Avec des groupes CP persistants, un tour ouvert survit à un redémarrage du cluster entier. En mémoire seulement, il
+  disparaît avec le dernier membre CP et le compte revient à zéro : un appelant encore en attente peut alors repartir.
+- **Depuis Nuntius.** Le client a besoin du jeton opérateur et d'un serveur qui offre
+  [`count-down-latch/1`](maps.fr.md#capacités-dun-serveur). Sinon, la première opération lève
+  `UnsupportedCapabilityException` et ne change rien. Une attente occupe une requête HTTP, que le client n'envoie jamais
+  deux fois : si son serveur s'arrête, `await` lève une `LegioException`.
+- **Sans membres CP**, l'appel lève `IllegalStateException` : tout de suite sur un membre, à la
+  première opération sur un client.
+- **Mise à jour progressive.** Mettez à jour tous les membres CP avant le premier usage d'un compte à rebours : un
+  membre CP d'une version antérieure ne sait pas l'appliquer.
+
+Démo : `./gradlew demo -Pdemo=cp-latch`.
 
 ### Maps CP et transactions
 

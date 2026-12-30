@@ -134,6 +134,20 @@ Le client n’envoie jamais deux fois une opération. Si la réponse à un chang
 `UnknownOutcomeException` demande de relire la valeur avant de recommencer. Un serveur sans la capacité
 `atomic-reference/1` fait lever `UnsupportedCapabilityException`, et rien ne change.
 
+### Compte à rebours
+
+`client.countDownLatch(nom)` donne le même [compte à rebours](../docs/reference/cluster.fr.md#comptes-à-rebours)
+que sur un membre, avec `trySetCount`, `countDown`, `getCount` et `await`, sans session. Utilisez le jeton opérateur.
+
+```java
+var chargements = client.countDownLatch("chargements-2026-12-31");
+if (!chargements.await(Duration.ofMinutes(5))) System.out.println("Il en manque " + chargements.getCount());
+```
+
+Une attente occupe une requête HTTP, 300 secondes au plus. Le client n’envoie jamais deux fois une opération. Si la
+réponse à un `countDown` se perd, il lève `UnknownOutcomeException` : ne le rappelez pas, il compterait peut-être pour un
+autre participant. Un serveur sans la capacité `count-down-latch/1` fait lever `UnsupportedCapabilityException`, et rien ne change.
+
 ### Requêtes et tâches
 
 Pour interroger une map, utilisez `compute().query(plan, curseur, limite)`.

@@ -47,6 +47,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Session CP : `drainPermits`, `increasePermits`, `reducePermits` | oui | oui | capacité `cp-semaphore-permits/1`, réservée à l'opérateur |
 | Session CP : `putIfAbsent`, `set` et `delete` sur une map CP | oui | oui | capacité `cp-map-writes/1`, réservée à l'opérateur |
 | [Référence atomique](cluster.fr.md#références-atomiques), sans session | oui | oui | capacité `atomic-reference/1`, réservée à l'opérateur |
+| [Compte à rebours](cluster.fr.md#comptes-à-rebours), sans session | oui | oui | capacité `count-down-latch/1`, réservée à l'opérateur |
 | Tâches : `execute` sur un membre quelconque, sur tous, sur un membre ou sur une clé, `submit`, `submitDetached`, `schedule`, `service` | oui | oui | oui, réservées à l'opérateur |
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
 | Tâches : `schedule` avec un délai, une fréquence fixe ou un délai fixe, `cancel` d'une planification | oui | oui | capacité `schedule/1`, réservée à l'opérateur |
@@ -304,6 +305,7 @@ d'un coup, utilisez un topic ou un RingBuffer, ou soumettez une tâche qui appel
 |---|---|---|
 | `queue.offer(value, timeout)` | 0 à 300 secondes | `false`, l'élément n'a pas été ajouté |
 | `queue.poll(timeout)` | 0 à 300 secondes | `null` |
+| `latch.await(timeout)` d'un [compte à rebours](cluster.fr.md#comptes-à-rebours) | 0 à 300 secondes | `false`, le compte n'est pas à zéro |
 | `session.tryLock`, `session.tryAcquire` | plus courte que le bail de la session | `0` ou `false` |
 | Bail de `openSession` | 1 à 300 secondes, renouvelé par chaque opération | `Coordination.Lost` |
 | `feed.poll()` | un temps court, choisi par Legio | `null`, rappelez-la |
@@ -336,7 +338,8 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Session expirée | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrompu | `InterruptedException` ou `LegioException` | `InterruptedException` |
 
-La [référence atomique](cluster.fr.md#références-atomiques) lève les mêmes exceptions sur un membre et sur un client :
+La [référence atomique](cluster.fr.md#références-atomiques) et le [compte à rebours](cluster.fr.md#comptes-à-rebours)
+lèvent les mêmes exceptions sur un membre et sur un client :
 `UnknownOutcomeException` quand le résultat d'un changement est inconnu, une autre `LegioException` quand rien n'a changé.
 
 Un serveur plus ancien vérifie le droit d'écriture avant de regarder l'opération. Un client qui n'a que le droit `read` reçoit alors

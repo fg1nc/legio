@@ -1,7 +1,7 @@
 # legio-cp
 
 Ce module fournit les sessions de coordination, les verrous à jeton, les sémaphores,
-les compteurs et les références atomiques, et les maps CP avec transactions sur plusieurs clés.
+les compteurs et les références atomiques, les comptes à rebours, et les maps CP avec transactions sur plusieurs clés.
 Le serveur et la console l’incluent. Pour un membre embarqué, ajoutez-le à
 l’exécution avec la même version que le cœur. Il apporte
 [`legio-raft`](../legio-raft/README.md) à l’exécution.
@@ -102,6 +102,20 @@ String remplace = actif.getAndSet("2027-01");         // "2026-12"
 La valeur est un texte de 64 Kio au plus, ou un type métier avec un `Codec`. La comparaison porte sur les
 octets encodés. Le même contrat sert aussi par Nuntius. La
 [référence](../docs/reference/cluster.fr.md#références-atomiques) détaille `null`, les codecs et les échecs.
+
+## Comptes à rebours
+
+```java
+LegioCountDownLatch chargements = node.countDownLatch("chargements-2026-12-31");
+chargements.trySetCount(3);                                       // avant le départ des trois chargements
+chargements.countDown();                                          // chaque chargement, une fois, quand il a fini
+boolean complet = chargements.await(Duration.ofMinutes(5));       // false : il en manque
+```
+
+À zéro, tous ceux qui attendent repartent, sur tous les membres. Un autre tour peut alors s’ouvrir sous le même nom,
+sans se mélanger au précédent. Le compte n’appartient à aucun membre : si l’un d’eux meurt avant de compter, seule la
+limite de `await` termine l’attente. Le même contrat sert aussi par Nuntius. La
+[référence](../docs/reference/cluster.fr.md#comptes-à-rebours) détaille les tours et les échecs.
 
 ## Maps CP
 

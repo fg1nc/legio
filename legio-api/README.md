@@ -193,6 +193,14 @@ porte sur le texte encodé, donc le codec doit être déterministe et commun à 
 [opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
 dans la [référence](../docs/reference/cluster.fr.md#références-atomiques).
 
+### Compte à rebours
+
+`legio.countDownLatch(nom)` renvoie un `LegioCountDownLatch`, un nombre tenu par les membres CP, avec `trySetCount`,
+`countDown`, `getCount` et `await`. Il vaut zéro tant que `trySetCount` ne l’a pas fixé. À zéro, il libère tous ceux qui
+attendent, puis peut resservir pour un autre tour. L’attente va de 0 à 300 secondes. C’est une
+[opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
+dans la [référence](../docs/reference/cluster.fr.md#comptes-à-rebours).
+
 ### Calcul détaché
 
 Déployer la classe sur le cluster et configurer des identifiants de membres stables.

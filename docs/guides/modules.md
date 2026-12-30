@@ -62,7 +62,7 @@ Three rules avoid most mistakes.
 | Persistent maps or file blocks on disk | [`legio-persistence`](../../legio-persistence/README.md) | Data members concerned |
 | Queues, topics, ring buffers, counters, sets, multimaps, replicated maps | [`legio-collections`](../../legio-collections/README.md) | All |
 | Java queries, aggregations and indexes on maps | [`legio-query`](../../legio-query/README.md) | Callers and data members |
-| CP locks, semaphores, counters, references and transactions | [`legio-cp`](../../legio-cp/README.md) | Callers and voters, current or future |
+| CP locks, semaphores, counters, references, count down latches and transactions | [`legio-cp`](../../legio-cp/README.md) | Callers and voters, current or future |
 | Backup and restore of persistent maps | [`legio-backup`](../../legio-backup/README.md) | The one that starts the operation |
 | `legio:` files | [`legio-files`](../../legio-files/README.md) and `service(LegioFiles.SERVICE)` | Those that open files |
 | Maps outside the Java heap | [`legio-offheap`](../../legio-offheap/README.md) | Data members |

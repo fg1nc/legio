@@ -3107,12 +3107,13 @@ commandes et les instantanés. `RaftNode` gère les élections et le journal.
 - **Messages** 160 à 169 (`RaftMessages`) : vote (et pré-vote), `Append`, `InstallSnapshot`,
   `Submit`, `Query` et `Watch` (169) transférés, et leurs réponses.
 
-### Structures CP : sessions, verrous, compteurs, références, sémaphores
+### Structures CP : sessions, verrous, compteurs, références, sémaphores, comptes à rebours
 
-`legio.cp().lock(name)`, `atomicLong(name)`, `atomicReference(name, codec)` et `semaphore(name)` passent par un seul groupe Raft,
+`legio.cp().lock(name)`, `atomicLong(name)`, `atomicReference(name, codec)`, `semaphore(name)` et
+`countDownLatch(name)` passent par un seul groupe Raft,
 `cp-structures`, enregistré au démarrage de chaque membre par `ConsensusProvider`. Sa machine à
 états, `CpStructuresStateMachine` (`legio-cp`), tient les sessions, les verrous, les sémaphores,
-les compteurs et les références ; le client de chaque membre, `CpStructures`, tient sa session, rejoue les commandes
+les compteurs, les références et les comptes à rebours ; le client de chaque membre, `CpStructures`, tient sa session, rejoue les commandes
 et fait attendre les threads par le `ServiceScheduler`.
 
 - **Un seul groupe.** Une session qui expire libère dans la même entrée du journal tous ses verrous
@@ -3171,6 +3172,13 @@ et fait attendre les threads par le `ServiceScheduler`.
   qu'une référence a une valeur, et reste sinon en version 1. Le contrat est celui de `legio-api` : un client
   HTTP passe par `/portable/reference/`, où le serveur emploie la session CP de son membre. Le client n'a donc
   pas de session, et ne rejoue rien : le rejeu reste dans le cluster, où la séquence le rend sans effet.
+- **Comptes à rebours.** `LATCH_SET` ouvre un tour, nommé par l'index de son entrée au journal : aucun autre tour
+  n'a ce numéro. La machine ne garde un nom que tant que son compte est au-dessus de 0, donc un tour fini ne coûte rien.
+  `countDown` lit le tour ouvert, puis envoie `LATCH_COUNT_DOWN` avec son numéro : une commande en retard ne trouve
+  pas ce tour et ne change rien. `await` lit aussi le tour, puis observe sa fin sur le leader (`WATCH_LATCH`, sans
+  entrée de journal) : la réponse est la même que le tour soit fini, ou fini et suivi d'un autre. Une attente
+  n'a pas de session, et la fermeture du membre la termine. L'instantané passe en version 3 tant qu'un tour est
+  ouvert, et garde sinon la version 1 ou 2. Par HTTP, `/portable/latch/` suit les règles de `/portable/reference/`.
 - **Prises abandonnées.** Une prise dont l'appelant est parti (`lock()`/`acquire()` en échec sur
   `operationTimeout` alors que la commande a pu s'appliquer, thread interrompu pendant l'attente)
   est rendue par `CANCEL(séquence)`, renvoyée par le client jusqu'à réponse ou fin de la session :
@@ -3221,6 +3229,9 @@ la version 0.9.0), `CpSemaphoreTest` et `SimulatedCpSemaphoreTest` (réponses pe
 `CpAtomicReferenceTest` et `SimulatedCpAtomicReferenceTest` (mêmes pannes, octets comparés, un seul
 gagnant par valeur remplacée), `CommonReferenceContractTest` (`legio-server` : mêmes scénarios sur un membre, un
 membre lite et le client HTTP),
+`CpLatchStateTest` (machine pure : tours, rejeux, commandes en retard, versions d'instantané, journal de la version
+0.9.0), `CpCountDownLatchTest`, `SimulatedCpCountDownLatchTest` (leader tué avant sa réponse ou pendant les attentes,
+participant mort, redémarrage du cluster entier) et `CommonCountDownLatchContractTest` (`legio-server` : les quatre accès),
 `SimulatedCpStructuresTest` (vrai Raft, détenteur tué, détenteur isolé et fencé,
 compteur exact pendant la chute du leader, attentes servies dans l'ordre sans entrée de journal) ; `SimulatedCpRejectTest` (vrai Raft : commandes et requêtes malformées
 refusées par les groupes des structures et des maps, aucune copie cassée).

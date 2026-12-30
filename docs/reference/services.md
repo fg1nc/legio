@@ -47,6 +47,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | CP session: `drainPermits`, `increasePermits`, `reducePermits` | yes | yes | capability `cp-semaphore-permits/1`, for the operator only |
 | CP session: `putIfAbsent`, `set` and `delete` on a CP map | yes | yes | capability `cp-map-writes/1`, for the operator only |
 | [Atomic reference](cluster.md#atomic-references), without a session | yes | yes | capability `atomic-reference/1`, for the operator only |
+| [Count down latch](cluster.md#count-down-latches), without a session | yes | yes | capability `count-down-latch/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | Tasks: `schedule` with a delay, a fixed rate or a fixed delay, `cancel` of a schedule | yes | yes | capability `schedule/1`, for the operator only |
@@ -304,6 +305,7 @@ Elements of 100 bytes, one backup, asked by a member without data. Bytes sent to
 |---|---|---|
 | `queue.offer(value, timeout)` | 0 to 300 seconds | `false`, the element was not added |
 | `queue.poll(timeout)` | 0 to 300 seconds | `null` |
+| `latch.await(timeout)` of a [count down latch](cluster.md#count-down-latches) | 0 to 300 seconds | `false`, the count is not zero |
 | `session.tryLock`, `session.tryAcquire` | shorter than the lease of the session | `0` or `false` |
 | Lease of `openSession` | 1 to 300 seconds, renewed by each operation | `Coordination.Lost` |
 | `feed.poll()` | a short time, chosen by Legio | `null`, call it again |
@@ -336,7 +338,8 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Session expired | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrupted | `InterruptedException` or `LegioException` | `InterruptedException` |
 
-The [atomic reference](cluster.md#atomic-references) throws the same exceptions on a member and on a client:
+The [atomic reference](cluster.md#atomic-references) and the [count down latch](cluster.md#count-down-latches)
+throw the same exceptions on a member and on a client:
 `UnknownOutcomeException` when the outcome of a change is unknown, another `LegioException` when nothing has changed.
 
 An older server checks the write right before it looks at the operation. A client with the `read` right only then gets

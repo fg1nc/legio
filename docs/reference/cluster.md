@@ -338,7 +338,8 @@ Demo: `./gradlew demo -Pdemo=cp-raft`.
 
 With CP members (`cpMemberCount`), `legio.cp()` gives three structures held by Raft,
 usable from any member (CP member or not); without CP members, these methods throw
-`IllegalStateException`. A fourth one, the [atomic reference](#atomic-references), has its own section:
+`IllegalStateException`. Two others, the [atomic reference](#atomic-references) and the
+[count down latch](#count-down-latches), have their own sections:
 
 ```java
 CpSubsystem cp = legio.cp();
@@ -602,6 +603,63 @@ try {
 There is no variant with a function nor an asynchronous one: loop on `get` and `compareAndSet`.
 
 Demo: `./gradlew demo -Pdemo=cp-reference`.
+
+### Count down latches
+
+`legio.countDownLatch(name)` gives a `LegioCountDownLatch`: a count that all the cluster shares, and whose
+waiters go on together once it reaches zero. The same code runs on a member, a lite member and a
+[Nuntius client](../../legio-nuntius/README.md#compte-à-rebours). On a member,
+`legio.cp().countDownLatch(name)` gives the same latch.
+
+```java
+LegioCountDownLatch loads = legio.countDownLatch("loads-2026-12-31");
+loads.trySetCount(3);                               // before the three loads start
+
+// each load, once, when its work is done:
+loads.countDown();
+
+// whoever needs the three loads:
+if (!loads.await(Duration.ofMinutes(5))) {
+    // a load is late, or its member died before it counted: loads.getCount() are missing
+}
+```
+
+| Operation | Answer | What one call sends |
+|---|---|---|
+| `trySetCount(count)` | `true` if this call set the count, `false` if it was not zero | One Raft command |
+| `countDown()` | nothing | One linearizable read, then one Raft command if the count is not zero |
+| `getCount()` | what is left to count | One linearizable read, without a log entry |
+| `await(timeout)` | `true` at zero, `false` once the time has passed | One linearizable read, then a wait on the leader, without a log entry |
+
+- **Initial count.** The count is zero until `trySetCount`, and `await` then returns `true` at once: set the
+  count before anyone waits. It goes from 1 to `Integer.MAX_VALUE`, and `countDown` never takes it below zero.
+- **Rounds.** At zero, `trySetCount` can open another round under the same name. The rounds do not mix: a
+  caller waits for the end of the round it found open, even if the next one opens at once, and a
+  `countDown` delayed by a failure never counts in a later round than the one it found open. A call made after the
+  next round has opened belongs to that one: with parties that can be late, use one name per round, as the date above.
+- **Wait.** From 0 to 300 seconds, on every member and client. A change of leader does not end it. If no
+  majority answers for `operationTimeout`, `await` throws a `LegioException`, which can come later than its limit.
+  Beyond 300 seconds, call it again: with one name per round, no end can be missed.
+- **Failures.** The member sends a command again after a lost answer, for `operationTimeout`: it is applied
+  once and keeps its first answer. Without an answer from a majority, or if its thread is interrupted, a change
+  throws `UnknownOutcomeException`: it is applied once or not at all, possibly shortly after. Do not call
+  `countDown` again then: if the first call counted, the second would count for another party, and release the
+  callers too early. Any other `LegioException` means that the count was not changed.
+- **Dead members.** The count belongs to nobody. What a member counted stays when it dies, and nobody counts in its
+  place: always give `await` a limit that suits the work. A round nobody ends stays open, in memory, on every CP
+  member: to close it, call `countDown` until `getCount()` is zero, which releases its waiters.
+- **Restart.** With persistent CP groups an open round outlives a restart of the whole cluster. In memory only, it is
+  lost with the last CP member, and the count is zero again: a caller still waiting may then go on.
+- **From Nuntius.** The client needs the operator token and a server that offers
+  [`count-down-latch/1`](maps.md#capabilities-of-a-server). Otherwise the first operation throws
+  `UnsupportedCapabilityException` and changes nothing. A wait holds one HTTP request, which the client never sends
+  twice: if its server stops, `await` throws a `LegioException`.
+- **Without CP members**, the call throws `IllegalStateException`: at once on a member, at the
+  first operation on a client.
+- **Rolling upgrade.** Upgrade every CP member before the first use of a latch: a CP member of an
+  earlier version cannot apply it.
+
+Demo: `./gradlew demo -Pdemo=cp-latch`.
 
 ### CP maps and transactions
 

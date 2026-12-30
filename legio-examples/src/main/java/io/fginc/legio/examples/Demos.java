@@ -203,6 +203,10 @@ public final class Demos {
                     "cp-reference",
                     "CP atomic reference: concurrent publications of a price grid, a single one accepted",
                     io.fginc.legio.examples.cp.AtomicReferenceDemo::run),
+            new Demo(
+                    "cp-latch",
+                    "CP count down latch: a report waits for three loads, also through a change of Raft leader",
+                    io.fginc.legio.examples.cp.CountDownLatchDemo::run),
             new Demo("metrics", "JMX, Prometheus and OpenTelemetry traces", MetricsDemo::run),
             new Demo("files", "Shared files: streams, Files.copy to legio:/, move, list", FilesDemo::run),
             new Demo(
