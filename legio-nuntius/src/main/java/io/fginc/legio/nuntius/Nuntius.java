@@ -7,6 +7,7 @@ import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -78,6 +79,21 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return session;
     }
 
+    /** Needs the operator token. The server refuses an invalid name at the first operation at the latest. */
+    @Override
+    public LegioReference<String> atomicReference(String name) {
+        return new RemoteReference(this, TextEntries.mapName(name));
+    }
+
+    /** One operation of {@link RemoteReference}, sent once to a server that offers the references. */
+    HttpResponse<String> reference(String operation, String body) throws IOException, InterruptedException {
+        String capability = Capabilities.ATOMIC_REFERENCE;
+        var response =
+                send("POST", "/portable/reference/" + operation, body, REFERENCE_TIMEOUT, null, null, null, capability);
+        checkCapability(response, capability);
+        return response;
+    }
+
     void forget(RemoteSession session) {
         sessions.remove(session);
     }
@@ -123,6 +139,8 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private final ClientTransport http = new ClientTransport();
 
     private static final Duration LONG_TIMEOUT = Duration.ofHours(1);
+    /** Longer than the default operation timeout of a member, so that its own answer comes first. */
+    private static final Duration REFERENCE_TIMEOUT = Duration.ofMinutes(1);
     /** Why a download without a length is refused, and what to do about it. */
     private static final String MISSING_LENGTH = "Cannot verify the download: the response has no Content-Length."
             + " The server is probably older than this client: update it."
@@ -783,7 +801,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return text(response);
     }
 
-    private static String text(HttpResponse<String> response) {
+    static String text(HttpResponse<String> response) {
         // HttpApi adds exactly one LF to nonempty responses, even when the value ends in LF.
         String text = response.body();
         return text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;

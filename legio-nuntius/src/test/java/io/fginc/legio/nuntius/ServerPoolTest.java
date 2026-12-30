@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.function.Executable;
 
 @Timeout(15)
 class ServerPoolTest {
@@ -476,6 +477,73 @@ class ServerPoolTest {
             older.status = 409;
             assertThrows(HttpStatusException.class, () -> session.reducePermits("seats", 1));
             older.status = 200;
+        }
+    }
+
+    @Test
+    void aReferenceIsUsedOnlyOnAServerThatOffersIt() throws Exception {
+        try (var older = new Node("");
+                var newer = new Node("");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.ATOMIC_REFERENCE;
+            client.atomicReference("r").set("x");
+            assertEquals(List.of("/portable/reference/set"), newer.calls);
+            newer.ready = 503;
+            var reference = client.atomicReference("r");
+            for (Executable call : List.<Executable>of(
+                    reference::get,
+                    () -> reference.set("x"),
+                    () -> reference.getAndSet("x"),
+                    () -> reference.compareAndSet(null, "x"))) {
+                var refused = assertThrows(UnsupportedCapabilityException.class, call);
+                assertEquals(Capabilities.ATOMIC_REFERENCE, refused.capability());
+            }
+            assertTrue(older.calls.isEmpty(), "never sent");
+            // Alone, the older server is asked, and does not know the route.
+            older.status = 404;
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> single.atomicReference("r").set("x"));
+        }
+    }
+
+    @Test
+    void aChangeOfAReferenceIsUncertainUnlessTheServerSaysOtherwise() throws Exception {
+        String certain = "{\"error\":\"nothing_changed\"}";
+        try (var a = new Node(certain);
+                var b = new Node("");
+                var client = Nuntius.connect(List.of(a.uri, b.uri), null)) {
+            a.capabilities = b.capabilities = Capabilities.ATOMIC_REFERENCE;
+            var reference = client.atomicReference("r");
+            a.status = 503;
+            var refused = assertThrows(LegioException.class, () -> reference.set("x"));
+            assertFalse(refused instanceof UnknownOutcomeException, refused.toString());
+            for (int status : new int[] {0, 500, 502, 504, 200}) {
+                a.status = status; // 200: an answer this client cannot read
+                assertThrows(UnknownOutcomeException.class, () -> reference.set("x"), "status " + status);
+                assertThrows(UnknownOutcomeException.class, () -> reference.getAndSet("x"), "status " + status);
+                assertThrows(
+                        UnknownOutcomeException.class, () -> reference.compareAndSet("x", "y"), "status " + status);
+                var read = assertThrows(LegioException.class, reference::get, "status " + status);
+                assertFalse(read instanceof UnknownOutcomeException, read.toString());
+            }
+            assertEquals(21, a.calls.size(), "each operation sent once");
+            assertTrue(b.calls.isEmpty(), "and to one server");
+        }
+    }
+
+    @Test
+    void anInterruptedChangeOfAReferenceIsUncertainAndKeepsTheInterruption() throws Exception {
+        try (var a = new Node("");
+                var client = Nuntius.connect(a.uri)) {
+            var reference = client.atomicReference("r");
+            Thread.currentThread().interrupt();
+            assertThrows(UnknownOutcomeException.class, () -> reference.set("x"));
+            assertTrue(Thread.interrupted());
+            Thread.currentThread().interrupt();
+            assertFalse(assertThrows(LegioException.class, reference::get) instanceof UnknownOutcomeException);
+            assertTrue(Thread.interrupted());
         }
     }
 

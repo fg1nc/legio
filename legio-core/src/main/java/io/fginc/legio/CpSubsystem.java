@@ -1,5 +1,7 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.internal.node.Node;
 import java.util.List;
 
@@ -111,6 +113,20 @@ public final class CpSubsystem {
     /// @throws IllegalStateException while the subsystem is off
     public CpSemaphore semaphore(String name) {
         return provider().semaphore(name);
+    }
+
+    /// The atomic reference `name`, shared by every member and by HTTP clients, `null` until written. It is
+    /// the one of [io.fginc.legio.api.Legio#atomicReference(String, Codec)]; see [LegioReference] for the
+    /// comparison, the size and the failures.
+    ///
+    /// @param <T> type of the value in the application
+    /// @param name shared name used to obtain this primitive
+    /// @param codec deterministic text form of the values, the same for all the users of the reference
+    /// @return a handle to the named consensus-backed reference
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
+    /// @throws IllegalStateException while the subsystem is off
+    public <T> LegioReference<T> atomicReference(String name, Codec<T> codec) {
+        return LegioReference.encoded(provider().atomicReference(name), codec);
     }
 
     /// The CP map `name`, shared by every member, empty until written; see [CpMap] for its transactions

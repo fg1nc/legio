@@ -183,7 +183,8 @@ sa capacité est fixée par sa première écriture.
 
 ## Calcul et coordination portables
 
-Les [opérations HTTP](../clients/openapi.yaml) de `/portable/compute/`, `/portable/cp/` et `/portable/cp-semaphore/`
+Les [opérations HTTP](../clients/openapi.yaml) de `/portable/compute/`, `/portable/cp/`,
+`/portable/cp-semaphore/` et `/portable/reference/`
 acceptent des POST au format `fields` de 4 Mio maximum. Les plans de calcul désignent des
 opérations prédéfinies ou une classe déjà déployée. Le dépôt d’un JAR de confiance reste
 une opération d’administration séparée.
@@ -196,7 +197,7 @@ une opération d’administration séparée.
 | Droit `batch-control` sur le lot, ou jeton opérateur | `batch-control` |
 | Opérateur ou serveur sans authentification | Description, inventaires, états, aperçus et comptages |
 | Administration | `undeploy`, accessible aussi en boucle locale directe sans authentification configurée |
-| Jeton opérateur obligatoire | Modifications globales, exécution de tâches, lecture de leur résultat, démarrage et annulation de traitements, sessions CP |
+| Jeton opérateur obligatoire | Modifications globales, exécution de tâches, lecture de leur résultat, démarrage et annulation de traitements, sessions CP, références atomiques |
 
 Le serveur conserve au plus 256 sessions HTTP CP. Chaque requête après `open` doit revenir au
 même serveur avec `X-Legio-Session`. Protéger cet en-tête comme le jeton opérateur et exclure

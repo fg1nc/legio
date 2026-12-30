@@ -149,6 +149,7 @@ def portable_reply(path):
     if op in (
         "try-lock",
         "get",
+        "get-and-set",
         "map-get",
         "map-size",
         "start-dataset",
@@ -497,6 +498,14 @@ def cases(local):
     yield "compute.startStream", Pipeline("pipe", "in", 8, "out", 16, "keep")
     yield ("cp.renew",)
     yield ("cp.close",)
+    yield "atomicReference", name
+    yield "atomicReference", name, "INTEGER"
+    yield ("reference.get",)
+    for value in ("é", "", None):
+        yield "reference.set", value
+        yield "reference.getAndSet", value
+        yield "reference.compareAndSet", value, "after"
+    yield "reference.compareAndSet", "before", None
     yield "cp.tryLock", name, 650
     yield "cp.tryAcquire", name, 2, 500
     for op in ("unlock", "isLocked", "get", "availablePermits", "mapKeys", "mapSize"):
@@ -619,6 +628,8 @@ def run(server, local):
                 + (["Codec", "Codec"] if len(args) >= 3 else [])
                 + (["Consistency"] if len(args) in (2, 4) else [])
             )
+        if method == "atomicReference":
+            types = ["String", "Codec"][: len(args)]
         if method in ("getAll", "removeAll") and kind != "multiMap":
             types = ["Set"]
         if method == "putAll":
@@ -679,6 +690,8 @@ def run(server, local):
                 target = client.crdt_set("a /é")
             if kind == "multiMap":
                 target = client.multi_map("a /é")
+            if kind == "reference":
+                target = client.atomic_reference("a /é")
             if kind == "cp":
                 target = client.open_session(30000)
             if kind == "typedSet":
@@ -724,6 +737,7 @@ def run(server, local):
                     "counter",
                     "crdtSet",
                     "multiMap",
+                    "atomicReference",
                 ):
                     result = "ServiceView"
                 if method == "restart":

@@ -71,6 +71,7 @@ io.fginc.legio.LegioNode
 io.fginc.legio.LegioNode.acceptDataLoss(): void
 io.fginc.legio.LegioNode.admin(): io.fginc.legio.api.Administration
 io.fginc.legio.LegioNode.applications(): io.fginc.legio.Applications
+io.fginc.legio.LegioNode.atomicReference(java.lang.String): io.fginc.legio.api.LegioReference<java.lang.String>
 io.fginc.legio.LegioNode.backupMaps(java.lang.String): io.fginc.legio.BackupInfo
 io.fginc.legio.LegioNode.backupMaps(java.nio.file.Path): io.fginc.legio.BackupInfo
 io.fginc.legio.LegioNode.banner(boolean): java.lang.String
@@ -187,6 +188,7 @@ io.fginc.legio.MapTraffic$Histogram
 io.fginc.legio.Member
 io.fginc.legio.MemberConsensus
 io.fginc.legio.MemberConsensus.atomicLong(java.lang.String): io.fginc.legio.CpAtomicLong
+io.fginc.legio.MemberConsensus.atomicReference(java.lang.String): io.fginc.legio.api.LegioReference<java.lang.String>
 io.fginc.legio.MemberConsensus.bind(io.fginc.legio.MemberContext, java.util.function.BiFunction<java.lang.String, java.util.function.Supplier<io.fginc.legio.spi.StateMachine>, io.fginc.legio.spi.ConsensusGroup>, java.time.Duration, java.time.Duration, java.util.function.LongSupplier): void
 io.fginc.legio.MemberConsensus.close(): void
 io.fginc.legio.MemberConsensus.lock(java.lang.String): io.fginc.legio.FencedLock
@@ -351,6 +353,8 @@ io.fginc.legio.api.CounterSession
 io.fginc.legio.api.CounterSession$Copy
 io.fginc.legio.api.CounterSession$Reading
 io.fginc.legio.api.Legio
+io.fginc.legio.api.Legio.atomicReference(java.lang.String): io.fginc.legio.api.LegioReference<java.lang.String>
+io.fginc.legio.api.Legio.atomicReference(java.lang.String, io.fginc.legio.api.Codec<T>): io.fginc.legio.api.LegioReference<T>
 io.fginc.legio.api.Legio.capabilities(): java.util.Set<java.lang.String>
 io.fginc.legio.api.Legio.close(): void
 io.fginc.legio.api.Legio.compute(): io.fginc.legio.api.Compute
@@ -371,6 +375,7 @@ io.fginc.legio.api.LegioFeed$Message
 io.fginc.legio.api.LegioMap
 io.fginc.legio.api.LegioMultiMap
 io.fginc.legio.api.LegioQueue
+io.fginc.legio.api.LegioReference
 io.fginc.legio.api.LegioSet
 io.fginc.legio.api.LegioTopic
 io.fginc.legio.api.MapEvent

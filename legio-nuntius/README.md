@@ -110,6 +110,22 @@ Elle change aussi les [permis d’un sémaphore](../docs/reference/cluster.fr.md
 `UnsupportedCapabilityException`, et rien ne change. Un changement hors bornes donne une `HttpStatusException` 409.
 Après une réponse perdue, relisez `availablePermits`, ou fermez la session s’il s’agissait de `drainPermits`.
 
+### Référence atomique
+
+`client.atomicReference(nom, codec)` donne la même [référence atomique](../docs/reference/cluster.fr.md#références-atomiques)
+que sur un membre, avec `get`, `set`, `getAndSet` et `compareAndSet`, sans session. Utilisez le jeton opérateur.
+
+```java
+var actif = client.atomicReference("tarif-actif", Codec.TEXT);
+if (actif.compareAndSet("2026-12", "2027-01")) System.out.println("Tarif 2027-01 en vigueur");
+```
+
+Le client n’envoie jamais deux fois une opération. Si la réponse à un changement se perd,
+`UnknownOutcomeException` demande de relire la valeur avant de recommencer. Un serveur sans la capacité
+`atomic-reference/1` fait lever `UnsupportedCapabilityException`, et rien ne change.
+
+### Requêtes et tâches
+
 Pour interroger une map, utilisez `compute().query(plan, curseur, limite)`.
 Pour compter ses entrées ou ses valeurs distinctes, appelez `compute().count(nom, action)`
 avec `Compute.Action.COUNT` ou `Compute.Action.DISTINCT`.

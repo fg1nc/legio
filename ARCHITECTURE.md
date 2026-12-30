@@ -3044,12 +3044,12 @@ commandes et les instantanés. `RaftNode` gère les élections et le journal.
 - **Messages** 160 à 169 (`RaftMessages`) : vote (et pré-vote), `Append`, `InstallSnapshot`,
   `Submit`, `Query` et `Watch` (169) transférés, et leurs réponses.
 
-### Structures CP : sessions, verrous, compteurs, sémaphores
+### Structures CP : sessions, verrous, compteurs, références, sémaphores
 
-`legio.cp().lock(name)`, `atomicLong(name)` et `semaphore(name)` passent par un seul groupe Raft,
+`legio.cp().lock(name)`, `atomicLong(name)`, `atomicReference(name, codec)` et `semaphore(name)` passent par un seul groupe Raft,
 `cp-structures`, enregistré au démarrage de chaque membre par `ConsensusProvider`. Sa machine à
-états, `CpStructuresStateMachine` (`legio-cp`), tient les sessions, les verrous, les sémaphores
-et les compteurs ; le client de chaque membre, `CpStructures`, tient sa session, rejoue les commandes
+états, `CpStructuresStateMachine` (`legio-cp`), tient les sessions, les verrous, les sémaphores,
+les compteurs et les références ; le client de chaque membre, `CpStructures`, tient sa session, rejoue les commandes
 et fait attendre les threads par le `ServiceScheduler`.
 
 - **Un seul groupe.** Une session qui expire libère dans la même entrée du journal tous ses verrous
@@ -3100,6 +3100,14 @@ et fait attendre les threads par le `ServiceScheduler`.
   que les permis libres, qui passent sous 0 après une réduction plus grande qu'eux, et refusent (`REFUSED`) un total
   hors de 0 à `Integer.MAX_VALUE`. Une réponse perdue lève `UnknownOutcomeException`, comme pour un compteur.
   `SEMAPHORE_DRAIN` est une prise : sa réponse porte le nombre de permis, que `CANCEL` relit pour les rendre.
+- **Références.** Une référence est une suite d'octets par nom, ou rien (`null`). Le codec tourne chez
+  l'appelant, et la machine à états compare les octets sans les interpréter : aucune copie n'a besoin de la
+  classe de la valeur. `REFERENCE_SET` ne renvoie la valeur remplacée que pour `getAndSet`, puisque la réponse
+  est gardée jusqu'au plancher de la session. La borne (`LegioReference.MAX_BYTES`, 64 Kio) est vérifiée par
+  l'appelant avant l'envoi, puis par `check` avant l'entrée au journal. L'instantané passe en version 2 dès
+  qu'une référence a une valeur, et reste sinon en version 1. Le contrat est celui de `legio-api` : un client
+  HTTP passe par `/portable/reference/`, où le serveur emploie la session CP de son membre. Le client n'a donc
+  pas de session, et ne rejoue rien : le rejeu reste dans le cluster, où la séquence le rend sans effet.
 - **Prises abandonnées.** Une prise dont l'appelant est parti (`lock()`/`acquire()` en échec sur
   `operationTimeout` alors que la commande a pu s'appliquer, thread interrompu pendant l'attente)
   est rendue par `CANCEL(séquence)`, renvoyée par le client jusqu'à réponse ou fin de la session :
@@ -3147,6 +3155,9 @@ membre), `CpLockStateTest` (journal et instantané de la version 0.9.0), `Simula
 d'un changement de leader, sur un membre coupé et pendant l'octroi),
 `CpSemaphorePermitsTest` (machine pure : bornes, files, expiration, rejeu, modèle aléatoire, journal et instantané de
 la version 0.9.0), `CpSemaphoreTest` et `SimulatedCpSemaphoreTest` (réponses perdues, leader tué, détenteur mort),
+`CpAtomicReferenceTest` et `SimulatedCpAtomicReferenceTest` (mêmes pannes, octets comparés, un seul
+gagnant par valeur remplacée), `CommonReferenceContractTest` (`legio-server` : mêmes scénarios sur un membre, un
+membre lite et le client HTTP),
 `SimulatedCpStructuresTest` (vrai Raft, détenteur tué, détenteur isolé et fencé,
 compteur exact pendant la chute du leader, attentes servies dans l'ordre sans entrée de journal) ; `SimulatedCpRejectTest` (vrai Raft : commandes et requêtes malformées
 refusées par les groupes des structures et des maps, aucune copie cassée).

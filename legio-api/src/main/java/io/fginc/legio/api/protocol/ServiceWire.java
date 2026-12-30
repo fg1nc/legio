@@ -25,6 +25,12 @@ public final class ServiceWire {
      */
     public static final String CAPABILITIES_HEADER = "X-Legio-Capabilities";
 
+    /**
+     * The {@code error} of a 503 answer to a change of a reference that certainly did not take place.
+     * Any other answer from 500 on leaves the outcome unknown, one made by a proxy included.
+     */
+    public static final String NOTHING_CHANGED = "nothing_changed";
+
     private ServiceWire() {}
 
     /** The value of {@link #CAPABILITIES_HEADER}. */

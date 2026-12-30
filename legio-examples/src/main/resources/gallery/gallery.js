@@ -19,7 +19,7 @@ const titles = {
   affinity: 'Clés d’affinité', mapstore: 'Persistance avec JDBC', queries: 'Requêtes distribuées',
   expiry: 'Expiration et éviction', offheap: 'Stockage hors tas', listeners: 'Écoute des changements',
   'near-cache': 'Cache de proximité', serializers: 'Évolution des schémas', 'cp-lock': 'Verrou distribué',
-  'cp-raft': 'Élection Raft', 'cp-transactions': 'Virements transactionnels', 'cp-semaphore': 'Limite partagée réglable', metrics: 'Métriques et traces',
+  'cp-raft': 'Élection Raft', 'cp-transactions': 'Virements transactionnels', 'cp-semaphore': 'Limite partagée réglable', 'cp-reference': 'Référence atomique', metrics: 'Métriques et traces',
   files: 'Fichiers partagés', directories: 'Déplacement de répertoire', 'files-on-disk': 'Blocs sur disque',
   'files-dedup': 'Déduplication des blocs', 'files-stats': 'Statistiques de stockage', 'files-copies': 'Copies des fichiers',
   encryption: 'Chiffrement côté client', 'secure-cluster': 'Authentification mutuelle', 'client-rights': 'Droits des clients',

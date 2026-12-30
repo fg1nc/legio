@@ -12,11 +12,18 @@ import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_CAS;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_MAX;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFUSED;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INCREASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INIT;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_REDUCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.STALE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
@@ -25,6 +32,7 @@ import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -388,6 +396,176 @@ class CpStructuresStateMachineTest {
         assertEquals(0, value("other"));
     }
 
+    private static byte[] bytes(String text) {
+        return text == null ? null : text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String text(byte[] answer) {
+        byte[] value = payload(answer).readNullable();
+        return value == null ? null : new String(value, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private String reference(String name) {
+        return text(machine.query(new Out(QUERY_REFERENCE).writeString(name).toBytes()));
+    }
+
+    private byte[] refer(long session, long seq, String name, String value, boolean answerReplaced) {
+        return command(
+                REFERENCE_SET,
+                session,
+                seq,
+                out -> out.writeString(name).writeNullable(bytes(value)).writeBoolean(answerReplaced));
+    }
+
+    private byte[] exchange(long session, long seq, String name, String expected, String update) {
+        return command(
+                REFERENCE_CAS,
+                session,
+                seq,
+                out -> out.writeString(name).writeNullable(bytes(expected)).writeNullable(bytes(update)));
+    }
+
+    @Test
+    void aReferenceStartsWithoutAValueAndNullErasesIt() {
+        long a = open();
+        assertNull(reference("r"));
+        assertNull(text(refer(a, ++sequence, "r", "one", true)));
+        assertEquals("one", text(refer(a, ++sequence, "r", "", true)));
+        assertEquals("", reference("r"), "the empty value is a value");
+        assertEquals("", text(refer(a, ++sequence, "r", null, true)));
+        assertNull(reference("r"));
+        assertArrayEquals(
+                new byte[] {OK}, refer(a, ++sequence, "r", "two", false), "a set does not send the old value back");
+        assertNull(reference("other"));
+    }
+
+    @Test
+    void aReferenceIsReplacedOnlyWhenItsBytesAreTheExpectedOnes() {
+        long a = open();
+        assertFalse(payload(exchange(a, ++sequence, "r", "", "one")).readBoolean(), "empty is not absent");
+        assertTrue(payload(exchange(a, ++sequence, "r", null, "one")).readBoolean());
+        assertFalse(payload(exchange(a, ++sequence, "r", null, "two")).readBoolean());
+        assertFalse(payload(exchange(a, ++sequence, "r", "One", "two")).readBoolean());
+        assertEquals("one", reference("r"));
+        assertTrue(payload(exchange(a, ++sequence, "r", "one", "two")).readBoolean());
+        assertTrue(payload(exchange(a, ++sequence, "r", "two", null)).readBoolean());
+        assertNull(reference("r"));
+    }
+
+    @Test
+    void aReferenceChangeSentAgainAppliesOnceAndGetsTheSameAnswerAfterASnapshotToo() {
+        long a = open();
+        long b = open();
+        long first = ++sequence;
+        assertTrue(payload(exchange(a, first, "r", null, "a")).readBoolean());
+        refer(b, 1, "r", null, false);
+        CpStructuresStateMachine restored = new CpStructuresStateMachine();
+        restored.restore(machine.snapshot());
+        Out again = CpStructuresProtocol.sessionCommand(REFERENCE_CAS, a, SECRET, first, first)
+                .writeString("r")
+                .writeNullable(null)
+                .writeNullable(bytes("a"));
+        assertTrue(payload(restored.apply(index + 1, time, again.toBytes())).readBoolean());
+        assertTrue(payload(apply(again.toBytes())).readBoolean(), "the answer of the first attempt");
+        assertNull(reference("r"), "the change is not made a second time");
+    }
+
+    @Test
+    void referencesSurviveASnapshotAndAStateWithoutThemKeepsTheFirstVersion() {
+        long a = open();
+        refer(a, ++sequence, "r", "é", false);
+        refer(a, ++sequence, "empty", "", false);
+        CpStructuresStateMachine copy = new CpStructuresStateMachine();
+        copy.restore(machine.snapshot());
+        assertArrayEquals(machine.snapshot(), copy.snapshot());
+        assertArrayEquals(machine.snapshot(), machine.captureSnapshot().get());
+        assertEquals(
+                "é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+        assertEquals(
+                "",
+                text(copy.query(new Out(QUERY_REFERENCE).writeString("empty").toBytes())));
+        assertEquals(2, machine.snapshot()[0]);
+
+        refer(a, ++sequence, "r", null, false);
+        refer(a, ++sequence, "empty", null, false);
+        assertEquals(1, machine.snapshot()[0], "readable by a member that does not know references");
+        copy.restore(machine.snapshot());
+        assertArrayEquals(machine.snapshot(), copy.snapshot());
+        assertNull(text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+    }
+
+    @Test
+    void aSnapshotKeepsAdjustedSemaphoresAndReferencesTogether() {
+        long a = open();
+        long b = open();
+        command(SEMAPHORE_INIT, a, ++sequence, out -> out.writeString("s").writeInt(3));
+        command(SEMAPHORE_DRAIN, a, ++sequence, out -> out.writeString("s"));
+        command(SEMAPHORE_REDUCE, b, ++sequence, out -> out.writeString("s").writeInt(2));
+        long waits = ++sequence;
+        byte[] queued = command(
+                SEMAPHORE_ACQUIRE,
+                b,
+                waits,
+                out -> out.writeString("s").writeInt(1).writeBoolean(true));
+        assertEquals(QUEUED, queued[0]);
+        byte[] withoutReferences = machine.snapshot();
+        assertEquals(1, withoutReferences[0], "changed permits alone keep the first version");
+        CpStructuresStateMachine first = new CpStructuresStateMachine();
+        first.restore(withoutReferences);
+        assertArrayEquals(withoutReferences, first.snapshot());
+
+        refer(a, ++sequence, "r", "é", false);
+        assertEquals(2, machine.snapshot()[0]);
+        CpStructuresStateMachine copy = new CpStructuresStateMachine();
+        copy.restore(machine.snapshot());
+        assertArrayEquals(machine.snapshot(), copy.snapshot());
+        assertEquals(-2, permits(copy, "s"), "three held, one in total");
+        assertEquals(
+                "é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+
+        // Two permits more serve nobody yet, the third goes to the waiter of the snapshot.
+        byte[] watch = new Out(WATCH_GRANT).writeLong(b).writeLong(waits).toBytes();
+        for (int permits : new int[] {2, 1}) {
+            assertNull(copy.watch(watch));
+            long seq = ++sequence;
+            byte[] increase = CpStructuresProtocol.sessionCommand(SEMAPHORE_INCREASE, a, SECRET, seq, seq)
+                    .writeString("s")
+                    .writeInt(permits)
+                    .toBytes();
+            assertArrayEquals(apply(increase), copy.apply(index, time, increase));
+            assertEquals(0, permits(copy, "s"));
+            assertArrayEquals(machine.snapshot(), copy.snapshot());
+        }
+        assertEquals(OK, copy.watch(watch)[0]);
+        assertEquals(
+                "é", text(copy.query(new Out(QUERY_REFERENCE).writeString("r").toBytes())));
+    }
+
+    @Test
+    void aReferenceBeyondTheLimitIsRefusedBeforeItEntersTheLog() {
+        byte[] largest = new byte[REFERENCE_MAX];
+        byte[] tooLong = new byte[REFERENCE_MAX + 1];
+        machine.check(CpStructuresProtocol.sessionCommand(REFERENCE_CAS, 1, SECRET, 1, 1)
+                .writeString("r")
+                .writeNullable(largest)
+                .writeNullable(largest)
+                .toBytes());
+        for (byte[][] values : new byte[][][] {{tooLong, null}, {null, tooLong}}) {
+            byte[] command = CpStructuresProtocol.sessionCommand(REFERENCE_CAS, 1, SECRET, 1, 1)
+                    .writeString("r")
+                    .writeNullable(values[0])
+                    .writeNullable(values[1])
+                    .toBytes();
+            assertThrows(IllegalArgumentException.class, () -> machine.check(command));
+        }
+        byte[] set = CpStructuresProtocol.sessionCommand(REFERENCE_SET, 1, SECRET, 1, 1)
+                .writeString("r")
+                .writeNullable(tooLong)
+                .writeBoolean(false)
+                .toBytes();
+        assertThrows(IllegalArgumentException.class, () -> machine.check(set));
+    }
+
     @Test
     void aSnapshotRestoresTheWholeState() {
         long a = open();
@@ -424,7 +602,7 @@ class CpStructuresStateMachineTest {
         List<byte[]> answers = new ArrayList<>();
         for (int i = 0; i < 2_000; i++) {
             time += random.nextInt(200);
-            int pick = random.nextInt(10);
+            int pick = random.nextInt(12);
             if (pick == 0 || sessions.isEmpty()) {
                 byte[] answer = apply(new Out(OPEN_SESSION)
                         .writeLong(TTL)
@@ -465,6 +643,8 @@ class CpStructuresStateMachineTest {
                             session,
                             ++sequence,
                             out -> out.writeString(name).writeInt(permits));
+                case 8 -> refer(session, ++sequence, name, thread == 0 ? null : "v" + permits, true);
+                case 9 -> exchange(session, ++sequence, name, thread == 0 ? null : "v1", "v" + permits);
                 default ->
                     command(
                             LONG_ADD,
@@ -483,7 +663,11 @@ class CpStructuresStateMachineTest {
     }
 
     private int permits(String name) {
-        return payload(machine.query(new Out(QUERY_SEMAPHORE).writeString(name).toBytes()))
+        return permits(machine, name);
+    }
+
+    private static int permits(CpStructuresStateMachine of, String name) {
+        return payload(of.query(new Out(QUERY_SEMAPHORE).writeString(name).toBytes()))
                 .readInt();
     }
 
@@ -856,6 +1040,16 @@ class CpStructuresStateMachineTest {
                         .writeString("n")
                         .writeLong(5)
                         .writeLong(6)
+                        .toBytes(),
+                CpStructuresProtocol.sessionCommand(REFERENCE_SET, 1, SECRET, 1, 1)
+                        .writeString("r")
+                        .writeNullable(bytes("value"))
+                        .writeBoolean(true)
+                        .toBytes(),
+                CpStructuresProtocol.sessionCommand(REFERENCE_CAS, 1, SECRET, 1, 1)
+                        .writeString("r")
+                        .writeNullable(bytes("value"))
+                        .writeNullable(null)
                         .toBytes(),
                 CpStructuresProtocol.sessionCommand(CANCEL, 1, SECRET, 2, 1)
                         .writeLong(1)

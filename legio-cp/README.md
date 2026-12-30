@@ -1,7 +1,7 @@
 # legio-cp
 
 Ce module fournit les sessions de coordination, les verrous à jeton, les sémaphores,
-les compteurs atomiques et les maps CP avec transactions sur plusieurs clés.
+les compteurs et les références atomiques, et les maps CP avec transactions sur plusieurs clés.
 Le serveur et la console l’incluent. Pour un membre embarqué, ajoutez-le à
 l’exécution avec la même version que le cœur. Il apporte
 [`legio-raft`](../legio-raft/README.md) à l’exécution.
@@ -90,6 +90,18 @@ rendus comblent d’abord ce manque. Un changement qui sortirait le total de 0 �
 
 La [référence](../docs/reference/cluster.fr.md#permis-des-sémaphores) détaille les bornes, les attentes, les échecs
 et l’accès par HTTP.
+
+## Références atomiques
+
+```java
+LegioReference<String> actif = node.atomicReference("tarif-actif");
+boolean gagne = actif.compareAndSet(null, "2026-12"); // true pour un seul appelant
+String remplace = actif.getAndSet("2027-01");         // "2026-12"
+```
+
+La valeur est un texte de 64 Kio au plus, ou un type métier avec un `Codec`. La comparaison porte sur les
+octets encodés. Le même contrat sert aussi par Nuntius. La
+[référence](../docs/reference/cluster.fr.md#références-atomiques) détaille `null`, les codecs et les échecs.
 
 ## Groupes et reprise
 

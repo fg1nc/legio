@@ -146,7 +146,7 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-render`](legio-render/README.md) | Java 21 text and JSON renderings common to the CLI and the reports |
 | [`legio-reports`](legio-reports/README.md) | Text and JSON renderings of the server and the embedded console |
 | [`legio-raft`](legio-raft/README.md) | Consensus, log, snapshots and registry of the engines with fixed voters |
-| [`legio-cp`](legio-cp/README.md) | Sessions, locks with a token, semaphores, atomic counters and CP maps |
+| [`legio-cp`](legio-cp/README.md) | Sessions, locks with a token, semaphores, atomic counters and references, CP maps |
 | [`legio-backup`](legio-backup/README.md) | Backup and restore of persistent maps |
 | [`legio-collections`](legio-collections/README.md) | Fully replicated maps, counters, sets, multimaps, queues and topics |
 | [`legio-query`](legio-query/README.md) | Java queries on maps, projections, aggregations and secondary indexes |

@@ -57,6 +57,24 @@ public interface Legio extends AutoCloseable, Services {
         return new EncodedMultiMap<>(multiMap(name), keys, values);
     }
 
+    /**
+     * The atomic text reference {@code name}, kept by the CP members and shared by the whole cluster.
+     * The cluster needs CP members, and an HTTP client needs the operator token.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#ATOMIC_REFERENCE}. A client may
+     *     learn it at the first operation only.
+     * @throws IllegalStateException if the cluster has no CP members; a client learns it at the first
+     *     operation
+     */
+    default LegioReference<String> atomicReference(String name) {
+        throw new UnsupportedCapabilityException(Capabilities.ATOMIC_REFERENCE, null);
+    }
+
+    /** The same reference with typed values. {@link LegioReference} says what the codec must respect. */
+    default <T> LegioReference<T> atomicReference(String name, Codec<T> codec) {
+        return LegioReference.encoded(atomicReference(name), codec);
+    }
+
     /** Release the resource opened by the caller. Closing a client never stops a server. */
     @Override
     void close();

@@ -12,8 +12,12 @@ import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_CAS;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_MAX;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFUSED;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
@@ -27,6 +31,7 @@ import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
 import static io.fginc.legio.cp.CpStructuresProtocol.drained;
 import static io.fginc.legio.cp.CpStructuresProtocol.ok;
+import static io.fginc.legio.cp.CpStructuresProtocol.okNullable;
 import static io.fginc.legio.cp.CpStructuresProtocol.status;
 
 import io.fginc.legio.CpSnapshot;
@@ -35,13 +40,14 @@ import io.fginc.legio.cp.CpStructuresProtocol.Out;
 import io.fginc.legio.spi.StateMachine;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
- * The replicated state of the CP structures: sessions, fenced locks, semaphores and atomic longs,
+ * The replicated state of the CP structures: sessions, fenced locks, semaphores, atomic longs and references,
  * all in one group so that an expired session frees, in the same step, every lock and permit it
  * held.
  *
@@ -177,6 +183,8 @@ final class CpStructuresStateMachine implements StateMachine {
 
     private final TreeMap<String, ArrayDeque<Waiter>> semaphoreQueues = new TreeMap<>();
     private final TreeMap<String, Long> longs = new TreeMap<>();
+    /** The references that hold a value; the bytes of a value never change. */
+    private final TreeMap<String, byte[]> references = new TreeMap<>();
     /** The time of the last entry applied; {@link Long#MIN_VALUE} before the first. */
     private long lastTime = Long.MIN_VALUE;
 
@@ -199,6 +207,8 @@ final class CpStructuresStateMachine implements StateMachine {
                     LONG_SET,
                     LONG_ADD,
                     LONG_CAS,
+                    REFERENCE_SET,
+                    REFERENCE_CAS,
                     SEMAPHORE_INIT,
                     SEMAPHORE_ACQUIRE,
                     SEMAPHORE_RELEASE,
@@ -243,12 +253,28 @@ final class CpStructuresStateMachine implements StateMachine {
                 in.readLong();
                 in.readLong();
             }
+            case REFERENCE_SET -> {
+                referenceValue(in);
+                in.readBoolean();
+            }
+            case REFERENCE_CAS -> {
+                referenceValue(in);
+                referenceValue(in);
+            }
             case SEMAPHORE_ACQUIRE -> {
                 in.readInt();
                 in.readBoolean();
             }
             case SEMAPHORE_DRAIN -> {}
             default -> in.readInt();
+        }
+    }
+
+    private static void referenceValue(In in) {
+        byte[] value = in.readNullable();
+        if (value != null && value.length > REFERENCE_MAX) {
+            throw new IllegalArgumentException(
+                    "A CP reference of " + value.length + " bytes, beyond the " + REFERENCE_MAX + " allowed");
         }
     }
 
@@ -481,6 +507,18 @@ final class CpStructuresStateMachine implements StateMachine {
                 longs.put(name, update);
                 yield ok(true);
             }
+            case REFERENCE_SET -> {
+                byte[] replaced = refer(name, in.readNullable());
+                yield in.readBoolean() ? okNullable(replaced) : status(OK);
+            }
+            case REFERENCE_CAS -> {
+                byte[] expected = in.readNullable();
+                if (!Arrays.equals(references.get(name), expected)) {
+                    yield ok(false);
+                }
+                refer(name, in.readNullable());
+                yield ok(true);
+            }
             default -> throw new IllegalArgumentException("Unknown CP command " + type);
         };
     }
@@ -501,6 +539,11 @@ final class CpStructuresStateMachine implements StateMachine {
         semaphore.available += sign * permits;
         drain(name);
         return status(OK);
+    }
+
+    /** Gives reference {@code name} a value, or none for null; the value replaced. */
+    private byte[] refer(String name, byte[] value) {
+        return value == null ? references.remove(name) : references.put(name, value);
     }
 
     private byte[] lock(long index, long session, long sequence, String name, long thread, boolean queue) {
@@ -659,6 +702,7 @@ final class CpStructuresStateMachine implements StateMachine {
                         .toBytes();
             }
             case QUERY_LONG -> ok(longs.getOrDefault(name, 0L));
+            case QUERY_REFERENCE -> okNullable(references.get(name));
             default -> throw new IllegalArgumentException("Unknown CP query " + type);
         };
     }
@@ -679,6 +723,7 @@ final class CpStructuresStateMachine implements StateMachine {
             frozen.semaphores.put(name, copy);
         });
         frozen.longs.putAll(longs);
+        frozen.references.putAll(references);
         lockQueues.forEach((name, queue) -> frozen.lockQueues.put(name, new ArrayDeque<>(queue)));
         semaphoreQueues.forEach((name, queue) -> frozen.semaphoreQueues.put(name, new ArrayDeque<>(queue)));
         return frozen::snapshot;
@@ -693,9 +738,13 @@ final class CpStructuresStateMachine implements StateMachine {
         return copy;
     }
 
+    /**
+     * Version 2 is version 1 followed by the references. A state without references stays in version 1,
+     * so that a CP member that does not know them can still restore it.
+     */
     @Override
     public byte[] snapshot() {
-        Out out = new Out((byte) 1);
+        Out out = new Out((byte) (references.isEmpty() ? 1 : 2));
         out.writeLong(lastTime);
         writeSessions(out, sessions);
         writeSessions(out, expired);
@@ -718,6 +767,10 @@ final class CpStructuresStateMachine implements StateMachine {
         longs.forEach((name, value) -> out.writeString(name).writeLong(value));
         writeQueues(out, lockQueues);
         writeQueues(out, semaphoreQueues);
+        if (!references.isEmpty()) {
+            out.writeInt(references.size());
+            references.forEach((name, value) -> out.writeString(name).writeBytes(value));
+        }
         return out.toBytes();
     }
 
@@ -728,11 +781,12 @@ final class CpStructuresStateMachine implements StateMachine {
         locks.clear();
         semaphores.clear();
         longs.clear();
+        references.clear();
         lockQueues.clear();
         semaphoreQueues.clear();
         In in = new In(snapshot);
         byte version = in.readByte();
-        if (version != 1) {
+        if (version != 1 && version != 2) {
             throw new IllegalArgumentException("Unknown CP snapshot version " + version);
         }
         lastTime = in.readLong();
@@ -755,6 +809,11 @@ final class CpStructuresStateMachine implements StateMachine {
         }
         readQueues(in, lockQueues);
         readQueues(in, semaphoreQueues);
+        if (version == 2) {
+            for (int i = in.readInt(); i > 0; i--) {
+                references.put(in.readString(), in.readBytes());
+            }
+        }
     }
 
     private static void writeQueues(Out out, TreeMap<String, ArrayDeque<Waiter>> queues) {
