@@ -766,18 +766,20 @@ class SqlStudioTest {
 
     @Test
     void aCancelledQueryFreesTheDatabase() throws Exception {
-        String running = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE SESSION_ID <> SESSION_ID()";
+        String open = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE SESSION_ID <> SESSION_ID()";
+        // Planning the query opens sessions too, before any member reads the table.
+        String reading = open + " AND EXECUTING_STATEMENT LIKE 'SELECT \"N\" FROM%'";
         try (var studio = new SqlQueries(node, databases())) {
             for (boolean cancelled : new boolean[] {true, false}) {
                 try (var late = new SqlQueries(
                         node, databases(), ParquetTables.MAX_LOOKUPS, java.time.Duration.ofSeconds(2), 1)) {
                     var used = cancelled ? studio : late;
                     used.run("SELECT n FROM lente", SqlStudio.Joins.AUTO);
-                    awaitSessions(running, 1);
+                    awaitSessions(reading, 1);
                     if (cancelled) used.cancel(field(used.state().toString(), "id"));
                     String state = ended(used);
                     assertTrue(state.contains(cancelled ? "\"cancelled\"" : "\"timeout\""), state);
-                    awaitSessions(running, 0);
+                    awaitSessions(open, 0);
                 }
             }
             assertTrue(run(studio, "SELECT nom FROM clients WHERE id = 2").contains("[[\"Blaise\"]]"));

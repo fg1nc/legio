@@ -319,13 +319,27 @@ public final class DatasetService implements DatasetEngine {
             coordinators.remove(id, coordinator);
             return CompletableFuture.failedFuture(new LegioException("Member in maintenance"));
         }
-        coordinator.future().whenComplete((r, e) -> coordinators.remove(id, coordinator));
-        scheduler.execute("dataset-job-" + id, coordinator::submit);
+        coordinate(id, coordinator, coordinator::submit);
         return coordinator.future();
     }
 
+    /**
+     * Runs {@code work}, all that {@code coordinator} does for its job. Its place is kept until then, not only until
+     * its future ends: a job cancelled still reads as running in the cluster until its coordinator removes it, and
+     * {@link #scanJobs} would start it again.
+     */
+    private void coordinate(String id, JobCoordinator coordinator, Runnable work) {
+        scheduler.execute("dataset-job-" + id, () -> {
+            try {
+                work.run();
+            } finally {
+                coordinators.remove(id, coordinator);
+            }
+        });
+    }
+
     /** Claims the running jobs this member is primary for whose coordinator is gone; drops old finished ones. */
-    private void scanJobs() {
+    void scanJobs() {
         if (!running || membership.inMaintenance()) {
             return;
         }
@@ -369,12 +383,11 @@ public final class DatasetService implements DatasetEngine {
                     coordinators.remove(id, coordinator);
                     return;
                 }
-                coordinator.future().whenComplete((r, e) -> coordinators.remove(id, coordinator));
                 LOG.log(
                         System.Logger.Level.INFO,
                         () -> "Taking over dataset job " + id + " from " + state.owner()
                                 + (gone ? " (left the cluster)" : " (lease expired)"));
-                scheduler.execute("dataset-job-" + id, coordinator::takeOver);
+                coordinate(id, coordinator, coordinator::takeOver);
             }
         }
     }
