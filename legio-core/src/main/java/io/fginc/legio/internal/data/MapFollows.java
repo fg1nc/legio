@@ -301,7 +301,8 @@ final class MapFollows {
                 if (call.member.uuid().equals(membership.self().uuid())) {
                     scheduler.execute("map-follow", () -> answer(call, handle(load)));
                 } else {
-                    messenger.request(call.member.address(), load)
+                    messenger
+                            .request(call.member.address(), load)
                             .whenComplete((answer, error) -> answer(call, answer));
                 }
             }
@@ -326,8 +327,7 @@ final class MapFollows {
                     refused = call.starts.stream().map(Start::partition).toList();
                     failures++;
                 }
-                long delay = Math.min(
-                        LONGEST_RETRY.toNanos(), RETRY.toNanos() << Math.clamp(failures - 1L, 0, 10));
+                long delay = Math.min(LONGEST_RETRY.toNanos(), RETRY.toNanos() << Math.clamp(failures - 1L, 0, 10));
                 again(call, refused, clock.nanos() + delay);
             }
             ask();

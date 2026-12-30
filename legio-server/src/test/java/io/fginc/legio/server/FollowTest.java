@@ -301,6 +301,7 @@ class FollowTest {
     }
 
     @Test
+    @SuppressWarnings("try") // closed before the end, to see what it releases
     void theServerKeepsABoundedPartOfWhatAClientDoesNotRead() throws Exception {
         String name = name();
         try (var followed = FollowedMap.open(near, name, ALL)) {

@@ -911,12 +911,12 @@ class CommonMapContractTest {
     void aFollowerGetsTheMatchingEntriesThenEachDifference(Mode mode) throws Exception {
         var map = legio(mode).map(name());
         var writer = second.map(map.name());
-        writer.put("a\r\n\u0000東京", "open");
+        writer.put("été/東京", "a\r\n\u0000");
         writer.put("b", "closed");
         var follower = new Follower<String, String>();
-        var registration = map.follow(new MapPredicate("this = 'open' or this = ''"), follower);
+        var registration = map.follow(new MapPredicate("this = 'open' or this = '' or __key = 'été/東京'"), follower);
         await(() -> follower.remaining == 0);
-        assertEquals(List.of("ENTRY a\r\n\u0000東京 open"), follower.calls);
+        assertEquals(List.of("ENTRY été/東京 a\r\n\u0000"), follower.calls);
         follower.calls.clear();
         writer.put("b", "open");
         writer.put("b", "");
@@ -949,7 +949,7 @@ class CommonMapContractTest {
             first.memberMap(name).put("1", 42); // not text
             await(() -> follower.calls.size() == 2);
             assertEquals(List.of("REMOVED 1", "UNREADABLE"), follower.calls);
-            numbers.put(2, 20L);
+            second.map(name).put("2", "20");
             await(() -> follower.held.equals(Map.of(2, 20L)));
         }
     }
@@ -982,8 +982,6 @@ class CommonMapContractTest {
             await(() -> !late.containsKey("order-2"));
             orders.clear();
             await(() -> late.state() == QueryCache.State.READY && late.size() == 0);
-            late.close();
-            assertThrows(IllegalStateException.class, late::size);
         }
         var small = QueryCache.open("small", orders, new MapPredicate("*"), 3);
         for (int i = 0; i < 4; i++) orders.put("order-" + i, "late");

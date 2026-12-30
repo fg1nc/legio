@@ -23,6 +23,7 @@ import io.fginc.legio.querycache.QueryCache.State;
 import io.fginc.legio.spi.KeyProvider;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -70,9 +71,24 @@ class FollowSimulationTest {
         return ByteBuffer.wrap(message).getShort();
     }
 
+    /**
+     * The latest views, more than one scenario opens. A view its scenario no longer reads must not be found
+     * unreachable while the simulation runs: it would be closed from a real thread, in the middle of a step.
+     */
+    private static final ArrayDeque<QueryCache<?, ?>> KEPT = new ArrayDeque<>();
+
+    private static QueryCache<String, Integer> view(String name, int maxEntries, QueryCache.Source<String, Integer> s) {
+        QueryCache<String, Integer> view = QueryCache.open(name, maxEntries, s);
+        synchronized (KEPT) {
+            KEPT.addLast(view);
+            if (KEPT.size() > 8) KEPT.removeFirst();
+        }
+        return view;
+    }
+
     private static QueryCache<String, Integer> view(SimNode node) {
         LegioMap<String, Integer> map = node.map("m");
-        return QueryCache.open("view", 100_000, follower -> map.follow(SOME, follower));
+        return view("view", 100_000, follower -> map.follow(SOME, follower));
     }
 
     /** What the map holds that matches, read on one member once nothing moves. */
@@ -275,7 +291,7 @@ class FollowSimulationTest {
             sim.await("a change after it", () -> view.size() == 1, SOON);
 
             LegioMap<String, Integer> small = c.lite().map("bounded");
-            var limited = QueryCache.<String, Integer>open("small", 1000, f -> small.follow(SOME, f));
+            var limited = view("small", 1000, f -> small.follow(SOME, f));
             for (int i = 0; i < 1000; i++) small.set("n-" + i, 1);
             sim.runFor(Duration.ofSeconds(5));
             assertTrue(small.size() < 1000, "evictions");
@@ -287,9 +303,8 @@ class FollowSimulationTest {
     void anEntryLoadedFromTheStoreOfTheMapEntersTheView() {
         var store = new SimulatedMapStoreTest.RecordingStore<String, Integer>();
         for (int i = 0; i < 30; i++) store.put("row-" + i, i);
-        MapConfig stored = MapConfig.builder()
-                .store(MapStoreConfig.builder(store).build())
-                .build();
+        MapConfig stored =
+                MapConfig.builder().store(MapStoreConfig.builder(store).build()).build();
         Seeds.runOne(22, withLite(c -> c.map("m", stored)), sim -> {
             Cluster c = cluster(sim);
             QueryCache<String, Integer> view = view(c.lite());
@@ -462,8 +477,7 @@ class FollowSimulationTest {
             LegioMap<String, Integer> followed = c.lite().map("m");
             AtomicBoolean stuck = new AtomicBoolean();
             Witness witness = new Witness();
-            var view = QueryCache.<String, Integer>open(
-                    "slow", 100_000, f -> followed.follow(SOME, slowed(c.lite(), stuck, witness, f)));
+            var view = view("slow", 100_000, f -> followed.follow(SOME, slowed(c.lite(), stuck, witness, f)));
             awaitReady(sim, view);
             assertEquals(0, witness.stale);
             stuck.set(true);
@@ -525,8 +539,7 @@ class FollowSimulationTest {
             LegioMap<String, Integer> followed = c.lite().map("m");
             AtomicBoolean stuck = new AtomicBoolean(true);
             Witness witness = new Witness();
-            var view = QueryCache.<String, Integer>open(
-                    "flooded", 100_000, f -> followed.follow(SOME, slowed(c.lite(), stuck, witness, f)));
+            var view = view("flooded", 100_000, f -> followed.follow(SOME, slowed(c.lite(), stuck, witness, f)));
             sim.runFor(Duration.ofMillis(20));
             LegioMap<String, Integer> map = c.data().getFirst().map("m");
             Map<String, Integer> batch = new HashMap<>();
@@ -557,7 +570,7 @@ class FollowSimulationTest {
             LegioMap<String, Integer> followed = c.lite().map("m");
             Witness witness = new Witness();
             followed.follow(FAILS_ON_13, witness);
-            var view = QueryCache.<String, Integer>open("13", 100, f -> followed.follow(FAILS_ON_13, f));
+            var view = view("13", 100, f -> followed.follow(FAILS_ON_13, f));
             awaitReady(sim, view);
             assertEquals(Map.of("fine", 1), view.entries());
             assertEquals(1, view.status().unreadable());
@@ -596,7 +609,7 @@ class FollowSimulationTest {
             Cluster c = cluster(sim);
             fill(c.data().getFirst(), 30);
             LegioMap<String, Integer> map = c.lite().map("m");
-            var view = QueryCache.<String, Integer>open("q", 100, f -> map.follow(Predicates.where("this >= 20"), f));
+            var view = view("q", 100, f -> map.follow(Predicates.where("this >= 20"), f));
             awaitReady(sim, view);
             assertEquals(10, view.size());
         });
@@ -610,8 +623,8 @@ class FollowSimulationTest {
             fill(c.data().getFirst(), 30);
             QueryCache<String, Integer> view = view(c.lite());
             awaitReady(sim, view);
-            var tooSmall = QueryCache.<String, Integer>open(
-                    "small", 10, f -> c.lite().<String, Integer>map("m").follow(SOME, f));
+            var tooSmall =
+                    view("small", 10, f -> c.lite().<String, Integer>map("m").follow(SOME, f));
             sim.await("a view too small", () -> tooSmall.state() == State.CLOSED, SOON);
             assertNotNull(tooSmall.status().cause());
             assertEquals(0, tooSmall.status().entries());
@@ -626,7 +639,8 @@ class FollowSimulationTest {
                 short type = type(bytes);
                 if (type == EVENTS || type == LOAD || type == SUBSCRIBE) sent.incrementAndGet();
             });
-            for (int i = 0; i < 30; i++) c.data().getFirst().<String, Integer>map("m").put("k-" + i, 1);
+            for (int i = 0; i < 30; i++)
+                c.data().getFirst().<String, Integer>map("m").put("k-" + i, 1);
             sim.runFor(Duration.ofSeconds(5));
             assertEquals(0, sent.get());
             sim.network().observeRequests(bytes -> {});

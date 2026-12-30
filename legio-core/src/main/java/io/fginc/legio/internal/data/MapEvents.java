@@ -841,8 +841,9 @@ public final class MapEvents implements MembershipListener, Handover {
         private Item followed(int p, long epoch, Change change) {
             byte kind;
             try {
-                kind = change.newMatches(predicate) ? (byte) EventType.ADDED.ordinal() : (byte)
-                        EventType.REMOVED.ordinal();
+                kind = change.newMatches(predicate)
+                        ? (byte) EventType.ADDED.ordinal()
+                        : (byte) EventType.REMOVED.ordinal();
             } catch (Exception | LinkageError | StackOverflowError | AssertionError e) {
                 failed(e);
                 kind = Item.UNREADABLE;
@@ -900,7 +901,9 @@ public final class MapEvents implements MembershipListener, Handover {
             LOG.log(
                     System.Logger.Level.WARNING,
                     () -> "The predicate of a listener of map '" + map + "' failed: "
-                            + (follows ? "the entry is left out" : "the change is made, and reported lost to the listener")
+                            + (follows
+                                    ? "the entry is left out"
+                                    : "the change is made, and reported lost to the listener")
                             + " (logged once a minute at most)",
                     error);
         }
@@ -1109,8 +1112,7 @@ public final class MapEvents implements MembershipListener, Handover {
     }
 
     /** See {@link Maps#follow}; {@code started} gets the subscription before the sink is first called. */
-    Subscription follow(
-            String map, Maps.EventFilter.Matching filter, FollowingSink sink, Consumer<Following> started) {
+    Subscription follow(String map, Maps.EventFilter.Matching filter, FollowingSink sink, Consumer<Following> started) {
         return subscribe(map, filter, true, sink, started);
     }
 
@@ -1367,9 +1369,7 @@ public final class MapEvents implements MembershipListener, Handover {
          * was lost, or a split left it none. The stream goes back to it, and the partition is loaded again.
          */
         private void behind(int p, Stream stream, Item item, FollowingSink following) {
-            if (item.kind() == Item.LOADED
-                    && item.request() > stream.request
-                    && following.awaits(p, item.request())) {
+            if (item.kind() == Item.LOADED && item.request() > stream.request && following.awaits(p, item.request())) {
                 stream.request = item.request();
                 stream.last = item.mark();
                 stream.previous = null;

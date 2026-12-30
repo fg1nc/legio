@@ -34,6 +34,13 @@ class QueryCacheTest {
         }
     }
 
+    private static Thread started(Runnable body) {
+        Thread thread = new Thread(body);
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
+
     private final Source source = new Source();
 
     private QueryCache<String, Integer> open(int maxEntries) {
@@ -50,7 +57,7 @@ class QueryCacheTest {
             assertThrows(IllegalStateException.class, () -> view.containsKey("a"));
             assertThrows(IllegalStateException.class, view::size);
             assertThrows(IllegalStateException.class, view::entries);
-            Thread waiter = Thread.ofVirtual().start(() -> source.load(1, 0, "b"));
+            Thread waiter = started(() -> source.load(1, 0, "b"));
             assertTrue(view.awaitReady(Duration.ofDays(100_000)));
             waiter.join();
             assertEquals(State.READY, view.state());
@@ -70,7 +77,7 @@ class QueryCacheTest {
             source.follower.onStale(0);
             assertEquals(State.STALE, view.state());
             Thread.sleep(2);
-            assertTrue(view.status().staleFor().isPositive());
+            assertTrue(view.status().staleFor().toNanos() > 0);
             assertEquals(3, view.size(), "the last known entries");
             source.follower.onEntry(0, "a", 2);
             source.follower.onStale(0); // again, during the load: "a" is in doubt too
@@ -155,7 +162,7 @@ class QueryCacheTest {
         source.load(0, 1, "a");
         var waiting = new CountDownLatch(1);
         var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
-        Thread waiter = Thread.ofVirtual().start(() -> {
+        Thread waiter = started(() -> {
             waiting.countDown();
             try {
                 view.awaitReady(Duration.ofSeconds(20));
