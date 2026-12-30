@@ -105,6 +105,75 @@ rate(legio_jvm_cpu_seconds_total[5m]) / avg_over_time(legio_jvm_available_proces
 Ce taux est indépendant du pourcentage CPU d’[Observatory](../guides/observatory-jvm.fr.md), qui porte sur quelques
 secondes et affiche un tiret après dix secondes sans mesure. Collecter l’un ne change pas l’autre.
 
+### Identifier le processus qui a répondu
+
+Un membre garde son identité quand il redémarre, et ses compteurs repartent de zéro. S’ils dépassent leur ancienne
+valeur avant la lecture suivante, rien dans le corps ne révèle le redémarrage. Chaque réponse réussie de `GET /metrics`
+nomme donc, dans ses en-têtes, le processus mesuré. La casse des noms d’en-têtes est sans importance.
+
+```sh
+curl -sS -o /dev/null -D - http://localhost:8080/metrics
+```
+
+```text
+HTTP/1.1 200 OK
+X-legio-member: 0b6f3a52-7c1e-4d0a-9a55-2f7f1f6f9c10
+X-legio-generation: 1798617600123
+X-legio-sampled-at: 1798621200456
+Content-type: text/plain; version=0.0.4; charset=utf-8
+```
+
+| En-tête | Signification |
+|---|---|
+| `X-Legio-Member` | Identifiant du membre qui a répondu, un UUID ou le `nodeId` fixé. Il survit à un redémarrage |
+| `X-Legio-Generation` | Génération de son processus, celle de `MemberInfo.generation()` et de `GET /info` : un entier décimal tiré de son heure de démarrage. Elle change à chaque redémarrage |
+| `X-Legio-Sampled-At` | Heure du relevé à l’horloge de ce membre, en millisecondes depuis le 1er janvier 1970 UTC |
+
+L’heure est prise sur le serveur juste avant la lecture de la première mesure. Chaque valeur du corps a donc été lue à cette
+heure ou après, avant l’envoi de la réponse. Les valeurs sont lues l’une après l’autre : elles ne forment pas un
+instantané atomique. Ne comparez que les heures d’un même processus, car les horloges de deux membres peuvent différer.
+
+Les en-têtes décrivent le membre qui a produit le corps, sans aucun appel aux autres. Ils accompagnent `GET` et `HEAD`,
+avec le statut 200 seulement : une requête refusée (401, 403), un autre chemin ou une autre méthode ne les porte pas, ni
+aucune autre route. Ils ne figurent pas dans le corps, qui ne gagne aucune étiquette. Prometheus les ignore ; ils servent aux
+collecteurs qui lisent la réponse HTTP.
+
+Ce client ne donne un débit qu’entre deux relevés du même processus. Sinon, commencez une nouvelle série.
+
+```python
+import os
+import urllib.request
+
+
+def scrape(url):
+    request = urllib.request.Request(url)
+    token = os.environ.get("LEGIO_HTTP_TOKEN")
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(request, timeout=5) as answer:
+        member = answer.headers["X-Legio-Member"]
+        generation = answer.headers["X-Legio-Generation"]
+        sampled_at = answer.headers["X-Legio-Sampled-At"]
+        lines = answer.read().decode().splitlines()
+    process = (member, generation) if member and generation else None
+    values = dict(line.rsplit(" ", 1) for line in lines if not line.startswith("#"))
+    return process, int(sampled_at) if sampled_at else None, values
+
+
+def rate(before, after, counter):
+    if before[0] is None or before[0] != after[0] or after[1] <= before[1]:
+        return None
+    return (float(after[2][counter]) - float(before[2][counter])) * 1000 / (after[1] - before[1])
+```
+
+Comparez les générations par égalité, pas par ordre. Si l’horloge de la machine a reculé entre deux démarrages, le membre
+peut d’abord montrer une génération plus basse, puis en prendre une plus haute quand les autres lui apprennent l’ancienne. Le
+collecteur voit alors un changement de plus, sans avoir confondu deux processus.
+
+Un serveur antérieur à la 0.10.0 renvoie le même corps sans ces en-têtes, et un mandataire peut les retirer. Les valeurs
+restent valables, mais le client ne sait plus de quel processus elles viennent : il ne doit ni inventer une identité
+à partir de l’adresse, ni affirmer qu’il n’y a pas eu de redémarrage. Ici, `rate` renvoie `None`.
+
 ## Console web
 
 **Legio Observatory** s’ouvre sur `http://<nœud>:8080/` pour chaque serveur. La page est

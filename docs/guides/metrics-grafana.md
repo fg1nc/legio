@@ -13,6 +13,8 @@ each value counts twice in the sums.
 | Each node sends its measurements over OTLP, described here | the nodes are behind a firewall, or an OpenTelemetry collector already exists |
 
 The names and the values are the same on both sides.
+A collector that reads `GET /metrics` itself can also
+[recognize the member and its restarts](../reference/observability.md#identify-the-process-that-answered) from the headers of the answer.
 
 To try it with a ready-made dashboard, see [the full example](traces-grafana.md#try-it-with-docker).
 

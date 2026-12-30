@@ -13,6 +13,8 @@ chaque valeur compte deux fois dans les sommes.
 | Chaque nœud envoie ses mesures par OTLP, décrit ici | les nœuds sont derrière un pare-feu, ou un collecteur OpenTelemetry existe déjà |
 
 Les noms et les valeurs sont les mêmes des deux côtés.
+Un collecteur qui lit lui-même `GET /metrics` peut aussi
+[reconnaître le membre et ses redémarrages](../reference/observability.fr.md#identifier-le-processus-qui-a-répondu) dans les en-têtes de la réponse.
 
 Pour essayer avec un tableau de bord prêt, voir [l'exemple complet](traces-grafana.fr.md#essayer-avec-docker).
 

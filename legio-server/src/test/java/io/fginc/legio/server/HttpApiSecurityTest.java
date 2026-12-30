@@ -285,6 +285,37 @@ class HttpApiSecurityTest {
     }
 
     @Test
+    void onlyAnAuthorizedScrapeNamesTheMember() throws Exception {
+        for (String method : List.of("GET", "HEAD")) {
+            var scrape = send(method, "/metrics", TOKEN);
+            assertEquals(200, scrape.statusCode());
+            assertEquals(List.of(legio.localMember().uuid()), scrape.headers().allValues("X-Legio-Member"));
+            assertEquals(
+                    List.of(Long.toString(legio.info().members().getFirst().generation())),
+                    scrape.headers().allValues("X-Legio-Generation"));
+            assertEquals(1, scrape.headers().allValues("X-Legio-Sampled-At").size());
+        }
+        assertAnonymous(401, send("GET", "/metrics", null));
+        assertAnonymous(401, send("GET", "/metrics", "not-a-known-token"));
+        assertAnonymous(403, send("GET", "/metrics", "viewer-token-0123456789"));
+        assertAnonymous(403, send("HEAD", "/metrics", "viewer-token-0123456789"));
+        assertAnonymous(404, send("GET", "/metrics/other", TOKEN));
+        assertAnonymous(405, send("POST", "/metrics", TOKEN));
+        for (String path : List.of("/health/ready", "/members", "/info", "/cluster/metrics", "/api/maps")) {
+            assertAnonymous(200, send("GET", path, TOKEN));
+        }
+    }
+
+    private static void assertAnonymous(int status, HttpResponse<String> response) {
+        assertEquals(status, response.statusCode(), response.uri().getPath());
+        for (String header : List.of("X-Legio-Member", "X-Legio-Generation", "X-Legio-Sampled-At")) {
+            assertTrue(
+                    response.headers().firstValue(header).isEmpty(),
+                    header + " on " + status + " " + response.uri().getPath());
+        }
+    }
+
+    @Test
     void healthIsOpenForTheProbes() throws Exception {
         assertEquals(200, get("/health/live", null).statusCode());
         assertEquals(200, get("/health/ready", null).statusCode());
