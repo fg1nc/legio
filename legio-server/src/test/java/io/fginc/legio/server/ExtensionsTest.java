@@ -241,6 +241,57 @@ class ExtensionsTest {
         });
     }
 
+    /** Reads the metrics and the maps, or is confined to the metrics as the default says. */
+    private static Access monitor(String name, Supplier<Boolean> metricsOnly) {
+        return new Access() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public boolean metrics() {
+                return true;
+            }
+
+            @Override
+            public boolean metricsOnly() {
+                return metricsOnly == null ? Access.super.metricsOnly() : metricsOnly.get();
+            }
+
+            @Override
+            public boolean map(String map, boolean write) {
+                return !write;
+            }
+        };
+    }
+
+    @Test
+    void anExtensionGrantsTheMetricsAloneOrWithMaps() throws Exception {
+        var callers = extensions(
+                "scraper,desk,failing,ldap",
+                signsIn("scraper", "Person scraper", monitor("scraper", null)),
+                signsIn("desk", "Person desk", monitor("desk", () -> false)),
+                signsIn("failing", "Person failing", monitor("failing", () -> {
+                    throw new IllegalStateException("rights unavailable");
+                })),
+                signsIn("ldap", "Person bob", named("bob")));
+        serve(callers, Map.of(), api -> {
+            for (String person : List.of("scraper", "desk", "failing")) {
+                String[] caller = {"Authorization", "Person " + person};
+                assertEquals(200, status(api, "GET", "/metrics", caller), person);
+                assertEquals(403, status(api, "GET", "/members", caller), person);
+                int data = person.equals("desk") ? 200 : 403;
+                for (String path : List.of("/maps/prices/bread", "/api/maps", "/structures/id"))
+                    assertEquals(data, status(api, "GET", path, caller), person + " " + path);
+            }
+            // An extension that knows nothing of this right keeps its callers as they were.
+            assertEquals(403, status(api, "GET", "/metrics", "Authorization", "Person bob"));
+            assertEquals(200, status(api, "GET", "/api/maps", "Authorization", "Person bob"));
+            assertEquals(200, status(api, "GET", "/structures/id", "Authorization", "Person bob"));
+        });
+    }
+
     @Test
     void theTokensOfTheServerStillWorkWhenASignInFails() throws Exception {
         var broken = new Sample("ldap");

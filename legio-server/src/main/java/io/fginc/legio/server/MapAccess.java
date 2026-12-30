@@ -36,7 +36,8 @@ final class MapAccess extends HttpPrincipal {
     }
 
     /** What {@code LEGIO_HTTP_CLIENTS} grants. No wildcard, prefix matching or implicit grant for a named client. */
-    private record Grants(String name, Map<String, Boolean> writable, Map<String, Boolean> batches) implements Access {
+    private record Grants(String name, Map<String, Boolean> writable, Map<String, Boolean> batches, boolean metrics)
+            implements Access {
         @Override
         public boolean map(String map, boolean write) {
             return granted(writable, map, write);
@@ -45,6 +46,11 @@ final class MapAccess extends HttpPrincipal {
         @Override
         public boolean batch(String id, boolean control) {
             return granted(batches, id, control);
+        }
+
+        @Override
+        public boolean metricsOnly() {
+            return metrics && writable.isEmpty() && batches.isEmpty();
         }
 
         private static boolean granted(Map<String, Boolean> grants, String name, boolean change) {
@@ -83,7 +89,13 @@ final class MapAccess extends HttpPrincipal {
         if (!name.matches("[A-Za-z0-9._-]+") || name.equals("operator")) throw invalid();
         Map<String, Boolean> grants = new HashMap<>();
         Map<String, Boolean> batches = new HashMap<>();
+        boolean metrics = false;
         for (String grant : policy.split(",", -1)) {
+            if (grant.equals("metrics")) {
+                if (metrics) throw invalid();
+                metrics = true;
+                continue;
+            }
             if (grant.startsWith("batch-read=") || grant.startsWith("batch-control=")) {
                 String id = grant.substring(grant.indexOf('=') + 1);
                 if (id.isBlank() || !id.equals(id.strip()) || id.contains("*")) throw invalid();
@@ -100,7 +112,7 @@ final class MapAccess extends HttpPrincipal {
                     || map.contains("*")
                     || grants.putIfAbsent(map, write) != null) throw invalid();
         }
-        return new MapAccess(name, new Grants(name, Map.copyOf(grants), Map.copyOf(batches)));
+        return new MapAccess(name, new Grants(name, Map.copyOf(grants), Map.copyOf(batches), metrics));
     }
 
     static void batch(HttpExchange ex, String id, boolean control) {
@@ -110,7 +122,7 @@ final class MapAccess extends HttpPrincipal {
 
     static IllegalArgumentException invalid() {
         return new IllegalArgumentException(
-                "Invalid LEGIO_HTTP_CLIENTS: expected unique name:token:read=map,rw=other per line");
+                "Invalid LEGIO_HTTP_CLIENTS: expected unique name:token:read=map,rw=other,metrics per line");
     }
 
     static boolean operator(HttpExchange ex) {
@@ -119,6 +131,16 @@ final class MapAccess extends HttpPrincipal {
         return principal == null
                 ? ex.getHttpContext().getAuthenticator() == null
                 : principal instanceof MapAccess known && known.operator;
+    }
+
+    /** Whether the caller may read {@code /metrics}: the operator, or whoever was granted that right. */
+    static boolean metrics(HttpExchange ex) {
+        return operator(ex) || ex.getPrincipal() instanceof MapAccess client && client.may(client.rights::metrics);
+    }
+
+    /** Whether the caller is confined to {@code /metrics}. An extension that fails to answer confines it. */
+    static boolean metricsOnly(HttpExchange ex) {
+        return ex.getPrincipal() instanceof MapAccess client && !client.may(() -> !client.rights.metricsOnly());
     }
 
     /** Headers a reverse proxy adds: behind one, the loopback address is the proxy's, not the caller's. */

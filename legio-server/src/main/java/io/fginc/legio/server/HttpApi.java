@@ -45,6 +45,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -56,7 +57,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>{@code GET /health/live}: 200 while the process runs</li>
  *   <li>{@code GET /health/ready}: 200 once the node is part of a cluster, 503 before</li>
- *   <li>{@code GET /metrics}: local Prometheus gauges</li>
+ *   <li>{@code GET /metrics}: local Prometheus gauges; operator, or a client with the {@code metrics} right</li>
  *   <li>{@code GET /members}: one member per line, sorted by address</li>
  *   <li>{@code GET /info}: the cluster state ({@link LegioNode#clusterInfo()}) as JSON; {@code ?format=text}
  *       gives the aligned text table instead</li>
@@ -326,7 +327,7 @@ public final class HttpApi implements AutoCloseable {
             else recent.read(ex, legio.localMember().uuid());
         });
         var metrics = new NodeMetrics(legio);
-        guarded(server, security, guard, "/metrics", ex -> {
+        restricted(server, security, guard, "/metrics", MapAccess::metrics, ex -> {
             if (!ex.getRequestURI().getRawPath().equals("/metrics")) {
                 send(ex, 404, "");
             } else if (Http.readOnly(ex)) {
@@ -669,16 +670,30 @@ public final class HttpApi implements AutoCloseable {
     /** A context for the operator only, behind the authenticator when there is one. */
     private static HttpContext guarded(
             HttpServer server, HttpSecurity security, BrowserGuard guard, String path, HttpHandler handler) {
-        return authenticated(server, security, guard, path, ex -> {
-            if (MapAccess.operator(ex)) handler.handle(ex);
-            else Http.sendError(ex, 403, "Forbidden");
-        });
+        return restricted(server, security, guard, path, MapAccess::operator, handler);
     }
 
-    /** A context behind the authenticator when there is one, else behind the browser guard. */
+    /**
+     * A context for every known caller, whose handler checks the rights on what is asked. A caller that
+     * may only read the metrics is refused before the handler.
+     */
     private static HttpContext authenticated(
             HttpServer server, HttpSecurity security, BrowserGuard guard, String path, HttpHandler handler) {
-        HttpContext context = server.createContext(path, handler);
+        return restricted(server, security, guard, path, ex -> !MapAccess.metricsOnly(ex), handler);
+    }
+
+    /** A context for the callers {@code allowed}, behind the authenticator if any, else the browser guard. */
+    private static HttpContext restricted(
+            HttpServer server,
+            HttpSecurity security,
+            BrowserGuard guard,
+            String path,
+            Predicate<HttpExchange> allowed,
+            HttpHandler handler) {
+        HttpContext context = server.createContext(path, ex -> {
+            if (allowed.test(ex)) handler.handle(ex);
+            else Http.sendError(ex, 403, "Forbidden");
+        });
         if (security.authenticator() != null) {
             context.setAuthenticator(security.authenticator());
         } else {
