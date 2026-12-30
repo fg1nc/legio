@@ -4,7 +4,7 @@
 
 Une clé détermine sa partition. Par défaut, Legio répartit 271 partitions et cherche à placer une copie de secours de chaque partition sur un autre membre. `LEGIO_BACKUP_COUNT` règle le nombre de secours. Les membres de données doivent partager ce réglage.
 
-Le choix se fait **par opération sur une clé**. Dans cet extrait, `legio` est une instance démarrée et les deux types proviennent de `io.fginc.legio`.
+Le choix se fait **par opération sur une clé**. Dans cet extrait, `legio` est une instance démarrée et `LegioMap` provient de `io.fginc.legio` et `Consistency` de `io.fginc.legio.api`.
 
 ```java
 LegioMap<String, String> commandes = legio.memberMap("commandes");

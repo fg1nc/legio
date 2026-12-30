@@ -79,8 +79,8 @@ try {
 - **Fenêtre de détection** : pendant les premières secondes d'une coupure, jusqu'à ce que chaque
   côté ait déclaré l'autre mort, les deux côtés se comptent encore et acceptent les écritures ; le
   retour les fusionne comme celles d'une map sans protection. Un `suspicionTimeout` plus court
-  réduit la fenêtre, au prix de fausses morts sur un réseau lent. Une garantie stricte demandera le
-  mode CP (Raft), plus tard.
+  réduit la fenêtre, au prix de fausses morts sur un réseau lent. Pour une garantie stricte, utilisez le
+  [mode CP (Raft)](#mode-cp-raft).
 - **Avec le reste** : `PASSIVE` refuse les écritures avant tout compte ; `FROZEN` ne change pas le
   compte (il suit la liste des membres, pas la table gelée) ; un membre absent dont la
   réservation (`LEGIO_BASELINE_DELAY_MS`) garde les partitions ne compte pas ; les niveaux

@@ -416,5 +416,3 @@ Kubernetes n'est contacté.
 - **Maps en mémoire par défaut** : seules les maps de `persistence.maps` survivent à l'arrêt de tous
   les pods en même temps ; les autres sont perdues.
 - Le hook HTTP preStop attend SAFE au plus `preStopTimeoutSeconds` (30 s par défaut, de 1 à 300, strictement inférieur à `terminationGracePeriodSeconds`). Kubernetes poursuit ensuite l’arrêt même en cas d’échec. La sonde de disponibilité continue de refuser un rapport incomplet ou dégradé. Garder plus de pods que de sauvegardes. Le nom du pod sert d’identité stable.
-- **Image** : Jib construit une image `linux/amd64` seulement ; pour des nœuds ARM, ajoutez la
-  plateforme `arm64` dans la configuration Jib.

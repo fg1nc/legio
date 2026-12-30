@@ -25,6 +25,10 @@ nœuds d’un même cluster. Les copies de secours sont comptées séparément.
 | `legio_primary_partitions`, `legio_backup_partitions` | Partitions détenues localement |
 | `legio_primary_entries`, `legio_backup_entries` | Entrées locales |
 | `legio_primary_bytes`, `legio_backup_bytes` | Octets des clés et valeurs sérialisées locales |
+| `legio_placement_topology_aware` | 1 quand le placement des copies suit la [topologie](cluster.md#topologie) (zone, hôte) de tous les membres de données |
+| `legio_placement_degraded_partitions` | Partitions dont deux copies partagent un hôte, un rack ou une zone : pas assez de zones ou d'hôtes |
+| `legio_placement_undeclared_members` | Membres de données sans topologie alors que d'autres en déclarent une : la topologie est ignorée |
+| `legio_topology_zones`, `legio_topology_hosts` | Zones et hôtes distincts des membres de données |
 | `legio_quorum_protected`, `legio_quorum_missing` | Réglages de map avec `minClusterSize`, et ceux dont ce nœud ne voit pas le minimum : leurs opérations protégées sont refusées ici ([protection split brain](cluster.md#protection-split-brain)) ; alerter sur `legio_quorum_missing > 0` |
 | `legio_offheap_used_bytes`, `legio_offheap_reserved_bytes`, `legio_offheap_max_bytes` | Mémoire native des [maps hors tas](maps.md#stockage-hors-tas) de ce nœud : occupée par les entrées, réservée (ce que le processus prend à côté du tas), limite ; absentes sans map hors tas, la limite aussi sans `LEGIO_OFFHEAP_MAX_BYTES` |
 | `legio_file_blocks`, `legio_file_block_bytes` | Blocs des fichiers gardés par ce nœud (copies primaires et de secours, déjà comptés ci-dessus) et leurs octets : sur disque avec `LEGIO_FILES_STORE=disk` ([statistiques](files.md#statistiques-des-blocs)) |
@@ -38,26 +42,15 @@ nœuds d’un même cluster. Les copies de secours sont comptées séparément.
 Les lignes `legio_batch_…` et `legio_voters_absent` n’existent que sur les nœuds qui ont le service des lots : un
 `legio-server` avec `LEGIO_CP_VOTERS`, ou un membre avec `Batch.COORDINATION`. [Alertes prêtes à copier](../guides/metrics-grafana.md#surveiller-les-lots-durables).
 
-Dans JConsole, connectez-vous au processus local et lisez l’attribut `Snapshot` du MXBean
-`io.fginc.legio:type=Node,id="<uuid>"`. L’enregistrement n’ouvre aucun port JMX distant.
-En mode embarqué, gardez le résultat de `new NodeMetrics(node).register()` dans un
-`try` avec ressources et fermez-le avant le nœud (module `io.fginc.legio.metrics`).
+S’y ajoutent les séries `legio_tcp_…` des [échanges TCP](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
+et, avec TLS, les séries `legio_tls_…` des [certificats](../../legio-metrics/README.md#suivre-les-certificats).
 
-Pour tracer les opérations sur une clé, ajoutez `legio-otel` (module `io.fginc.legio.otel`).
-Passez l’instance OpenTelemetry de l’application au constructeur de l’adaptateur.
+Avec `LEGIO_JMX=true`, `legio-server` enregistre aussi un MXBean local, lisible dans JConsole, sans ouvrir
+de port JMX distant. [`legio-metrics`](../../legio-metrics/README.md) décrit cet attribut et l’enregistrement
+dans une application embarquée.
 
-```java
-var config = LegioConfig.builder()
-        .mapTracer(new io.fginc.legio.otel.OpenTelemetryMapTracer(openTelemetry))
-        .build();
-```
-
-Un appel produit un span côté appelant, par exemple `legio.map.Put`, rattaché au contexte
-courant et englobant les nouvelles tentatives de routage. Un échec du routage le marque
-`ERROR`. Aucune clé, valeur ou exception n’est exportée. L’application choisit le SDK,
-l’échantillonnage et l’exporteur. La démo `./gradlew demo -Pdemo=metrics` utilise un exporteur
-en mémoire, sans collecteur externe.
-
+Pour tracer les opérations sur une clé dans une application embarquée, ajoutez
+[`legio-otel`](../../legio-otel/README.md) : chaque appel produit un span, sans clé ni valeur exportée.
 `legio-server` peut [envoyer ces traces par OTLP](../guides/traces-grafana.md) sans code, une opération sur cent par
 défaut, et les rattacher à la trace de l’appelant HTTP.
 

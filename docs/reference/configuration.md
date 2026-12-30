@@ -103,7 +103,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_JMX` | `false` | `legio-server` seulement. `true` enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste |
 | `LEGIO_<NOM>_FILE` | aucun | `legio-server` et `legio-console` : lit `LEGIO_<NOM>` (secret de cluster, jetons, mots de passe des magasins…) dans un fichier, hors de l'environnement du processus |
 | `LEGIO_HTTP_ADVERTISE` | adresse annoncée et port lié | `legio-server` seulement : URL de la console publiée aux autres membres, pour les liens entre consoles. Une URL (`https://legio-0.example.com/`) gardée telle quelle, ou `hôte[:port]` (schéma de l'API, `https` avec `LEGIO_HTTP_TLS` ; port lié par défaut) |
-| `LEGIO_UI` | `true` | `legio-server` seulement : `false` coupe la console web (`/` et `/ui/` répondent 404) ; l'API JSON reste |
+| `LEGIO_UI` | `true` | `legio-server` seulement : `false` coupe la console web : `/`, `/ui/` et `/api/observatory` répondent 404. Les autres API restent disponibles |
 | `LEGIO_UI_THEME` | `neutre` | `legio-server` et `legio-console --ui` : couleurs, polices et icône de la console web. Un nom inconnu arrête le démarrage |
 | `LEGIO_HTTP_TLS` | `true` avec `LEGIO_TLS_KEYSTORE`, `LEGIO_TLS_CERTIFICATE` ou `LEGIO_TRUST_DIR` | `legio-server` seulement : API en HTTPS (TLS 1.3) |
 | `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | le certificat du nœud | `legio-server` seulement : certificat HTTPS présenté aux clients de l'API |

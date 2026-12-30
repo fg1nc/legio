@@ -273,7 +273,7 @@ du serveur :
 | `LEGIO_JMX` | `false` | `true` : enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste dans tous les cas |
 | `LEGIO_<NOM>_FILE` | aucun | Lit `LEGIO_<NOM>` dans ce fichier, sans son dernier saut de ligne : un secret monté en fichier (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) reste hors de l'environnement du processus ; définir les deux formes arrête le serveur |
 | `LEGIO_HTTP_ADVERTISE` | adresse annoncée et port lié | URL (ou `hôte[:port]`) de la console publiée aux autres membres, derrière un proxy ou un NAT |
-| `LEGIO_HTTP_TLS` | `true` si `LEGIO_TLS_KEYSTORE` ou `LEGIO_TLS_CERTIFICATE` est défini | API en HTTPS (TLS 1.3) |
+| `LEGIO_HTTP_TLS` | `true` si `LEGIO_TLS_KEYSTORE`, `LEGIO_TLS_CERTIFICATE` ou `LEGIO_TRUST_DIR` est défini | API en HTTPS (TLS 1.3) |
 | `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | certificat du nœud, mot de passe vide | Certificat présenté aux clients de l'API, [relu sans redémarrage](../docs/reference/security.md#renouveler-les-certificats) |
 | `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | certificat du nœud | Le même en deux fichiers PEM (certificat et sa chaîne, clé non chiffrée), à la place du magasin |
 | `LEGIO_HTTP_TOKEN` | aucun | Jeton opérateur, accès complet ; 16 caractères au moins, comme chaque jeton de `LEGIO_HTTP_CLIENTS` |

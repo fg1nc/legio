@@ -25,7 +25,7 @@ Le navigateur ne transmet aucun jeton de console aux autres membres.
 | Copies | Partitions et blocs de fichiers du cluster | [Redondance](data.md) |
 | Stockage | Persistance et pertes vues localement | [Reprise des volumes](persistence.md) |
 | Mémoire hors tas | Membres du cluster avec limite atteinte à 90 % ou plus | Comparer les compteurs `storage.offHeap` dans `info --json` |
-| Configuration | Quorums et placement vus par l’observateur | [Quorums](data.md) et topologie des membres |
+| Configuration | Quorums et placement vus par l’observateur | [Quorums](../reference/cluster.md#protection-split-brain) et topologie des membres |
 
 Un diagnostic **sain** porte uniquement sur ces contrôles au moment du relevé.
 Si le résultat est **dégradé**, suivez le lien du contrôle en défaut.

@@ -500,32 +500,19 @@ et les limites y sont complets.
 ## Ligne de commande
 
 `legio` parle à l'API HTTP d'un `legio-server` sans rejoindre le cluster. Sans argument, ou avec
-`legio shell`, il ouvre une session interactive. Essayez `use cities`, `put FR Paris`, puis `get FR`.
-La commande `legio-console` offre la même session en rejoignant le cluster comme membre.
-
-En ponctuel, seul le résultat va sur la sortie standard. Le code de sortie vaut 0 en cas de succès,
-1 pour une clé ou une application absente, 2 pour une erreur d'usage, 3 pour une erreur serveur,
-4 pour un jeton refusé et 6 quand `job result` vise un calcul en échec ou annulé.
+`legio shell`, il ouvre une session interactive. La commande `legio-console` offre la même session
+en rejoignant le cluster comme membre.
 
 ```bash
 export LEGIO_SERVER=http://localhost:8080   # défaut ; --server pour un appel, LEGIO_TOKEN ou --token pour le jeton
 legio put cities FR Paris
 legio get cities FR                         # Paris
-legio putIfAbsent cities BE Bruxelles       # true si la clé était absente
-legio list cities --limit 10 --json
-legio stats cities
-legio maps
-echo Zürich | legio put cities CH -         # valeur lue sur l'entrée standard
 legio info                                  # état du cluster ; --json pour le JSON
-legio apps                                  # applications déployées ; legio undeploy <id> en retire une
-legio backup nightly                        # sauvegarde des maps persistantes ; legio restore nightly la restaure
 ```
 
 Les releases GitHub incluent le binaire natif de `legio` (~10 ms par commande) pour macOS, Linux
-et Windows. Depuis une copie du dépôt, `./gradlew devInstall` met la version JVM dans le PATH. Le
-binaire natif se construit avec [GraalVM](legio-cli/README.md) : la commande
-`GRAALVM_HOME=<graalvm> ./gradlew devInstall -Pnative` le compile et le relie dans le PATH.
-Consultez [`legio-cli`](legio-cli/README.md) pour les options et les codes de sortie.
+et Windows. [`legio-cli`](legio-cli/README.md) décrit les commandes, les options, les codes de sortie
+et la construction du binaire natif.
 
 ## Protocole client HTTP v1
 
@@ -555,41 +542,9 @@ Une simulation en échec donne sa graine et la commande qui la rejoue seule. Voi
 
 ## Banc de pannes réelles
 
-Docker Compose et le moteur Docker doivent être disponibles. Depuis la racine, lancez
-`./gradlew :legio-chaos:run -Pscenario=partition -Pduration=45 -Pseed=42`.
-Le build normal exécute seulement les tests du vérificateur.
-
-| Paramètre | Défaut | Effet |
-|---|---|---|
-| `scenario` | `crash` | Arrêt brutal, ou `pause`, `restart` (3 redémarrages), `partition` (2 contre 3), `clock` (+60 s) |
-| `duration` | 30 | Secondes de charge, minimum 3, hors démarrage, commandes Docker et vérification |
-| `seed` | 1 | Choix des victimes, sans garantie de reproduire les délais du réseau |
-
-Le banc construit une image locale dérivée de Jib avec iptables et libfaketime.
-Les cinq conteneurs ont NET_ADMIN dans leur espace réseau. Les ports HTTP sont
-attribués sur la boucle locale. Réservez le projet Compose `legio-chaos` à un seul
-essai. Après interruption forcée, lancez `docker compose -p legio-chaos -f legio-chaos/compose.yaml down`.
-
-Pour tester la coupure 2 contre 3 avec une majorité de trois copies sur cinq :
-
-```bash
-LEGIO_CHAOS_BACKUPS=4 LEGIO_CHAOS_CONSISTENCY=QUORUM \
-  ./gradlew :legio-chaos:run -Pscenario=partition -Pduration=36 -Pseed=51
-```
-
-Le banc vérifie que le serveur confirme le niveau demandé. Pendant la coupure,
-la minorité ne peut pas réunir trois réponses. Les requêtes refusées ou expirées
-figurent dans `errors`. Sans ces variables le banc conserve une sauvegarde et la
-politique par défaut, qui autorise des lectures plus anciennes sur l’autre côté
-d’une coupure. Le vérificateur signale ces régressions dans les deux modes.
-
-Chaque client écrit sur son nœud, lit à tour de rôle sur les cinq et conserve une clé
-témoin par écriture. Après retour à cinq membres, il relit les témoins acquittés et
-le dernier registre depuis le premier nœud. Le rapport distingue erreurs de transport
-ou HTTP, pertes observées, valeurs inconnues et régressions. Une requête expirée a
-pu être appliquée. Une anomalie ou une vérification finale incomplète fait échouer
-la commande. Une lecture obsolète peut être transitoire, et un passage vert ne prouve
-pas la cohérence de toutes les répliques.
+[`legio-chaos`](legio-chaos/README.md) lance cinq serveurs sous Docker Compose, casse le cluster pendant
+que des clients écrivent et lisent, puis vérifie qu’aucune écriture acquittée n’est perdue. Son README
+donne la commande, les scénarios et ce que le rapport compte.
 
 ## Limites connues
 

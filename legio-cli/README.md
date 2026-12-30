@@ -509,8 +509,8 @@ du nœud contacté. Les trois commandes acceptent `--json`. Les scripts de sauve
 restauration qui lisaient le JSON implicite doivent ajouter cette option.
 Le nom est relatif à `LEGIO_BACKUP_DIR` sur ce nœud. Utiliser un répertoire vide pour
 chaque sauvegarde. Sans nom, `backup` en choisit un en UTC. Seules les maps persistantes
-sont concernées. La restauration fusionne les versions, une suppression plus récente reste
-effective. En HTTP, utiliser le jeton opérateur.
+sont concernées. La restauration fusionne les versions. Une suppression plus récente reste effective tant que
+sa marque est gardée (`tombstoneTtl`, 10 min par défaut). En HTTP, utiliser le jeton opérateur.
 
 ## Jobs Dataset et suivi des étapes
 
