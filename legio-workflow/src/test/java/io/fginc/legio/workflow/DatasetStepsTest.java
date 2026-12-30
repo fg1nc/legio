@@ -13,8 +13,11 @@ import app.flow.Position;
 import app.flow.Stamped;
 import app.flow.Sum;
 import app.flow.Tens;
+import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.TaskContext;
 import io.fginc.legio.TestCrash;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
@@ -32,6 +35,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -377,6 +381,53 @@ class DatasetStepsTest extends WorkflowCluster {
         assertEquals(
                 output,
                 Map.copyOf(node.<Long, String>memberMap(parent(node, "close").output(child(workflow)))));
+    }
+
+    @Test
+    void theRowsOfAnAttemptWaitForASecondCopy() throws Exception {
+        var node = startAll();
+        var parent =
+                ParentBatches.on(node, "objects", "close", "io.fginc.legio.workflow", "io.fginc.legio.dataset.api");
+        var code = code(node, "1");
+        var classes = StepClasses.planning(
+                MemberContext.of(node), parent, "close", "objects", code.digest(), parent.loader(code));
+        TestCrash.crash(nodes.remove(2));
+        TestCrash.crash(nodes.remove(1));
+        await("one member left", () -> node.members().size() == 1);
+
+        // The default consistency would accept these rows here, and lose them with this disk.
+        node.<Long, Long>memberMap("objects/usual").put(1L, 1L);
+        var context = new TaskContext() {
+            @Override
+            public LegioNode legio() {
+                return node;
+            }
+
+            @Override
+            public Member member() {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public <K, V> LegioMap<K, V> map(String name) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        var written = CompletableFuture.runAsync(() -> {
+            try {
+                classes.run(() -> {
+                    var rows = List.of(Map.entry(1L, 10L), Map.entry(2L, 20L)).iterator();
+                    new StepRows.Sink<Long, Long>("objects/rows").write("write", 0, rows, context);
+                    return null;
+                });
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        });
+        assertThrows(TimeoutException.class, () -> written.get(3, TimeUnit.SECONDS));
+        start("B", Workflows.COORDINATION, Datasets.SERVICE);
+        written.get(90, TimeUnit.SECONDS);
+        assertEquals(Map.of(1L, 10L, 2L, 20L), Map.copyOf(node.<Long, Long>memberMap("objects/rows")));
     }
 
     private static String child(Workflow workflow) {

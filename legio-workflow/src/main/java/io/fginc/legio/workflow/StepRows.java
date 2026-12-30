@@ -4,6 +4,7 @@ import io.fginc.legio.MemberContext;
 import io.fginc.legio.StoredKeys;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.dataset.api.DataSink;
 import io.fginc.legio.dataset.api.Dataset;
@@ -65,10 +66,17 @@ final class StepRows {
 
         private void write(TaskContext task, Map<byte[], byte[]> page) throws Exception {
             var rows = MemberContext.of(task.legio()).storedMap(map).withConsistency(Consistency.QUORUM);
-            ParentBatches.confirmed(() -> {
+            try {
                 rows.putAll(page);
-                return null;
-            });
+            } catch (LegioException missing) {
+                // Only the answer for a single key says whether waiting can help.
+                for (var entry : page.entrySet()) {
+                    ParentBatches.confirmed(() -> {
+                        rows.set(entry.getKey(), entry.getValue());
+                        return null;
+                    });
+                }
+            }
         }
     }
 }
