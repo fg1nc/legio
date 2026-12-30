@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class LegioBannerTest {
@@ -16,15 +15,29 @@ class LegioBannerTest {
     void theLegionaryKeepsItsSpacingAndColors() {
         String plain = LegioBanner.render(Map.of(), false);
         String colored = LegioBanner.render(Map.of(), true);
-        assertTrue(plain.contains("|        _,|||||||,_      ^"));
-        assertTrue(plain.contains("| |   S P Q R   | |  |        |_____||_____| \\____||___| \\___/"));
-        String wordmark =
-                plain.lines().map(line -> line.substring(27, 75).strip()).collect(Collectors.joining("\n"));
-        assertTrue(wordmark.contains("==========\n\nDivide et impera"));
+        assertTrue(plain.contains("|                         ^ "));
+        assertTrue(plain.contains("|        _,|||||||,_      |"));
+        assertTrue(plain.contains("| .-------------. |--+        |_____||_____| \\____||___| \\___/"));
         assertTrue(plain.lines().allMatch(line -> line.length() == 76));
-        assertTrue(colored.contains("\u001b[1;33m        _,|||||||,_      ^"));
+        assertTrue(colored.contains("\u001b[1;33m        _,|||||||,_      |"));
         assertTrue(colored.contains("\u001b[1;36m                 Divide et impera"));
         assertEquals(plain, colored.replaceAll("\u001b\\[[0-9;]*m", ""));
+    }
+
+    /** The Enterprise banner draws its own logo on the same rows, so both editions read alike. */
+    @Test
+    void theLogoTakesThirteenRowsWithTheNameTheRuleAndTheMottoApart() {
+        var rows = LegioBanner.render(Map.of(), false).lines().toList();
+        assertEquals(13 + 5, rows.size());
+        var text = rows.stream().map(row -> row.substring(27, 75).strip()).toList();
+        assertEquals("_      _____   ____  ___   ___", text.get(4));
+        assertEquals("|_____||_____| \\____||___| \\___/", text.get(8));
+        assertEquals("", text.get(9));
+        assertEquals("=".repeat(42), text.get(10));
+        assertEquals("", text.get(11));
+        assertEquals("Divide et impera", text.get(12));
+        assertEquals("distributed map & compute grid for the JVM", text.get(13));
+        assertEquals("", text.get(14));
     }
 
     @Test
