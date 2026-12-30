@@ -367,6 +367,23 @@ class CommonReferenceContractTest {
         assertEquals("confirmed", reference.get());
     }
 
+    @Test
+    void theSameViewGoesOnThroughAnotherServerOnceTheFirstIsGone() throws Exception {
+        String name = name();
+        var gone = HttpApi.local(first, SECURITY, false);
+        try (var remote = Nuntius.connect(List.of(uri(gone), uri(secondApi)), OPERATOR)) {
+            var reference = remote.atomicReference(name, Codec.INTEGER);
+            reference.set(1);
+            gone.close();
+            assertEquals(1, reference.get());
+            assertTrue(reference.compareAndSet(1, 2));
+            assertEquals(2, reference.getAndSet(3));
+            assertEquals("3", lite.atomicReference(name).get());
+        } finally {
+            gone.close();
+        }
+    }
+
     /** The member behind the server never got a CP session: nothing was sent, and the client is told so. */
     @Test
     void aChangeThatCouldNotBeSentIsReportedAsCertainByTheClientToo() throws Exception {
