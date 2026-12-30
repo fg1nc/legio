@@ -1,0 +1,368 @@
+package io.fginc.legio.sim;
+
+import static io.fginc.legio.api.DistributedObjects.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.Redundancy;
+import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.LegioRingBuffer;
+import io.fginc.legio.api.Services;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A destroyed object stays destroyed: whatever copy comes back, cut off meanwhile or restarted on its disk,
+ * nobody reads an element of before the destruction again, and those written since stay.
+ */
+class DestroyedObjectsSimulationTest {
+    private static final Duration WITHIN = Duration.ofMinutes(2);
+    private static final String NAME = "orders";
+    private static final int ELEMENTS = 20;
+
+    /** One type of object, written and read as text elements. */
+    private enum Subject {
+        MAPS(MAP) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.map(NAME).put(element, element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                return Set.copyOf(((LegioNode) node).<String, String>memberMap(NAME).keySet());
+            }
+        },
+        QUEUES(QUEUE) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                assertTrue(node.queue(NAME, 1000).offer(element));
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                Set<String> elements = new TreeSet<>();
+                String element;
+                while ((element = node.queue(NAME, 1000).poll()) != null)
+                    assertTrue(elements.add(element), "twice " + element);
+                return elements;
+            }
+        },
+        TOPICS(TOPIC) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.topic(NAME, 1000).publish(element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                Set<String> elements = new TreeSet<>();
+                try (var feed = node.topic(NAME, 1000).subscribe()) {
+                    Services.Event event;
+                    while ((event = feed.poll()) != null) if (event.value() != null) elements.add(event.value());
+                }
+                return elements;
+            }
+        },
+        MULTIMAPS(MULTIMAP) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.multiMap(NAME).add("k" + element.charAt(element.length() - 1), element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                Set<String> elements = new TreeSet<>();
+                for (int k = 0; k < 10; k++) elements.addAll(node.multiMap(NAME).values("k" + k));
+                return elements;
+            }
+        },
+        RINGS(RING_BUFFER) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.ringBuffer(NAME, 1000).add(element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                return node.ringBuffer(NAME, 1000).read(LegioRingBuffer.OLDEST, 1000, Duration.ZERO).elements().stream()
+                        .map(LegioRingBuffer.Element::value)
+                        .collect(Collectors.toSet());
+            }
+        },
+        REPLICATED(REPLICATED_MAP) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.replicatedMap(NAME).put(element, element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                return Set.copyOf(((LegioNode) node).<String, String>memberReplicatedMap(NAME).keySet());
+            }
+        },
+        SETS(SET) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.crdtSet(NAME).add(element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                return Set.copyOf(node.crdtSet(NAME).values());
+            }
+        },
+        /** The total counts the elements: the reading is that number. */
+        COUNTERS(COUNTER) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.counter(NAME).incrementAndGet();
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                return Set.of(String.valueOf(node.counter(NAME).get()));
+            }
+        };
+
+        final String type;
+
+        Subject(String type) {
+            this.type = type;
+        }
+
+        abstract void write(Legio node, String element) throws Exception;
+
+        abstract Set<String> read(Legio node) throws Exception;
+
+        /** Whether an element written far from the destruction, after it, belongs to the new object. */
+        boolean keepsLaterWrites() {
+            return this == MAPS || this == REPLICATED || this == SETS;
+        }
+
+        boolean copiedEverywhere() {
+            return this == REPLICATED || this == SETS || this == COUNTERS;
+        }
+
+        Set<String> expected(Set<String> elements) {
+            return this == COUNTERS ? Set.of(String.valueOf(elements.size())) : elements;
+        }
+    }
+
+    private static Set<String> elements(String prefix) {
+        return IntStream.range(0, ELEMENTS).mapToObj(i -> prefix + i).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /** Writes from any of the nodes. */
+    private static Set<String> write(SplittableRandom random, Subject subject, String prefix, SimNode... nodes)
+            throws Exception {
+        for (String element : elements(prefix))
+            subject.write(nodes[random.nextInt(nodes.length)].memberApi(), element);
+        return elements(prefix);
+    }
+
+    private static boolean destroy(SimNode node, Subject subject) {
+        return node.memberApi().objects().destroy(subject.type, NAME);
+    }
+
+    private static Simulation.Builder members(Simulation.Builder b) {
+        return b.clockSkew(Duration.ofSeconds(2))
+                .nodes(c -> c.partitionCount(7)
+                        .backupCount(2)
+                        .persistentMaps(NAME)
+                        .persistenceSync(LegioConfig.PersistenceSync.ALWAYS));
+    }
+
+    private static void settled(Simulation sim, SimNode... nodes) {
+        sim.awaitMembers(nodes.length, nodes);
+        SimulatedClusterTest.awaitRedundancy(sim, nodes[0], Redundancy.SAFE);
+        sim.runFor(Duration.ofSeconds(40)); // past an anti-entropy round
+    }
+
+    private static void assertHolds(Subject subject, Set<String> expected, List<SimNode> nodes, SplittableRandom random)
+            throws Exception {
+        if (subject.copiedEverywhere())
+            for (SimNode node : nodes)
+                assertEquals(subject.expected(expected), subject.read(node.memberApi()), subject + " on " + node.host());
+        else
+            assertEquals(
+                    subject.expected(expected),
+                    new TreeSet<>(subject.read(
+                            nodes.get(random.nextInt(nodes.size())).memberApi())),
+                    subject.toString());
+    }
+
+    /** Each scenario goes through every type in turn, so that a few seeds meet them all. */
+    private static void eachSubject(ScenarioOf scenario) {
+        for (Subject subject : Subject.values())
+            Seeds.check(DestroyedObjectsSimulationTest::members, sim -> {
+                try {
+                    scenario.run(sim, new SplittableRandom(sim.seed()), subject);
+                } catch (AssertionError | Exception e) {
+                    throw new AssertionError(subject + ": " + e.getMessage(), e);
+                }
+            });
+    }
+
+    @FunctionalInterface
+    private interface ScenarioOf {
+        void run(Simulation sim, SplittableRandom random, Subject subject) throws Exception;
+    }
+
+    @Test
+    void aMemberCutOffDuringTheDestructionBringsNothingBack() {
+        eachSubject((sim, random, subject) -> {
+            SimNode a = sim.start(), b = sim.start(), c = sim.start(), alone = sim.start();
+            sim.awaitMembers(4, a, b, c, alone);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            write(random, subject, "old", a, b, c, alone);
+            sim.runFor(Duration.ofSeconds(6));
+            sim.partition(List.of(alone), List.of(a, b, c));
+            sim.awaitMembers(3, a, b, c);
+            sim.awaitMembers(1, alone);
+            write(random, subject, "cut", alone);
+            sim.runFor(Duration.ofSeconds(5)); // past the skew of the clocks
+            assertTrue(destroy(a, subject), "there was something");
+            assertFalse(destroy(b, subject), "nothing is left");
+            assertHolds(subject, Set.of(), List.of(a, b, c), random);
+            Set<String> expected = new TreeSet<>();
+            boolean recreated = random.nextBoolean();
+            if (recreated) expected.addAll(write(random, subject, "new", a, b, c));
+            sim.runFor(Duration.ofSeconds(5));
+            if (random.nextBoolean()) {
+                var late = write(random, subject, "late", alone);
+                if (subject.keepsLaterWrites()) expected.addAll(late);
+            }
+            sim.heal();
+            settled(sim, a, b, c, alone);
+            assertHolds(subject, expected, List.of(a, b, c, alone), random);
+        });
+    }
+
+    @Test
+    void aMemberThatRestartsOnItsDiskBringsNothingBack() {
+        eachSubject((sim, random, subject) -> {
+            SimNode a = sim.start(), b = sim.start(), stale = sim.start();
+            sim.awaitMembers(3, a, b, stale);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            write(random, subject, "old", a, b, stale);
+            sim.runFor(Duration.ofSeconds(6));
+            stale.crash();
+            if (random.nextBoolean()) sim.powerLoss(stale.host());
+            sim.awaitMembers(2, a, b);
+            assertTrue(destroy(a, subject));
+            Set<String> expected = new TreeSet<>(write(random, subject, "new", a, b));
+            SimNode back = sim.start(stale.host());
+            settled(sim, a, b, back);
+            assertHolds(subject, expected, List.of(a, b, back), random);
+        });
+    }
+
+    /** Everybody restarts on its disk, the member that missed the destruction first or last. */
+    @Test
+    void aWholeRestartOnTheDisksBringsNothingBack() {
+        Seeds.check(DestroyedObjectsSimulationTest::members, sim -> {
+            var random = new SplittableRandom(sim.seed());
+            SimNode a = sim.start(), b = sim.start(), stale = sim.start();
+            sim.awaitMembers(3, a, b, stale);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            write(random, Subject.MAPS, "old", a, b, stale);
+            sim.runFor(Duration.ofSeconds(2));
+            stale.crash();
+            sim.powerLoss(stale.host());
+            sim.awaitMembers(2, a, b);
+            assertTrue(destroy(b, Subject.MAPS));
+            Set<String> expected = new TreeSet<>(
+                    random.nextBoolean() ? write(random, Subject.MAPS, "new", a, b) : Set.of());
+            sim.runFor(Duration.ofSeconds(2));
+            for (SimNode node : List.of(a, b)) {
+                node.crash();
+                sim.powerLoss(node.host());
+            }
+            List<SimNode> back = new ArrayList<>();
+            var hosts = random.nextBoolean()
+                    ? List.of(stale.host(), a.host(), b.host())
+                    : List.of(b.host(), a.host(), stale.host());
+            for (String host : hosts) {
+                back.add(sim.start(host));
+                sim.runFor(Duration.ofMillis(random.nextInt(600)));
+            }
+            settled(sim, back.toArray(SimNode[]::new));
+            assertHolds(Subject.MAPS, expected, back, random);
+        });
+    }
+
+    /** Members crash and come back while others destroy: whoever destroys calls again until it is told. */
+    @Test
+    void aDestructionRepeatedThroughCrashesEndsWithNothing() {
+        eachSubject((sim, random, subject) -> {
+            List<SimNode> nodes = new ArrayList<>(List.of(sim.start(), sim.start(), sim.start(), sim.start()));
+            sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
+            SimulatedClusterTest.awaitRedundancy(sim, nodes.getFirst(), Redundancy.SAFE);
+            write(random, subject, "old", nodes.toArray(SimNode[]::new));
+            sim.runFor(Duration.ofSeconds(6));
+            sim.network().lossRate(0.1);
+            SimNode caller = nodes.getFirst();
+            var done = new CompletableFuture<Void>();
+            caller.run("destroyer", () -> {
+                for (int attempt = 0; attempt < 20; attempt++) {
+                    try {
+                        destroy(caller, subject);
+                        done.complete(null);
+                        return;
+                    } catch (LegioException again) {
+                        caller.sleep(Duration.ofMillis(500));
+                    }
+                }
+                done.completeExceptionally(new AssertionError("never destroyed"));
+            });
+            sim.runFor(Duration.ofMillis(random.nextInt(20)));
+            SimNode victim = nodes.get(1 + random.nextInt(3));
+            victim.crash();
+            sim.result(done, WITHIN);
+            sim.network().lossRate(0);
+            nodes.set(nodes.indexOf(victim), sim.start(victim.host()));
+            settled(sim, nodes.toArray(SimNode[]::new));
+            assertHolds(subject, Set.of(), nodes, random);
+            Set<String> expected = write(random, subject, "new", nodes.toArray(SimNode[]::new));
+            sim.runFor(Duration.ofSeconds(10));
+            assertHolds(subject, expected, nodes, random);
+        });
+    }
+
+    /** Writers never stop: an element acknowledged after the destruction returned is never lost. */
+    @Test
+    void writesAfterADestructionStay() {
+        eachSubject((sim, random, subject) -> {
+            SimNode a = sim.start(), b = sim.start(), c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            Set<String> expected = Set.of();
+            for (int round = 0; round < 4; round++) {
+                assertEquals(round > 0, destroy(List.of(a, b, c).get(random.nextInt(3)), subject));
+                expected = write(random, subject, "round" + round + "-", a, b, c);
+            }
+            sim.runFor(Duration.ofSeconds(8));
+            var statistics = b.memberApi().objects().statistics(subject.type, NAME);
+            assertTrue(statistics.cluster().size() + statistics.local().size() > 0, statistics.toString());
+            assertEquals(
+                    List.of(new Ref(subject.type, NAME)),
+                    c.memberApi().objects().list(subject.type).objects());
+            assertHolds(subject, expected, List.of(a, b, c), random);
+        });
+    }
+
+}
