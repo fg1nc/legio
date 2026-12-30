@@ -2,7 +2,9 @@ package io.fginc.legio.collections;
 
 import io.fginc.legio.TypeChecks;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.spi.Serializer;
+import java.time.Duration;
 import java.util.AbstractMap;
 import java.util.AbstractSet;
 import java.util.Iterator;
@@ -54,14 +56,20 @@ final class LocalMap<K, V> extends AbstractMap<K, V> implements io.fginc.legio.R
     }
 
     /// Updates the local replica and returns the previous local value, or `null` if absent. Changes
-    /// propagate asynchronously.
+    /// propagate asynchronously. The entry never expires, even if it replaces one that did.
     ///
     /// @param key key identifying the mapping
     /// @param value value to associate with the key
     /// @return the previous value, or `null` for a new key
     @Override
     public V put(K key, V value) {
-        return decode(replicas.put(name, encode(key), encode(value)));
+        return decode(replicas.put(name, encode(key), encode(value), 0));
+    }
+
+    /// {@inheritDoc}
+    @Override
+    public V put(K key, V value, Duration ttl) {
+        return decode(replicas.put(name, encode(key), encode(value), TextEntries.ttlMillis(ttl)));
     }
 
     /// Removes the key locally and returns the previous local value, or `null` if absent. Changes
@@ -71,7 +79,7 @@ final class LocalMap<K, V> extends AbstractMap<K, V> implements io.fginc.legio.R
     /// @return the previous value, or `null` if absent
     @Override
     public V remove(Object key) {
-        return decode(replicas.put(name, encode(key), null));
+        return decode(replicas.put(name, encode(key), null, 0));
     }
 
     /// Like [#put], but writes only if the local value, if any, is a `type`: the check and the write are
@@ -88,7 +96,13 @@ final class LocalMap<K, V> extends AbstractMap<K, V> implements io.fginc.legio.R
     /// @throws LegioException     if the local value changed 100 times while it was checked
     @Override
     public V putChecked(K key, V value, Class<V> type) {
-        return checkedWrite(key, encode(TypeChecks.value(value, type)), type);
+        return checkedWrite(key, encode(TypeChecks.value(value, type)), type, 0);
+    }
+
+    /// {@inheritDoc}
+    @Override
+    public V putChecked(K key, V value, Class<V> type, Duration ttl) {
+        return checkedWrite(key, encode(TypeChecks.value(value, type)), type, TextEntries.ttlMillis(ttl));
     }
 
     /// Like [#remove], but removes the key only if its local value is a `type`; same check and exceptions
@@ -99,16 +113,16 @@ final class LocalMap<K, V> extends AbstractMap<K, V> implements io.fginc.legio.R
     /// @return the removed value, or `null` if the key was absent
     @Override
     public V removeChecked(K key, Class<V> type) {
-        return checkedWrite(key, null, Objects.requireNonNull(type, "type"));
+        return checkedWrite(key, null, Objects.requireNonNull(type, "type"), 0);
     }
 
-    private V checkedWrite(K key, byte[] next, Class<V> type) {
+    private V checkedWrite(K key, byte[] next, Class<V> type, long ttlMillis) {
         byte[] stored = encode(key);
         for (int attempt = 0; attempt < TypeChecks.ATTEMPTS; attempt++) {
             byte[] current = replicas.get(name, stored);
             if (current == null && next == null) return null;
             V previous = current == null ? null : TypeChecks.stored(serializer, current, type);
-            if (replicas.putIf(name, stored, current, next)) return previous;
+            if (replicas.putIf(name, stored, current, next, ttlMillis)) return previous;
         }
         throw new LegioException("The local value of a key of replicated map " + name.substring("map/".length())
                 + " changed " + TypeChecks.ATTEMPTS + " times while it was checked; nothing was written");
