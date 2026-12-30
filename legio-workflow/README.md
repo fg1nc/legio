@@ -1,9 +1,10 @@
 # legio-workflow
 
 Ce module enchaîne des étapes Batch et Dataset en un workflow que le cluster mène jusqu’au bout, même si des membres
-s’arrêtent. Les branches indépendantes avancent en même temps, et une étape terminée n’est jamais refaite.
+s’arrêtent. Les branches indépendantes avancent en même temps, et une étape terminée n’est jamais refaite. Des étapes
+d’export écrivent les résultats dans une base ou dans des fichiers, une seule fois.
 
-**En cours.** L’export vers un fichier ou une base et l’effacement d’un workflow terminé ne sont pas encore là.
+**En cours.** L’effacement d’un workflow terminé n’est pas encore là.
 
 Ajoutez `io.fginc.legio:legio-workflow` à la même version que Legio. Le module apporte
 [`legio-batch`](../legio-batch/README.md) et [`legio-dataset-client`](../legio-dataset-client/README.md).
@@ -57,10 +58,99 @@ Une étape lit de la même façon la sortie d’une étape Batch, celle d’une 
 dernier argument : `workflow.batch("losses", 0, 100_000, task, credits, 50)`. Un indice toléré n’a pas de ligne dans
 ce que lisent les étapes suivantes. Dès que le nombre est dépassé, l’étape échoue sans attendre la fin du lot.
 
+## Exporter un résultat
+
+Une étape d’export écrit des lignes hors du cluster. Le workflow ne connaît que le nom de la destination. L’adresse et
+le mot de passe restent sur les membres.
+
+```java
+record ReportRows(Output<String, Double> report) implements ExportTask {
+    @Override
+    public Dataset<Row> rows(DatasetInputs in) {
+        return in.dataset(report).entries()
+                .map(line -> Row.of(List.of("desk", "amount"), line.getKey(), line.getValue()));
+    }
+}
+
+var report = workflow.dataset("report", new Report(losses, exposure));
+workflow.export("publish", new ReportRows(report), "reporting", "daily_risk");
+```
+
+La destination est une classe de votre application, présente sur tous les membres qui calculent :
+
+```java
+public final class Reporting implements ExportDestination {
+    @Override
+    public String name() {
+        return "reporting";
+    }
+
+    @Override
+    public DataSink<Row> open(String table) {
+        return JdbcSink.into(JdbcConnector.url(System.getenv("REPORTING_URL"), "legio", "REPORTING_PASSWORD"), table);
+    }
+
+    @Override
+    public String describe(Throwable failure) {
+        return failure instanceof SQLException sql ? "SQLState " + sql.getSQLState() : null;
+    }
+}
+```
+
+Nommez-la dans `META-INF/services/io.fginc.legio.spi.Connector`, ou dans une clause `provides` si votre application est un
+module Java. Elle n’a pas à être dans le code figé. `open` reçoit le dernier argument de `export` : refusez-y les
+cibles inattendues par une `IllegalArgumentException`. Cette cible est gardée sur disque et visible dans la
+définition : n’y mettez jamais de mot de passe.
+
+`open` peut rendre un [`JdbcSink`](../legio-dataset-jdbc/README.md), un [`CsvSink`](../legio-dataset-csv/README.md),
+un [`ParquetSink`](../legio-dataset-parquet/README.md) ou votre propre `DataSink`, qui doit alors être
+[répétable](../legio-dataset-client/README.md). Pour des fichiers, donnez un dossier que tous les membres partagent, et un
+dossier nouveau pour chaque export. Donnez aussi une durée limite à vos connexions : une base qui ne répond pas
+occupe une place de calcul.
+
+### Ce qui est garanti
+
+Les lignes d’un export viennent d’un seul calcul et sont écrites par un seul membre : une transaction, ou un fichier
+montré par un renommage. Un export recommencé garde son identifiant, donné par `child` dans `status`, et la destination
+reconnaît ce qu’elle a déjà.
+
+| Moment | Ce que voit un lecteur de la destination |
+| --- | --- |
+| Avant la fin de l’export | Rien, puis toutes les lignes d’un coup. Jamais une partie |
+| Arrêt d’un membre ou de tous, à n’importe quel moment | Le même résultat après la reprise : toutes les lignes, une fois |
+| Étape `SUCCEEDED` | Toutes les lignes, une fois |
+| Étape `FAILED` ou `CANCELLED`, ou workflow annulé | Rien ou toutes les lignes : la réponse de la destination a pu se perdre. Cherchez `child` dans `legio_commits` ou dans `_SUCCESS` |
+
+La garantie s’arrête là :
+
+- **Un autre identifiant de workflow est un autre export.** Avant de refaire sous un autre nom un workflow en échec ou
+  annulé, vérifiez que la destination n’a pas déjà les lignes. À l’inverse, le même workflow soumis à un autre cluster
+  sous le même identifiant n’écrit rien de plus.
+- **La mémoire est dans la destination.** N’effacez pas les lignes de `legio_commits`, ni `_SUCCESS`, tant que le workflow
+  peut reprendre. Une base restaurée à une date antérieure perd l’export, et l’étape reste `SUCCEEDED`.
+- **Plusieurs exports ne forment pas une transaction.** L’un peut être visible avant l’autre.
+- **La base doit être transactionnelle**, table des marques comprise.
+- **L’ordre des lignes n’est pas gardé.**
+
+Rien ne lit la sortie d’un export. Pour faire suivre un export d’un calcul, faites deux workflows. Pour un très gros
+volume, déclarez plusieurs exports, chacun avec une partie des lignes.
+
+### Quand la destination ne répond pas
+
+L’étape reste `RUNNING` et recommence, avec des pauses qui montent à une minute, sans limite de temps. `error` dit
+pourquoi. Une base arrêtée dix minutes ne fait donc pas perdre le calcul. Réparez-la, ou annulez le workflow.
+
+L’étape échoue aussitôt si la destination refuse par une `IllegalStateException` ou une `IllegalArgumentException` : dossier déjà
+occupé, cible inattendue. Elle échoue aussi si le calcul d’une ligne lance une exception ; cette tentative n’écrit alors rien.
+
+`error` ne montre que les classes des exceptions de la destination, car leurs messages contiennent parfois une adresse ou
+un mot de passe. Pour en dire plus, rendez un texte sans secret dans `describe`. Pour garder le détail, écrivez-le dans
+le journal de votre application à cet endroit.
+
 ## Exécuter un workflow
 
-Activez `Workflows.COORDINATION` sur tous les membres qui calculent, et donnez-leur ce module. Pour des étapes Dataset,
-activez aussi `Datasets.SERVICE` et ajoutez [`legio-dataset`](../legio-dataset/README.md). Le reste suit les règles
+Activez `Workflows.COORDINATION` sur tous les membres qui calculent, et donnez-leur ce module. Pour des étapes Dataset
+ou d’export, activez aussi `Datasets.SERVICE` et ajoutez [`legio-dataset`](../legio-dataset/README.md). Le reste suit les règles
 d’un [lot durable](../legio-batch/README.md#figer-le-code-et-les-entrées) : trois votants CP fixes sur trois machines déclarées, et des
 écritures sur disque avant chaque réponse. Une seule famille de maps est à rendre persistante, celle des objets figés.
 
@@ -91,8 +181,8 @@ if (status.state() == WorkflowStatus.State.SUCCEEDED) {
 | Appel | Règle |
 | --- | --- |
 | `submit` | La même demande rend le même reçu, depuis tout membre et même une fois le workflow fini. Un autre code, une autre entrée ou une autre étape sous le même identifiant est refusé par une `JobRefusedException` de motif `CONFLICT` : prenez un nouvel identifiant |
-| `status` | L’état du workflow et, pour chaque étape, son état, l’identifiant de son lot (`null` pour une étape Dataset), le nombre de tentatives, l’erreur et la map de sortie. `null` si le workflow est inconnu |
-| `cancel` | L’annulation est enregistrée avant tout, puis les calculs en cours s’arrêtent, en quelques secondes. Elle tient après un arrêt complet. Rend `false` si le workflow est inconnu ou déjà terminé |
+| `status` | L’état du workflow et, pour chaque étape, son état, l’identifiant de son lot ou de son export (`null` pour une étape Dataset), le nombre de tentatives, l’erreur et la map de sortie. `null` si le workflow est inconnu |
+| `cancel` | L’annulation est enregistrée avant tout, puis les calculs en cours s’arrêtent, en quelques secondes. Elle tient après un arrêt complet. Un export en cours peut encore aboutir quelques secondes. Rend `false` si le workflow est inconnu ou déjà terminé |
 
 Une `UnknownOutcomeException` dit que la réponse s’est perdue : refaites le même appel.
 
@@ -103,9 +193,9 @@ Tout membre qui a le service peut suivre et annuler tous les workflows. Ne modif
 | Étape | Sens |
 | --- | --- |
 | `PENDING` | Attend les étapes qu’elle lit, ou une place : 32 étapes au plus avancent en même temps dans un workflow |
-| `RUNNING` | Son calcul est lancé. `error` dit ce qu’elle attend, par exemple une machine absente |
-| `SUCCEEDED` | Sa sortie est complète et ne changera plus |
-| `FAILED` | Batch : trop d’indices en échec, ou lot en échec. `error` nomme un indice et son exception. Dataset : votre code a lancé une exception, ou le cluster a fait échouer trois tentatives |
+| `RUNNING` | Son calcul est lancé. `error` dit ce qu’elle attend, par exemple une machine absente ou une base arrêtée |
+| `SUCCEEDED` | Sa sortie est complète et ne changera plus. Export : les lignes sont dans la destination |
+| `FAILED` | Batch : trop d’indices en échec, ou lot en échec. `error` nomme un indice et son exception. Dataset : votre code a lancé une exception, ou le cluster a fait échouer trois tentatives. Export : de même, ou la destination a refusé |
 | `BLOCKED` | Une étape qu’elle lit, directement ou non, a échoué. `error` la nomme |
 | `CANCELLED` | Le workflow a été annulé avant sa fin |
 
@@ -119,7 +209,7 @@ Un workflow en échec ou annulé ne repart pas. Pour le refaire, soumettez-le so
   peut alors plus rien décider.
 - **Arrêt de tous les membres.** Au retour, les étapes finies gardent leur sortie. Une étape Batch reprend après son
   dernier segment enregistré, 256 indices au plus étant recalculés par lot. Une étape Dataset reprend à son début, et
-  de même si le membre qui conduit est perdu. Vos tâches doivent donc tolérer le rejeu.
+  de même si le membre qui conduit est perdu. Un export recommence aussi, sans rien écrire deux fois. Vos tâches doivent donc tolérer le rejeu.
 - **Tentatives d’une étape Dataset.** Chaque tentative écrit dans une map à elle. La première complète est publiée,
   les autres restent sans effet. Un calcul dont le conducteur a disparu peut donc aller à son terme : personne ne
   lit ses lignes.
@@ -135,7 +225,7 @@ le membre qui conduit : gardez les gros volumes dans le dataset et rendez des ag
 
 L’effacement d’un workflow n’existe pas encore. Restent donc, sous le préfixe des objets figés, la définition, l’état
 et, pour chaque étape finie, sa sortie en deux exemplaires : la copie figée lue par les étapes suivantes et la map
-donnée par `status`. S’y ajoutent, pour une étape Dataset, un compteur de tentatives et parfois les lignes d’une
+donnée par `status`. S’y ajoutent, pour une étape Dataset ou d’export, un compteur de tentatives et, pour une étape Dataset, parfois les lignes d’une
 tentative interrompue. Ces lignes sont effacées quand une tentative suivante aboutit, sauf celles qu’un ancien
 calcul écrit encore après.
 
@@ -146,21 +236,22 @@ et dit quoi changer. Les mêmes contrôles sont refaits sur la définition relue
 
 | Refus | Correction |
 | --- | --- |
-| Lambda ou classe ordinaire comme tâche | Un record nommé qui implémente `BatchTask` ou `DatasetTask` |
+| Lambda ou classe ordinaire comme tâche | Un record nommé qui implémente `BatchTask`, `DatasetTask` ou `ExportTask` |
 | Type brut ou variable de type, dans le résultat ou dans un `Output` | Les types réels |
 | Type attendu différent de celui que donne l’étape lue, même caché par une conversion | Le type exact, sans `?` : `Output<String, Position>` |
 | `Output` d’un autre constructeur | Celui que ce constructeur a rendu |
 | `Output` rangé dans une liste ou un autre objet | Un composant du record par `Output` |
 | Cycle, étape inconnue (définition relue) | Le message donne le chemin du cycle |
 | Nom déjà pris, ou autre chose que 1 à 64 lettres, chiffres, `_` ou `-` (100 pour le workflow) | Un autre nom |
-| `DataSource` ou `DataSink` dans une tâche : la définition est gardée sur disque, avec leurs identifiants de connexion | Charger les données dans une map figée avant le workflow, et écrire la sortie ailleurs une fois le workflow réussi |
+| `DataSource` ou `DataSink` dans une tâche : la définition est gardée sur disque, avec leurs identifiants de connexion | Charger les données dans une map figée avant le workflow, et écrire les résultats par une [étape d’export](#exporter-un-résultat) |
+| Destination dont le nom n’a pas 1 à 40 minuscules, chiffres, `.`, `_` ou `-`, ou cible vide ou de plus de 4 000 caractères | Un autre nom, une cible plus courte |
 | Paramètre non sérialisable | `Serializable`, ou un champ `transient` |
 | `HashSet`, `HashMap`, `Set.of` ou `Map.of` de plus d’un élément, dont l’ordre varie d’une JVM à l’autre | `List`, `TreeSet`, `TreeMap` ou leurs variantes `Linked` |
 | Plus de 1 Mio de paramètres par étape, 1 000 entrées et étapes, ou 16 Mio en tout | Mettre les données dans une map figée et la lire comme entrée |
 
 À la soumission s’ajoutent les refus d’un lot durable (membre qui ne garderait pas les données, votant absent, classe
 absente des JAR, entrée jamais figée) et un membre de calcul sans `Workflows.COORDINATION`, ou sans
-`Datasets.SERVICE` si le workflow a une étape Dataset.
+`Datasets.SERVICE` et les destinations nommées si le workflow a une étape Dataset ou d’export.
 
 Une étape Dataset échoue à l’exécution, sans nouvelle tentative, dans ces cas :
 
@@ -171,7 +262,7 @@ Une étape Dataset échoue à l’exécution, sans nouvelle tentative, dans ces 
 | `plan` rend `null` | Rendre un dataset, vide au besoin |
 | `cache()` dans `plan` | L’enlever : la copie resterait en mémoire après l’étape |
 
-`plan` décrit le calcul sans le lancer : n’y appelez ni `collect`, ni `count`, ni `write`.
+`plan` et `rows` décrivent le calcul sans le lancer : n’y appelez ni `collect`, ni `count`, ni `write`.
 
 **Mots de passe.** Tous les paramètres d’une tâche sont écrits sur disque avec la définition. Legio ne reconnaît pas un
 mot de passe donné dans un `String` : n’en mettez jamais. Lisez-le sur le membre au moment du calcul, par exemple dans
@@ -183,7 +274,7 @@ dans un paquet exporté.
 ## Clés des étapes
 
 `close.steps()` donne les entrées et les étapes, chacune après celles qu’elle lit, avec sa clé. La clé est le SHA-256 de
-tout ce dont le résultat dépend : le code figé, les paramètres, la plage, la tolérance et les crédits, le contenu des
+tout ce dont le résultat dépend : le code figé, les paramètres, la plage, la tolérance et les crédits, la destination et la cible, le contenu des
 entrées et les clés des étapes lues. La même définition donne les mêmes clés dans toutes les JVM.
 
 - Changer une entrée ou un paramètre change la clé de l’étape concernée et de celles qui en dépendent, pas des autres.

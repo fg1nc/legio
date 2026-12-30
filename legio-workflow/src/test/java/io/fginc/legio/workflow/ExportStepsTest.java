@@ -323,8 +323,8 @@ class ExportStepsTest extends WorkflowCluster {
         workflow.export("nothing", lines("nothing", input), "archive", "nothing");
         workflow.export("once", lines("once", input), "archive", "once");
         workflow.export("row", new Lines(calls, "row", -1, 50, input), "reporting", "daily_amounts");
-        workflow.export("error", new Lines(calls, "error", -2, 50, input), "reporting", "daily_amounts");
-        workflow.export("deaf", new Lines(calls, "deaf", -1, 50, input), "archive", "deaf");
+        workflow.export("error", new Lines(calls, "error", -3, 50, input), "reporting", "daily_amounts");
+        workflow.export("deaf", new Lines(calls, "deaf", -2, 50, input), "archive", "deaf");
         workflow.export("plan", new Lines(calls, "plan", -1, -2, input), "reporting", "daily_amounts");
         workflows(node).submit(workflow.build());
         var status = awaitState(node, "close", State.FAILED);
