@@ -1244,6 +1244,10 @@ public final class MapEvents implements MembershipListener, Handover {
         }
 
         void deliver(Event event) {
+            // A member of the previous generation ignores the filter and sends every change.
+            if (filter instanceof Maps.EventFilter.Key one && !Arrays.equals(one.key(), event.key())) {
+                return;
+            }
             enqueue(
                     () -> sink.event(event),
                     64L + length(event.key()) + length(event.oldValue()) + length(event.newValue()));

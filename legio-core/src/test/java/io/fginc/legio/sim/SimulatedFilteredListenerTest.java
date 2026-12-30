@@ -39,6 +39,7 @@ class SimulatedFilteredListenerTest {
 
     /** Type of the message that carries events to a subscriber. */
     private static final short EVENTS = 92;
+    private static final short SUBSCRIBE = 90;
 
     private static final EntryPredicate<String, Integer> EVEN = (key, value) -> value % 2 == 0;
 
@@ -214,6 +215,37 @@ class SimulatedFilteredListenerTest {
             sim.await("event", () -> even.size() == 1, Duration.ofSeconds(10));
             assertEquals(2, sent.get());
             sim.network().observeRequests(bytes -> {});
+        });
+    }
+
+    /** During a rolling upgrade, members that ignore the filter must not show the changes of other keys. */
+    @Test
+    void aMemberThatIgnoresTheFilterDoesNotShowOtherKeys() {
+        Seeds.runOne(16, withLite(c -> c), sim -> {
+            Cluster c = cluster(sim);
+            LegioMap<String, Integer> map = c.lite().map("m");
+            AtomicInteger cleared = new AtomicInteger();
+            sim.network().observeRequests(bytes -> {
+                if (ByteBuffer.wrap(bytes).getShort() != SUBSCRIBE) return;
+                // the kind of the filter, before the length of the key and the key itself
+                int kind = bytes.length - 1 - "followed".length() - 4;
+                while (kind > 0 && bytes[kind] != 1) kind--;
+                bytes[kind] = 0;
+                cleared.incrementAndGet();
+            });
+            Recorder<String, Integer> one = new Recorder<>();
+            map.addEntryListener("followed", one, true);
+            for (int i = 0; i < 20; i++) map.put("other-" + i, i);
+            map.put("followed", 1);
+            map.put("followed", 2);
+            sim.await("events", () -> one.size() >= 2, Duration.ofSeconds(10));
+            sim.runFor(Duration.ofSeconds(3));
+            sim.network().observeRequests(bytes -> {});
+            assertTrue(cleared.get() > 0);
+            assertTrue(map.stats().events() > 2, "the members sent every change");
+            assertEquals(
+                    List.of(event(Type.ADDED, "followed", null, 1), event(Type.UPDATED, "followed", 1, 2)),
+                    one.events());
         });
     }
 
