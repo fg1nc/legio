@@ -632,14 +632,19 @@ class FollowSimulationTest {
             fill(primary, 1_200);
             AtomicBoolean loading = new AtomicBoolean();
             AtomicBoolean loads = new AtomicBoolean();
+            AtomicBoolean events = new AtomicBoolean(true);
             sim.network().dropRequests((from, bytes) -> {
                 if (type(bytes) == LOAD && bytes.length > 1_000) loading.set(true); // most partitions at once
-                return loading.get() && (type(bytes) == EVENTS || type(bytes) == LOAD && !loads.get());
+                return type(bytes) == EVENTS && !events.get() || type(bytes) == LOAD && loading.get() && !loads.get();
             });
             Witness witness = new Witness();
             LegioMap<String, Integer> followed = lite.map("m");
             var view = view("full", 100_000, f -> followed.follow(SOME, slowed(lite, new AtomicBoolean(), witness, f)));
             sim.await("a load", loading::get, SOON);
+            flood(primary, 1);
+            sim.await(
+                    "a first change", () -> witness.latest.keySet().stream().anyMatch(k -> k.startsWith("hot-")), SOON);
+            events.set(false);
             flood(primary, 95);
             loads.set(true);
             sim.runFor(Duration.ofSeconds(12));
