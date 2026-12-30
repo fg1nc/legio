@@ -1,0 +1,191 @@
+package io.fginc.legio.workflow;
+
+import io.fginc.legio.JobRefusedException;
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.batch.DurableBatch;
+import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.Snapshot;
+import io.fginc.legio.batch.protocol.ParentBatches;
+import io.fginc.legio.batch.protocol.ParentBatches.Child;
+import io.fginc.legio.workflow.Definition.BatchStep;
+import io.fginc.legio.workflow.WorkflowStatus.StepState;
+import java.time.Duration;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/// Runs each batch step of a workflow as a durable batch, whose identifier follows from the workflow, the
+/// step and its key. Every member that conducts the workflow therefore finds the same one.
+///
+/// @param classes frozen classes of the tasks, already verified, or null to only settle steps
+/// @param keys key of each input and step
+/// @param conducting false once this member must stop
+record BatchSteps(
+        MemberContext member,
+        ParentBatches batches,
+        Definition definition,
+        ClassLoader classes,
+        Map<String, String> keys,
+        BooleanSupplier conducting)
+        implements Conductor.Work {
+    private static final int KEY_CHARACTERS = 16;
+    private static final Duration FIRST_PAUSE = Duration.ofMillis(50);
+    private static final Duration LAST_PAUSE = Duration.ofSeconds(1);
+    /// Time a batch waits, queued or without a job, before this member checks that it has one.
+    private static final Duration WAITING = Duration.ofSeconds(20);
+    /// Publications refused before the step fails: the rows then changed after the batch.
+    private static final int PUBLICATIONS = 5;
+
+    static String child(String workflow, String step, String key) {
+        return workflow + "." + step + "." + key.substring(0, KEY_CHARACTERS);
+    }
+
+    private String child(BatchStep step) {
+        return child(definition.id(), step.name(), keys.get(step.name()));
+    }
+
+    /// Name of the published output of a step. Another definition of the step would have another one.
+    private String published(String step) {
+        return step + "." + keys.get(step).substring(0, KEY_CHARACTERS);
+    }
+
+    private void pause(int turn) throws InterruptedException {
+        long millis = FIRST_PAUSE.toMillis() << Math.min(turn, 10);
+        member.scheduler().sleep(Duration.ofMillis(Math.min(millis, LAST_PAUSE.toMillis())));
+    }
+
+    private void requireConducting() throws InterruptedException {
+        if (!conducting.getAsBoolean()) throw new InterruptedException("This member stops conducting");
+    }
+
+    // --- running
+
+    @Override
+    public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+        String id = child(step);
+        long idle = member.clock().nanos();
+        int refused = 0;
+        long attempts = 0;
+        for (int turn = 0; ; turn++) {
+            requireConducting();
+            try {
+                var child = batches.child(id);
+                if (child == null) {
+                    submit(step, id);
+                    continue;
+                }
+                attempts = child.attempts();
+                if (child.failed() > step.toleratedFailures()) return failed(attempts, tooMany(step, child));
+                switch (child.state()) {
+                    case SUCCEEDED, EXPIRED -> {
+                        batches.publishValues(published(step.name()), id);
+                        return new Progress.Step(StepState.SUCCEEDED, attempts, null);
+                    }
+                    case FAILED -> {
+                        return failed(attempts, child.error());
+                    }
+                    case CANCELLED -> {
+                        return failed(attempts, "Its batch " + id + " was cancelled");
+                    }
+                    case SUSPENDED -> waiting.accept(child.error() == null ? "Its batch is paused" : child.error());
+                    case WAITING -> {
+                        waiting.accept(child.error());
+                        if (member.clock().nanos() - idle < WAITING.toNanos()) break;
+                        // Its submitter may have stopped before giving it a job.
+                        idle = member.clock().nanos();
+                        batches.resume();
+                    }
+                    case RUNNING -> {
+                        waiting.accept(child.error());
+                        idle = member.clock().nanos();
+                    }
+                }
+            } catch (LegioException unavailable) {
+                // Includes a missing copy, which can come back with its machine or from a backup.
+                if (unavailable instanceof JobRefusedException conflict
+                        && conflict.reason() == JobRefusedException.Reason.CONFLICT) {
+                    return failed(attempts, conflict.getMessage());
+                }
+                waiting.accept(unavailable.getMessage());
+            } catch (IllegalStateException changed) {
+                requireConducting(); // a member that stops refuses everything
+                if (++refused == PUBLICATIONS) return failed(attempts, message(changed));
+                waiting.accept(changed.getMessage());
+            } catch (RuntimeException | LinkageError failure) {
+                requireConducting();
+                return failed(attempts, message(failure));
+            }
+            pause(turn);
+        }
+    }
+
+    private void submit(BatchStep step, String id) throws InterruptedException {
+        var sources = new TreeMap<String, Snapshot>();
+        for (var node : definition.nodes()) {
+            if (!step.dependsOn().contains(node.name())) continue;
+            sources.put(node.name(), node instanceof Definition.Input input ? input.snapshot() : output(node.name()));
+        }
+        var task = (BatchTask<?>) Tasks.read(member, classes, step);
+        var batch = new DurableBatch<>(
+                step.fromInclusive(),
+                step.toExclusive(),
+                new BatchFunction<>(task),
+                new FrozenCode(definition.code()),
+                step.credits(),
+                batches.output(id));
+        try {
+            batches.submit(id, batch, sources);
+        } catch (JobRefusedException refused) {
+            // A member that registers other types describes the same batch in another way. Follow it as it is.
+            boolean ours = refused.reason() == JobRefusedException.Reason.CONFLICT && batches.child(id) != null;
+            if (!ours) throw refused;
+        }
+    }
+
+    private Snapshot output(String step) {
+        var snapshot = batches.published(published(step));
+        if (snapshot == null) throw new LegioException("The output of step '" + step + "' cannot be read");
+        return snapshot;
+    }
+
+    private static Progress.Step failed(long attempts, String error) {
+        return new Progress.Step(StepState.FAILED, attempts, error == null ? "Its batch failed" : error);
+    }
+
+    private static String message(Throwable failure) {
+        return failure.getMessage() == null ? failure.toString() : failure.getMessage();
+    }
+
+    private String tooMany(BatchStep step, Child child) {
+        String message = child.failed() + " of the " + child.saved() + " indices computed failed, "
+                + step.toleratedFailures() + " tolerated";
+        try {
+            var failure = batches.failure(child.id());
+            if (failure == null) return message;
+            return message + ". Index " + failure.index() + ": " + failure.type() + ": " + failure.message();
+        } catch (RuntimeException unavailable) {
+            return message;
+        }
+    }
+
+    // --- stopping
+
+    @Override
+    public long settle(BatchStep step) throws InterruptedException {
+        String id = child(step);
+        for (int turn = 0; ; turn++) {
+            requireConducting();
+            try {
+                batches.cancel(id);
+                var child = batches.child(id);
+                return child == null ? 0 : child.attempts();
+            } catch (SecurityException foreign) {
+                return 0; // the step failed because of it, and this workflow has nothing to stop
+            } catch (LegioException unavailable) {
+                pause(turn);
+            }
+        }
+    }
+}

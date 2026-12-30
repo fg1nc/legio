@@ -9,10 +9,12 @@ import app.pricing.Position;
 import app.pricing.Rates;
 import app.pricing.Scenario;
 import app.pricing.Total;
+import app.pricing.TwoDates;
 import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.ClusterJobs.MapOutput;
 import io.fginc.legio.ClusterJobs.State;
 import io.fginc.legio.JobRefusedException;
+import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestCrash;
@@ -396,6 +398,11 @@ class ParentBatchesTest extends DurableCluster {
         parent.submit("some", new DurableBatch<>(0, 300, new Partial(false), code, CREDITS, "results"));
         awaitState(parent, "some", State.SUCCEEDED);
         assertEquals(60, parent.child("some").failed());
+        assertEquals(1, parent.child("some").attempts());
+        var failure = parent.failure("some");
+        assertEquals(0, failure.index() % 5);
+        assertEquals("No price for " + failure.index(), failure.message());
+        assertNull(parent.failure("unknown"));
         var values = parent.publishValues("some", "some");
         assertEquals(240, values.entries());
 
@@ -419,13 +426,146 @@ class ParentBatchesTest extends DurableCluster {
         parent.submit("none", new DurableBatch<>(0, 10, new Partial(true), code, CREDITS, "results-none"));
         awaitState(parent, "none", State.SUCCEEDED);
         assertEquals(10, parent.child("none").failed());
-        assertThrows(IllegalStateException.class, () -> parent.publishValues("none", "none"));
-        assertNull(parent.published("none"));
+        assertTrue(parent.failure("none").message().startsWith("No price for "));
+        var nothing = parent.publishValues("none", "none");
+        assertEquals(0, nothing.entries());
+        assertEquals(nothing, parent.published("none"));
+        assertEquals(nothing, parent.publishValues("none", "none"));
+        parent.submit(
+                "empty-summary",
+                new DurableBatch<>(0, 1, new Partial.Summary("read"), code, CREDITS, parent.output("empty-summary")),
+                Map.of("read", nothing));
+        await("the summary", () -> parent.child("empty-summary").state().terminal());
+        assertNull(parent.child("empty-summary").error());
+        assertEquals(
+                new Batch.Value<>(0, "0 0 0 0 null"),
+                node.memberMap(parent.output("empty-summary")).get(0L));
         assertThrows(SecurityException.class, () -> {
             var stranger = parent(node, "other");
             stranger.keep(List.of(), List.of());
             stranger.publishValues("none", "none");
         });
+    }
+
+    @Test
+    void theParentNamesWhatABatchReadsAndWhereItWrites() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = batches.freezeCode(classes("two.jar", TwoDates.class, Position.class));
+        var today = batches.freeze("today", "positions");
+        node.<String, Position>memberMap("positions").put("p0", new Position("book", 7_000));
+        var tomorrow = batches.freeze("tomorrow", "positions");
+        assertEquals(today.map(), tomorrow.map());
+
+        var parent = parent(node, "close");
+        parent.keep(List.of(code), List.of());
+        String output = parent.output("gap");
+        assertTrue(output.startsWith("objects"), output);
+        var batch = new DurableBatch<>(0, 1, new TwoDates("before", "after"), code, CREDITS, output);
+        var sources = Map.of("before", today, "after", tomorrow, "same", today);
+        assertTrue(parent.submit("gap", batch, sources).created());
+        assertFalse(parent(nodes.get(1), "close").submit("gap", batch, sources).created());
+        refused(
+                JobRefusedException.Reason.CONFLICT,
+                () -> parent.submit("gap", batch, Map.of("before", tomorrow, "after", today)));
+        awaitState(parent, "gap", State.SUCCEEDED);
+        assertEquals(new Batch.Value<>(0, 6_000L), node.memberMap(output).get(0L));
+        assertEquals(1, parent.publishValues("gap", "gap").entries());
+
+        // Only for the batch it is made for, and only for a parent.
+        assertThrows(IllegalArgumentException.class, () -> parent.submit("other", batch, sources));
+        assertThrows(IllegalArgumentException.class, () -> batches.submit("gap2", batch));
+        var future = System.currentTimeMillis() + FUTURE;
+        var deleted = new Catalog(node, "objects", batches.store()).clean(future);
+        // The refused request left its plan. The batch still reads the snapshots.
+        assertTrue(deleted.stream().allMatch(object -> object.startsWith("plan ")), deleted.toString());
+    }
+
+    @Test
+    void aParentGoesOnWithoutAVoterThatLeft() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(node, "close");
+        parent.define(new byte[] {1});
+        // The voters form their groups all together: none is lost before the first decision.
+        parent.submit(
+                "before",
+                new DurableBatch<>(0, 20, new Scenario(1), code, CREDITS, parent.output("before")).reading(positions));
+        awaitState(parent, "before", State.SUCCEEDED);
+        TestCrash.crash(nodes.removeLast());
+        awaitMembers();
+        var batch = new DurableBatch<>(0, 300, new Scenario(1), code, CREDITS, "results").reading(positions);
+        refused(JobRefusedException.Reason.UNAVAILABLE, () -> batches.submit("ordinary", batch));
+        refused(
+                JobRefusedException.Reason.UNAVAILABLE,
+                () -> parent(node, "next").define(new byte[] {2}));
+        await("another leader of the voters", () -> {
+            try {
+                return parent.submit("job", batch) != null;
+            } catch (LegioException electing) {
+                return false;
+            }
+        });
+        awaitState(parent, "job", State.SUCCEEDED);
+        assertEquals(300, parent.publishValues("job", "job").entries());
+
+        // Not with a member that would lose what it confirms.
+        start("C", config -> config.persistenceSync(PersistenceSync.INTERVAL));
+        awaitCopies();
+        var weak = assertThrows(LegioException.class, () -> parent.submit("weak", batch));
+        assertTrue(weak.getMessage().contains("persistenceSync is not ALWAYS"), weak.getMessage());
+        assertNull(parent.child("weak"));
+    }
+
+    @Test
+    void theDefinitionOfAParentStaysOnDiskUntilItIsReleased() throws Exception {
+        var node = startAll();
+        byte[] definition = new byte[600_000];
+        definition[500_000] = 1;
+        var parent = parent(node, "close");
+        String digest = parent.define(definition);
+        assertEquals(digest, parent(nodes.get(1), "close").define(definition));
+        var catalog = new Catalog(node, "objects", new ObjectStore(node, "objects"));
+        assertEquals(List.of(), catalog.clean(System.currentTimeMillis() + FUTURE));
+
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        startAll();
+        var again = parent(nodes.get(2), "close");
+        assertArrayEquals(definition, again.definition(digest));
+        assertThrows(MissingArtifactException.class, () -> again.definition("0".repeat(64)));
+        again.release();
+        catalog = new Catalog(nodes.getFirst(), "objects", new ObjectStore(nodes.getFirst(), "objects"));
+        assertEquals(List.of("definition " + digest), catalog.clean(System.currentTimeMillis() + FUTURE));
+    }
+
+    @Test
+    void aFailedBatchThatAParentCancelsDoesNotStartAgain() throws Exception {
+        var node = startAll();
+        var batches = DurableBatches.on(node, "objects");
+        var code = batches.freezeCode(classes("doubled.jar", Doubled.class));
+        var parent = ParentBatches.on(node, "objects", "close", "io.fginc.legio.sample");
+        // It asks for a class that stays hidden, which fails the whole job.
+        for (String id : List.of("settled", "left")) {
+            parent.submit(
+                    id, new DurableBatch<>(0, 20, new Shocks(new Doubled(true)), code, CREDITS, parent.output(id)));
+            awaitState(parent, id, State.FAILED);
+        }
+        assertFalse(parent.cancel("settled"), "it failed first");
+        assertEquals(State.FAILED, parent.child("settled").state());
+        long attempts = parent.child("settled").attempts();
+
+        nodes.forEach(TestCrash::crash);
+        nodes.clear();
+        node = startAll();
+        var again = parent(node, "close");
+        await("the other one", () -> again.child("left").attempts() > attempts);
+        assertEquals(State.CANCELLED, again.child("settled").state());
+        assertEquals(attempts, again.child("settled").attempts());
     }
 
     @Test
@@ -609,8 +749,8 @@ class ParentBatchesTest extends DurableCluster {
     void thePackagesArePartOfTheDefinitionOnlyWhenThereAreSome() throws Exception {
         var batch = new DurableBatch<>(0, 10, new Scenario(1), new FrozenCode("0".repeat(64)), CREDITS, "results");
         var formats = new MemberContext.Formats(new java.util.TreeMap<>(), new java.util.TreeSet<>(), true);
-        var plain = Plan.of(batch, new byte[] {1}, formats, List.of());
-        var added = Plan.of(batch, new byte[] {1}, formats, List.of("io.fginc.legio.b", "io.fginc.legio.a"));
+        var plain = Plan.of(batch, new byte[] {1}, formats, null, List.of());
+        var added = Plan.of(batch, new byte[] {1}, formats, null, List.of("io.fginc.legio.b", "io.fginc.legio.a"));
         assertEquals(
                 List.of("io.fginc.legio.a", "io.fginc.legio.b"),
                 Plan.decode(added.encode()).packages());

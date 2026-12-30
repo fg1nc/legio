@@ -10,12 +10,12 @@ import java.util.Objects;
 ///
 /// @param name application name and version, such as `portfolio/2026-12-24/v3`
 /// @param map  source map, the name under which the function reads the copy
-/// @param entries number of entries
+/// @param entries number of entries. Zero only for the output of a step that gave none
 /// @param digest SHA-256 of the entries, in hexadecimal
 public record Snapshot(String name, String map, long entries, String digest) {
-    /// Rejects blank names and empty copies.
+    /// Rejects blank names and negative counts.
     public Snapshot {
-        if (name.isBlank() || map.isBlank() || entries <= 0) throw new IllegalArgumentException("Invalid snapshot");
+        if (name.isBlank() || map.isBlank() || entries < 0) throw new IllegalArgumentException("Invalid snapshot");
         Objects.requireNonNull(digest, "digest");
     }
 

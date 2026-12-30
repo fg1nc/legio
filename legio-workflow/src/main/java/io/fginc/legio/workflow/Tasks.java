@@ -71,12 +71,30 @@ final class Tasks {
     static Types.Entry verify(
             MemberContext member, ClassLoader classes, Definition.Task step, Map<String, Types.Entry> outputs) {
         Set<Output<?, ?>> handles = identities();
-        Object task;
+        var task = read(member, classes, step, handles);
+        requireRecord(step.name(), step.kind(), task);
+        var read = dependencies(step.name(), task, handles, outputs);
+        if (!read.equals(step.dependsOn())) {
+            throw refused(
+                    step.name(),
+                    "declares that it depends on " + step.dependsOn() + " but its task reads " + read
+                            + ": build the workflow again");
+        }
+        return output(step.name(), step.kind(), task.getClass());
+    }
+
+    /// Reads the task of a step already verified.
+    static Object read(MemberContext member, ClassLoader classes, Definition.Task step) {
+        return read(member, classes, step, identities());
+    }
+
+    private static Object read(
+            MemberContext member, ClassLoader classes, Definition.Task step, Set<Output<?, ?>> handles) {
         var thread = Thread.currentThread();
         var previous = thread.getContextClassLoader();
         thread.setContextClassLoader(classes);
         try {
-            task = member.decodeTask(step.task(), object -> {
+            return member.decodeTask(step.task(), object -> {
                 if (object != null) requireVisible(object.getClass(), classes);
                 if (object instanceof Output<?, ?> handle) handles.add(handle);
                 return object;
@@ -88,15 +106,6 @@ final class Tasks {
         } finally {
             thread.setContextClassLoader(previous);
         }
-        requireRecord(step.name(), step.kind(), task);
-        var read = dependencies(step.name(), task, handles, outputs);
-        if (!read.equals(step.dependsOn())) {
-            throw refused(
-                    step.name(),
-                    "declares that it depends on " + step.dependsOn() + " but its task reads " + read
-                            + ": build the workflow again");
-        }
-        return output(step.name(), step.kind(), task.getClass());
     }
 
     /// Refuses a class of the member that the frozen code does not hold. A hidden class cannot be looked up:

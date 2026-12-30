@@ -22,8 +22,9 @@ public record Partial(boolean always) implements DurableBatch.Function<Position>
                 if (position == null) seen[1]++;
                 else seen[2] += position.amount();
             });
+            var seventh = positions.get(7L);
             return positions.size() + " " + seen[0] + " " + seen[1] + " " + seen[2] + " "
-                    + positions.get(7L).amount();
+                    + (seventh == null ? null : seventh.amount());
         }
     }
 }

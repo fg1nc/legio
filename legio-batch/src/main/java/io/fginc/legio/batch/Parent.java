@@ -1,6 +1,5 @@
 package io.fginc.legio.batch;
 
-import io.fginc.legio.ClusterJobs.MapOutput;
 import io.fginc.legio.JobReceipt;
 import io.fginc.legio.batch.internal.CodeLoader;
 import io.fginc.legio.batch.internal.ParentAccess;
@@ -29,6 +28,9 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
             return batches.store().parents();
         }
     };
+
+    /// Kind of the objects defining a parent.
+    static final String DEFINITION = "definition";
 
     /// No member can take such a name: the slash is refused in a `nodeId`.
     private static final String PREFIX = "parent/";
@@ -82,24 +84,36 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
     }
 
     @Override
-    public Snapshot publish(String name, MapOutput rows) throws InterruptedException {
-        return publish(name, rows, bytes -> bytes);
+    public String define(byte[] definition) throws InterruptedException {
+        return batches.define(parent(), definition);
     }
 
-    private Snapshot publish(String name, MapOutput rows, UnaryOperator<byte[]> values) throws InterruptedException {
+    @Override
+    public byte[] definition(String digest) {
+        return batches.store().get(DEFINITION, digest);
+    }
+
+    @Override
+    public Snapshot publish(String name, String map, long entries) throws InterruptedException {
+        return publish(name, map, entries, bytes -> bytes);
+    }
+
+    private Snapshot publish(String name, String map, long entries, UnaryOperator<byte[]> values)
+            throws InterruptedException {
         String snapshot = snapshot(name);
         var key = Set.of(ObjectStore.key(snapshot));
-        return batches.publish(snapshot, rows, () -> batches.store().keep(parent(), key, false), values);
+        return batches.publish(snapshot, map, entries, () -> batches.store().keep(parent(), key, false), values);
     }
 
     @Override
     public Snapshot publishValues(String name, String id) throws InterruptedException {
         var known = published(name);
         // Nothing to read then: the batch may already be forgotten, and its output map gone.
-        if (known != null) return publish(name, new MapOutput(known.map(), known.entries()));
+        if (known != null) return publish(name, known.map(), known.entries());
         var plan = batches.catalog().plan(id, owner);
         if (plan == null) throw new IllegalArgumentException("Unknown batch " + id);
-        return publish(name, child(id).output(), batches.values(plan));
+        var rows = child(id).output();
+        return publish(name, rows.name(), rows.entries(), batches.values(plan));
     }
 
     @Override
@@ -110,7 +124,29 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
 
     @Override
     public JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException {
-        return batches.submit(id, batch, owner, packages);
+        return batches.submit(id, batch, owner, null, packages);
+    }
+
+    @Override
+    public JobReceipt submit(String id, DurableBatch<?> batch, Map<String, Snapshot> sources)
+            throws InterruptedException {
+        return batches.submit(id, batch, owner, sources, packages);
+    }
+
+    @Override
+    public String output(String id) {
+        return batches.output(id);
+    }
+
+    @Override
+    public Batch.Failure<?> failure(String id) {
+        var plan = batches.catalog().plan(id, owner);
+        return plan == null ? null : batches.failure(id, plan, batches.catalog().root(id, owner));
+    }
+
+    @Override
+    public void resume() {
+        batches.resume();
     }
 
     @Override

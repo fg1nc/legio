@@ -622,10 +622,13 @@ Cette section s’adresse aux développeurs de Legio. Le paquet `io.fginc.legio.
 | Besoin | Règle |
 |---|---|
 | Droits | Les lots appartiennent au nom du parent. Tout membre qui reprend ce nom peut les suivre, les annuler et les oublier. Il n’obtient aucun droit sur les autres lots, et aucun membre n’en obtient sur ceux-ci |
-| Annulation | Elle tient même sans job : après un arrêt complet, ou avant une soumission tardive |
-| Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Une map vide est refusée. `publishValues` fait de même avec les seules valeurs d’un lot : un indice en échec n’y a pas d’entrée |
+| Annulation | Elle tient même sans job : après un arrêt complet, ou avant une soumission tardive. Appelée sur un lot en échec, elle rend `false` mais l’empêche de repartir après un arrêt complet |
+| Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Donner zéro entrée publie une copie vide, lisible comme une autre. `publishValues` fait de même avec les seules valeurs d’un lot : un indice en échec n’y a pas d’entrée |
+| Définition | `define` garde sur disque les octets qui décrivent le parent, après avoir contrôlé tout le cluster. `definition` les relit |
+| Entrées et sortie | `submit(id, lot, copies)` donne à chaque copie le nom sous lequel la fonction la lit : deux copies d’une même map sont alors possibles. `output(id)` réserve une map de sortie sous le préfixe des objets |
+| Votant absent | `submit` et `publish` continuent sans lui, car le parent est déjà accepté. Seul `define` exige tous les votants |
 | Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` |
-| Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet. Le lot réussit toujours : le parent décide |
+| Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet, et `failure(id)` montre l’un d’eux. Le lot réussit toujours : le parent décide |
 | Code figé | Il voit en plus les paquets de Legio nommés à l’ouverture, un par un, sans leurs sous-paquets. Ils font partie de la définition du lot |
 
 Deux membres peuvent agir en même temps pour le même parent sans rien corrompre, mais rien ici ne les départage :

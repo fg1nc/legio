@@ -76,7 +76,7 @@ Trois règles évitent la plupart des erreurs.
 | Lots indexés, liés à la session ou détachés | [`legio-batch`](../../legio-batch/README.md) et `service(ClusterExecutor.SERVICE)` | Appelant et exécuteurs |
 | Lots repris par un autre membre | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les coordinateurs possibles |
 | Lots dont le code et les entrées sont figés sur disque | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les membres de données et tous les votants |
-| Étapes Batch et Dataset enchaînées dans un workflow (définition et contrôle seulement, rien ne les exécute encore) | [`legio-workflow`](../../legio-workflow/README.md) | Celui qui définit le workflow |
+| Étapes Batch enchaînées dans un workflow durable (les étapes Dataset ne s’exécutent pas encore) | [`legio-workflow`](../../legio-workflow/README.md) | Tous ceux qui calculent |
 | Dataset | [`legio-dataset`](../../legio-dataset/README.md) et `service(Datasets.SERVICE)` | Exécuteurs |
 | Streaming | [`legio-stream`](../../legio-stream/README.md) et `service(Streams.SERVICE)` | Participants aux flux |
 | Dataset ou streaming, sans rien exécuter sur place | [`legio-dataset-client`](../../legio-dataset-client/README.md) ou [`legio-stream-client`](../../legio-stream-client/README.md) | Celui qui soumet |

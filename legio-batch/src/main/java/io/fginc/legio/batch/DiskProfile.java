@@ -90,6 +90,19 @@ final class DiskProfile {
     /// that relies on them: a member restarted with weaker settings could have confirmed one.
     /// @throws LegioException if a member present would lose its copies
     void recheck() throws InterruptedException {
+        recheck(DOUBT);
+    }
+
+    /// The same for a decision that no other one follows: waits until every member present answered.
+    /// @throws LegioException if a member present would lose its copies, or does not answer
+    void requireKept() throws InterruptedException {
+        while (!recheck(PATIENCE)) Thread.sleep(50);
+    }
+
+    /// @param doubt how long a member may stay silent
+    /// @return whether every member present answered, except those in maintenance
+    private boolean recheck(Duration doubt) throws InterruptedException {
+        boolean answered = true;
         var view = host.membership().view();
         for (Member member : view.members()) {
             if (!keeps(member)) continue;
@@ -104,7 +117,8 @@ final class DiskProfile {
                 if (view.maintenance().contains(member.uuid())
                         || host.membership().inMaintenance()) continue;
                 long now = local.clock().nanos();
-                gap = now - silent.computeIfAbsent(target, first -> now) < DOUBT.toNanos()
+                answered = false;
+                gap = now - silent.computeIfAbsent(target, first -> now) < doubt.toNanos()
                         ? null
                         : unanswered(target, unreachable);
             }
@@ -113,6 +127,7 @@ final class DiskProfile {
                         "Nothing more is committed: " + member.uuid() + " would not keep its copies, " + gap);
             }
         }
+        return answered;
     }
 
     private String unanswered(Target target, ExecutionException failure) {
