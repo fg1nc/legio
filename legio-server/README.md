@@ -207,7 +207,7 @@ renvoie HTTP 410. Voir [les règles de coordination](../legio-api/README.md#sess
 ## Structures distribuées
 
 Les règles `read=nom` et `rw=nom` portent sur le nom exact de la structure. Ce nom donne
-les mêmes droits pour une map, une multimap, une file, un compteur, un ensemble et un topic. Choisissez des
+les mêmes droits pour une map, une multimap, une file, un compteur, un ensemble, un topic et un journal circulaire. Choisissez des
 noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, les requêtes
 `POST` exigent `rw`, sauf `contains` et `sessionGet`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
 
@@ -227,6 +227,9 @@ noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, 
 | `POST /structures/multimap/<nom>/add/<clé>`, `…/remove/<clé>` | Booléen indiquant si la valeur en corps a modifié la clé. HTTP 409 si la clé est pleine |
 | `GET /structures/multimap/<nom>/values/<clé>`, `…/count/<clé>` | Valeurs dans leur ordre d'ajout, ou leur nombre |
 | `POST /structures/multimap/<nom>/removeAll/<clé>` | Valeurs retirées avec leur clé |
+| `POST /structures/ringbuffer/<nom>/add?ringCapacity=1000` | Séquence de l'élément en corps. Avec `overflow=refuse`, `-1` si le journal est plein |
+| `GET /structures/ringbuffer/<nom>/read?ringCapacity=1000&from=-1&max=64` | Éléments à partir de cette position, et position suivante. `timeoutMillis` attend le premier, de 0 à 300000 ms. HTTP 410 si des éléments manquent |
+| `GET /structures/ringbuffer/<nom>/bounds?ringCapacity=1000` | Plus ancienne séquence, plus récente et nombre d'éléments |
 | `GET /structures/id` | Nouvel identifiant du membre |
 
 Encodez le nom et la clé comme segments UTF-8. Les valeurs sont du texte UTF-8 limité à 1 Mio par requête.
@@ -241,6 +244,10 @@ Pour les files et les topics, le paramètre `capacity` fixe la capacité au prem
 Valeurs par défaut respectives de 2147483647 et 128. Répétez la même valeur à chaque appel.
 Une autre valeur donne HTTP 400. La [console](../legio-cli/README.md#structures-distribuées)
 utilise ces routes en mode ponctuel et dans le shell.
+
+Pour un [journal circulaire](../docs/reference/ring-buffer.fr.md), `ringCapacity` est obligatoire. `read` et `bounds` rendent un objet
+JSON dont les séquences sont des chaînes. L'erreur HTTP 410 donne `oldest`, la plus ancienne séquence gardée,
+et `resumeAt`, la position où reprendre.
 
 ## Événements en direct
 

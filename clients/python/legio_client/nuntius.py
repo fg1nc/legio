@@ -43,6 +43,7 @@ from .services import (
     Observation,
     OperatorReports,
     Queue,
+    RingBuffer,
     StringSet,
     Topic,
     TopicRegistration,
@@ -265,6 +266,14 @@ class Nuntius(EntryTransport):
     ) -> MultiMap[Any, Any]:
         """Several distinct values per key. Its calls need a server that offers MULTIMAP."""
         return MultiMap(self, name, keys, values)
+
+    @overload
+    def ring_buffer(self, name: str, capacity: int) -> RingBuffer[str]: ...
+    @overload
+    def ring_buffer(self, name: str, capacity: int, *, codec: Codec[V]) -> RingBuffer[V]: ...
+    def ring_buffer(self, name: str, capacity: int, *, codec: Codec[Any] = TEXT) -> RingBuffer[Any]:
+        """A bounded log read by sequence. Its calls need a server that offers RINGBUFFER."""
+        return RingBuffer(self, name, capacity, codec)
 
     def next_id(self) -> str:
         return self._request("GET", "/structures/id")

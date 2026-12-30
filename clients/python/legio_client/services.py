@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 COUNTER_SESSION = "counter-session/1"
 QUEUE_OFFER_WAIT = "queue-offer-wait/1"
 MULTIMAP = "multimap/1"
+RINGBUFFER = "ringbuffer/1"
 SET_CONTAINS = "set-contains/1"
 SET_SIZE = "set-size/1"
 TOPIC_PUBLISH_ALL = "topic-publish-all/1"
@@ -1053,6 +1054,125 @@ class Topic(_Bounded[V]):
                 if error.status != 429 or time.monotonic() > deadline:
                     raise
             time.sleep(0.25)
+
+
+class SequenceGone(LegioError):
+    """Elements from this position on are gone: overwritten, or lost in a failure.
+
+    `oldest` is the oldest sequence kept, 0 for an empty buffer.
+    Go on from `resume_at` to accept the gap.
+    """
+
+    def __init__(self, status: int, body: bytes, requested: int, oldest: int, resume_at: int):
+        super().__init__(status, "sequence_gone", body)
+        self.requested = requested
+        self.oldest = oldest
+        self.resume_at = resume_at
+
+
+@dataclass(frozen=True)
+class Element(Generic[V]):
+    sequence: int
+    value: V
+
+
+@dataclass(frozen=True)
+class Batch(Generic[V]):
+    """Elements in the order of their sequences, and the position to read next."""
+
+    elements: list[Element[V]]
+    next: int
+
+
+@dataclass(frozen=True)
+class Bounds:
+    """Oldest and newest sequences kept. An empty buffer has a head of 0 and a tail of -1."""
+
+    head: int
+    tail: int
+    size: int
+
+    def next(self) -> int:
+        """Position to read only what is added from now on."""
+        return self.tail + 1
+
+
+class RingBuffer(_Structure, Generic[V]):
+    """A bounded circular log. Reading removes nothing: each reader keeps its own position.
+
+    Sequences only grow and never name two elements, but they can jump: read next at `batch.next`.
+    The first element added fixes the capacity. Another one raises LegioError 400.
+    Without a server that offers RINGBUFFER, calls raise UnsupportedCapability.
+    """
+
+    _kind = "ringbuffer"
+    OLDEST = -1
+    FULL = -1
+
+    def __init__(self, client: Nuntius, name: str, capacity: int, codec: Codec[V]):
+        super().__init__(client, name)
+        if not 1 <= capacity <= 10000:
+            raise ValueError("Invalid capacity")
+        self._name = name
+        self._capacity = capacity
+        self._codec = codec
+
+    def name(self) -> str:
+        return self._name
+
+    def capacity(self) -> int:
+        return self._capacity
+
+    def _call(
+        self, operation: str, options: str, body: str | None = None, wait_millis: int = 0
+    ) -> str:
+        path = f"{operation}?ringCapacity={self._capacity}{options}"
+        return self._run(path, body, wait_millis=wait_millis, capability=RINGBUFFER)
+
+    def add(
+        self, element: V, overflow: Literal["OVERWRITE_OLDEST", "REFUSE"] = "OVERWRITE_OLDEST"
+    ) -> int:
+        """Return the sequence of the element, or FULL when a full buffer refuses it.
+
+        After a network failure the element may have been added: a second call can store it twice.
+        """
+        mode = {"OVERWRITE_OLDEST": "overwrite", "REFUSE": "refuse"}[overflow]
+        return int(self._call("add", f"&overflow={mode}", self._codec.encode(element)))
+
+    def read(self, position: int, limit: int, wait_millis: int | None = None) -> Batch[V]:
+        """Read from a sequence, `batch.next`, `bounds().next()`, 0 or OLDEST.
+
+        The batch is empty when nothing has been added there after the wait, 300000 ms at most.
+        Raise SequenceGone when elements from this position on are gone.
+        """
+        if position < -1 or not 1 <= limit <= 10000:
+            raise ValueError("Invalid position or limit")
+        options = f"&from={position}&max={limit}&format=fields"
+        if wait_millis is not None:
+            options += f"&timeoutMillis={_wait(wait_millis)}"
+        try:
+            fields = _strings(self._call("read", options, wait_millis=wait_millis or 0))
+        except LegioError as error:
+            if error.status != 410:
+                raise
+            requested, oldest, resume_at = map(int, _strings(error.body.strip()))
+            raise SequenceGone(410, error.body.encode(), requested, oldest, resume_at) from None
+        if len(fields) % 2 == 0:
+            raise ValueError("Invalid ring buffer batch")
+        elements = [
+            Element(int(sequence), self._codec.decode(text))
+            for sequence, text in zip(fields[1::2], fields[2::2], strict=True)
+        ]
+        return Batch(elements, int(fields[0]))
+
+    def read_one(self, position: int, wait_millis: int | None = None) -> Element[V] | None:
+        """The first element from this position on, or None."""
+        elements = self.read(position, 1, wait_millis).elements
+        return elements[0] if elements else None
+
+    def bounds(self) -> Bounds:
+        head, tail, size = _strings(self._call("bounds", "&format=fields"))
+        return Bounds(int(head), int(tail), int(size))
 
 
 class Files(_View):

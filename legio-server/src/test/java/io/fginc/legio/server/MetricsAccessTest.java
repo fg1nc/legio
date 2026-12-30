@@ -108,6 +108,8 @@ class MetricsAccessTest {
                 "/structures/queue/prices/peek",
                 "/structures/queue/prices/size",
                 "/structures/multimap/prices/values/bread",
+                "/structures/ringbuffer/prices/read?ringCapacity=4",
+                "/structures/ringbuffer/prices/bounds?ringCapacity=4",
                 "/file-ops/trees",
                 "/api/files",
                 // The cluster, its logs and its administration.
@@ -196,6 +198,7 @@ class MetricsAccessTest {
                 "POST /structures/queue/prices/poll",
                 "POST /structures/topic/prices/publish",
                 "POST /structures/topic/prices/publishAll",
+                "POST /structures/ringbuffer/prices/add?ringCapacity=4",
                 "POST /file-ops/mkdir?tree=docs&path=/a",
                 "POST /batches/cancel?id=nightly&revision=1",
                 "POST /batches/submit",

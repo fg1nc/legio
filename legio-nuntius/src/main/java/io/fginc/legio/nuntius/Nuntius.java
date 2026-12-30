@@ -320,7 +320,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return text(response);
     }
 
-    private static String base(String type, String name) {
+    static String base(String type, String name) {
         return type + "/" + segment(TextEntries.mapName(name)) + "/";
     }
 
@@ -539,6 +539,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             if (next >= 0) request.header("Last-Event-ID", Long.toString(next));
             return request;
         }
+    }
+
+    /** Its operations need the capability {@link Capabilities#RINGBUFFER}. */
+    @Override
+    public io.fginc.legio.api.LegioRingBuffer<String> ringBuffer(String name, int capacity) {
+        return new RemoteRingBuffer(this, name, capacity);
     }
 
     public String nextId() throws IOException, InterruptedException {

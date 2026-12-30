@@ -2182,6 +2182,8 @@ public final class MapService implements Maps, LocalPartitions {
             if (operation instanceof MapOperation.Process process) {
                 result = process.run(key, current, stamp, prepared.processor(), processors);
                 count.processed.increment();
+            } else if (operation instanceof MapOperation.Extension extension) {
+                result = extension.run(current, stamp, observedEpoch);
             } else {
                 result = operation.apply(current, stamp);
             }

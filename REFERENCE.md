@@ -148,7 +148,7 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-raft`](legio-raft/README.md) | Consensus, log, snapshots and registry of the engines with fixed voters |
 | [`legio-cp`](legio-cp/README.md) | Sessions, locks with a token, semaphores, atomic counters and references, CP maps |
 | [`legio-backup`](legio-backup/README.md) | Backup and restore of persistent maps |
-| [`legio-collections`](legio-collections/README.md) | Fully replicated maps, counters, sets, multimaps, queues and topics |
+| [`legio-collections`](legio-collections/README.md) | Fully replicated maps, counters, sets, multimaps, queues, topics and ring buffers |
 | [`legio-query`](legio-query/README.md) | Java queries on maps, projections, aggregations and secondary indexes |
 | [`legio-compute`](legio-compute/README.md) | Distributed tasks, named jobs, Java applications and portable queries |
 | [`legio-batch`](legio-batch/README.md) | Adaptive, detached and durable batches of tasks |
@@ -187,6 +187,7 @@ The table presents the methods of `LegioNode`. Each structure has its demo in
 | `replicated-map` | `legio.memberReplicatedMap("prix")` | A complete Map per member, local read, asynchronous propagation |
 | `queue` | `legio.memberQueue("travail", 32)` | FIFO BlockingQueue of 32 elements, shared capacity |
 | `topic` | `legio.memberTopic("actu", 128)` | The last 128 messages and one position per subscriber name |
+| `ring-buffer` | `legio.ringBuffer("mesures", 1000)` | The last 1,000 elements, [read again by sequence](docs/reference/ring-buffer.md) by any number of readers |
 | `counter` | `legio.counter("ventes")` | Local increments and decrements, summed after reconnection |
 | `set` | `legio.memberSet("tags")` | Replicated Set, the add wins over a concurrent remove |
 | `multimap` | `legio.multiMap("orders")` | Several [distinct values under one key](docs/reference/multimap.md), in the order they were added |
@@ -490,6 +491,7 @@ and the limits are complete there.
 | [Maps](docs/reference/maps.md) | [Consistency per operation](docs/reference/maps.md#consistency-per-operation) · [Iteration and batch writes](docs/reference/maps.md#iteration-and-batch-writes) · [Expiration, maximum size and statistics](docs/reference/maps.md#expiration-maximum-size-and-statistics) · [Type-checked writes](docs/reference/maps.md#type-checked-writes) · [Map in front of a database](docs/reference/maps.md#map-in-front-of-a-database) · [Persistent maps](docs/reference/maps.md#persistent-maps) · [Off-heap storage](docs/reference/maps.md#off-heap-storage) · [Processing on the primary](docs/reference/maps.md#processing-on-the-primary-entry-processors) · [Affinity keys](docs/reference/maps.md#affinity-keys) · [Queries](docs/reference/maps.md#queries) · [Entry listeners](docs/reference/maps.md#entry-listeners) · [Near cache](docs/reference/maps.md#near-cache) |
 | [Collections and services](docs/reference/services.md) | [The same code on a member and on a client](docs/reference/services.md#the-same-code-on-a-member-and-on-a-client) · [Typed elements](docs/reference/services.md#typed-elements) · [Counters and sessions](docs/reference/services.md#counters-and-sessions) · [Waits and limits](docs/reference/services.md#waits-and-limits) · [Capabilities and errors](docs/reference/services.md#capabilities-and-errors) · [After a disconnection](docs/reference/services.md#after-a-disconnection) |
 | [MultiMap](docs/reference/multimap.md) | Several values under one key: order, duplicates, limits, cost and failures |
+| [RingBuffer](docs/reference/ring-buffer.md) | Bounded log read by sequence: capacity, expired positions, promise on sequences, cost and failures |
 | [Serializers](docs/reference/serialization.md) | Formats of keys and values, type serializers |
 | [Security and encryption](docs/reference/security.md) | [Encryption](docs/reference/security.md#encryption) · [Security](docs/reference/security.md#security) |
 | [Cluster](docs/reference/cluster.md) | [Background repair](docs/reference/cluster.md#background-repair) · [Split-brain protection](docs/reference/cluster.md#split-brain-protection) · [Conflicts between copies](docs/reference/cluster.md#conflicts-between-copies) · [Cluster state](docs/reference/cluster.md#cluster-state) · [Topology](docs/reference/cluster.md#topology) · [“Lite” member](docs/reference/cluster.md#lite-member) · [CP mode](docs/reference/cluster.md#cp-mode-raft) |

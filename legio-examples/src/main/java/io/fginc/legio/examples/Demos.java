@@ -82,6 +82,7 @@ import io.fginc.legio.examples.structures.LocalPrices;
 import io.fginc.legio.examples.structures.NewsFeed;
 import io.fginc.legio.examples.structures.OrderedIds;
 import io.fginc.legio.examples.structures.SalesCounter;
+import io.fginc.legio.examples.structures.SensorReadings;
 import io.fginc.legio.examples.structures.SharedTags;
 import io.fginc.legio.examples.structures.WorkQueue;
 import io.fginc.legio.examples.web.WebConsole;
@@ -345,6 +346,7 @@ public final class Demos {
             new Demo("queue", "Shared FIFO queue between a producer and a consumer", WorkQueue::run),
             new Demo(
                     "topic", "Reliable topic: a subscription resumes on another member, then listeners", NewsFeed::run),
+            new Demo("ring-buffer", "Ring buffer: two readers of a bounded log, one too slow", SensorReadings::run),
             new Demo("counter", "CRDT counter: contributions of two members add up", SalesCounter::run),
             new Demo("set", "CRDT set: additions of two members merge", SharedTags::run),
             new Demo("multimap", "MultiMap: several distinct values under one key", CustomerOrders::run),

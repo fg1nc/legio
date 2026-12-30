@@ -5,15 +5,20 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.LegioRingBuffer;
+import io.fginc.legio.api.LegioRingBuffer.Overflow;
+import io.fginc.legio.api.SequenceGoneException;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.api.protocol.MapWire;
+import io.fginc.legio.api.protocol.RingBufferWire;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.reports.Json;
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +65,10 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
                 multimap(ex, name, ClientApi.segment(parts[5]), method + " " + parts[4], json);
                 return;
             }
+            if (parts[2].equals("ringbuffer")) {
+                ringBuffer(ex, name, method + " " + parts[4], json);
+                return;
+            }
             boolean queue = parts[2].equals("queue");
             int capacity = number(ex, "capacity", queue ? Integer.MAX_VALUE : 128, 1, Integer.MAX_VALUE);
             int wait = number(ex, "wait", 0, 0, 300) * 1000;
@@ -77,12 +86,8 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
                 return;
             }
             if (method.equals("POST") && !operation.equals("POST queue/poll")) {
-                byte[] bytes = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
-                if (bytes.length > ClientApi.MAX_BYTES) {
-                    Http.sendError(ex, 413, "Value too large");
-                    return;
-                }
-                value = ClientApi.utf8(bytes);
+                value = body(ex);
+                if (value == null) return;
             }
             switch (operation) {
                 case "GET counter/get" -> scalar(ex, node.counter(name).get(), json);
@@ -100,11 +105,10 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
                 case "GET set/size" -> scalar(ex, node.crdtSet(name).size(), json);
                 case "GET queue/size" -> scalar(ex, node.queue(name, capacity).size(), json);
                 case "GET queue/peek" -> string(ex, node.queue(name, capacity).peek(), json);
-                case "POST queue/poll" ->
-                    string(ex, node.queue(name, capacity).poll(java.time.Duration.ofMillis(wait)), json);
+                case "POST queue/poll" -> string(ex, node.queue(name, capacity).poll(Duration.ofMillis(wait)), json);
                 case "POST queue/offer" -> scalar(ex, node.queue(name, capacity).offer(value), json);
                 case "POST queue/offerWait" -> {
-                    var timeout = java.time.Duration.ofMillis(number(ex, "timeoutMillis", 0, 0, 300000));
+                    var timeout = Duration.ofMillis(number(ex, "timeoutMillis", 0, 0, 300000));
                     scalar(ex, node.queue(name, capacity).offer(value, timeout), json);
                 }
                 case "POST topic/publish" ->
@@ -181,6 +185,88 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
             }
         }
         scalar(ex, topic.publishAll(messages), json);
+    }
+
+    /**
+     * Runs one operation of a ring buffer whose map access is already checked. Another capacity than the
+     * one stored answers 400, as a queue does, and a position that is gone 410. Every option has a name of its own, so that a server without ring buffers
+     * answers 405 instead of refusing the option.
+     */
+    private void ringBuffer(HttpExchange ex, String name, String operation, boolean json)
+            throws IOException, InterruptedException {
+        int capacity = number(ex, "ringCapacity", 0, 0, LegioRingBuffer.MAX_CAPACITY);
+        var buffer = node.ringBuffer(name, capacity);
+        try {
+            switch (operation) {
+                case "POST add" -> {
+                    String overflow = Http.queryParameter(ex, "overflow");
+                    boolean refuse = "refuse".equals(overflow);
+                    if (overflow != null && !refuse && !overflow.equals("overwrite"))
+                        throw new IllegalArgumentException("Invalid overflow");
+                    String element = body(ex);
+                    if (element == null) return;
+                    scalar(ex, buffer.add(element, refuse ? Overflow.REFUSE : Overflow.OVERWRITE_OLDEST), json);
+                }
+                case "GET read" -> {
+                    String from = Http.queryParameter(ex, "from");
+                    var timeout = Duration.ofMillis(number(ex, "timeoutMillis", 0, 0, 300000));
+                    int max = number(ex, "max", 64, 1, LegioRingBuffer.MAX_CAPACITY);
+                    var batch = buffer.read(from == null ? LegioRingBuffer.OLDEST : Long.parseLong(from), max, timeout);
+                    if (fields(ex)) send(ex, RingBufferWire.encode(batch), false);
+                    else {
+                        var out = new Json().object().field("next", Long.toString(batch.next()));
+                        out.name("elements").array();
+                        for (var element : batch.elements())
+                            out.object()
+                                    .field("sequence", Long.toString(element.sequence()))
+                                    .field("value", element.value())
+                                    .end();
+                        Http.sendJson(ex, 200, out.end().end());
+                    }
+                }
+                case "GET bounds" -> {
+                    var bounds = buffer.bounds();
+                    if (fields(ex)) send(ex, RingBufferWire.encode(bounds), false);
+                    else
+                        Http.sendJson(
+                                ex,
+                                200,
+                                new Json()
+                                        .object()
+                                        .field("head", Long.toString(bounds.head()))
+                                        .field("tail", Long.toString(bounds.tail()))
+                                        .field("size", bounds.size())
+                                        .end());
+                }
+                default -> Http.sendError(ex, 405, "Unsupported structure operation");
+            }
+        } catch (SequenceGoneException gone) {
+            if (fields(ex)) Http.send(ex, 410, RingBufferWire.encode(gone));
+            else
+                Http.sendJson(
+                        ex,
+                        410,
+                        new Json()
+                                .object()
+                                .field("error", gone.getMessage())
+                                .field("oldest", Long.toString(gone.oldest()))
+                                .field("resumeAt", Long.toString(gone.resumeAt()))
+                                .end());
+        }
+    }
+
+    private static boolean fields(HttpExchange ex) {
+        return "fields".equals(Http.queryParameter(ex, "format"));
+    }
+
+    /** The value in the request body, {@code null} once 413 is answered. */
+    private static String body(HttpExchange ex) throws IOException {
+        byte[] bytes = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
+        if (bytes.length > ClientApi.MAX_BYTES) {
+            Http.sendError(ex, 413, "Value too large");
+            return null;
+        }
+        return ClientApi.utf8(bytes);
     }
 
     /**

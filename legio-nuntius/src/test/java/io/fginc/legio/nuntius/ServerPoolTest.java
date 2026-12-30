@@ -598,6 +598,40 @@ class ServerPoolTest {
     }
 
     @Test
+    void aRingBufferOnlyTalksToAServerThatOffersIt() throws Exception {
+        try (var older = new Node("7");
+                var newer = new Node("7");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.RINGBUFFER;
+            var readings = client.ringBuffer("a/b", 4);
+            assertEquals(7, readings.add("x"));
+            assertEquals(List.of("/structures/ringbuffer/a/b/add"), newer.calls);
+            newer.ready = 503;
+            assertThrows(UnsupportedCapabilityException.class, () -> readings.add("x"));
+            assertTrue(older.calls.isEmpty());
+            var alone = single.ringBuffer("readings", 4);
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                assertEquals(
+                        Capabilities.RINGBUFFER,
+                        assertThrows(UnsupportedCapabilityException.class, () -> alone.add("x"))
+                                .capability());
+                assertThrows(UnsupportedCapabilityException.class, () -> alone.read(0, 1));
+                assertThrows(UnsupportedCapabilityException.class, () -> alone.readOne(0, Duration.ZERO));
+                assertThrows(UnsupportedCapabilityException.class, alone::bounds);
+            }
+            older.status = 503;
+            assertThrows(UnknownOutcomeException.class, () -> alone.add("x"));
+            var unread = assertThrows(LegioException.class, () -> alone.read(0, 1));
+            assertFalse(unread instanceof UnknownOutcomeException);
+            older.status = 413;
+            var refused = assertThrows(LegioException.class, () -> alone.add("x"));
+            assertFalse(refused instanceof UnknownOutcomeException, "nothing was added");
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {

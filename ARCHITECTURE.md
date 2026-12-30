@@ -2789,6 +2789,16 @@ UTF-8 de chacune, dans leur ordre d’ajout. Les commandes `Add`, `Remove`, `Rem
 Une commande peut supprimer son entrée avec `EntryCommand.Outcome.removal` : retirer la dernière valeur laisse la même marque
 de suppression que le retrait d’une clé de map. `Add` et `Remove` parcourent toute l’entrée, la réécrivent et la répliquent.
 
+`RingBuffer` réutilise l’entrée d’un topic (`BufferEntry` : capacité, prochaine séquence, éléments avec la leur) dans la map réservée
+`__legio.service-data:collections/rings`, précédée de deux champs. Le terme désigne le primaire du dernier ajout : l’UUID du
+membre et l’epoch de la partition, donnés à la commande par `EntryCommand.Primary`. Le bord est la position qui suit le dernier élément écrasé.
+`RingCommands.Add` (type 30) continue la numérotation tant que le terme est le même. Sinon la séquence repart de l’horloge
+hybride, à un décalage tiré du terme, si elle est plus grande : un primaire en retard ou reparti de rien ne redonne
+aucun numéro. `RingCommands.Read` (type 31) accepte la séquence d’un élément, la position qui suit un élément et le bord. Toute autre position
+est un trou, que l’appelant reçoit en `SequenceGoneException`. Une série s’arrête aussi après les 65 536 numéros d’une
+milliseconde, ce qui garde les numéros derrière l’horloge. L’attente d’une lecture relit le primaire toutes les 10 à 200 ms.
+Un topic garde sa propre règle : après la perte de toutes les copies, ses séquences repartent de zéro.
+
 La console passe le relevé du cluster à `CollectionCounts.from`. Le module compte
 les entrées des deux maps de stockage et exclut les curseurs. L’affichage ne
 dépend donc pas des noms internes des maps.

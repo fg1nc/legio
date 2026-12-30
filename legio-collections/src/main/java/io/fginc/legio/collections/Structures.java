@@ -49,4 +49,9 @@ public final class Structures implements MemberStructures {
     public io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name) {
         return new MultiMap(member, name);
     }
+
+    @Override
+    public io.fginc.legio.api.LegioRingBuffer<String> ringBuffer(String name, int capacity) {
+        return new RingBuffer(member, name, capacity);
+    }
 }

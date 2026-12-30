@@ -38,6 +38,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Queue: `offer` with a wait | yes | yes | capability `queue-offer-wait/1` |
 | Topic: `publish`, `publishAsync`, `subscribe` and `addMessageListener` at a cursor | yes | yes | yes |
 | Topic: `publishAll`, `publishAllAsync` | yes | yes | capability `topic-publish-all/1` |
+| [Ring buffer](ring-buffer.md): `add`, `read`, `readOne`, `bounds` | yes | yes | capability `ringbuffer/1` |
 | `watch`, `nextId` | yes | yes | yes |
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |

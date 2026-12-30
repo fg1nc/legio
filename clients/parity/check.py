@@ -81,6 +81,8 @@ def service_reply(path):
         return fields("positions/v1", "positions", 3, "b" * 64)
     if path.startswith("/batches/submit?"):
         return fields("id", "a" * 64, stamp, "true")
+    if path.startswith("/structures/ringbuffer/"):
+        return fields(9, 10, 2) if "/bounds?" in path else fields(11, 9, "é", 10, "")
     if path.startswith("/structures/set/typed/list?"):
         return fields("-7", "42")
     if "/stats?" in path:
@@ -377,6 +379,18 @@ def cases(local):
     for kind in ("topic", "typedTopic"):
         yield kind + ".addMessageListener", print
         yield kind + ".addMessageListener", 6, print
+    yield "ringBuffer", name, 5
+    yield "ringBuffer", name, 5, "INTEGER"
+    yield ("ringBuffer.name",)
+    yield ("ringBuffer.capacity",)
+    yield "ringBuffer.add", "é"
+    yield "ringBuffer.add", "é", "OVERWRITE_OLDEST"
+    yield "ringBuffer.add", "é", "REFUSE"
+    yield "ringBuffer.read", -1, 7
+    yield "ringBuffer.read", 9, 7, 650
+    yield "ringBuffer.readOne", 9
+    yield "ringBuffer.readOne", 9, 0
+    yield ("ringBuffer.bounds",)
     yield "observe.jvmInfo", "uuid"
     yield "observe.stats", name
     yield "observe.route", name, "clé"
@@ -631,7 +645,12 @@ def run(server, local):
             types[0] = "List" if isinstance(args[0], list) else "Integer"
         if kind == "typedSessionMap":
             types = ["String", "Integer", "Integer"][: len(args)]
-        if method in ("crdtSet", "queue", "topic") and args[-1] == "INTEGER":
+        if kind == "ringBuffer" and method == "add":
+            types[1:] = ["Overflow"] * (len(args) - 1)
+        if kind == "ringBuffer" and method in ("read", "readOne"):
+            types = ["long"] + (["int"] if method == "read" else [])
+            types += ["Duration"] * (len(args) - len(types))
+        if method in ("crdtSet", "queue", "topic", "ringBuffer") and args[-1] == "INTEGER":
             types[-1] = "Codec"
         if kind == "observe" and method == "page":
             types[1:3] = ["MapKind", "Columns"]
@@ -719,6 +738,8 @@ def run(server, local):
                 target = client.multi_map("a /é")
             if kind == "reference":
                 target = client.atomic_reference("a /é")
+            if kind == "ringBuffer":
+                target = client.ring_buffer("a /é", 5)
             if kind == "cp":
                 target = client.open_session(30000)
             if kind == "typedSet":
@@ -769,6 +790,7 @@ def run(server, local):
                     "crdtSet",
                     "multiMap",
                     "atomicReference",
+                    "ringBuffer",
                 ):
                     result = "ServiceView"
                 if method == "restart":

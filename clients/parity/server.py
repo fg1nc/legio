@@ -22,6 +22,7 @@ from legio_client import (
     MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
+    RINGBUFFER,
     TEXT,
     TOPIC_PUBLISH_ALL,
     Legio,
@@ -29,6 +30,8 @@ from legio_client import (
     Nuntius,
     Processor,
     Query,
+    RingBuffer,
+    SequenceGone,
     SessionLost,
     Task,
     Update,
@@ -465,6 +468,23 @@ class ServerTest(unittest.TestCase):
             self.assertTrue(numbers.contains(-7))
             self.assertFalse(numbers.contains(8))
             self.assertEqual((1, [-7]), (numbers.size(), numbers.values()))
+            ring = client.ring_buffer("ring", 2, codec=INTEGER)
+            self.assertIn(RINGBUFFER, client.capabilities())
+            self.assertEqual((0, 0), (ring.bounds().size, ring.read(0, 1, 50).next))
+            first, second = ring.add(-7), ring.add(8)
+            self.assertLess(first, second)
+            self.assertEqual(RingBuffer.FULL, ring.add(9, "REFUSE"))
+            batch = ring.read(RingBuffer.OLDEST, 10)
+            self.assertEqual([(first, -7), (second, 8)], [(e.sequence, e.value) for e in batch.elements])
+            third = client.ring_buffer("ring", 2).add("9")
+            self.assertEqual(9, ring.read_one(batch.next, 1000).value)
+            self.assertEqual((second, third), (ring.bounds().head, ring.bounds().tail))
+            with self.assertRaises(SequenceGone) as gone:
+                ring.read(first, 10)
+            self.assertEqual((first, second), (gone.exception.requested, gone.exception.resume_at))
+            with self.assertRaises(LegioError) as capacity:
+                client.ring_buffer("ring", 3).bounds()
+            self.assertEqual("Existing capacity is 2", capacity.exception.code)
             with client.topic("numbers", 4, codec=INTEGER).subscribe() as readings:
                 client.topic("numbers", 4).publish("42")
                 while (reading := readings.poll()) is None:

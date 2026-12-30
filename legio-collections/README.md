@@ -40,6 +40,7 @@ topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
 | `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
 | `multiMap` | Valeurs distinctes sous une clé, dans leur ordre d’ajout. Une clé pleine refuse `add`. Voir [ses règles et son coût](../docs/reference/multimap.fr.md). |
 | `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. `addMessageListener` avance le curseur après chaque rappel et annonce la perte. |
+| `ringBuffer` | Journal borné lu par séquence. Chaque lecteur garde sa position. Une position écrasée ou perdue lève `SequenceGoneException`. Voir [ses règles et son coût](../docs/reference/ring-buffer.fr.md). |
 
 `counter(nom).session()` garantit de relire ses propres changements et de ne jamais reculer. Avec `read` et `add`,
 cette garantie suit un utilisateur d'un membre à l'autre. Voir

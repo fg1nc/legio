@@ -158,6 +158,12 @@ public final class BufferEntry {
         return next;
     }
 
+    /** Gives the next element {@code sequence} instead, leaving a hole. It must not be below {@link #next()}. */
+    void skipTo(long sequence) {
+        if (sequence < next) throw new IllegalArgumentException("Sequences only grow");
+        next = sequence;
+    }
+
     /** The sequence of the oldest element kept; {@link #next()} when empty. */
     public long oldest() {
         return items.isEmpty() ? next : items.getFirst().sequence();
