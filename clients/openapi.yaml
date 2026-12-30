@@ -1715,6 +1715,48 @@ paths:
         '409': {description: Le cluster n’a pas de membres CP}
         '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/latch/{operation}:
+    post:
+      summary: Compter vers zéro et attendre zéro, avec le jeton opérateur
+      description: |
+        Capacité count-down-latch/1. Corps au format fields sans LF final. Aucune
+        session n’est nécessaire. Le compte vaut 0 tant que rien ne l’a fixé, et await
+        répond alors true aussitôt.
+
+        - try-set-count(String name, int count) → boolean. count va de 1 à 2147483647.
+          false si le compte n’est pas à 0 : rien ne change.
+        - count-down(String name) → void. Ne fait rien à 0.
+        - get-count(String name) → int
+        - await(String name, long timeoutMillis) → boolean. timeoutMillis va de 0 à
+          300000. La réponse arrive quand le compte est à 0, ou false une fois ce délai
+          passé. Donner au client HTTP un délai plus long.
+
+        Un changement qui reçoit une réponse 5xx, ou aucune réponse, a pu être appliqué,
+        une fois, sauf si le corps est {"error":"nothing_changed"}. Ne pas rejouer
+        count-down : il compterait pour un autre participant.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [try-set-count, count-down, get-count, await]
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '400': {description: 'Nom, compte, délai ou nombre de champs invalide'}
+        '404': {description: Opération inconnue de ce serveur}
+        '409': {description: Le cluster n’a pas de membres CP}
+        '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /portable/cp-map/{operation}:
     post:
       summary: Écrire dans une map CP sans la lire d’abord

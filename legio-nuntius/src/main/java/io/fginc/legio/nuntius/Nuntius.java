@@ -6,6 +6,7 @@ import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.ItemEvent;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
@@ -97,11 +98,17 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new RemoteReference(this, TextEntries.mapName(name));
     }
 
-    /** One operation of {@link RemoteReference}, sent once to a server that offers the references. */
-    HttpResponse<String> reference(String operation, String body) throws IOException, InterruptedException {
-        String capability = Capabilities.ATOMIC_REFERENCE;
-        var response =
-                send("POST", "/portable/reference/" + operation, body, REFERENCE_TIMEOUT, null, null, null, capability);
+    /** Needs the operator token. The server refuses an invalid name at the first operation at the latest. */
+    @Override
+    public LegioCountDownLatch countDownLatch(String name) {
+        return new RemoteCountDownLatch(this, TextEntries.mapName(name));
+    }
+
+    /** One operation of {@link PortableCall}, which may wait {@code wait} ms, sent once to a server that offers it. */
+    HttpResponse<String> portableOnce(String path, String body, int wait, String capability)
+            throws IOException, InterruptedException {
+        var timeout = PORTABLE_TIMEOUT.plusMillis(wait);
+        var response = send("POST", "/portable/" + path, body, timeout, null, null, null, capability);
         checkCapability(response, capability);
         return response;
     }
@@ -158,7 +165,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     private static final Duration LONG_TIMEOUT = Duration.ofHours(1);
     /** Longer than the default operation timeout of a member, so that its own answer comes first. */
-    private static final Duration REFERENCE_TIMEOUT = Duration.ofMinutes(1);
+    private static final Duration PORTABLE_TIMEOUT = Duration.ofMinutes(1);
 
     private static final Duration MAP_TIMEOUT = Duration.ofSeconds(30);
     /** Why a download without a length is refused, and what to do about it. */

@@ -59,6 +59,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
+| Compte à rebours | `count_down_latch(name)` avec `try_set_count`, `count_down`, `get_count`, `wait` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size`, `add_item_listener` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
 | Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
@@ -121,6 +122,25 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
     actif = client.atomic_reference("tarif-actif")
     print(actif.compare_and_set(None, "2026-12"))  # True pour un seul appelant
     print(actif.get())
+```
+
+Un compte à rebours garde un nombre sur les membres CP du cluster et libère tous ceux qui attendent
+quand il arrive à zéro. Il demande le jeton opérateur. Fixez ce nombre avec `try_set_count` avant d’attendre :
+sans cela il vaut zéro et `wait` rend `True` aussitôt. `wait(timeout_millis)`, l’équivalent de `await` en Java,
+va de 0 à 300 000 ms et rend `False` une fois ce délai passé. Un `count_down` en échec a pu compter, une fois,
+sauf si `error.code` vaut `nothing_changed` : ne le rejouez pas, il compterait pour quelqu’un d’autre.
+Un serveur sans `COUNT_DOWN_LATCH` lève `UnsupportedCapability`.
+Voir [ses garanties](../../docs/reference/cluster.fr.md#comptes-à-rebours).
+
+```python
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    chargement = client.count_down_latch("chargement-2026-12-31")
+    chargement.try_set_count(3)  # avant le départ des trois tâches
+    # chaque tâche, une fois, à la fin de son travail :
+    chargement.count_down()
+    # qui a besoin des trois résultats :
+    if not chargement.wait(timeout_millis=300_000):
+        print("une tâche est en retard")
 ```
 
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.

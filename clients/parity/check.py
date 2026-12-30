@@ -566,6 +566,12 @@ def cases(local):
         yield "reference.getAndSet", value
         yield "reference.compareAndSet", value, "after"
     yield "reference.compareAndSet", "before", None
+    yield "countDownLatch", name
+    yield "latch.trySetCount", 3
+    yield ("latch.countDown",)
+    yield ("latch.getCount",)
+    for millis in (0, 250):
+        yield "latch.await", millis
     yield "cp.tryLock", name, 650
     yield "cp.tryAcquire", name, 2, 500
     for op in ("unlock", "isLocked", "get", "availablePermits", "mapKeys", "mapSize"):
@@ -775,6 +781,8 @@ def run(server, local):
                 target = client.multi_map("a /é")
             if kind == "reference":
                 target = client.atomic_reference("a /é")
+            if kind == "latch":
+                target = client.count_down_latch("a /é")
             if kind == "ringBuffer":
                 target = client.ring_buffer("a /é", 5)
             if kind == "cp":
@@ -792,6 +800,7 @@ def run(server, local):
             if types == ["Target"]:
                 args = [Target(args[0], 7)]
             python_name = re.sub(r"[A-Z]", lambda m: "_" + m[0].lower(), method)
+            python_name = {"await": "wait"}.get(python_name, python_name)  # a Python keyword
             function = getattr(target, python_name)
             covered.setdefault(type(target), set()).add(python_name)
             try:
@@ -832,6 +841,7 @@ def run(server, local):
                     "crdtSet",
                     "multiMap",
                     "atomicReference",
+                    "countDownLatch",
                     "ringBuffer",
                 ):
                     result = "ServiceView"

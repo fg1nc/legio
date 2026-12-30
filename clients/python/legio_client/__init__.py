@@ -1,6 +1,7 @@
 """Synchronous Legio clients using the Python standard library."""
 
 from ._http import LegioError, StaleReplica, UnsupportedCapability
+from ._latch import COUNT_DOWN_LATCH, CountDownLatch
 from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
 from ._reference import ATOMIC_REFERENCE, AtomicReference
 from ._v1 import Legio
@@ -69,6 +70,7 @@ from .services import (
 __all__ = [
     "ATOMIC_REFERENCE",
     "COUNTER_SESSION",
+    "COUNT_DOWN_LATCH",
     "CP_MAP_WRITES",
     "CP_SEMAPHORE_PERMITS",
     "INTEGER",
@@ -101,6 +103,7 @@ __all__ = [
     "BatchRow",
     "BatchView",
     "Codec",
+    "CountDownLatch",
     "Destination",
     "DurableProgress",
     "DurableRequest",

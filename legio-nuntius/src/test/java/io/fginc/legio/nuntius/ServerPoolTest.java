@@ -625,6 +625,71 @@ class ServerPoolTest {
     }
 
     @Test
+    void aLatchIsUsedOnlyOnAServerThatOffersIt() throws Exception {
+        try (var older = new Node("");
+                var newer = new Node("");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.COUNT_DOWN_LATCH;
+            client.countDownLatch("l").countDown();
+            assertEquals(List.of("/portable/latch/count-down"), newer.calls);
+            newer.ready = 503;
+            var latch = client.countDownLatch("l");
+            for (Executable call : List.<Executable>of(
+                    () -> latch.trySetCount(1), latch::countDown, latch::getCount, () -> latch.await(Duration.ZERO))) {
+                var refused = assertThrows(UnsupportedCapabilityException.class, call);
+                assertEquals(Capabilities.COUNT_DOWN_LATCH, refused.capability());
+            }
+            assertTrue(older.calls.isEmpty(), "never sent");
+            // Alone, the older server is asked, and does not know the route.
+            older.status = 404;
+            var alone = single.countDownLatch("l");
+            assertThrows(UnsupportedCapabilityException.class, alone::countDown);
+            assertThrows(UnsupportedCapabilityException.class, () -> alone.await(Duration.ofMinutes(1)));
+        }
+    }
+
+    @Test
+    void aChangeOfALatchIsUncertainUnlessTheServerSaysOtherwise() throws Exception {
+        String certain = "{\"error\":\"nothing_changed\"}";
+        try (var a = new Node(certain);
+                var b = new Node("");
+                var client = Nuntius.connect(List.of(a.uri, b.uri), null)) {
+            a.capabilities = b.capabilities = Capabilities.COUNT_DOWN_LATCH;
+            var latch = client.countDownLatch("l");
+            a.status = 503;
+            var refused = assertThrows(LegioException.class, latch::countDown);
+            assertFalse(refused instanceof UnknownOutcomeException, refused.toString());
+            for (int status : new int[] {0, 500, 502, 504, 200}) {
+                a.status = status; // 200: an answer this client cannot read
+                assertThrows(UnknownOutcomeException.class, latch::countDown, "status " + status);
+                assertThrows(UnknownOutcomeException.class, () -> latch.trySetCount(2), "status " + status);
+                for (Executable read : List.<Executable>of(latch::getCount, () -> latch.await(Duration.ofMinutes(1)))) {
+                    var failure = assertThrows(LegioException.class, read, "status " + status);
+                    assertFalse(failure instanceof UnknownOutcomeException, failure.toString());
+                }
+            }
+            assertEquals(21, a.calls.size(), "each operation sent once");
+            assertTrue(b.calls.isEmpty(), "and to one server");
+        }
+    }
+
+    @Test
+    void anInterruptedWaitThrowsAndAnInterruptedCountDownIsUncertain() throws Exception {
+        try (var a = new Node("");
+                var client = Nuntius.connect(a.uri)) {
+            var latch = client.countDownLatch("l");
+            Thread.currentThread().interrupt();
+            assertThrows(InterruptedException.class, () -> latch.await(Duration.ofMinutes(1)));
+            assertFalse(Thread.interrupted(), "cleared, as for every InterruptedException");
+            assertTrue(a.calls.isEmpty(), "nothing was sent");
+            Thread.currentThread().interrupt();
+            assertThrows(UnknownOutcomeException.class, latch::countDown);
+            assertTrue(Thread.interrupted());
+        }
+    }
+
+    @Test
     void aScheduleGoesToAServerThatOffersIt() throws Exception {
         var task = new Compute.Task("app", "example.Task");
         var after = Schedule.after(Duration.ofMinutes(1));

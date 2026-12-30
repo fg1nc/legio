@@ -26,6 +26,7 @@ from ._http import (
     _segment,
     _text,
 )
+from ._latch import CountDownLatch
 from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, records
 from ._reference import AtomicReference
 from ._v1 import _MAX_IDLE, _TTL, EntryTransport, _idle, _ttl
@@ -227,6 +228,10 @@ class Nuntius(EntryTransport):
     def atomic_reference(self, name: str, codec: Codec[Any] = TEXT) -> AtomicReference[Any]:
         """Raises UnsupportedCapability at the first operation if the server lacks ATOMIC_REFERENCE."""
         return AtomicReference(self, name, codec)
+
+    def count_down_latch(self, name: str) -> CountDownLatch:
+        """Raises UnsupportedCapability at the first operation if the server lacks COUNT_DOWN_LATCH."""
+        return CountDownLatch(self, name)
 
     def observe(self) -> Observation:
         return Observation(self)

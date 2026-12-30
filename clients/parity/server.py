@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from legio_client import (
@@ -514,6 +515,17 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(7, reference.get_and_set(None))
             reference.set(-9)
             self.assertEqual(-9, reference.get())
+            latch = client.count_down_latch("été/étape")
+            self.assertTrue(latch.wait(0))
+            self.assertTrue(latch.try_set_count(2))
+            self.assertFalse(latch.try_set_count(5))
+            latch.count_down()
+            self.assertEqual(1, latch.get_count())
+            self.assertFalse(latch.wait(50))
+            with ThreadPoolExecutor() as threads:
+                waiting = threads.submit(latch.wait, 60_000)
+                client.count_down_latch("été/étape").count_down()
+                self.assertTrue(waiting.result(30))
             with client.open_session(lease_millis=2000) as owner:
                 fence = owner.try_lock("stock")
                 self.assertGreater(fence, 0)

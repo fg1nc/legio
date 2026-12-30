@@ -69,6 +69,7 @@ final class OperationAudit {
     private static final Set<String> CP_SEMAPHORE = Set.of("drain", "increase", "reduce");
     private static final Set<String> CP_MAP = Set.of("put-if-absent", "set", "delete");
     private static final Set<String> REFERENCE = Set.of("get", "set", "get-and-set", "compare-and-set");
+    private static final Set<String> LATCH = Set.of("try-set-count", "count-down", "get-count", "await");
     private static final Set<String> MAP_OPS = Set.of(
             "stats",
             "route",
@@ -134,17 +135,19 @@ final class OperationAudit {
                                         ? named("data.cp.map.", path, "/portable/cp-map/", CP_MAP)
                                         : path.startsWith("/portable/reference/")
                                                 ? named("data.reference.", path, "/portable/reference/", REFERENCE)
-                                                : path.startsWith("/portable/schedule/")
-                                                        ? named(
-                                                                "compute.schedule.",
-                                                                path,
-                                                                "/portable/schedule/",
-                                                                SCHEDULE)
-                                                        : named(
-                                                                "compute.portable.",
-                                                                path,
-                                                                "/portable/compute/",
-                                                                PORTABLE);
+                                                : path.startsWith("/portable/latch/")
+                                                        ? named("data.latch.", path, "/portable/latch/", LATCH)
+                                                        : path.startsWith("/portable/schedule/")
+                                                                ? named(
+                                                                        "compute.schedule.",
+                                                                        path,
+                                                                        "/portable/schedule/",
+                                                                        SCHEDULE)
+                                                                : named(
+                                                                        "compute.portable.",
+                                                                        path,
+                                                                        "/portable/compute/",
+                                                                        PORTABLE);
             default -> null;
         };
     }

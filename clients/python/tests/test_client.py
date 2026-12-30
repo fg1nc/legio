@@ -10,6 +10,7 @@ from threading import Event, Thread
 from legio_client import (
     ATOMIC_REFERENCE,
     COUNTER_SESSION,
+    COUNT_DOWN_LATCH,
     CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
     INTEGER,
@@ -1133,6 +1134,56 @@ class ClientTest(unittest.TestCase):
             self.server.reply = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
             with self.assertRaises(UnsupportedCapability):
                 client.atomic_reference("r").get()
+        self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
+
+    def test_a_count_down_latch_opens_rounds_and_waits(self):
+        with Nuntius(self.url, token="secret") as client:
+            latch = client.count_down_latch("été/r")
+            self.server.reply = 200, b"+dHJ1ZQ\n", {}
+            self.assertTrue(latch.try_set_count(2**31 - 1))
+            self.server.reply = 200, b"", {}
+            self.assertIsNone(latch.count_down())
+            self.server.reply = 200, b"+Nw\n", {}
+            self.assertEqual(7, latch.get_count())
+            self.server.reply = 200, b"+ZmFsc2U\n", {}
+            self.assertFalse(latch.wait(250))
+            for count in (0, -1, 2**31):
+                with self.assertRaises(ValueError):
+                    latch.try_set_count(count)
+            for millis in (-1, 300_001):
+                with self.assertRaises(ValueError):
+                    latch.wait(millis)
+            for name in ("", " ", "__legio.x", "a\nb"):
+                with self.assertRaises(ValueError):
+                    client.count_down_latch(name)
+        name = b"+w6l0w6kvcg"
+        self.assertEqual(
+            [
+                ("/portable/latch/try-set-count", name + b".+MjE0NzQ4MzY0Nw"),
+                ("/portable/latch/count-down", name),
+                ("/portable/latch/get-count", name),
+                ("/portable/latch/await", name + b".+MjUw"),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests],
+        )
+
+    def test_a_count_down_is_never_sent_twice_and_needs_the_capability(self):
+        with Nuntius(self.url) as client:
+            latch = client.count_down_latch("l")
+            self.server.reply = 404, b"", {}
+            with self.assertRaises(UnsupportedCapability) as refused:
+                latch.count_down()
+            self.assertEqual(COUNT_DOWN_LATCH, refused.exception.capability)
+            self.server.reply = 503, b'{"error":"nothing_changed"}', {}
+            with self.assertRaises(LegioError) as certain:
+                latch.count_down()
+            self.assertEqual("nothing_changed", certain.exception.code)
+        self.assertEqual(2, len(self.server.requests))
+        self.server.requests.clear()
+        with Nuntius([self.url]) as client:
+            self.server.reply = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+            with self.assertRaises(UnsupportedCapability):
+                client.count_down_latch("l").wait(0)
         self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
 
     def test_pool_picks_a_server_that_offers_the_capability(self):

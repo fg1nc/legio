@@ -221,6 +221,8 @@ class MetricsAccessTest {
                 "POST /portable/cp-map/set",
                 "POST /portable/reference/get",
                 "POST /portable/reference/compare-and-set",
+                "POST /portable/latch/await",
+                "POST /portable/latch/count-down",
                 "POST /portable/unknown",
                 "GET /portable/compute/query",
                 "POST /cluster/logs?level=debug",
