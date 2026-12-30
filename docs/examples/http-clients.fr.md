@@ -1,4 +1,4 @@
-[Guide de Legio](../README.md) / Exemples · [English](http-clients.md)
+[Guide de Legio](../README.fr.md) / Exemples · [English](http-clients.md)
 
 <!-- À garder synchronisé avec http-clients.md. -->
 

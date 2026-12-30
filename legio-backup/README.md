@@ -19,7 +19,7 @@ restauration doit disposer de `legio-backup`.
 
 ## Sauvegarder et restaurer
 
-1. Configurez les [maps persistantes](../docs/reference/maps.md#maps-persistantes) puis appelez
+1. Configurez les [maps persistantes](../docs/reference/maps.fr.md#maps-persistantes) puis appelez
    `node.backupMaps(dir)` avec un répertoire neuf ou vide. Le cluster suspend les
    écritures pendant la copie. Le module synchronise les fichiers des partitions,
    vérifie que le cluster est toujours passif puis publie le manifeste en dernier.

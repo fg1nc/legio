@@ -23,8 +23,8 @@ Hors Docker, copiez d'abord les jars dans le dossier `drivers` du serveur, à c�
 ./gradlew :legio-otlp:driversArchive     # legio-otlp/build/distributions/legio-otlp-<version>-drivers.zip
 ```
 
-Dans Grafana : [les logs](../docs/guides/logs-grafana.md), [les métriques](../docs/guides/metrics-grafana.md) et
-[les traces](../docs/guides/traces-grafana.md), avec un exemple complet et un tableau de bord.
+Dans Grafana : [les logs](../docs/guides/logs-grafana.fr.md), [les métriques](../docs/guides/metrics-grafana.fr.md) et
+[les traces](../docs/guides/traces-grafana.fr.md), avec un exemple complet et un tableau de bord.
 
 ## Les logs
 

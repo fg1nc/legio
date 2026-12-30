@@ -63,4 +63,4 @@ ceux de l’exemple, y compris les imports statiques. Conservez `io.fginc.legio.
 Recompilez les consommateurs et démarrez ensemble les membres à la même version.
 Les classes des requêtes sérialisées ont changé de paquet.
 
-[Prédicats, projections et index](../docs/reference/maps.md#requêtes)
+[Prédicats, projections et index](../docs/reference/maps.fr.md#requêtes)

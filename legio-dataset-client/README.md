@@ -31,7 +31,7 @@ L’appel `Datasets.on(node)` reste réservé au moteur local.
 - L’application construit le plan, énumère les sources, prépare les destinations
   et termine les écritures. Les fonctions de visite du résultat restent locales.
   Le plan capture la configuration de la destination avant `prepare`.
-- Le coordinateur distant vérifie les [contrats de chaque étape](../docs/reference/member-capabilities.md#capacités-fournies-par-les-connecteurs)
+- Le coordinateur distant vérifie les [contrats de chaque étape](../docs/reference/member-capabilities.fr.md#capacités-fournies-par-les-connecteurs)
   et attribue le travail. Installez les connecteurs et classes applicatives
   nécessaires sur les exécuteurs concernés.
 - Pour SQL, utilisez `LegioSql.on(datasets)` avec `legio-sql`. Pour Parquet sur

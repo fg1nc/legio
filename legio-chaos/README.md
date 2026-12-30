@@ -70,7 +70,7 @@ d'une coupure ; le vérificateur signale ces régressions dans les deux modes.
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#banc-de-pannes-réelles) · [ARCHITECTURE.md](../ARCHITECTURE.md) (§10, tests) ·
+[Référence](../REFERENCE.fr.md#banc-de-pannes-réelles) · [ARCHITECTURE.md](../ARCHITECTURE.md) (§10, tests) ·
 le test déterministe équivalent, sans Docker : `./gradlew :legio-core:simTest`, et la démo
 `split-heal` de [`legio-examples`](../legio-examples/README.md) (coupure 2 | 3 en mémoire).
 

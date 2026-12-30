@@ -1,7 +1,7 @@
 # legio-persistence
 
-Ajoutez ce module aux membres de données qui conservent des [maps persistantes](../docs/reference/maps.md#maps-persistantes)
-ou des [blocs de fichiers sur disque](../docs/reference/files.md#blocs-sur-disque). Le serveur, la console et les exemples
+Ajoutez ce module aux membres de données qui conservent des [maps persistantes](../docs/reference/maps.fr.md#maps-persistantes)
+ou des [blocs de fichiers sur disque](../docs/reference/files.fr.md#blocs-sur-disque). Le serveur, la console et les exemples
 l’incluent déjà. Pour un membre embarqué, utilisez la même version que le cœur.
 
 ```kotlin
@@ -35,7 +35,7 @@ touchées, ordonne les mutations, réplique les entrées et décide quand les se
 Le format des fichiers est inchangé.
 
 Pour une copie indépendante du disque du membre, ajoutez [legio-backup](../legio-backup/README.md)
-sur le membre qui lance la sauvegarde. Le [guide de reprise](../docs/guides/persistence.md)
+sur le membre qui lance la sauvegarde. Le [guide de reprise](../docs/guides/persistence.fr.md)
 montre comment tester un redémarrage et une restauration.
 
 ```sh

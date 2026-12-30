@@ -1,4 +1,4 @@
-[Guide de Legio](../README.md) / Exemples · [English](demos.md)
+[Guide de Legio](../README.fr.md) / Exemples · [English](demos.md)
 
 <!-- À garder synchronisé avec demos.md. La galerie lit le tableau du catalogue dans ce fichier : une ligne par démo de Demos.ALL. -->
 
@@ -206,10 +206,10 @@ Importez le dépôt comme projet Gradle dans votre IDE et ouvrez par exemple
 Demandez la documentation rapide sur `range`, `filter` ou `take` pour voir les bornes,
 le moment où le calcul est lancé et les données renvoyées.
 
-Dans un projet externe, importez la [dépendance Gradle](../../REFERENCE.md#dépendance-gradle-et-publication)
+Dans un projet externe, importez la [dépendance Gradle](../../REFERENCE.fr.md#dépendance-gradle-et-publication)
 et téléchargez les sources ou la Javadoc **de la même version** dans l’IDE. Le module
 `io.fginc.legio:legio` fournit les deux archives. Pour lancer vos propres lambdas, suivez le
-[guide de calcul](../guides/compute.md) pour autoriser leurs classes sur les membres.
+[guide de calcul](../guides/compute.fr.md) pour autoriser leurs classes sur les membres.
 
 Pour lire la documentation de votre copie locale hors ligne, lancez `./gradlew :legio-core:javadoc`
 puis ouvrez `legio-core/build/docs/javadoc/index.html`.

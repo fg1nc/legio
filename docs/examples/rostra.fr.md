@@ -1,4 +1,4 @@
-[Guide de Legio](../README.md) / Exemples · [English](rostra.md)
+[Guide de Legio](../README.fr.md) / Exemples · [English](rostra.md)
 
 <!-- À garder synchronisé avec rostra.md. -->
 
@@ -40,9 +40,9 @@ isolé du réseau. Le mode `-Pdemo=all` vérifie la reprise automatiquement puis
 Utilisez un réseau de confiance. La démo garde son interface HTTP sur la boucle locale.
 Seuls les membres Legio communiquent entre les machines. Le secret authentifie les membres.
 Sans TLS, le trafic entre eux circule en clair. Les réglages `LEGIO_TLS_*` sont disponibles
-pour [configurer TLS](../reference/security.md#sécurité). Réservez cette démo à des données fictives.
+pour [configurer TLS](../reference/security.fr.md#sécurité). Réservez cette démo à des données fictives.
 
-**Avec [Trusted Nodes](../guides/trusted-nodes.md)**, donnez à chaque poste un profil
+**Avec [Trusted Nodes](../guides/trusted-nodes.fr.md)**, donnez à chaque poste un profil
 approuvé différent. Sur chaque machine, définissez `LEGIO_TRUST_DIR` avec le chemin du profil
 local et lancez `legio-demo rostra --lan`. Laissez l’autorité en fonctionnement. Les liaisons
 entre les postes utilisent le mTLS. Les deux étapes suivantes concernent le mode manuel.

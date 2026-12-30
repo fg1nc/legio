@@ -179,7 +179,7 @@ déployée. Un plan Java libre se construit sur un membre.
   et lire le résultat, le second peut aussi annuler et supprimer. Le client HTTP doit
   en outre disposer du jeton opérateur pour soumettre, récupérer, annuler ou retirer.
 - Donner un identifiant propre à chaque soumission. Pendant une coupure réseau, un identifiant réutilisé peut
-  [remplacer un autre job](../docs/guides/compute.md#pendant-une-coupure-réseau).
+  [remplacer un autre job](../docs/guides/compute.fr.md#pendant-une-coupure-réseau).
 - En cas de perte du reçu ou de `UnknownOutcomeException`, renvoyer **le même identifiant,
   la même tâche, les mêmes droits et la même durée**. Un rejeu renvoie le reçu d’origine
   avec `created() == false`. Un autre contenu pour cet identifiant est refusé. La
@@ -190,7 +190,7 @@ déployée. Un plan Java libre se construit sur un membre.
   `EXPIRED` conserve l’identifiant. Une relecture du résultat via HTTP renvoie 410
   même si le dernier état consulté était `SUCCEEDED`.
 - Pendant une coupure réseau, le côté sans majorité répond `SUSPENDED` avec la raison dans `error`. Il refuse
-  `submitDetached`, `cancel` et `removeJob` (503 via HTTP). Le calcul [reprend au retour](../docs/guides/compute.md#pendant-une-coupure-réseau).
+  `submitDetached`, `cancel` et `removeJob` (503 via HTTP). Le calcul [reprend au retour](../docs/guides/compute.fr.md#pendant-une-coupure-réseau).
 - `cancel(id)` garde l’état `CANCELLED` si l’annulation l’emporte.
   `removeJob(id)` libère explicitement l’identifiant et permet une nouvelle exécution.
   Utiliser aussi `removeJob` pour retirer un service ou une tâche récurrente.

@@ -2,7 +2,7 @@
 
 Le cœur démarre un membre et réplique les maps entre JVM. Avec la configuration
 par défaut, la dépendance `io.fginc.legio:legio` suffit. Pour utiliser Dataset, Streaming
-ou les fichiers partagés, [choisissez les modules du membre](../docs/reference/member-capabilities.md#façades-et-contrats)
+ou les fichiers partagés, [choisissez les modules du membre](../docs/reference/member-capabilities.fr.md#façades-et-contrats)
 et activez les services correspondants.
 
 - **Artefact** : `io.fginc.legio:legio` (le dossier s'appelle `legio-core`, le jar `legio`).
@@ -32,13 +32,13 @@ Chaque nœud qui démarre avec le même nom de cluster le rejoint (multicast sur
 | Méthode | Donne | Voir |
 |---|---|---|
 | `map(nom)`, `map(nom, clés, valeurs)` | Map de chaînes ou map typée avec codecs, commune avec Nuntius | [Contrat Java 17](../legio-api/README.md) |
-| `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../REFERENCE.md#fonctionnalités) |
-| `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../REFERENCE.md#structures-distribuées) |
-| `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../REFERENCE.md#structures-distribuées) |
-| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../docs/reference/maps.md#requêtes) |
-| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../docs/reference/compute.md#calcul-distribué) |
-| `keyActivity(nom, clé)` | Placement et compteurs temporaires des copies, sans lecture de la valeur | [Flux](../docs/guides/observatory-flux.md) |
-| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../docs/reference/cluster.md#état-du-cluster) |
+| `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../REFERENCE.fr.md#fonctionnalités) |
+| `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../REFERENCE.fr.md#structures-distribuées) |
+| `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../REFERENCE.fr.md#structures-distribuées) |
+| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../docs/reference/maps.fr.md#requêtes) |
+| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../docs/reference/compute.fr.md#calcul-distribué) |
+| `keyActivity(nom, clé)` | Placement et compteurs temporaires des copies, sans lecture de la valeur | [Flux](../docs/guides/observatory-flux.fr.md) |
+| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../docs/reference/cluster.fr.md#état-du-cluster) |
 
 Les extensions se branchent par `LegioConfig.Builder` : `Serializer` et `TypeSerializer`, `Transport`,
 `Discovery`, `PartitionStore`, `BlockStore`, `KeyProvider` (chiffrement), `MapTracer`, `Clock`
@@ -60,7 +60,7 @@ le calcul, Dataset et Fichiers.
 | `service(Streams.SERVICE)` | [`legio-stream`](../legio-stream/README.md) |
 | `service(LegioFiles.SERVICE)` | [`legio-files`](../legio-files/README.md), qui fournit aussi le système de fichiers NIO `legio:` |
 | Bannière, tableau de `ClusterInfo` et inspection textuelle du sérialiseur par défaut | [`legio-reports`](../legio-reports/README.md) sur le membre qui affiche ou inspecte |
-| [Mesures JVM](../docs/guides/observatory-jvm.md) de `jvmInfo` | [`legio-metrics`](../legio-metrics/README.md) sur le membre interrogé |
+| [Mesures JVM](../docs/guides/observatory-jvm.fr.md) de `jvmInfo` | [`legio-metrics`](../legio-metrics/README.md) sur le membre interrogé |
 | `KeyProvider` ou `LEGIO_KEY_CURRENT` | [`legio-crypto`](../legio-crypto/README.md) |
 | `NearCacheConfig` | [`legio-nearcache`](../legio-nearcache/README.md) |
 | `TlsConfig.builder().pem(...)` ou `LEGIO_TLS_CERTIFICATE` | [`legio-pem`](../legio-pem/README.md) |
@@ -70,7 +70,7 @@ Un membre qui se contente de répliquer les valeurs chiffrées peut fonctionner 
 et sans `legio-crypto`. Le mTLS avec magasins PKCS12 directement configurés fonctionne
 sans `legio-pem` ni `legio-trust`.
 
-Sur le chemin des modules : `requires io.fginc.legio;` (voir [Modules Java](../REFERENCE.md#modules-java)).
+Sur le chemin des modules : `requires io.fginc.legio;` (voir [Modules Java](../REFERENCE.fr.md#modules-java)).
 
 ## Services entre membres
 
@@ -94,7 +94,7 @@ var readers = node.serviceDirectory().targets(
 
 Chaque cible réunit les exigences sur le même processus. Le redémarrage du membre
 invalide sa cible et l’exécuteur vérifie les exigences avant de lancer sa tâche.
-Un connecteur ne reçoit pas d’appels directs. Voir les [contrats fournis](../docs/reference/member-capabilities.md#capacités-fournies-par-les-connecteurs).
+Un connecteur ne reçoit pas d’appels directs. Voir les [contrats fournis](../docs/reference/member-capabilities.fr.md#capacités-fournies-par-les-connecteurs).
 
 ## Configuration
 
@@ -112,7 +112,7 @@ règle la même chose par code (le cœur ne lit aucune propriété système). Le
 | `LEGIO_BIND_ADDRESS` | `127.0.0.1` sans secret ni TLS, sinon `0.0.0.0` | Adresse d'écoute du transport TCP ; sans secret ni TLS, hors boucle locale, le nœud refuse de démarrer sauf `LEGIO_INSECURE=true` |
 | `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Groupe et port de la découverte multicast |
 
-Le [tableau complet](../docs/reference/configuration.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
+Le [tableau complet](../docs/reference/configuration.fr.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
 secret de cluster, versions du protocole…) est dans REFERENCE.md. Les réglages par map
 (`MapConfig`, expiration, taille maximale) et par arborescence (`FileTreeConfig`) se font par code.
 
@@ -133,7 +133,7 @@ depuis l'API) est vérifiée par `ArchitectureTest`. Voir [ARCHITECTURE.md](../A
 ### Lire les résultats de simulation
 
 En local, `check` exécute `simTest`. Avec `Seeds.check`, il parcourt les graines 1 à 5. Sur GitHub,
-le build des PR et de main n'exécute pas `simTest` : les simulations tournent [à part](../REFERENCE.md#rejouer-une-simulation).
+le build des PR et de main n'exécute pas `simTest` : les simulations tournent [à part](../REFERENCE.fr.md#rejouer-une-simulation).
 La campagne complète demande 1 à 1 000 et 1 000 graines nouvelles tirées de la date. Les boucles propres à un
 test (`Seeds.seeds(n)`, `Seeds.seeds(n, plafond)`) suivent les mêmes réglages. Le nombre de tests JUnit n'est pas le
 nombre de graines, car les essais d'un scénario s'exécutent dans la même méthode.

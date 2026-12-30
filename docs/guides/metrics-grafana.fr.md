@@ -1,0 +1,92 @@
+[Guide de Legio](../README.fr.md) · [English](metrics-grafana.md)
+
+<!-- À garder synchronisé avec metrics-grafana.md. -->
+
+# Suivre les métriques dans Grafana
+
+Deux chemins mènent les mesures d'un `legio-server` à Prometheus, puis à Grafana. **Choisissez-en un seul**, sinon
+chaque valeur compte deux fois dans les sommes.
+
+| Chemin | À choisir quand |
+|---|---|
+| Prometheus lit `GET /metrics` sur chaque nœud ([mode d'emploi](../reference/observability.fr.md#métriques-et-traces)) | Prometheus peut joindre les nœuds |
+| Chaque nœud envoie ses mesures par OTLP, décrit ici | les nœuds sont derrière un pare-feu, ou un collecteur OpenTelemetry existe déjà |
+
+Les noms et les valeurs sont les mêmes des deux côtés.
+
+Pour essayer avec un tableau de bord prêt, voir [l'exemple complet](traces-grafana.fr.md#essayer-avec-docker).
+
+## Envoyer par OTLP
+
+Démarrez Prometheus 3 avec `--web.enable-otlp-receiver`, puis donnez son adresse à chaque nœud :
+
+```bash
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus:9090/api/v1/otlp/v1/metrics
+```
+
+Ce récepteur accepte tout sans mot de passe : gardez-le sur un réseau de confiance.
+
+L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
+[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`.
+
+Avec un collecteur qui reçoit à la fois les logs et les métriques :
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collecteur:4318
+export OTEL_METRICS_EXPORTER=otlp
+```
+
+`OTEL_EXPORTER_OTLP_ENDPOINT` seule n'envoie que les [logs](logs-grafana.fr.md) : cette adresse désigne souvent Loki, qui
+ne reçoit pas de métriques.
+
+## Chercher
+
+Prometheus range le cluster dans `job` et le membre dans `instance`.
+
+```promql
+legio_ready{job="roma/legio-server"}                                   # membres prêts du cluster roma
+sum by (job) (legio_primary_entries)                                   # entrées de chaque cluster
+rate(legio_tcp_request_seconds_total[5m]) / rate(legio_tcp_responses_total[5m])
+```
+
+Un membre arrêté n'envoie plus rien et ses séries disparaissent au bout de cinq minutes. Avec OTLP, il n'y a pas de
+série `up` : surveillez plutôt `legio_members_alive` sur les autres membres.
+
+## Surveiller les lots durables
+
+Deux situations méritent une alerte : les [lots durables](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque)
+n'ont plus de marge, ou un lot n'enregistre plus rien. Copiez ces règles dans un fichier cité par `rule_files` de Prometheus :
+
+```yaml
+groups:
+  - name: legio-lots
+    rules:
+      - alert: LegioLotsSansMarge
+        expr: min by (job) (legio_batch_spare_machines) <= 0
+        for: 2m
+        annotations:
+          summary: "{{ $labels.job }} : une panne de plus mettrait les lots durables en attente"
+      - alert: LegioLotBloque
+        expr: max by (job) (legio_batch_idle_seconds) > 300
+        annotations:
+          summary: "{{ $labels.job }} : un lot n'a rien enregistré depuis cinq minutes"
+```
+
+| Alerte | Que faire |
+|---|---|
+| `LegioLotsSansMarge` | Ouvrir **Calculs → Lots** : la page nomme la machine absente. La redémarrer. Une valeur négative signifie que les lots attendent déjà |
+| `LegioLotBloque` | Regarder d'abord la protection. Si elle est bonne, la fonction de calcul est lente ou bloquée : l'onglet **Tâches** montre sur quel membre |
+
+Un enregistrement a lieu tous les 256 indices au plus. Si vos indices sont longs à calculer, remplacez 300 par une durée
+supérieure à celle de 256 indices. N'ajoutez la première règle que sur un cluster qui lance des lots durables : elle suppose
+qu'il en remplit les conditions, dont une machine déclarée par membre. Avec deux machines de données seulement, il n'y a jamais
+de marge et elle reste allumée.
+
+Le nom du lot n'est pas dans les métriques, pour ne pas créer une série par lot. Il se lit dans la console.
+
+## Rien n'arrive
+
+- `Telemetry not started` dans la sortie d'erreur : la suite de la ligne donne le réglage en cause.
+- `Cannot send metrics by OTLP` : `HTTP 404` désigne une mauvaise adresse ou un Prometheus sans récepteur OTLP,
+  `ConnectException` une destination injoignable.
+- Aucun des deux : la première mesure part au bout d'une minute (`OTEL_METRIC_EXPORT_INTERVAL`).

@@ -2,7 +2,7 @@
 
 # Contribuer à Legio
 
-[English](CONTRIBUTING.md) · [Démarrage rapide](README.fr.md) · [Référence](REFERENCE.md)
+[English](CONTRIBUTING.md) · [Démarrage rapide](README.fr.md) · [Référence](REFERENCE.fr.md)
 
 Pour essayer Legio, vous n’avez rien à compiler : le [démarrage rapide](README.fr.md#démarrer)
 utilise les images et les archives publiées. Ce guide s’adresse à qui modifie le code ou la documentation.
@@ -18,7 +18,7 @@ clés hors du dépôt, y compris dans les exemples de configuration.
 
 Il faut un JDK 25 et Git. Le wrapper Gradle télécharge les outils du projet au premier lancement.
 Docker sert seulement à l’[image locale](#image-docker-et-cluster-de-trois-nœuds) et au
-[banc de pannes](REFERENCE.md#banc-de-pannes-réelles).
+[banc de pannes](REFERENCE.fr.md#banc-de-pannes-réelles).
 
 ```sh
 git clone https://github.com/fg1nc/legio.git
@@ -40,7 +40,7 @@ répertoire donné par `-PbinDir=<répertoire>` ; un avertissement s'affiche s'i
 | `legio-server` | `legio-server` | un nœud serveur, API HTTP |
 | `legio-console` | `legio-console` | la console interactive (un nœud elle aussi) |
 | `legio-demo [<nom>\|all\|--web]` | `legio-examples` | liste ou lance les démos ou leur galerie locale |
-| `legio put\|get\|del\|info …` | `legio-cli` | la [ligne de commande](REFERENCE.md#ligne-de-commande), en JVM (le binaire natif se construit à part) |
+| `legio put\|get\|del\|info …` | `legio-cli` | la [ligne de commande](REFERENCE.fr.md#ligne-de-commande), en JVM (le binaire natif se construit à part) |
 | `legio-chaos <scénario> <durée> <graine>` | `legio-chaos` | scénarios de chaos ; l'image `legio-server` doit exister (`./gradlew :legio-server:jibDockerBuild`) |
 
 Les liens pointent vers le checkout où la tâche a été lancée : après un `git pull`, `./gradlew
@@ -50,7 +50,7 @@ liens vers lui. Un fichier du même nom qui n'est pas un lien n'est jamais rempl
 programmes d'une release : le binaire natif de `legio` (il faut une GraalVM, voir
 [`legio-cli`](legio-cli/README.md)), `legio-server` et `legio-console` avec leur propre Java.
 
-Une fois les lanceurs installés, la section [Essayer](REFERENCE.md#essayer) de la référence décrit
+Une fois les lanceurs installés, la section [Essayer](REFERENCE.fr.md#essayer) de la référence décrit
 la console et ses commandes.
 
 ### Lancer sans installer
@@ -94,7 +94,7 @@ curl localhost:<port d'un autre nœud>/maps/demo/bonjour
 
 `docker compose -f docker/compose.yaml port --index 1 node 8080` donne le port du premier nœud.
 Pour un cluster Kubernetes, `./gradlew :legio-server:jib --image=<registre>/legio-server:<tag>`
-pousse l’image vers votre registre (voir [Kubernetes](REFERENCE.md#kubernetes)).
+pousse l’image vers votre registre (voir [Kubernetes](REFERENCE.fr.md#kubernetes)).
 
 ### Archives avec Java inclus
 
