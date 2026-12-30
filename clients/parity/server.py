@@ -16,8 +16,10 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
+    MAP_EXECUTE_ON_ENTRIES,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
     TEXT,
@@ -135,6 +137,29 @@ class ServerTest(unittest.TestCase):
             with self.assertRaises(LegioError) as error:
                 client.reports().info()
             self.assertEqual(403, error.exception.status)
+
+    def test_operations_on_matching_entries(self):
+        with Nuntius([self.url], token=self.operator) as admin:
+            cities = admin.map("matching")
+            cities.put_all({"a": "open", "b": "paid", "c": "paid"})
+            self.assertLessEqual({MAP_REMOVE_ALL_PREDICATE, MAP_EXECUTE_ON_ENTRIES}, admin.capabilities())
+            self.assertEqual(2, cities.execute_on_entries(Processor("APPEND", "+é"), "this = 'paid'"))
+            self.assertEqual("paid+é", cities.get("b"))
+            self.assertEqual(1, cities.remove_all(where="this = 'paid+é' and __key > 'b'"))
+            self.assertEqual({"a": "open", "b": "paid+é"}, cities.get_all(["a", "b", "c"]))
+            with self.assertRaises(LegioError) as error:
+                cities.remove_all(where="not a condition")
+            self.assertEqual(400, error.exception.status)
+            self.assertEqual(2, cities.remove_all(where="*"))
+        with Nuntius(self.url, token=self.writer) as client:
+            cities = client.map("cities")
+            for refused in (
+                lambda: cities.remove_all(where="*"),
+                lambda: cities.execute_on_entries(Processor("REMOVE"), "*"),
+            ):
+                with self.assertRaises(LegioError) as error:
+                    refused()
+                self.assertEqual(403, error.exception.status)
 
     @unittest.skipUnless(os.getenv("NUNTIUS_CONSUMER"), "run clients/parity/consumer/verify.sh")
     def test_published_java_client(self):

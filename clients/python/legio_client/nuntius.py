@@ -29,7 +29,7 @@ from ._http import (
 )
 from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, records
 from ._v1 import _MAX_IDLE, _TTL, EntryTransport, _idle, _ttl
-from .compute import Compute, Coordination
+from .compute import Compute, Coordination, Processor, _record
 from .services import (
     COUNTER_SESSION,
     Administration,
@@ -53,6 +53,8 @@ MAP_PUT_IF_ABSENT_TTL = "map-put-if-absent-ttl/1"
 MAP_ENTRY_LISTENER = "map-entry-listener/1"
 MAP_SET_TTL = "map-set-ttl/1"
 MAP_MAX_IDLE = "map-max-idle/1"
+MAP_REMOVE_ALL_PREDICATE = "map-remove-all-predicate/1"
+MAP_EXECUTE_ON_ENTRIES = "map-execute-on-entries/1"
 Output = Callable[[str], None]
 
 
@@ -60,6 +62,12 @@ def _both(ttl_millis: int | None) -> int:
     if ttl_millis is None:
         raise ValueError("max_idle_millis needs ttl_millis")
     return ttl_millis
+
+
+def _where(where: str) -> str:
+    if where.isspace() or not 0 < len(where) <= 4096:
+        raise ValueError("Expected a predicate of 1 to 4096 characters")
+    return where
 
 
 class Nuntius(EntryTransport):
@@ -433,6 +441,7 @@ class _Entries(Generic[K, V]):
         max_idle_millis: int | None = None,
         capability: str | None = None,
         creates: bool = False,
+        timeout: float | None = None,
     ) -> str | None:
         """The reply, or None if `creates` and the server answers 201: there was no previous value."""
         level = self._consistency if scoped else None
@@ -443,7 +452,12 @@ class _Entries(Generic[K, V]):
             headers[_MAX_IDLE] = _idle(max_idle_millis)
         data = body.encode() if body is not None else None
         with self._client._open(
-            method, self._base + "/" + path, data, headers=headers, capability=capability
+            method,
+            self._base + "/" + path,
+            data,
+            headers=headers,
+            timeout=timeout,
+            capability=capability,
         ) as response:
             # An optional operation has a route of its own: a server that ignores it did nothing.
             if capability is not None and response.status in (404, 405):
@@ -637,8 +651,45 @@ class MapView(_Entries[K, V]):
     def get_all(self, keys: Iterable[K]) -> dict[K, V]:
         return self._batch("getAll", keys)
 
-    def remove_all(self, keys: Iterable[K]) -> dict[K, V]:
-        return self._batch("removeAll", keys)
+    @overload
+    def remove_all(self, keys: Iterable[K]) -> dict[K, V]: ...
+    @overload
+    def remove_all(self, *, where: str) -> int: ...
+    def remove_all(
+        self, keys: Iterable[K] | None = None, *, where: str | None = None
+    ) -> dict[K, V] | int:
+        """Remove some keys and return their values, or count the entries `where` selects.
+
+        `where` is the text of Query, "*" for every entry. The servers find the entries: no key comes
+        here. Each removal is atomic, the call is not. A failure may leave a part of it done: calling
+        again is safe. Raises UnsupportedCapability if the server lacks MAP_REMOVE_ALL_PREDICATE.
+        """
+        if (keys is None) == (where is None):
+            raise ValueError("Expected keys or a predicate")
+        if where is not None:
+            return self._matching("removeAllWhere", _where(where), MAP_REMOVE_ALL_PREDICATE)
+        return self._batch("removeAll", cast("Iterable[K]", keys))
+
+    def execute_on_entries(self, processor: Processor, where: str) -> int:
+        """Apply `processor` to each entry `where` selects, once; returns how many.
+
+        The value of the processor is the stored text, as the codec writes it. The condition holds when
+        the entry changes. After a lost reply or an error, a part may be done: nothing is sent again.
+        Raises UnsupportedCapability if the server lacks MAP_EXECUTE_ON_ENTRIES.
+        """
+        body = _record(_where(where), processor._wire())
+        return self._matching("executeOnEntries", body, MAP_EXECUTE_ON_ENTRIES)
+
+    def _matching(self, action: str, body: str, capability: str) -> int:
+        try:
+            reply = self._operation("POST", action, body, capability=capability, timeout=_LONG)
+        except LegioError as error:
+            # An older server refuses the consistency header before it looks at the operation.
+            alone = not self._client._checked
+            if error.status == 400 and alone and capability not in self._client.capabilities():
+                raise UnsupportedCapability(capability) from error
+            raise
+        return int(cast(str, reply))
 
     def page(self, cursor: str | None = None, limit: int = MAX_ENTRIES) -> MapPage[K, V]:
         if cursor == "" or type(limit) is not int or not 1 <= limit <= MAX_ENTRIES:
@@ -668,8 +719,8 @@ class MapView(_Entries[K, V]):
         """
         if key is not None and where is not None:
             raise ValueError("Expected a key or a predicate, not both")
-        if where is not None and (where.isspace() or not 0 < len(where) <= 4096):
-            raise ValueError("Expected a predicate of 1 to 4096 characters")
+        if where is not None:
+            _where(where)
 
         def lost(partition: int, count: int) -> None:
             if on_lost is not None:

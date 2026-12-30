@@ -178,7 +178,7 @@ class Fixture(BaseHTTPRequestHandler):
         if headers[1]:
             extra["X-Legio-Consistency"] = headers[1]
         if self.path == "/health/ready":
-            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, later/2"
+            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, map-execute-on-entries/1, later/2"
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
@@ -421,6 +421,9 @@ def cases(local):
     yield "map.put", "created", "é", 1234, 5678
     yield "map.setTtl", name, 0
     yield "map.setTtl", name, 1234
+    yield "map.removeAll", {"where": "this = 'é' and __key < 'a~*'"}
+    yield "map.executeOnEntries", Processor("SET", "é\n"), "this = 'x' or this = ''"
+    yield "map.executeOnEntries", Processor("REMOVE"), "*"
     yield "map.replace", name, "é"
     for action in ("list", "directory", "stat", "preview", "delete", "createDirectories"):
         yield "files." + action, "/a b"
@@ -612,6 +615,11 @@ def run(server, local):
             types = ["Set"]
         if method == "putAll":
             types = ["Map"]
+        named = {}
+        if method == "removeAll" and isinstance(args[0], dict):
+            types, named, args = ["MapPredicate"], args[0], []
+        if kind == "map" and method == "executeOnEntries":
+            types[-1] = "MapPredicate"
         if method in (
             "jvmInfo",
             "previewMaintenance",
@@ -626,7 +634,7 @@ def run(server, local):
             types[-1] = "Restore"
         if method == "changeIndex":
             types[-1] = "IndexType"
-        wire = args
+        wire = [*args, *named.values()]
         if method == "addEntryListener":
             selected, include = args
             types = [{"key": "String", "where": "MapPredicate"}[k] for k in selected]
@@ -688,7 +696,7 @@ def run(server, local):
                 elif method == "addEntryListener":
                     result = function(events.append, include_value=include, **selected)
                 else:
-                    result = function(*(events.append if a is print else a for a in args))
+                    result = function(*(events.append if a is print else a for a in args), **named)
                 # Client shutdown is best effort. A close failure must fail the parity check.
                 if kind == "cp":
                     target.close()

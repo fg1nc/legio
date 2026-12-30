@@ -11,8 +11,10 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
+    MAP_EXECUTE_ON_ENTRIES,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
     QUEUE_OFFER_WAIT,
@@ -25,6 +27,7 @@ from legio_client import (
     LegioError,
     MapEvent,
     Nuntius,
+    Processor,
     StaleReplica,
     SubmissionUnknown,
     Task,
@@ -285,6 +288,7 @@ class ClientTest(unittest.TestCase):
                 "get_all",
                 "put_all",
                 "remove_all",
+                "execute_on_entries",
                 "put_if_absent",
                 "set_ttl",
                 "replace",
@@ -571,6 +575,50 @@ class ClientTest(unittest.TestCase):
                     with self.assertRaises(UnsupportedCapability) as refused:
                         call()
                     self.assertEqual(capability, refused.exception.capability)
+
+    def test_operations_on_matching_entries(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities", "ALL")
+            self.server.reply = 200, b"12\n", {"X-Legio-Consistency": "ALL"}
+            self.assertEqual(12, cities.remove_all(where="this = 'é'"))
+            self.assertEqual(12, cities.execute_on_entries(Processor("SET", "x"), "*"))
+            sent = len(self.server.requests)
+            for invalid in (
+                cities.remove_all,  # never the whole map by omission
+                lambda: cities.remove_all(["FR"], where="*"),
+                lambda: cities.remove_all(where=" "),
+                lambda: cities.remove_all(where="x" * 4097),
+                lambda: cities.execute_on_entries(Processor("REMOVE"), ""),
+            ):
+                with self.assertRaises(ValueError):
+                    invalid()
+            self.assertEqual(sent, len(self.server.requests))
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for capability, call in (
+                    (MAP_REMOVE_ALL_PREDICATE, lambda: cities.remove_all(where="*")),
+                    (
+                        MAP_EXECUTE_ON_ENTRIES,
+                        lambda: cities.execute_on_entries(Processor("REMOVE"), "*"),
+                    ),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(capability, refused.exception.capability)
+            # An older server refuses the consistency header first.
+            older = {"X-Legio-Protocol": "nuntius/1"}
+            newer = {**older, "X-Legio-Capabilities": MAP_REMOVE_ALL_PREDICATE}
+            self.server.replies = [(400, b"", {}), (200, b"", older)]
+            with self.assertRaises(UnsupportedCapability):
+                cities.remove_all(where="*")
+            self.server.replies = [(400, b"", {}), (200, b"", newer)]
+            with self.assertRaises(LegioError):
+                cities.remove_all(where="this =")
+        paths = [(method, path) for method, path, _, _ in self.server.requests[:2]]
+        self.assertEqual(
+            [("POST", "/map-ops/cities/removeAllWhere"), ("POST", "/map-ops/cities/executeOnEntries")], paths
+        )
+        self.assertEqual("this = 'é'".encode(), self.server.requests[0][3])
 
     def test_an_idle_limit_keeps_absent_and_empty_apart(self):
         with Nuntius(self.url) as client:

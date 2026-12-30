@@ -148,6 +148,57 @@ paths:
           $ref: '#/components/responses/Rows'
         default:
           $ref: '#/components/responses/Failure'
+  /map-ops/{name}/removeAllWhere:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/Threshold'
+    post:
+      operationId: removeAllWhere
+      summary: Supprimer les entrées qui vérifient un prédicat (opérateur)
+      description: >-
+        Proposée par un serveur qui annonce `map-remove-all-predicate/1` dans l’en-tête
+        `X-Legio-Capabilities` de `GET /health/ready`. Un serveur plus ancien répond 405, ou 400 avec
+        un seuil de cohérence, sans rien supprimer. Chaque suppression est atomique, l’ensemble ne
+        l’est pas. Le code 409 signale des entrées visées qui ne sont pas du texte : elles restent,
+        les autres sont supprimées. Après un code 503 ou une réponse perdue, une partie a pu l’être :
+        répéter la requête est sans danger.
+      requestBody:
+        required: true
+        description: >-
+          Prédicat, comme le paramètre `where` de `GET /map-ops/{name}/query`, de 4096 caractères au
+          plus. `*` vise toutes les entrées.
+        content:
+          text/plain:
+            schema: {type: string, minLength: 1, maxLength: 4096}
+      responses:
+        '200':
+          $ref: '#/components/responses/Matched'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/executeOnEntries:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/Threshold'
+    post:
+      operationId: executeOnEntries
+      summary: Modifier les entrées qui vérifient un prédicat (jeton opérateur)
+      description: >-
+        Proposée par un serveur qui annonce `map-execute-on-entries/1`. Mêmes garanties et mêmes codes
+        que `removeAllWhere`, au plus une fois par entrée. Après un code 503 ou une réponse perdue,
+        répéter la requête traite de nouveau les entrées qui vérifient encore le prédicat.
+      requestBody:
+        required: true
+        description: >-
+          Deux champs encodés comme pour `/portable/compute` : le prédicat, puis un
+          `Processor(Mutation mutation, String? value)`.
+        content:
+          text/plain:
+            schema: {type: string}
+      responses:
+        '200':
+          $ref: '#/components/responses/Matched'
+        default:
+          $ref: '#/components/responses/Failure'
   /map-ops/{name}/page:
     parameters:
       - $ref: '#/components/parameters/MapName'
@@ -1689,6 +1740,11 @@ components:
           schema: {type: string}
     Changed:
       description: true si la condition a permis la mutation, false sinon. La réponse se termine par un LF.
+      content:
+        text/plain:
+          schema: {type: string}
+    Matched:
+      description: Nombre d’entrées traitées, en décimal. La réponse se termine par un LF.
       content:
         text/plain:
           schema: {type: string}

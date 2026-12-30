@@ -24,8 +24,10 @@ from .compute import (
 )
 from .nuntius import (
     MAP_ENTRY_LISTENER,
+    MAP_EXECUTE_ON_ENTRIES,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MapView,
     Nuntius,
@@ -48,8 +50,10 @@ __all__ = [
     "INTEGER",
     "LONG",
     "MAP_ENTRY_LISTENER",
+    "MAP_EXECUTE_ON_ENTRIES",
     "MAP_MAX_IDLE",
     "MAP_PUT_IF_ABSENT_TTL",
+    "MAP_REMOVE_ALL_PREDICATE",
     "MAP_SET_TTL",
     "MULTIMAP",
     "QUEUE_OFFER_WAIT",
