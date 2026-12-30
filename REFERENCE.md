@@ -571,7 +571,7 @@ gives the command, the scenarios and what the report counts.
   the loopback, enable the cluster secret and mTLS ([Security](docs/reference/security.md#security)). Also configure
   the HTTP rights on each server.
 - A write whose result stays uncertain throws `UnknownOutcomeException`. Read again
-  before you retry. This is also the case for a batch (`executeOnKeys`, `executeOnEntries`) when one
+  before you retry. This is also the case for a batch (`executeOnKeys`, `executeOnEntries`, `removeAll` with a predicate) when one
   member no longer answers: the other members may have applied their part.
 - “Last write wins” relies on a hybrid logical clock: a write made after
   seeing another one always wins, even if the clock of its machine is behind. Between two

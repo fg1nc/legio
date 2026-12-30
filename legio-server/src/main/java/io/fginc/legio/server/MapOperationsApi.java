@@ -35,12 +35,18 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
             String name = Http.decode(parts[2]);
             String action = parts[3];
             boolean batch = !replicated && method.equals("POST") && parts.length == 4 && MapBatchApi.accepts(action);
+            boolean matching =
+                    !replicated && method.equals("POST") && parts.length == 4 && MatchingEntriesApi.accepts(action);
             boolean reading = method.equals("GET") || (batch && (action.equals("getAll") || action.equals("page")));
             if (!MapAccess.allow(ex, name, !reading)) return;
             if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
                 throw new IllegalArgumentException();
             if (action.equals("clear") && !MapAccess.operator(ex)) {
                 Http.sendError(ex, 403, "Forbidden");
+                return;
+            }
+            if (matching) {
+                new MatchingEntriesApi(node.map(name, Http.consistency(ex))).handle(ex, action);
                 return;
             }
             if (ex.getRequestHeaders().containsKey("X-Legio-Consistency")

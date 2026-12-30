@@ -999,6 +999,11 @@ public final class Node {
         maps.runEventPredicatesWith(runtime);
     }
 
+    /** Installs the reader of the predicates that choose the entries of an operation; once, before {@link #start}. */
+    public void runSelectionsWith(Maps.Selections runtime) {
+        maps.runSelectionsWith(runtime);
+    }
+
     /** The configuration this node was built with. */
     public LegioConfig config() {
         return config;

@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
 import io.fginc.legio.api.Capabilities;
+import io.fginc.legio.api.Compute;
+import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
@@ -396,6 +399,46 @@ class ServerPoolTest {
             assertThrows(
                     UnknownOutcomeException.class,
                     () -> single.multiMap("orders").add("k", "x"));
+        }
+    }
+
+    @Test
+    void operationsOnMatchingEntriesAskForTheirOwnCapabilities() throws Exception {
+        try (var older = new Node("7");
+                var newer = new Node("7");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            var closed = new MapPredicate("this = 'closed'");
+            var remove = new Compute.Processor(Compute.Mutation.REMOVE, null);
+            var map = client.map("cities");
+            newer.capabilities = Capabilities.MAP_REMOVE_ALL_PREDICATE;
+            assertEquals(7, map.removeAll(closed));
+            assertEquals(
+                    Capabilities.MAP_EXECUTE_ON_ENTRIES,
+                    assertThrows(UnsupportedCapabilityException.class, () -> map.executeOnEntries(remove, closed))
+                            .capability());
+            newer.capabilities = Capabilities.MAP_EXECUTE_ON_ENTRIES;
+            assertEquals(7, map.executeOnEntries(remove, closed));
+            assertEquals(List.of("/map-ops/cities/removeAllWhere", "/map-ops/cities/executeOnEntries"), newer.calls);
+            assertTrue(older.calls.isEmpty());
+
+            older.status = 405;
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> single.map("cities").removeAll(closed));
+            older.status = 400;
+            // An older server refuses the consistency header first.
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> single.map("cities", Consistency.QUORUM).removeAll(closed));
+            older.capabilities = Capabilities.MAP_REMOVE_ALL_PREDICATE;
+            assertThrows(
+                    IllegalArgumentException.class, () -> single.map("cities").removeAll(closed));
+            older.status = 503;
+            older.calls.clear();
+            assertThrows(
+                    UnknownOutcomeException.class, () -> single.map("cities").removeAll(closed));
+            assertEquals(1, older.calls.size(), "never sent again");
         }
     }
 

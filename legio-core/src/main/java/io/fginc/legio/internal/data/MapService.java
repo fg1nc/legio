@@ -159,6 +159,7 @@ public final class MapService implements Maps, LocalPartitions {
     private final Replication replication;
     private final MapEvents events;
     private final MapQueries queries;
+    private final MatchingEntries matching;
     private final Quorums quorums;
     private final Ownership[] ownership;
     private final ConcurrentHashMap<String, MapConfig> settings = new ConcurrentHashMap<>();
@@ -173,6 +174,8 @@ public final class MapService implements Maps, LocalPartitions {
     private volatile boolean running = true;
     /** Turns entry processors into code; installed by the API before the node starts. */
     private volatile Processors processors;
+    /** Reads the conditions of {@link #invokeOnMatches}; installed by the API before the node starts. */
+    private volatile Selections selections;
     /** Calls the external stores of the maps; installed by the API before the node starts. */
     private volatile Stores stores;
 
@@ -282,6 +285,7 @@ public final class MapService implements Maps, LocalPartitions {
                 hybridClock,
                 () -> membership.self().uuid());
         this.queries = new MapQueries(config, clock, scheduler, membership, partitions, indexes, messenger, this);
+        this.matching = new MatchingEntries(config, clock, hybridClock, membership, partitions, messenger, this);
         this.ownership = new Ownership[config.partitionCount()];
         // Past this, no caller sends an attempt again: it gave up.
         long retention = config.operationTimeout()
@@ -340,6 +344,7 @@ public final class MapService implements Maps, LocalPartitions {
         messenger.register(PageRequest.TYPE, this::handlePage);
         messenger.register(StatsRequest.TYPE, r -> new StatsResult(localStats(r.map())));
         queries.registerHandlers();
+        matching.registerHandlers();
     }
 
     /** The split-brain protection of the maps, as this member sees it. */
@@ -539,7 +544,7 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     /** Allow only control records needed to complete jobs that were already running. */
-    private void requireClientWrite(String map) {
+    void requireClientWrite(String map) {
         if (membership.inMaintenance()
                 && !map.startsWith(io.fginc.legio.spi.ServiceDirectory.Capability.CONTROL_PREFIX))
             throw new LegioException("Member in maintenance");
@@ -915,6 +920,154 @@ public final class MapService implements Maps, LocalPartitions {
             break;
         }
         return piece;
+    }
+
+    /** Installs the reader of the conditions of {@link #invokeOnMatches}; set once, before the node starts. */
+    public void runSelectionsWith(Selections runtime) {
+        if (this.selections != null) {
+            throw new IllegalStateException("The selection runtime is already set");
+        }
+        this.selections = runtime;
+    }
+
+    @Override
+    public Matched invokeOnMatches(Consistency level, String map, byte[] selection, MapOperation operation) {
+        return matching.run(level, map, selection, operation);
+    }
+
+    // --- what MatchingEntries needs -----------------------------------------------------------
+
+    /** Fails when this member may not send {@code operation} now: stopped, back from a pause, too few members. */
+    void checkServing(String map, MapOperation operation) {
+        if (!running) throw new LegioException("Legio node is stopped");
+        if (fenced(map, operation, clock.nanos())) throw pausedRefusal();
+        quorums.check(map, operation.isRead());
+    }
+
+    /** Why {@code what} of the map found no primary within {@code operationTimeout}. */
+    LegioException unserved(String map, String what, Throwable lastError) {
+        if (membership.joined() && membership.view().dataMembers().isEmpty()) {
+            return new LegioException(NO_DATA_MEMBER);
+        }
+        if (config.persistent(map) && restarting()) {
+            return new LegioException("The persistent map " + map + " waits for the members of the cluster"
+                    + " to come back after its restart (persistenceRecoveryTimeout "
+                    + config.persistenceRecoveryTimeout() + ")");
+        }
+        return new LegioException(
+                what + " of " + map + " found no primary within " + config.operationTimeout(), lastError);
+    }
+
+    /** The wait before asking again a partition nobody served. */
+    void pause() {
+        sleep(50);
+    }
+
+    void awaitBackups(List<CompletableFuture<Void>> backups) {
+        replication.await(backups, backupPatience);
+    }
+
+    /** The operation and its condition, read once for all the entries of a request. */
+    Prepared prepare(MapOperation operation, String map, byte[] selection) {
+        Selections runtime = selections;
+        if (runtime == null) return Prepared.refused("no runtime reads predicates on this member");
+        Selection condition;
+        QueryStore.Plan plan;
+        try {
+            condition = runtime.prepare(selection);
+            plan = indexes == null ? null : indexes.plan(map, condition.condition());
+        } catch (Exception | LinkageError e) {
+            return Prepared.refused("the predicate cannot be read on this member: " + e);
+        }
+        Prepared code = prepare(operation);
+        if (code != null && code.processor() == null) {
+            return Prepared.refused("the entry processor cannot be read on this member: " + code.failure());
+        }
+        return new Prepared(code == null ? null : code.processor(), null, null, condition, plan, null);
+    }
+
+    /**
+     * The first {@code limit} keys of {@code map} after {@code after} in a partition this member serves, in
+     * the order of their bytes: among those {@code plan} finds in an index, else among all. {@code null} when
+     * this member does not serve the partition. Some may be gone when their turn comes.
+     */
+    List<byte[]> keysAfter(String map, int partition, byte[] after, QueryStore.Plan plan, int limit) {
+        return partitions.withLock(partition, () -> {
+            if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) return null;
+            primarySince(partition, clock.millis());
+            // the limit smallest keys: a heap whose head is the largest kept
+            PriorityQueue<byte[]> kept = new PriorityQueue<>(KEY_ORDER.reversed());
+            java.util.function.Consumer<byte[]> keep = key -> {
+                if (after != null && KEY_ORDER.compare(key, after) <= 0) return;
+                if (kept.size() == limit) {
+                    if (KEY_ORDER.compare(key, kept.peek()) >= 0) return;
+                    kept.poll();
+                }
+                kept.add(key);
+            };
+            java.util.Collection<byte[]> found = plan == null ? null : plan.candidates(partition);
+            if (found != null) {
+                found.forEach(keep);
+            } else {
+                store.forEach(partition, map, e -> {
+                    if (!e.value().removed()) keep.accept(e.key());
+                });
+            }
+            List<byte[]> keys = new ArrayList<>(kept);
+            keys.sort(KEY_ORDER);
+            return keys;
+        });
+    }
+
+    /** Live entries among some keys; {@code next}: where to read on in the list of keys. */
+    record Piece(List<KeyValue> entries, int next) {}
+
+    /**
+     * The live entries of {@code keys} from {@code from} on, up to {@code maxBytes} of keys and values, one at
+     * least; {@code null} when this member does not serve the partition. Changes no statistics and no idle time.
+     */
+    Piece readPiece(String map, int partition, List<byte[]> keys, int from, int maxBytes) {
+        return partitions.withLock(partition, () -> {
+            if (!partitions.serves(partition, map)) return null;
+            long now = clock.millis();
+            primarySince(partition, now);
+            List<KeyValue> entries = new ArrayList<>();
+            long bytes = 0;
+            int next = from;
+            while (next < keys.size() && bytes < maxBytes) {
+                byte[] key = keys.get(next++);
+                Versioned v = store.get(partition, map, key);
+                if (v != null && !v.removed() && !isExpired(partition, map, key, v, now)) {
+                    entries.add(new KeyValue(key, v.value()));
+                    bytes += key.length + v.value().length;
+                }
+            }
+            return new Piece(entries, next);
+        });
+    }
+
+    /** One entry, if it is still there and matches under the lock; else {@link #skipped}. */
+    Message executeMatching(
+            Consistency level,
+            long issuedAt,
+            String map,
+            byte[] key,
+            MapOperation operation,
+            Prepared prepared,
+            List<CompletableFuture<Void>> backups) {
+        try {
+            return execute(level, issuedAt, null, map, key, operation, prepared, true, null, backups);
+        } catch (UncheckedIOException | StoreFullException refused) {
+            return new Refused(refused.getMessage()); // the store cannot keep this write: not applied
+        }
+    }
+
+    boolean skipped(Message answer) {
+        return answer == SKIPPED;
+    }
+
+    boolean quorumLost(Message answer) {
+        return answer == NO_QUORUM;
     }
 
     /** Installs the class-filtered query codec; set once, before the node starts. */
@@ -1602,8 +1755,28 @@ public final class MapService implements Maps, LocalPartitions {
         });
     }
 
-    /** An entry processor ready to run, or the error that kept it from being prepared. */
-    private record Prepared(Processor processor, byte[] error) {}
+    /**
+     * What an operation needs besides its arguments, read before the lock.
+     *
+     * @param processor the code of an entry processor, {@code null} for the other operations or on an error
+     * @param error     serialized, what kept the processor from being prepared
+     * @param failure   the same, as text
+     * @param selection the entries the operation is for, tested under the lock; {@code null} for all
+     * @param plan      finds the candidates of the selection in the indexes, {@code null} without index
+     * @param refusal   why nothing can run, {@code null} when it can
+     */
+    record Prepared(
+            Processor processor,
+            byte[] error,
+            String failure,
+            Selection selection,
+            QueryStore.Plan plan,
+            String refusal) {
+
+        static Prepared refused(String reason) {
+            return new Prepared(null, null, null, null, null, reason);
+        }
+    }
 
     /** The answer for a key skipped because it was absent. */
     private static final MapResponse SKIPPED = new MapResponse(true, null, true);
@@ -1623,12 +1796,12 @@ public final class MapService implements Maps, LocalPartitions {
         }
         Processors runtime = processors;
         if (runtime == null) {
-            return new Prepared(null, null);
+            return new Prepared(null, null, "no entry processor runtime", null, null, null);
         }
         try {
-            return new Prepared(runtime.prepare(process.processor()), null);
+            return new Prepared(runtime.prepare(process.processor()), null, null, null, null, null);
         } catch (Exception | LinkageError e) {
-            return new Prepared(null, runtime.encodeError(e));
+            return new Prepared(null, runtime.encodeError(e), e.toString(), null, null, null);
         }
     }
 
@@ -1650,7 +1823,8 @@ public final class MapService implements Maps, LocalPartitions {
      *                    is not served
      * @param attempt     the attempt of a set without a level that its copies record ({@link
      *                    WriteReceipts}), {@code null} for none
-     * @param prepared    the code of an entry processor, {@code null} for the other operations
+     * @param prepared    the code of an entry processor and the entries the operation is for, {@code null}
+     *                    for the other operations
      * @param liveOnly    answer {@link #SKIPPED} without running the operation when the key is absent
      * @param preloaded   what a batch already loaded for the key, {@code null} for nothing
      * @param deferred    where to put the backups of a write without a level instead of waiting for
@@ -1817,7 +1991,7 @@ public final class MapService implements Maps, LocalPartitions {
                         ? availableCopies(map, replicas.size())
                         : level.required(config.backupCount() + 1);
         if (replicas.size() < required) return new Unavailable(required, replicas.size(), false, "");
-        if (prepared != null && prepared.processor() == null) {
+        if (operation instanceof MapOperation.Process && prepared.processor() == null) {
             return new MapResponse(true, prepared.error(), false); // a null error: no runtime installed here
         }
         long observedEpoch = partitions.epoch(p);
@@ -1882,7 +2056,11 @@ public final class MapService implements Maps, LocalPartitions {
             // A key this copy could not store (store full) is unknown here: only a write that does not
             // depend on the value before it is served; the others wait until it is pulled again.
             boolean lacked = partitions.lacks(p, map, key);
-            if (lacked && !(operation instanceof MapOperation.Set) && !(operation instanceof MapOperation.Delete)) {
+            boolean selects = prepared != null && prepared.selection() != null;
+            if (lacked
+                    && (selects
+                            || !(operation instanceof MapOperation.Set)
+                                    && !(operation instanceof MapOperation.Delete))) {
                 return null;
             }
             servedEpoch[0] = partitions.lastEvent(p, map).mark().epoch();
@@ -1957,6 +2135,15 @@ public final class MapService implements Maps, LocalPartitions {
             // had a clock beyond the maximum drift, and a write must still supersede the entry.
             if (liveOnly && (current == null || current.removed())) {
                 return new Decision(SKIP, repair, EventStamp.NONE);
+            }
+            if (selects) {
+                try {
+                    if (!prepared.selection().test(key, current.value())) {
+                        return new Decision(SKIP, repair, EventStamp.NONE);
+                    }
+                } catch (Exception | LinkageError e) {
+                    return new Decision(Outcome.read(selections.encodeError(e), false), repair, EventStamp.NONE);
+                }
             }
             Versioned base = stored;
             Versioned fetched = null;

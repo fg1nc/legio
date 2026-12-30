@@ -54,7 +54,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Domaine | Méthodes |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear`, `add_entry_listener` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
@@ -77,6 +77,10 @@ Avec `max_idle_millis`, `put` et `put_if_absent` fixent aussi l’inactivité ad
 durées : l’entrée périme à la première atteinte et 0 désactive l’une ou l’autre. `set_ttl(key, ttl_millis)` change la
 durée de vie sans envoyer la valeur, renvoie `False` si l’entrée est absente ou périmée, et 0 retire l’échéance.
 Ces opérations demandent au serveur `MAP_MAX_IDLE` et `MAP_SET_TTL`, avec la même exception s’il ne les a pas.
+`remove_all(where="this = 'closed'")` et `execute_on_entries(Processor("SET", "closed"), "this = 'paid'")` agissent sur
+les entrées qui vérifient un prédicat, trouvées par le serveur, et renvoient leur nombre. Elles demandent les droits de
+l’opérateur, ainsi que `MAP_REMOVE_ALL_PREDICATE` et `MAP_EXECUTE_ON_ENTRIES`. Chaque entrée change de façon atomique,
+pas l’ensemble : après une erreur 503 ou une coupure, une partie a pu être faite et rien n’est renvoyé.
 De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
 demandent `SET_CONTAINS` et `SET_SIZE`. L’attente d’une file va de 0 à 300 000 ms.
 `counter(name).session()` relit toujours ses propres changements et ne recule pas quand le client change de serveur.

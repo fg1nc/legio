@@ -87,6 +87,9 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 - `getAll` et `removeAll` renvoient les entrées présentes. `putAll` écrit les associations.
   Un lot de 64 entrées au plus utilise une requête HTTP. Chaque clé est traitée atomiquement.
   En cas d’erreur, une partie du lot peut déjà être appliquée. Vérifiez les clés avant de réessayer.
+- `removeAll(predicate)` et `executeOnEntries(processor, predicate)` agissent sur les entrées qui vérifient un
+  `MapPredicate`, trouvées par les membres, et renvoient leur nombre. Elles sont facultatives et réservées à
+  l’opérateur en HTTP. Voir [les garanties et les limites](../docs/reference/maps.fr.md#entrées-qui-vérifient-un-prédicat).
 - `page(curseur, limite)` lit de 1 à 64 entrées au maximum, dans l’ordre du moteur.
   Un curseur est opaque, propre à la map et réutilisable sur un autre membre du cluster.
   Le contenu peut évoluer entre deux pages. `next() == null` indique la fin.

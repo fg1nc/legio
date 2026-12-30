@@ -379,6 +379,53 @@ public interface Maps {
     List<KeyResult> invokeOnEntries(Consistency level, String map, MapOperation operation);
 
     /**
+     * Runs {@code operation} on every live entry {@code selection} chooses, on its primary, one request per
+     * member at a time. An entry is chosen from what its primary holds, then tested again under the
+     * partition lock, right before the operation, so that no other write comes in between. Each partition
+     * is visited once; an entry that starts to match during the run may or may not be visited.
+     *
+     * <p>Never sent again once a member may have run it. A run that stops for any reason after a part of it
+     * was applied, or may have been, throws {@link io.fginc.legio.api.UnknownOutcomeException}; any other
+     * {@link LegioException} means that nothing changed.
+     *
+     * @param selection serialized, read by {@link Selections#prepare}
+     * @param operation {@link MapOperation.Delete} or {@link MapOperation.Process}
+     */
+    default Matched invokeOnMatches(Consistency level, String map, byte[] selection, MapOperation operation) {
+        throw new LegioException("Map '" + map + "' takes no operation on a predicate here");
+    }
+
+    /**
+     * What {@link #invokeOnMatches} did.
+     *
+     * @param ran     entries the operation ran on
+     * @param results what it returned, for the entries where it returned something
+     * @param failed  entries left unchanged because the predicate or the processor threw
+     * @param errors  the first exceptions, serialized
+     */
+    record Matched(long ran, List<KeyResult> results, long failed, List<byte[]> errors) {}
+
+    /** Turns the serialized conditions of {@link #invokeOnMatches} into code on this member; the API installs it. */
+    interface Selections {
+
+        /** Deserializes a condition once, for every entry it will be tested on. */
+        Selection prepare(byte[] selection) throws Exception;
+
+        /** Serializes an exception thrown by user code; never {@code null}. */
+        byte[] encodeError(Throwable error);
+    }
+
+    /** Which entries an operation is for. */
+    interface Selection {
+
+        /** The condition as {@link io.fginc.legio.spi.QueryStore#plan} takes it, to look for candidates in the indexes. */
+        Object condition();
+
+        /** Called under the partition lock too: it must not wait or call the cluster. */
+        boolean test(byte[] key, byte[] value) throws Exception;
+    }
+
+    /**
      * Runs a serialized query on every partition of the map, each on its primary of the moment,
      * once: one request per data member, a partition that moved asked again of its new primary
      * until {@code operationTimeout}.

@@ -42,6 +42,8 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | `put` et `putIfAbsent` avec une durée de vie et une inactivité | oui | oui | capacité `map-max-idle/1` |
 | `setTtl` | oui | oui | capacité `map-set-ttl/1` |
 | `getAll`, `putAll`, `removeAll`, `page` | oui | oui | oui |
+| `removeAll` avec un `MapPredicate` | oui | oui | capacité `map-remove-all-predicate/1`, réservé à l'opérateur |
+| `executeOnEntries` avec un `MapPredicate` | oui | oui | capacité `map-execute-on-entries/1`, réservé à l'opérateur avec un jeton |
 | `addEntryListener` sur la map, une clé ou un `MapPredicate` | oui | oui | capacité `map-entry-listener/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | oui | oui, vides | non |
 | `partitionOf`, `ownerOf` | oui | oui | non, voir `observe().route` |
@@ -789,6 +791,55 @@ Map<String, Integer> all = stock.executeOnEntries(processor);                   
 - **Map chiffrée** : refusé avant tout envoi, les membres n'ont pas la clé.
 - `MapStats.processorRuns()` compte les traitements exécutés par chaque primaire (console web :
   carte « Traitements »).
+
+### Entrées qui vérifient un prédicat
+
+`removeAll(predicate)` et `executeOnEntries(processor, predicate)` agissent sur les entrées qui vérifient le prédicat,
+trouvées par les membres qui les détiennent. Aucune clé ne vient chez l'appelant pour les choisir.
+
+```java
+// sur un membre : prédicat et traitement Java, résultats du traitement par clé
+LegioMap<String, Order> orders = legio.memberMap("orders");
+long removed = orders.removeAll(Predicates.equal("status", "closed"));
+Map<String, Long> totals = orders.executeOnEntries(processor, Predicates.equal("status", "paid"));
+
+// partout, Nuntius compris : du texte, et le nombre d'entrées
+io.fginc.legio.api.LegioMap<String, String> states = legio.map("states");
+long blocked = states.removeAll(new MapPredicate("this = 'blocked'"));
+long closed = states.executeOnEntries(new Compute.Processor(Compute.Mutation.SET, "closed"), new MapPredicate("this = 'paid'"));
+```
+
+- **Atomicité.** Par clé, jamais pour l'appel entier. Le primaire choisit une entrée, puis teste de
+  nouveau le prédicat sous le verrou de la partition, juste avant le changement : une entrée modifiée entre-temps
+  par une autre écriture est laissée si elle ne le vérifie plus. Le prédicat s'exécute donc jusqu'à deux fois par
+  entrée et doit être une fonction pure et rapide de l'entrée.
+- **Quelles entrées.** Une entrée présente pendant tout l'appel est examinée une fois, même si sa
+  partition change de membre entre-temps. Une entrée ajoutée, ou qui se met à vérifier le prédicat, pendant l'appel
+  peut être traitée ou non. Seules comptent les entrées vivantes en mémoire : une clé que seule la
+  [base externe](#map-devant-une-base-de-données) détient n'est ni chargée ni supprimée.
+- **Index.** Une condition de `Predicates`, ou un `MapPredicate`, utilise les [index](#requêtes) de la map
+  comme une requête. Sans index utilisable, chaque membre parcourt les entrées dont il est primaire.
+- **Mêmes effets que clé par clé.** Listeners, near caches, base externe, sauvegardes, durées de vie,
+  statistiques et niveau de cohérence : comme `remove` et `executeOnKey`. Tester une entrée ne renouvelle pas son inactivité.
+- **Échecs.** Une exception du prédicat ou du traitement laisse son entrée inchangée ; les autres
+  continuent, puis l'appel lève une `LegioException` avec le nombre d'entrées et les premières causes. Si l'appel
+  s'arrête après avoir changé quelque chose, ou peut-être changé, il lève une `UnknownOutcomeException` : un membre
+  n'a pas répondu, la base a refusé une écriture, trop peu de copies ont répondu. Toute autre exception signifie que rien n'a changé.
+- **Jamais deux fois.** Une requête qu'un membre a pu recevoir n'est pas renvoyée. Après une
+  `UnknownOutcomeException`, rappeler `removeAll` est sans danger. Rappeler `executeOnEntries` exécute de nouveau le
+  traitement sur les entrées qui vérifient encore le prédicat : choisissez un prédicat que le changement rend faux, comme `status = 'paid'` ci-dessus.
+- **Mémoire et taille.** Un membre garde au plus 10 000 clés et environ 1 Mio de valeurs à la fois par
+  appel. Il répond après un quart de `callTimeout` ou 1 Mio de résultats, à une entrée près, et la suite repart de
+  là. L'appelant de la forme Java garde tous les résultats non `null` : rendez `null` quand il n'y a rien à
+  savoir. La forme commune ne renvoie qu'un nombre.
+- **Ce qu'un client peut envoyer.** Du texte, jamais du code : un `MapPredicate` de 4 096 caractères et 32
+  comparaisons au plus, et les traitements `SET`, `APPEND` et `REMOVE` de `Compute.Processor`. Les prédicats et traitements
+  Java partent d'un membre, avec leurs classes sur les primaires. Une entrée qui vérifie le prédicat sans être du texte
+  reste inchangée et l'appel se termine par une `ClassCastException`, une fois les autres traitées.
+- **Droits en HTTP.** Les deux demandent l'opérateur, comme `clear`, car elles peuvent toucher toute la
+  map ; `executeOnEntries` demande aussi un serveur avec jeton. Un client qui a `rw` sur la map reçoit 403 : il peut
+  lire des pages et utiliser `removeAll(clés)`.
+- **Map chiffrée** : refusé avant tout envoi, les membres n'ont pas la clé.
 
 ## Clés d'affinité
 

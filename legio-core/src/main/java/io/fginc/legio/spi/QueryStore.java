@@ -37,7 +37,8 @@ public interface QueryStore<I> extends PartitionStore {
         int locked(int partition, boolean primary, java.util.function.IntSupplier work);
     }
 
-    /// The member decodes the request with its own class filter before planning.
+    /// The member decodes the request with its own class filter before planning: a query of the same
+    /// provider, or an [io.fginc.legio.EntryPredicate] alone, of which only the candidates are asked.
     Plan plan(String map, Object request);
 
     interface Plan {
