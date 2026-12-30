@@ -21,6 +21,12 @@ val arch = when (val name = System.getProperty("os.arch")) {
 }
 val image = layout.buildDirectory.dir("package/image")
 val legalFiles = listOf(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+val numericVersion = project.version.toString().substringBefore('-')
+// macOS requires a positive first component in CFBundleVersion. Count builds from major 1
+// so that 0.9.0 -> 1.9.0 and 1.0.0 -> 2.0.0 stay ordered. Finder shows the release version.
+val buildVersion = if (os == "macos") {
+    (numericVersion.substringBefore('.').toInt() + 1).toString() + "." + numericVersion.substringAfter('.')
+} else numericVersion
 
 // Every module of the JDK: a deployed application may use any of them, and would otherwise fail on this
 // member only. Not the two that build runtimes: jlink refuses them when the JDK comes without jmods.
@@ -61,8 +67,7 @@ val packageImage = tasks.register<Exec>("packageImage") {
             addAll(listOf("--type", "app-image", "--name", program, "--dest", image.get().asFile.path))
             addAll(listOf("--input", install.get().destinationDir.resolve("lib").path))
             addAll(listOf("--main-jar", jar.get(), "--main-class", app.mainClass.get()))
-            // macOS and Windows accept numbers only.
-            addAll(listOf("--app-version", project.version.toString().substringBefore('-'), "--vendor", "Legio"))
+            addAll(listOf("--app-version", buildVersion, "--vendor", "Legio"))
             addAll(listOf("--add-modules", modules.joinToString(",")))
             // jpackage would also strip the JDK's line numbers, which stack traces need.
             addAll(listOf("--jlink-options", "--strip-native-commands --no-man-pages --no-header-files --compress=zip-6"))
@@ -89,8 +94,13 @@ val packageImage = tasks.register<Exec>("packageImage") {
         check(last >= 0) { "No class path in $settings" }
         settings.writeText((lines.take(last + 1) + "app.classpath=\$APPDIR/drivers/*" + lines.drop(last + 1))
             .joinToString("\n", postfix = "\n"))
-        // The edit breaks the signature jpackage gave.
-        if (os == "macos") exec.exec { commandLine("codesign", "--force", "--sign", "-", bundle.get().asFile.path) }
+        if (os == "macos") {
+            // jpackage uses --app-version for both the build number and the displayed version.
+            val plist = bundle.get().file("Contents/Info.plist").asFile
+            exec.exec { commandLine("plutil", "-replace", "CFBundleShortVersionString", "-string", numericVersion, plist) }
+            // The edits break the signature jpackage gave.
+            exec.exec { commandLine("codesign", "--force", "--sign", "-", bundle.get().asFile.path) }
+        }
     }
 }
 
