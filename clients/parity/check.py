@@ -109,7 +109,7 @@ def portable_reply(path):
     op = path.split("/")[-1]
     if op == "open":
         return fields("1a688fb0-772c-4799-a0db-ba3e04871741")
-    if op in ("renew", "close", "cancel-stream", "unlock", "release", "set"):
+    if op in ("renew", "close", "cancel-stream", "unlock", "release", "set", "count-down"):
         return b""
     if op == "query":
         return fields(nested("city"), nested(nested("TEXT", "Paris")), None)
@@ -167,6 +167,7 @@ def portable_reply(path):
         "available-permits",
         "drain",
         "put-if-absent",
+        "get-count",
     ):
         return fields(42)
     if op in ("increase", "reduce") or path.startswith("/portable/cp-map/"):
@@ -658,6 +659,7 @@ def run(server, local):
                         "putIfAbsent": "Duration",
                         "setTtl": "Duration",
                         "putTransient": "Duration",
+                        "await": "Duration",
                     }.get(method, "int")
                 )
             elif dataclasses.is_dataclass(arg):
