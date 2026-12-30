@@ -248,6 +248,7 @@ Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec
 | --- | --- |
 | `counter(nom)` | `get`, `addAndGet`, `getAndAdd` et leurs variantes, `session` ([lire ses propres écritures](../docs/reference/services.fr.md#compteurs-et-sessions)) |
 | `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, `values` triées |
+| `multiMap(nom)` | `add`, `values`, `count`, `remove`, `removeAll`, avec des codecs facultatifs. Voir [MultiMap](../docs/reference/multimap.fr.md) |
 | `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
 | `topic(nom, capacité)` | `publish`, `subscribe` avec curseur facultatif |
 | `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |

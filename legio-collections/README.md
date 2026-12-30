@@ -38,6 +38,7 @@ topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
 | `counter` | Somme des contributions signées par processus. Deux membres peuvent lire des valeurs différentes avant synchronisation. |
 | `memberSet` | Un retrait ne supprime que les ajouts déjà observés. Un ajout concurrent survit. |
 | `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
+| `multiMap` | Valeurs distinctes sous une clé, dans leur ordre d’ajout. Une clé pleine refuse `add`. Voir [ses règles et son coût](../docs/reference/multimap.fr.md). |
 | `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. |
 
 `counter(nom).session()` garantit de relire ses propres changements et de ne jamais reculer. Avec `read` et `add`,

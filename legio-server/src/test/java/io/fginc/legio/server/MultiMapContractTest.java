@@ -96,8 +96,8 @@ class MultiMapContractTest {
 
     @AfterAll
     static void close() {
-        for (AutoCloseable open : new AutoCloseable[] {http, failover, client, secondApi, firstApi, lite, second, first
-        }) {
+        for (AutoCloseable open :
+                new AutoCloseable[] {http, failover, client, secondApi, firstApi, lite, second, first}) {
             try {
                 if (open != null) open.close();
             } catch (Exception ignored) {
@@ -111,8 +111,8 @@ class MultiMapContractTest {
     }
 
     private static void awaitMembers(int count) throws InterruptedException {
-        await(() -> List.of(first, second, lite).stream()
-                .allMatch(n -> n.members().size() == count && n.isReady()));
+        await(() ->
+                List.of(first, second, lite).stream().allMatch(n -> n.members().size() == count && n.isReady()));
     }
 
     private static void await(BooleanSupplier done) throws InterruptedException {
@@ -349,7 +349,10 @@ class MultiMapContractTest {
                     () -> writer.multiMap("other").add("k", "b"))) {
                 var error = assertThrows(LegioException.class, refused);
                 assertFalse(error instanceof UnknownOutcomeException, "a refusal changes nothing");
-                assertEquals(403, assertInstanceOf(HttpStatusException.class, error.getCause()).statusCode());
+                assertEquals(
+                        403,
+                        assertInstanceOf(HttpStatusException.class, error.getCause())
+                                .statusCode());
             }
             assertEquals(List.of("a"), writer.multiMap("orders").removeAll("k"));
         }
@@ -371,7 +374,8 @@ class MultiMapContractTest {
                             .statusCode());
         }
         // The storage of the multimaps is no user map either.
-        assertThrows(IllegalArgumentException.class, () -> first.memberMap("__legio.service-data:collections/multimaps"));
+        assertThrows(
+                IllegalArgumentException.class, () -> first.memberMap("__legio.service-data:collections/multimaps"));
         assertEquals(List.of("a"), first.multiMap("orders").removeAll("hidden"));
     }
 
@@ -384,7 +388,9 @@ class MultiMapContractTest {
         assertEquals(405, send("GET", base + "values", OPERATOR, null).statusCode());
         assertEquals(400, send("GET", base + "values/", OPERATOR, null).statusCode());
         assertEquals(404, send("GET", base + "values/a/b", OPERATOR, null).statusCode());
-        assertEquals(404, send("GET", "/structures/set/orders/list/k", OPERATOR, null).statusCode());
+        assertEquals(
+                404,
+                send("GET", "/structures/set/orders/list/k", OPERATOR, null).statusCode());
         assertEquals(
                 413,
                 send("POST", base + "add/k", OPERATOR, "x".repeat(LegioMultiMap.MAX_BYTES + 1))
@@ -393,7 +399,8 @@ class MultiMapContractTest {
         assertEquals(
                 "[\"a\\\"b\"]\n",
                 send("GET", base + "values/json?format=json", OPERATOR, null).body());
-        assertEquals("a\"b\n", send("POST", base + "removeAll/json", OPERATOR, null).body());
+        assertEquals(
+                "a\"b\n", send("POST", base + "removeAll/json", OPERATOR, null).body());
     }
 
     /** Hands each request to a server, and can drop the answers as a broken connection does. */
@@ -442,7 +449,8 @@ class MultiMapContractTest {
             relay.dropping = true;
             assertThrows(UnknownOutcomeException.class, () -> orders.add("k", "a"));
             assertEquals(1, relay.calls.get(), "a write is sent once");
-            assertFalse(assertThrows(LegioException.class, () -> orders.values("k")) instanceof UnknownOutcomeException);
+            assertFalse(
+                    assertThrows(LegioException.class, () -> orders.values("k")) instanceof UnknownOutcomeException);
             relay.dropping = false;
             assertFalse(orders.add("k", "a"), "the lost call had added it");
             assertEquals(List.of("a"), orders.values("k"));

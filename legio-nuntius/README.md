@@ -154,6 +154,9 @@ changements et ne recule pas quand le client change de serveur. Sinon, elle lèv
 [Collections et services](../docs/reference/services.fr.md) dresse la liste de ce que Nuntius propose et de ce qui
 reste réservé aux membres.
 
+`client.multiMap("commandes")` associe plusieurs valeurs distinctes à une clé, avec les exceptions non déclarées
+des maps. C’est une opération facultative du serveur. Voir [MultiMap](../docs/reference/multimap.fr.md).
+
 Une file vide donne `null` après le délai demandé. Une chaîne vide reste une valeur.
 Le délai maximal est de cinq minutes. En cas d’interruption après l’envoi, le serveur
 peut déjà avoir retiré un élément. Évitez les relances automatiques des écritures.

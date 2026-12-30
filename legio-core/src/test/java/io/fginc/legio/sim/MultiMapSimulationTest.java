@@ -63,7 +63,8 @@ class MultiMapSimulationTest {
             var writers = List.of(a, lite).stream()
                     .map(node -> write(node, () -> {
                         String name = node == a ? "a" : "l";
-                        for (String value : written(name)) assertTrue(orders(node).add("k", value));
+                        for (String value : written(name))
+                            assertTrue(orders(node).add("k", value));
                         first.add(orders(node).add("k", "shared"));
                     }))
                     .toList();

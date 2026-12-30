@@ -10,7 +10,7 @@ import java.util.List;
  * key form one entry, so a change rewrites them all on the primary and sends them all to the
  * backups. Keep the lists short, and spread the values that change often over several keys.
  *
- * <p>Keys follow {@link TextEntries#key}. An operation is sent once. A write whose answer is lost throws
+ * <p>Keys follow {@link TextEntries#key}. A write is sent once. If its answer is lost, it throws
  * an {@link UnknownOutcomeException}. Calling {@code add} or {@code remove} again then gives the content
  * you wanted, never the value twice, but its answer may be {@code false} because the first call had
  * worked. The values taken by a lost {@code removeAll} are gone.

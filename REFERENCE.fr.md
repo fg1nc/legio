@@ -148,7 +148,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-raft`](legio-raft/README.md) | Consensus, journal, instantanés et registre des moteurs avec votants fixes |
 | [`legio-cp`](legio-cp/README.md) | Sessions, verrous à jeton, sémaphores, compteurs atomiques et maps CP |
 | [`legio-backup`](legio-backup/README.md) | Sauvegarde et restauration des maps persistantes |
-| [`legio-collections`](legio-collections/README.md) | Maps répliquées intégralement, compteurs, ensembles, files et topics |
+| [`legio-collections`](legio-collections/README.md) | Maps répliquées intégralement, compteurs, ensembles, multimaps, files et topics |
 | [`legio-query`](legio-query/README.md) | Requêtes Java sur les maps, projections, agrégations et index secondaires |
 | [`legio-compute`](legio-compute/README.md) | Tâches distribuées, jobs nommés, applications Java et requêtes portables |
 | [`legio-batch`](legio-batch/README.md) | Lots de tâches adaptatifs, détachés et durables |
@@ -189,6 +189,7 @@ Le tableau présente les méthodes de `LegioNode`. Chaque structure a sa démo d
 | `topic` | `legio.memberTopic("actu", 128)` | Les 128 derniers messages et une position par nom d’abonné |
 | `counter` | `legio.counter("ventes")` | Incréments et décréments locaux, cumul après reconnexion |
 | `set` | `legio.memberSet("tags")` | Set répliqué, ajout prioritaire en cas de retrait concurrent |
+| `multimap` | `legio.multiMap("orders")` | Plusieurs [valeurs distinctes sous une clé](docs/reference/multimap.fr.md), dans leur ordre d’ajout |
 | `ids` | `legio.nextId()` | Chaînes uniques triables, ordre strict local et approximatif entre membres |
 
 [Collections et services](docs/reference/services.fr.md) compare ces méthodes au contrat commun, pour du code qui
@@ -487,6 +488,7 @@ et les limites y sont complets.
 | [Configuration](docs/reference/configuration.fr.md) | Options des lanceurs, variables `LEGIO_*`, logs |
 | [Maps](docs/reference/maps.fr.md) | [Cohérence par opération](docs/reference/maps.fr.md#cohérence-par-opération) · [Parcours et écritures en lot](docs/reference/maps.fr.md#parcours-et-écritures-en-lot) · [Expiration, taille maximale et statistiques](docs/reference/maps.fr.md#expiration-taille-maximale-et-statistiques) · [Écritures vérifiées par type](docs/reference/maps.fr.md#écritures-vérifiées-par-type) · [Map devant une base de données](docs/reference/maps.fr.md#map-devant-une-base-de-données) · [Maps persistantes](docs/reference/maps.fr.md#maps-persistantes) · [Stockage hors tas](docs/reference/maps.fr.md#stockage-hors-tas) · [Traitements sur le primaire](docs/reference/maps.fr.md#traitements-sur-le-primaire-entry-processors) · [Clés d'affinité](docs/reference/maps.fr.md#clés-daffinité) · [Requêtes](docs/reference/maps.fr.md#requêtes) · [Écouteurs d'entrées](docs/reference/maps.fr.md#écouteurs-dentrées) · [Near cache](docs/reference/maps.fr.md#near-cache) |
 | [Collections et services](docs/reference/services.fr.md) | [Le même code sur un membre et sur un client](docs/reference/services.fr.md#le-même-code-sur-un-membre-et-sur-un-client) · [Éléments typés](docs/reference/services.fr.md#éléments-typés) · [Compteurs et sessions](docs/reference/services.fr.md#compteurs-et-sessions) · [Attentes et limites](docs/reference/services.fr.md#attentes-et-limites) · [Capacités et erreurs](docs/reference/services.fr.md#capacités-et-erreurs) · [Après une déconnexion](docs/reference/services.fr.md#après-une-déconnexion) |
+| [MultiMap](docs/reference/multimap.fr.md) | Plusieurs valeurs sous une clé : ordre, doublons, limites, coût et pannes |
 | [Sérialiseurs](docs/reference/serialization.fr.md) | Formats des clés et des valeurs, sérialiseurs de types |
 | [Sécurité et chiffrement](docs/reference/security.fr.md) | [Chiffrement](docs/reference/security.fr.md#chiffrement) · [Sécurité](docs/reference/security.fr.md#sécurité) |
 | [Cluster](docs/reference/cluster.fr.md) | [Réparation en arrière-plan](docs/reference/cluster.fr.md#réparation-en-arrière-plan) · [Protection split brain](docs/reference/cluster.fr.md#protection-split-brain) · [Conflits entre copies](docs/reference/cluster.fr.md#conflits-entre-copies) · [État du cluster](docs/reference/cluster.fr.md#état-du-cluster) · [Topologie](docs/reference/cluster.fr.md#topologie) · [Membre « lite »](docs/reference/cluster.fr.md#membre--lite-) · [Mode CP](docs/reference/cluster.fr.md#mode-cp-raft) |

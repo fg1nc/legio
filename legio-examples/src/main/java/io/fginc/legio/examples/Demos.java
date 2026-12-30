@@ -76,6 +76,7 @@ import io.fginc.legio.examples.serial.SerializerDemo;
 import io.fginc.legio.examples.stream.StreamExactlyOnceDemo;
 import io.fginc.legio.examples.stream.StreamIoDemo;
 import io.fginc.legio.examples.stream.StreamWindowsDemo;
+import io.fginc.legio.examples.structures.CustomerOrders;
 import io.fginc.legio.examples.structures.LocalPrices;
 import io.fginc.legio.examples.structures.NewsFeed;
 import io.fginc.legio.examples.structures.OrderedIds;
@@ -335,6 +336,7 @@ public final class Demos {
             new Demo("topic", "Reliable topic: a subscription resumes on another member", NewsFeed::run),
             new Demo("counter", "CRDT counter: contributions of two members add up", SalesCounter::run),
             new Demo("set", "CRDT set: additions of two members merge", SharedTags::run),
+            new Demo("multimap", "MultiMap: several distinct values under one key", CustomerOrders::run),
             new Demo("ids", "Unique ids that sort by creation time", OrderedIds::run),
             new Demo("rostra", "Rostra: interactive chat, polls and files [--lan] [--no-browser]", Rostra::run),
             new Demo(

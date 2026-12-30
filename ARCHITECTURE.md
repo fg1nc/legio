@@ -2750,6 +2750,14 @@ un curseur n'écrit que ses 8 octets. Les retraits plus rares (un élément au m
 l'entrée et la remplacent si elle n'a pas changé ; après un conflit, le client relit. Après une
 réponse perdue, il signale un résultat incertain pour éviter de rejouer le retrait. Une partition réseau peut créer deux primaires comme pour les autres maps.
 
+`MultiMap` range les valeurs d’une clé dans une entrée de la map réservée
+`__legio.service-data:collections/multimaps`, commune à toutes les multimaps. La clé de l’entrée est la longueur du nom
+de la multimap, ce nom, puis la clé. Sa valeur est le nombre de valeurs, puis la longueur et les octets
+UTF-8 de chacune, dans leur ordre d’ajout. Les commandes `Add`, `Remove`, `RemoveAll`, `Values` et `Count`
+(types 17 à 21) s’exécutent sur le primaire et comparent des octets : le module ne désérialise aucun objet.
+Une commande peut supprimer son entrée avec `EntryCommand.Outcome.removal` : retirer la dernière valeur laisse la même marque
+de suppression que le retrait d’une clé de map. `Add` et `Remove` parcourent toute l’entrée, la réécrivent et la répliquent.
+
 La console passe le relevé du cluster à `CollectionCounts.from`. Le module compte
 les entrées des deux maps de stockage et exclut les curseurs. L’affichage ne
 dépend donc pas des noms internes des maps.

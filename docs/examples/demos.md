@@ -138,6 +138,7 @@ Each name in the table runs with `./gradlew demo -Pdemo=<name>`. The classes are
 | `topic` | `structures.NewsFeed` | `memberTopic`: “first” read again by sequence, then the subscription resumed on another member at “second” | < 1 s |
 | `counter` | `structures.SalesCounter` | `counter`: the contributions +9 and −2 give 7 on both members, then the observation of a write on one member guards the read on the other | < 1 s |
 | `set` | `structures.SharedTags` | `memberSet`: each member finds the two colours added separately | < 1 s |
+| `multimap` | `structures.CustomerOrders` | `multiMap`: two members add orders to one customer, a repeated order is refused, then the key disappears with its last value | < 1 s |
 | `ids` | `structures.OrderedIds` | `nextId()`: three distinct identifiers, sorted by date | < 1 s |
 | `rostra` | `rostra.Rostra` | Interactive chat on three nodes. Open two tabs, vote, exchange a file, then stop the active node to watch the discussion carry on. | interactive |
 | `web-console` | `web.WebConsole` | Web console of two nodes, each linked to the other: maps, orders rendered without their classes, an encrypted map shown as “encrypted”, files; `-Pserve=600` keeps it open for 600 s for the browser | ~1 s |

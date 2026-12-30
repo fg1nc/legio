@@ -375,7 +375,9 @@ class ServerPoolTest {
             var orders = client.multiMap("orders");
             assertTrue(orders.add("a/b", "x"));
             assertTrue(orders.remove("a/b", "x"));
-            assertEquals(List.of("/structures/multimap/orders/add/a/b", "/structures/multimap/orders/remove/a/b"), newer.calls);
+            assertEquals(
+                    List.of("/structures/multimap/orders/add/a/b", "/structures/multimap/orders/remove/a/b"),
+                    newer.calls);
             newer.ready = 503;
             assertThrows(UnsupportedCapabilityException.class, () -> orders.add("k", "x"));
             assertTrue(older.calls.isEmpty());
@@ -391,7 +393,9 @@ class ServerPoolTest {
                 assertThrows(UnsupportedCapabilityException.class, () -> alone.removeAll("k"));
             }
             older.status = 503;
-            assertThrows(UnknownOutcomeException.class, () -> single.multiMap("orders").add("k", "x"));
+            assertThrows(
+                    UnknownOutcomeException.class,
+                    () -> single.multiMap("orders").add("k", "x"));
         }
     }
 

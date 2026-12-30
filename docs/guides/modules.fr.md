@@ -60,7 +60,7 @@ Trois règles évitent la plupart des erreurs.
 | --- | --- | --- |
 | Maps partitionnées, `nextId()` | Rien de plus | |
 | Maps persistantes ou blocs de fichiers sur disque | [`legio-persistence`](../../legio-persistence/README.md) | Membres de données concernés |
-| Files, topics, compteurs, ensembles, maps répliquées | [`legio-collections`](../../legio-collections/README.md) | Tous |
+| Files, topics, compteurs, ensembles, multimaps, maps répliquées | [`legio-collections`](../../legio-collections/README.md) | Tous |
 | Requêtes Java, agrégations et index sur les maps | [`legio-query`](../../legio-query/README.md) | Appelants et membres de données |
 | Verrous, sémaphores, compteurs et transactions CP | [`legio-cp`](../../legio-cp/README.md) | Appelants et votants, actuels ou futurs |
 | Sauvegarde et restauration des maps persistantes | [`legio-backup`](../../legio-backup/README.md) | Celui qui lance l’opération |

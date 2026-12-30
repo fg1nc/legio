@@ -50,7 +50,9 @@ class MultiMapCommandsTest {
         assertEquals(List.of("b", "", "a", "ab"), texts(entry("b", "", "a", "ab")));
         assertArrayEquals(before, entry, "a command never changes the stored bytes");
         assertEquals(
-                3, ByteBuffer.wrap(new MultiMapCommands.Count().apply(entry).value()).getInt());
+                3,
+                ByteBuffer.wrap(new MultiMapCommands.Count().apply(entry).value())
+                        .getInt());
     }
 
     @Test
@@ -60,7 +62,10 @@ class MultiMapCommandsTest {
             var rest = new MultiMapCommands.Remove(bytes(value)).apply(entry);
             assertTrue(rest.flag());
             assertEquals(
-                    List.of("a", "b", "c").stream().filter(v -> !v.equals(value)).toList(), texts(rest.written()));
+                    List.of("a", "b", "c").stream()
+                            .filter(v -> !v.equals(value))
+                            .toList(),
+                    texts(rest.written()));
         }
         assertFalse(new MultiMapCommands.Remove(bytes("d")).apply(entry).flag());
         var last = new MultiMapCommands.Remove(bytes("a")).apply(entry("a"));
@@ -69,7 +74,8 @@ class MultiMapCommandsTest {
         var all = new MultiMapCommands.RemoveAll().apply(entry);
         assertTrue(all.flag() && all.removed());
         assertEquals(List.of("a", "b", "c"), texts(all.value()));
-        for (EntryCommand command : List.of(new MultiMapCommands.Remove(bytes("a")), new MultiMapCommands.RemoveAll())) {
+        for (EntryCommand command :
+                List.of(new MultiMapCommands.Remove(bytes("a")), new MultiMapCommands.RemoveAll())) {
             var absent = command.apply(null);
             assertFalse(absent.flag() || absent.removed());
         }

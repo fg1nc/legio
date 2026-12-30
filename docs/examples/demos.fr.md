@@ -138,6 +138,7 @@ Chaque nom du tableau se lance avec `./gradlew demo -Pdemo=<nom>`. Les classes s
 | `topic` | `structures.NewsFeed` | `memberTopic` : relecture de « first » par séquence, puis reprise de l’abonnement sur un autre membre à « second » | < 1 s |
 | `counter` | `structures.SalesCounter` | `counter` : les contributions +9 et −2 donnent 7 sur les deux membres, puis l’observation d’une écriture sur un membre protège la lecture sur l’autre | < 1 s |
 | `set` | `structures.SharedTags` | `memberSet` : chaque membre retrouve les deux couleurs ajoutées séparément | < 1 s |
+| `multimap` | `structures.CustomerOrders` | `multiMap` : deux membres ajoutent des commandes à un client, une commande répétée est refusée, puis la clé disparaît avec sa dernière valeur | < 1 s |
 | `ids` | `structures.OrderedIds` | `nextId()` : trois identifiants distincts, triés par date | < 1 s |
 | `rostra` | `rostra.Rostra` | Chat interactif sur trois nœuds. Ouvrez deux onglets, votez, échangez un fichier puis arrêtez le nœud actif pour observer la reprise de la discussion. | interactive |
 | `web-console` | `web.WebConsole` | Console web de deux nœuds, chacune liée à l'autre : maps, commandes rendues sans leurs classes, map chiffrée vue « chiffrée », fichiers ; `-Pserve=600` la garde ouverte 600 s pour le navigateur | ~1 s |
