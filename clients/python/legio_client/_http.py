@@ -268,9 +268,7 @@ class Transport:
         if self._token:
             fields["Authorization"] = f"Bearer {self._token}"
         origin = owner or self._select(capability)
-        with self._exchange(
-            origin, method, path, body, fields, timeout or self._timeout
-        ) as response:
+        with self._exchange(origin, method, path, body, fields, timeout or self._timeout) as response:
             yield response
 
     def _ready(self, origin: _Origin, timeout: float) -> HTTPResponse:
