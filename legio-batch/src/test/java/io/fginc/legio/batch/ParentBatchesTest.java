@@ -491,6 +491,11 @@ class ParentBatchesTest extends DurableCluster {
         var positions = batches.freeze("positions", "positions");
         var parent = parent(node, "close");
         parent.define(new byte[] {1});
+        // The voters form their groups all together: none is lost before the first decision.
+        parent.submit(
+                "before",
+                new DurableBatch<>(0, 20, new Scenario(1), code, CREDITS, parent.output("before")).reading(positions));
+        awaitState(parent, "before", State.SUCCEEDED);
         TestCrash.crash(nodes.removeLast());
         awaitMembers();
         var batch = new DurableBatch<>(0, 300, new Scenario(1), code, CREDITS, "results").reading(positions);

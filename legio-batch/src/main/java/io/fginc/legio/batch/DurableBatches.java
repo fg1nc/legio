@@ -407,7 +407,7 @@ public final class DurableBatches {
     /// For a parent, already accepted: it goes on without a voter or a machine that left, as a running batch
     /// does. The members present must still keep what they acknowledge.
     private void requireStillDurable(List<String> maps) throws InterruptedException {
-        new DiskProfile(node, maps).recheck();
+        new DiskProfile(node, maps).requireKept();
     }
 
     /// Refuses a cluster where an acknowledged write could disappear with the processes.
