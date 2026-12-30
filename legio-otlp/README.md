@@ -130,7 +130,8 @@ Seul le protocole `http/protobuf` est pris en charge, pas gRPC (port 4317).
 
 ### Essai avec l’agent Java seul
 
-Sur `legio-server` pendant la 1.3, JDK 25, sans module `legio-otlp`, l’agent Java
+Lors d’un essai antérieur à la bêta publique, avec `legio-server` sous JDK 25 et sans module
+`legio-otlp`, l’agent Java
 OpenTelemetry 2.34.0 a transmis la ligne de démarrage Logback à un récepteur HTTP local.
 Pour reproduire cet essai avec un collecteur à l’écoute sur le port 4318, lancer le serveur
 avec `JAVA_TOOL_OPTIONS=-javaagent:/chemin/opentelemetry-javaagent.jar`,

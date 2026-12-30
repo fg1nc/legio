@@ -745,9 +745,9 @@ reçues, et l'appelant renvoie les autres au propriétaire suivant, car il sait 
 exécutées. Sur le membre qui part, les appels en cours se terminent et les nouveaux lèvent une
 `LegioException` (« Legio node is stopped ») sans rien écrire. L'arrêt attend ces réponses au plus un
 `callTimeout`. `UnknownOutcomeException` reste possible si un membre est figé pendant l'arrêt, si une
-opération dure plus que `callTimeout`, ou si le membre qui part est en version 1.2 ou antérieure :
-pendant une mise à jour progressive, elle ne disparaît qu'avec le dernier membre remplacé. Une
-écriture à niveau `QUORUM` ou `ALL` peut toujours lever `NotEnoughCopiesException` tant que la copie
+opération dure plus que `callTimeout` ou si le membre qui part ne prend pas en charge cet arrêt propre.
+Lors d’une mise à jour progressive, cette dernière limite subsiste jusqu’au remplacement du dernier
+membre concerné. Une écriture à niveau `QUORUM` ou `ALL` peut toujours lever `NotEnoughCopiesException` tant que la copie
 partie n'est pas remplacée.
 
 **Valeurs comparées par `equals`.** `replace(k, ancienne, nouvelle)` et `remove(k, v)` comparent
