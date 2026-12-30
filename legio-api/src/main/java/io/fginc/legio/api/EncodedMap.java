@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 final class EncodedMap<K, V> extends EncodedEntries<K, V> implements LegioMap<K, V> {
     private final LegioMap<String, String> text;
@@ -72,12 +73,63 @@ final class EncodedMap<K, V> extends EncodedEntries<K, V> implements LegioMap<K,
     }
 
     public void putAll(Map<K, V> entries) {
+        text.putAll(encodeEntries(entries));
+    }
+
+    private Map<String, String> encodeEntries(Map<K, V> entries) {
         TextEntries.batchSize(entries.size());
         var encoded = new LinkedHashMap<String, String>();
         entries.forEach((k, v) -> {
             if (encoded.put(key(k), value(v)) != null) throw new IllegalArgumentException("Duplicate encoded key");
         });
-        text.putAll(encoded);
+        return encoded;
+    }
+
+    public CompletableFuture<V> getAsync(K key) {
+        return decoded(text.getAsync(key(key)));
+    }
+
+    public CompletableFuture<V> putAsync(K key, V value) {
+        return decoded(text.putAsync(key(key), value(value)));
+    }
+
+    public CompletableFuture<Void> setAsync(K key, V value) {
+        return text.setAsync(key(key), value(value));
+    }
+
+    public CompletableFuture<V> removeAsync(K key) {
+        return decoded(text.removeAsync(key(key)));
+    }
+
+    public CompletableFuture<Boolean> deleteAsync(K key) {
+        return text.deleteAsync(key(key));
+    }
+
+    public CompletableFuture<Void> putAllAsync(Map<K, V> entries) {
+        return text.putAllAsync(encodeEntries(entries));
+    }
+
+    /** The decoded result of {@code stored}, or its exception as it is. Cancelling it cancels {@code stored}. */
+    private CompletableFuture<V> decoded(CompletableFuture<String> stored) {
+        var result = new CompletableFuture<V>() {
+            @Override
+            public boolean cancel(boolean mayInterrupt) {
+                stored.cancel(mayInterrupt);
+                return super.cancel(mayInterrupt);
+            }
+        };
+        stored.whenComplete((value, failure) -> {
+            if (failure != null) {
+                result.completeExceptionally(failure);
+                return;
+            }
+            try {
+                result.complete(decode(value));
+            } catch (RuntimeException | Error unreadable) {
+                result.completeExceptionally(unreadable);
+            }
+        });
+        return result;
     }
 
     public MapPage<Map.Entry<K, V>> page(String cursor, int limit) {

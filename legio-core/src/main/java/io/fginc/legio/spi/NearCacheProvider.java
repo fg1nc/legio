@@ -1,6 +1,8 @@
 package io.fginc.legio.spi;
 
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -75,6 +77,18 @@ public interface NearCacheProvider {
     interface Cache extends AutoCloseable {
         /// Invokes load at most once. An invalidation during the load takes precedence.
         Read read(byte[] key, boolean contains, Supplier<Read> load);
+
+        /// Same without waiting for the load. The caller's thread may wait, as for a subscription. The
+        /// default waits for the load on it: right, but it holds one thread per read in progress.
+        default CompletableFuture<Read> readAsync(
+                byte[] key, boolean contains, Supplier<CompletableFuture<Read>> load) {
+            try {
+                return CompletableFuture.completedFuture(
+                        read(key, contains, () -> load.get().join()));
+            } catch (CompletionException failure) {
+                return CompletableFuture.failedFuture(failure.getCause() == null ? failure : failure.getCause());
+            }
+        }
 
         /// Invalidate the affected keys before the write and again when the scope closes.
         Write writing(Keys keys);

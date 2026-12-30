@@ -69,6 +69,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     private final Node node;
     private final java.util.List<Object> localViews = new java.util.ArrayList<>();
     private final ConcurrentHashMap<String, LegioMap<?, ?>> maps = new ConcurrentHashMap<>();
+    private final AsyncCalls asyncCalls;
     private final CpSubsystem cp;
     private volatile Applications applications;
     private MemberStructures structures;
@@ -81,6 +82,9 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
 
     private LegioNode(Node node) {
         this.node = node;
+        this.asyncCalls = new AsyncCalls(
+                task -> node.scheduler().execute("map-async", task),
+                node.config().mapTracer());
         this.cp = new CpSubsystem(node);
     }
 
@@ -199,7 +203,8 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         Objects.requireNonNull(name, "name");
         if (ServiceMaps.reserved(name)) throw new IllegalArgumentException("Reserved map name: " + name);
         return (LegioMap<K, V>) maps.computeIfAbsent(
-                name, n -> new LegioMap<>(n, node.maps(), node.serializer(), node.serialFilter(), node.trafficMeter()));
+                name, n -> new LegioMap<>(
+                        n, node.maps(), node.serializer(), node.serialFilter(), node.trafficMeter(), asyncCalls));
     }
 
     /// Names of partitioned maps opened here or configured here by exact name, even when empty.

@@ -10,8 +10,10 @@ import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ForkJoinPool;
 
 /** Java 17 has no HttpClient.shutdownNow(). Own both pending requests and bodies delivered before EOF. */
 final class ClientTransport {
@@ -24,6 +26,27 @@ final class ClientTransport {
         var thread = new Thread(task, "nuntius-events");
         thread.setDaemon(true);
         return thread;
+    }
+
+    /** Runs code of the application away from the threads of the HTTP client. */
+    static void callback(Runnable task) {
+        ForkJoinPool.commonPool().execute(task);
+    }
+
+    /** Without waiting. Fails with the exception of {@link #send}, possibly inside a CompletionException. */
+    <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
+        var client = http;
+        if (client == null) return CompletableFuture.failedFuture(new IOException("Client closed"));
+        var response = client.sendAsync(request, handler);
+        pending.add(response);
+        if (http == null) response.cancel(true);
+        return response.handle((answer, failure) -> {
+            pending.remove(response);
+            if (failure == null) return answer;
+            Throwable cause = AsyncRequests.cause(failure);
+            throw new CompletionException(
+                    cause instanceof CancellationException ? new IOException("Request cancelled", cause) : cause);
+        });
     }
 
     <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)

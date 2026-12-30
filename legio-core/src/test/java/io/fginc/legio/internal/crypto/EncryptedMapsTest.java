@@ -24,6 +24,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -228,6 +229,18 @@ class EncryptedMapsTest {
             }
 
             @Override
+            public CompletableFuture<Result> invokeAsync(
+                    io.fginc.legio.api.Consistency level, String map, byte[] key, MapOperation operation) {
+                return CompletableFuture.completedFuture(invoke(level, map, key, operation));
+            }
+
+            @Override
+            public CompletableFuture<Void> setAllAsync(
+                    io.fginc.legio.api.Consistency level, String map, List<KeyValue> entries) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink) {
                 throw new UnsupportedOperationException();
             }
@@ -305,6 +318,36 @@ class EncryptedMapsTest {
                 .flag());
         assertTrue(interfered.get());
         assertEquals("next", str(get("secret", "k")));
+
+        put("secret", "k", "same");
+        interfered.set(false);
+        assertTrue(onRacing.invokeAsync(
+                        null, "secret", utf8("k"), new MapOperation.ReplaceIf(utf8("same"), utf8("async")))
+                .join()
+                .flag());
+        assertTrue(interfered.get());
+        assertEquals("async", str(get("secret", "k")));
+    }
+
+    @Test
+    void asynchronousOperationsSealAndOpenLikeTheOthers() {
+        for (String map : List.of("secret", "values", "plain")) {
+            maps.setAllAsync(null, map, List.of(new Maps.KeyValue(utf8("a"), utf8("1")))).join();
+            assertEquals("1", str(get(map, "a")));
+            assertEquals(
+                    "1",
+                    str(maps.invokeAsync(null, map, utf8("a"), new MapOperation.Put(utf8("2"), 0))
+                            .join()
+                            .value()));
+            assertEquals("2", str(maps.readPrimaryAsync(null, map, utf8("a")).join().value()));
+            assertFalse(maps.invokeAsync(null, map, utf8("a"), new MapOperation.RemoveIf(utf8("1")))
+                    .join()
+                    .flag());
+            assertTrue(maps.invokeAsync(null, map, utf8("a"), new MapOperation.RemoveIf(utf8("2")))
+                    .join()
+                    .flag());
+            assertNull(maps.readPrimaryAsync(null, map, utf8("a")).join().value());
+        }
     }
 
     @Test

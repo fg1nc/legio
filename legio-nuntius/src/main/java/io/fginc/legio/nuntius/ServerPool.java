@@ -10,6 +10,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /** Only the anonymous readiness check can move to another server. */
 final class ServerPool {
@@ -49,47 +51,99 @@ final class ServerPool {
 
     /** The same among the other servers. Null when some are excluded and no other one will do. */
     URI select(ClientTransport http, String capability, Set<URI> excluded) throws InterruptedException {
-        int start = preferred;
-        IOException last = null;
-        boolean incompatible = false;
-        boolean lacking = false;
-        for (int i = 0; i < servers.size(); i++) {
-            int index = (start + i) % servers.size();
-            URI server = servers.get(index);
-            if (excluded.contains(server)) continue;
+        var search = new Search(capability, excluded);
+        for (URI server = search.next(); server != null; server = search.next()) {
             HttpResponse<Void> response;
             try {
-                response = http.send(probe(server, Duration.ofSeconds(2)), HttpResponse.BodyHandlers.discarding());
+                response = http.send(probe(server, PROBE_TIMEOUT), HttpResponse.BodyHandlers.discarding());
             } catch (IOException unavailable) {
-                last = unavailable;
+                search.last = unavailable;
                 continue;
             }
+            if (search.accepts(response)) return server;
+        }
+        return search.none();
+    }
+
+    /** {@link #select(ClientTransport, String)} without waiting. */
+    CompletableFuture<URI> selectAsync(ClientTransport http, String capability) {
+        return probeNext(http, new Search(capability, Set.of()));
+    }
+
+    private CompletableFuture<URI> probeNext(ClientTransport http, Search search) {
+        URI server = search.next();
+        if (server == null) return CompletableFuture.completedFuture(search.none());
+        return http.sendAsync(probe(server, PROBE_TIMEOUT), HttpResponse.BodyHandlers.discarding())
+                .handle((response, failure) -> {
+                    if (failure == null) return search.accepts(response);
+                    if (!(AsyncRequests.cause(failure) instanceof IOException unavailable))
+                        throw new CompletionException(AsyncRequests.cause(failure));
+                    search.last = unavailable;
+                    return false;
+                })
+                .thenCompose(accepted ->
+                        accepted ? CompletableFuture.completedFuture(server) : probeNext(http, search));
+    }
+
+    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(2);
+
+    /** One round over the servers, from the last one that did. */
+    private final class Search {
+        private final String capability;
+        private final Set<URI> excluded;
+        private final int start = preferred;
+        private int tried;
+        private boolean incompatible;
+        private boolean lacking;
+        /** Why the last server that did not answer as ready was left out. */
+        IOException last;
+
+        Search(String capability, Set<URI> excluded) {
+            this.capability = capability;
+            this.excluded = excluded;
+        }
+
+        /** The next server to probe, null after the last one. */
+        URI next() {
+            while (tried < servers.size()) {
+                URI server = servers.get((start + tried++) % servers.size());
+                if (!excluded.contains(server)) return server;
+            }
+            return null;
+        }
+
+        /** Whether the server just probed will do; the next operation starts from it then. */
+        boolean accepts(HttpResponse<Void> response) {
             int status = response.statusCode();
             if (status == 401 || status == 403)
                 throw new LegioException("Readiness check denied", new HttpStatusException(status, ""));
             if (status != 200) {
                 last = new HttpStatusException(status, "Readiness check failed");
-                continue;
+                return false;
             }
             if (!response.headers().allValues(ServiceWire.PROTOCOL_HEADER).equals(List.of(ServiceWire.PROTOCOL))) {
                 incompatible = true;
-                continue;
+                return false;
             }
             if (capability != null
                     && !ServiceWire.capabilities(response.headers().allValues(ServiceWire.CAPABILITIES_HEADER))
                             .contains(capability)) {
                 lacking = true;
-                continue;
+                return false;
             }
-            preferred = index;
-            return server;
+            preferred = (start + tried - 1) % servers.size();
+            return true;
         }
-        if (!excluded.isEmpty()) return null;
-        if (lacking) throw new UnsupportedCapabilityException(capability, last);
-        throw new LegioException(
-                incompatible
-                        ? "Incompatible Nuntius protocol, expected " + ServiceWire.PROTOCOL
-                        : "No ready Legio server",
-                last);
+
+        /** Null when some servers were excluded, else throws the reason. */
+        URI none() {
+            if (!excluded.isEmpty()) return null;
+            if (lacking) throw new UnsupportedCapabilityException(capability, last);
+            throw new LegioException(
+                    incompatible
+                            ? "Incompatible Nuntius protocol, expected " + ServiceWire.PROTOCOL
+                            : "No ready Legio server",
+                    last);
+        }
     }
 }

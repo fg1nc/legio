@@ -3,12 +3,16 @@ package io.fginc.legio.api;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /** Partitioned map. Conditional writes are atomic on the primary. Batch operations
  * are atomic per key and may apply partially. All participants must agree on the codecs. */
 public interface LegioMap<K, V> extends LegioEntries<K, V> {
     /** Maximum entries in a portable batch or cursor page. */
     int MAX_ENTRIES = 64;
+
+    /** Maximum asynchronous operations in progress on one member or client, over all its maps. */
+    int MAX_ASYNC = 1024;
 
     /** Zero disables expiry. A positive duration is at least one millisecond. */
     V put(K key, V value, Duration ttl);
@@ -74,6 +78,52 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
     void putAll(Map<K, V> entries);
 
     Map<K, V> removeAll(Set<K> keys);
+
+    /**
+     * {@link #get} without waiting: the same value and the same guarantees, in a future that fails with the
+     * exception {@code get} throws. An invalid argument throws here, and nothing is sent.
+     *
+     * <p>What the six asynchronous operations share:
+     *
+     * <ul>
+     *   <li>The application's callbacks never run on a thread of the network: they may wait.
+     *   <li>At most {@link #MAX_ASYNC} operations are in progress. Beyond, the future fails at once with a
+     *       {@link java.util.concurrent.RejectedExecutionException} and nothing is sent: wait for an
+     *       earlier future before you try again.
+     *   <li>The timeouts are those of the synchronous calls. A write whose answer was lost fails with an
+     *       {@link UnknownOutcomeException}: it may have been applied.
+     *   <li>Cancelling the future prevents only an operation that has not started. One already sent goes
+     *       on, may still write, and keeps its place until it ends.
+     *   <li>Operations in progress together have no order between them, even on the same key. Chain the
+     *       second one to the first with {@link CompletableFuture#thenCompose}.
+     * </ul>
+     *
+     * <pre>{@code
+     * prices.putAsync("EURUSD", "1.08")
+     *         .thenCompose(previous -> prices.getAsync("EURUSD"))
+     *         .thenAccept(current -> show(current));
+     * }</pre>
+     */
+    CompletableFuture<V> getAsync(K key);
+
+    /** {@link #put(Object, Object)} without waiting, like {@link #getAsync}: gives the previous value, or null. */
+    CompletableFuture<V> putAsync(K key, V value);
+
+    /** Like {@link #putAsync}, when the previous value is of no interest. */
+    CompletableFuture<Void> setAsync(K key, V value);
+
+    /** {@link #remove(Object)} without waiting, like {@link #getAsync}: gives the previous value, or null. */
+    CompletableFuture<V> removeAsync(K key);
+
+    /** Like {@link #removeAsync}, when only its effect matters: true if the key was present. */
+    CompletableFuture<Boolean> deleteAsync(K key);
+
+    /**
+     * {@link #putAll} without waiting, like {@link #getAsync}. A batch counts for one operation. When the
+     * future fails, part of the entries may be written, as with {@code putAll}.
+     */
+    CompletableFuture<Void> putAllAsync(Map<K, V> entries);
+
     /** Null starts a scan. The cursor is map-specific. A scan is not a snapshot. */
     MapPage<Map.Entry<K, V>> page(String cursor, int limit);
 

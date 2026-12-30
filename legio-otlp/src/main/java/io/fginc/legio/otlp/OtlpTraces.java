@@ -38,6 +38,11 @@ final class OtlpTraces implements MapTracer {
         return tracer.start(operation);
     }
 
+    @Override
+    public Span startDetached(String operation) {
+        return tracer.startDetached(operation);
+    }
+
     /** Continues the trace of {@code traceparent}; a missing or malformed one changes nothing. */
     Telemetry.Scope received(UnaryOperator<String> header) {
         var scope = W3CTraceContextPropagator.getInstance()

@@ -8,6 +8,7 @@ import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.spi.Versioned;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /** What the public {@code LegioMap} needs from the data layer: operations on serialized keys and values. */
 public interface Maps {
@@ -504,6 +505,23 @@ public interface Maps {
             invoke(level, map, kv.key(), new MapOperation.Set(kv.value(), MapOperation.DEFAULT_TTL));
         }
     }
+
+    /**
+     * {@link #invoke} that keeps no thread while another member works. Call it on a thread that may
+     * wait: when this member is the primary, the operation runs on it, with its lock, its external store
+     * and its backups. The future completes on a thread that may wait too, never on one of the
+     * transport, and fails with what {@link #invoke} throws, possibly inside a {@link
+     * java.util.concurrent.CompletionException}. Nothing cancels an operation already sent.
+     */
+    CompletableFuture<Result> invokeAsync(Consistency level, String map, byte[] key, MapOperation operation);
+
+    /** {@link #readPrimary}, as {@link #invokeAsync} is to {@link #invoke}. */
+    default CompletableFuture<Result> readPrimaryAsync(Consistency level, String map, byte[] key) {
+        return invokeAsync(level, map, key, new MapOperation.Get());
+    }
+
+    /** {@link #setAll}, as {@link #invokeAsync} is to {@link #invoke}. */
+    CompletableFuture<Void> setAllAsync(Consistency level, String map, List<KeyValue> entries);
 
     void clear(String map);
 

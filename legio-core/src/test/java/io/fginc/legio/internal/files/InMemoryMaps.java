@@ -148,4 +148,17 @@ public final class InMemoryMaps implements Maps {
     public synchronized long scans() {
         return scans;
     }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<Result> invokeAsync(
+            Consistency level, String map, byte[] key, MapOperation operation) {
+        return java.util.concurrent.CompletableFuture.completedFuture(invoke(level, map, key, operation));
+    }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<Void> setAllAsync(
+            Consistency level, String map, List<KeyValue> entries) {
+        setAll(level, map, entries);
+        return java.util.concurrent.CompletableFuture.completedFuture(null);
+    }
 }

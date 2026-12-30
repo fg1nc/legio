@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /** The common operations go through the same codec view as a client's; only the local ones are added. */
 record TypedMemberMap<K, V>(
@@ -172,6 +173,36 @@ record TypedMemberMap<K, V>(
     @Override
     public Map<K, V> removeAll(Set<K> keys) {
         return common.removeAll(keys);
+    }
+
+    @Override
+    public CompletableFuture<V> getAsync(K key) {
+        return common.getAsync(key);
+    }
+
+    @Override
+    public CompletableFuture<V> putAsync(K key, V value) {
+        return common.putAsync(key, value);
+    }
+
+    @Override
+    public CompletableFuture<Void> setAsync(K key, V value) {
+        return common.setAsync(key, value);
+    }
+
+    @Override
+    public CompletableFuture<V> removeAsync(K key) {
+        return common.removeAsync(key);
+    }
+
+    @Override
+    public CompletableFuture<Boolean> deleteAsync(K key) {
+        return common.deleteAsync(key);
+    }
+
+    @Override
+    public CompletableFuture<Void> putAllAsync(Map<K, V> entries) {
+        return common.putAllAsync(entries);
     }
 
     @Override

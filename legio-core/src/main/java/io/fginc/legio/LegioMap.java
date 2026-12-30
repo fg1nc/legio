@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -119,10 +120,11 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
 
     private final Consistency consistency;
     private final TrafficMeter meter;
+    private final AsyncCalls async;
 
     /** A map Legio uses for its own data: no entry processor or query of the application runs on it. */
     LegioMap(String name, Maps maps, Serializer serializer) {
-        this(name, maps, serializer, io.fginc.legio.internal.serial.SerialFilter.DEFAULT, null, null);
+        this(name, maps, serializer, io.fginc.legio.internal.serial.SerialFilter.DEFAULT, null, AsyncCalls.untraced(), null);
     }
 
     LegioMap(
@@ -130,8 +132,9 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
             Maps maps,
             Serializer serializer,
             io.fginc.legio.internal.serial.SerialFilter filter,
-            TrafficMeter meter) {
-        this(name, maps, serializer, filter, meter, null);
+            TrafficMeter meter,
+            AsyncCalls async) {
+        this(name, maps, serializer, filter, meter, async, null);
     }
 
     private LegioMap(
@@ -140,8 +143,10 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
             Serializer serializer,
             io.fginc.legio.internal.serial.SerialFilter filter,
             TrafficMeter meter,
+            AsyncCalls async,
             Consistency consistency) {
         this.meter = meter;
+        this.async = async;
         this.consistency = consistency;
         this.name = name;
         this.maps = maps;
@@ -156,7 +161,7 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @param level response threshold to apply to single-key operations on the new handle
     /// @return a handle to the same map with the requested policy
     public LegioMap<K, V> withConsistency(Consistency level) {
-        return new LegioMap<>(name, maps, serializer, filter, meter, Objects.requireNonNull(level, "level"));
+        return new LegioMap<>(name, maps, serializer, filter, meter, async, Objects.requireNonNull(level, "level"));
     }
 
     /// Returns the cluster-wide name used to open this map.
@@ -1252,15 +1257,187 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     @Override
     public void putAll(Map<? extends K, ? extends V> entries) {
         measure(true, () -> {
-            List<Maps.KeyValue> encoded = new ArrayList<>(entries.size());
-            entries.forEach((k, v) -> encoded.add(new Maps.KeyValue(
-                    StoredKeys.encode(serializer, Objects.requireNonNull(k, "key")),
-                    encode(Objects.requireNonNull(v, "value")))));
+            List<Maps.KeyValue> encoded = encodeAll(entries);
             if (!encoded.isEmpty()) {
                 maps.setAll(consistency, name, encoded);
             }
             return null;
         });
+    }
+
+    private List<Maps.KeyValue> encodeAll(Map<? extends K, ? extends V> entries) {
+        List<Maps.KeyValue> encoded = new ArrayList<>(entries.size());
+        entries.forEach((k, v) -> encoded.add(new Maps.KeyValue(
+                StoredKeys.encode(serializer, Objects.requireNonNull(k, "key")),
+                encode(Objects.requireNonNull(v, "value")))));
+        return encoded;
+    }
+
+    /// [#get] without waiting. The operation goes out at once and holds no thread while the members
+    /// work; it returns what the synchronous call returns and its future fails with what that call
+    /// throws. An invalid argument, or one that cannot be serialized, throws here.
+    ///
+    /// The application's callbacks never run on a thread of the network: they may wait. At most
+    /// [io.fginc.legio.api.LegioMap#MAX_ASYNC] operations are in progress on a member, over all its maps
+    /// and handles: beyond, the future fails at once with a
+    /// [java.util.concurrent.RejectedExecutionException] and nothing is sent. The timeouts are those of
+    /// the synchronous calls. Cancelling prevents only an operation that has not started: one already
+    /// sent goes on and keeps its place until it ends.
+    ///
+    /// Operations in progress at the same time have no order between them, even on the same key: chain
+    /// the second one to the future of the first.
+    ///
+    /// @param key non-null key to look up
+    /// @return the decoded value, or `null` if absent
+    public CompletableFuture<V> getAsync(K key) {
+        byte[] stored = encodeKey(key);
+        return async("Get", false, () -> invokeAsync(stored, new MapOperation.Get())
+                .thenApply(r -> decode(r.value())));
+    }
+
+    /// [#put(Object, Object)] without waiting, like [#getAsync].
+    ///
+    /// @param key non-null key to update
+    /// @param value non-null value to store
+    /// @return the previous value, or `null` if the key was absent
+    public CompletableFuture<V> putAsync(K key, V value) {
+        byte[] stored = encodeKey(key);
+        var put = new MapOperation.Put(encode(Objects.requireNonNull(value, "value")), MapOperation.DEFAULT_TTL);
+        return async("Put", true, () -> invokeAsync(stored, put).thenApply(r -> decode(r.value())));
+    }
+
+    /// [#set(Object, Object)] without waiting, like [#getAsync].
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to store
+    /// @return a future that completes once the value is stored
+    public CompletableFuture<Void> setAsync(K key, V value) {
+        byte[] stored = encodeKey(key);
+        var set = new MapOperation.Set(encode(Objects.requireNonNull(value, "value")), MapOperation.DEFAULT_TTL);
+        return async("Set", true, () -> invokeAsync(stored, set).thenApply(r -> null));
+    }
+
+    /// [#remove(Object)] without waiting, like [#getAsync].
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @return the previous value, or `null` if the key was absent
+    public CompletableFuture<V> removeAsync(K key) {
+        byte[] stored = encodeKey(key);
+        return async("Remove", true, () -> invokeAsync(stored, new MapOperation.Remove())
+                .thenApply(r -> decode(r.value())));
+    }
+
+    /// [#delete(Object)] without waiting, like [#getAsync].
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @return true if the key was present
+    public CompletableFuture<Boolean> deleteAsync(K key) {
+        byte[] stored = encodeKey(key);
+        return async("Remove", true, () -> invokeAsync(stored, new MapOperation.Remove())
+                .thenApply(r -> r.value() != null));
+    }
+
+    /// [#putAll(Map)] without waiting, like [#getAsync]: one operation in progress, whatever its size. When
+    /// the future fails, part of the entries may be set.
+    ///
+    /// @param entries mappings to write, grouped by destination member
+    /// @return a future that completes once every entry is stored
+    public CompletableFuture<Void> putAllAsync(Map<? extends K, ? extends V> entries) {
+        List<Maps.KeyValue> encoded = encodeAll(entries);
+        return async("PutAll", true, () -> maps.setAllAsync(consistency, name, encoded));
+    }
+
+    CompletableFuture<V> getCheckedAsync(K key, Class<V> type) {
+        byte[] stored = encodeKey(key);
+        return async("Get", false, () -> invokeAsync(stored, new MapOperation.Get())
+                .thenApply(r -> r.value() == null ? null : TypeChecks.stored(serializer, r.value(), type)));
+    }
+
+    CompletableFuture<V> putCheckedAsync(K key, V value, Class<V> type) {
+        byte[] stored = encodeKey(key);
+        byte[] next = encode(TypeChecks.value(value, type));
+        return async("Put", true, () -> checkedPutAsync(stored, next, type, 1));
+    }
+
+    CompletableFuture<V> removeCheckedAsync(K key, Class<V> type) {
+        byte[] stored = encodeKey(key);
+        return async("Remove", true, () -> checkedRemoveAsync(stored, type, 1));
+    }
+
+    CompletableFuture<Void> setCheckedAsync(K key, V value, Class<V> type) {
+        byte[] stored = encodeKey(key);
+        byte[] next = encode(TypeChecks.value(value, type));
+        return async(
+                "Set", true, () -> checkedPutAsync(stored, next, type, 1).thenApply(previous -> null));
+    }
+
+    CompletableFuture<Boolean> deleteCheckedAsync(K key, Class<V> type) {
+        byte[] stored = encodeKey(key);
+        return async(
+                "Remove", true, () -> checkedRemoveAsync(stored, type, 1).thenApply(previous -> previous != null));
+    }
+
+    /** One entry after the other, up to the first that fails; each one is measured as a write. */
+    CompletableFuture<Void> putAllCheckedAsync(Map<K, V> entries, Class<V> type) {
+        entries.values().forEach(value -> TypeChecks.value(value, type));
+        List<Maps.KeyValue> encoded = encodeAll(entries);
+        boolean http = MapTraffic.http();
+        return async.submit("PutAll", () -> {
+            CompletableFuture<V> last = CompletableFuture.completedFuture(null);
+            for (Maps.KeyValue entry : encoded) {
+                last = last.thenCompose(previous ->
+                        measureAsync(http, true, () -> checkedPutAsync(entry.key(), entry.value(), type, 1)));
+            }
+            return last.thenApply(previous -> null);
+        });
+    }
+
+    private CompletableFuture<V> checkedPutAsync(byte[] key, byte[] next, Class<V> type, int attempt) {
+        if (attempt > TypeChecks.ATTEMPTS) throw contended();
+        var insert = new MapOperation.PutIfAbsent(next, MapOperation.DEFAULT_TTL);
+        return invokeAsync(key, insert).thenCompose(result -> {
+            if (result.flag()) return CompletableFuture.completedFuture(null);
+            byte[] current = result.value();
+            V previous = TypeChecks.stored(serializer, current, type);
+            return invokeAsync(key, new MapOperation.ReplaceIf(current, next))
+                    .thenCompose(replaced -> replaced.flag()
+                            ? CompletableFuture.completedFuture(previous)
+                            : checkedPutAsync(key, next, type, attempt + 1));
+        });
+    }
+
+    private CompletableFuture<V> checkedRemoveAsync(byte[] key, Class<V> type, int attempt) {
+        if (attempt > TypeChecks.ATTEMPTS) throw contended();
+        return maps.readPrimaryAsync(consistency, name, key).thenCompose(read -> {
+            byte[] current = read.value();
+            if (current == null) return CompletableFuture.completedFuture(null);
+            V previous = TypeChecks.stored(serializer, current, type);
+            return invokeAsync(key, new MapOperation.RemoveIf(current))
+                    .thenCompose(removed -> removed.flag()
+                            ? CompletableFuture.completedFuture(previous)
+                            : checkedRemoveAsync(key, type, attempt + 1));
+        });
+    }
+
+    private CompletableFuture<Maps.Result> invokeAsync(byte[] key, MapOperation operation) {
+        return maps.invokeAsync(consistency, name, key, operation);
+    }
+
+    private <T> CompletableFuture<T> async(String operation, boolean write, Supplier<CompletableFuture<T>> call) {
+        boolean http = MapTraffic.http();
+        return async.submit(operation, () -> measureAsync(http, write, call));
+    }
+
+    private <T> CompletableFuture<T> measureAsync(boolean http, boolean write, Supplier<CompletableFuture<T>> call) {
+        if (meter == null) return call.get();
+        long start = System.nanoTime();
+        return AsyncCalls.attempt(call)
+                .whenComplete((result, failure) ->
+                        meter.record(http, write, System.nanoTime() - start, failure != null));
+    }
+
+    private byte[] encodeKey(Object key) {
+        return StoredKeys.encode(serializer, Objects.requireNonNull(key, "key"));
     }
 
     /// A view read page by page from the members as it is iterated ([#page]); removing through its

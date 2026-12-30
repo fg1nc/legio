@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -102,6 +103,58 @@ final class NearCache implements Cache, Invalidations {
         Key k = new Key(key);
         long now = clock.millis();
         Segment segment = segment(source.partitionOf(key));
+        Read cached = cached(segment, k, contains, now);
+        if (cached != null) {
+            return cached;
+        }
+        Slot reservation = contains || !subscribed() ? null : segment.reserve(k, now);
+        if (reservation == null) {
+            return load.get();
+        }
+        Read result;
+        try {
+            result = load.get();
+        } catch (RuntimeException | Error e) {
+            segment.release(k, reservation);
+            throw e;
+        }
+        if (segment.keep(k, reservation, result)) {
+            evictBeyondMaxSize(segment);
+        }
+        return result;
+    }
+
+    @Override
+    public CompletableFuture<Read> readAsync(byte[] key, boolean contains, Supplier<CompletableFuture<Read>> load) {
+        Key k = new Key(key);
+        long now = clock.millis();
+        Segment segment = segment(source.partitionOf(key));
+        Read cached = cached(segment, k, contains, now);
+        if (cached != null) {
+            return CompletableFuture.completedFuture(cached);
+        }
+        Slot reservation = contains || !subscribed() ? null : segment.reserve(k, now);
+        if (reservation == null) {
+            return load.get();
+        }
+        CompletableFuture<Read> loading;
+        try {
+            loading = load.get();
+        } catch (RuntimeException | Error e) {
+            segment.release(k, reservation);
+            throw e;
+        }
+        return loading.whenComplete((result, failure) -> {
+            if (failure != null) {
+                segment.release(k, reservation);
+            } else if (segment.keep(k, reservation, result)) {
+                evictBeyondMaxSize(segment);
+            }
+        });
+    }
+
+    /** What the cache answers, counted as a hit; {@code null} for a read that must leave, counted as a miss. */
+    private Read cached(Segment segment, Key k, boolean contains, long now) {
         synchronized (segment) {
             Slot s = segment.entries.get(k);
             if (s != null && !s.pending()) {
@@ -117,29 +170,7 @@ final class NearCache implements Cache, Invalidations {
             }
         }
         misses.increment();
-        if (contains || !subscribed()) {
-            return load.get();
-        }
-        Slot reservation = new Slot(now);
-        boolean reserved;
-        synchronized (segment) {
-            reserved = segment.entries.putIfAbsent(k, reservation) == null;
-        }
-        Read result;
-        try {
-            result = load.get();
-        } catch (RuntimeException | Error e) {
-            if (reserved) {
-                synchronized (segment) {
-                    segment.entries.remove(k, reservation);
-                }
-            }
-            throw e;
-        }
-        if (reserved && segment.keep(k, reservation, result)) {
-            evictBeyondMaxSize(segment);
-        }
-        return result;
+        return null;
     }
 
     /** Evicts while the map holds more than {@code maxSize}: from {@code filled} first, then the others in turn. */
@@ -273,6 +304,17 @@ final class NearCache implements Cache, Invalidations {
         long epoch;
         /** Filled entries. */
         int count;
+
+        /** The place of a read about to leave; {@code null} when another one already holds it. */
+        synchronized Slot reserve(Key k, long now) {
+            Slot reservation = new Slot(now);
+            return entries.putIfAbsent(k, reservation) == null ? reservation : null;
+        }
+
+        /** Gives up the place of a read that failed. */
+        synchronized void release(Key k, Slot reservation) {
+            entries.remove(k, reservation);
+        }
 
         /**
          * Fills the reservation with the value read, if no invalidation came in between and the

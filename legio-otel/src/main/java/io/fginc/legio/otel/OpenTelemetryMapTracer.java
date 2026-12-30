@@ -34,4 +34,14 @@ public final class OpenTelemetryMapTracer implements MapTracer {
             }
         };
     }
+
+    /// Nested in the current context like the others, but never current itself.
+    @Override
+    public Span startDetached(String operation) {
+        var span = tracer.spanBuilder("legio.map." + operation).startSpan();
+        return success -> {
+            if (!success) span.setStatus(StatusCode.ERROR);
+            span.end();
+        };
+    }
 }
