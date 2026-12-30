@@ -31,6 +31,10 @@ public final class Capabilities {
     /** {@link LegioSet#size()}. */
     public static final String SET_SIZE = "set-size/1";
 
+    /** The operations of a {@link CounterSession}. */
+    public static final String COUNTER_SESSION = "counter-session/1";
+
     /** Everything this version offers. */
-    public static final Set<String> CURRENT = Set.of(MAP_PUT_IF_ABSENT_TTL, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE);
+    public static final Set<String> CURRENT =
+            Set.of(MAP_PUT_IF_ABSENT_TTL, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE, COUNTER_SESSION);
 }

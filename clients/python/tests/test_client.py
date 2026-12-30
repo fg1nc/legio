@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Thread
 
 from legio_client import (
+    COUNTER_SESSION,
     INTEGER,
     LONG,
     MAP_PUT_IF_ABSENT_TTL,
@@ -19,6 +20,7 @@ from legio_client import (
     Legio,
     LegioError,
     Nuntius,
+    StaleReplica,
     SubmissionUnknown,
     Task,
     UnsupportedCapability,
@@ -438,6 +440,78 @@ class ClientTest(unittest.TestCase):
             },
             {(method, path) for method, path, _, _ in self.server.requests},
         )
+
+    def test_counter_arithmetic_wraps_like_the_server(self):
+        with Nuntius(self.url) as client:
+            total = client.counter("total")
+            self.server.reply = 200, b"-9223372036854775808\n", {}
+            self.assertEqual(2**63 - 1, total.get_and_increment())
+            self.assertEqual(-(2**63), total.subtract_and_get(-(2**63)))
+            self.server.reply = 200, b"4\n", {}
+            self.assertEqual((5, 9, -1), (
+                total.get_and_decrement(), total.get_and_subtract(5), total.get_and_add(5),
+            ))
+            self.assertEqual(4, total.subtract_and_get(3))
+            with self.assertRaises(ValueError):
+                total.subtract_and_get(2**63)
+        self.assertEqual(
+            [b"1", b"-9223372036854775808", b"-1", b"-5", b"5", b"-3"],
+            [body for _, _, _, body in self.server.requests],
+        )
+
+    def test_a_counter_session_moves_only_to_a_server_that_has_seen_as_much(self):
+        from legio_client.compute import _record
+
+        ready = 200, b"", {"X-Legio-Protocol": "nuntius/1", "X-Legio-Capabilities": COUNTER_SESSION}
+        stale = 412, b'{"error":"stale_replica"}', {}
+        urls = [self.url, self.url.replace("127.0.0.1", "localhost")]
+        with Nuntius(urls) as client:
+            session = client.counter("total").session()
+            self.server.replies = [ready, (200, _record("5", "seen").encode(), {})]
+            self.assertEqual(5, session.add_and_get(5))
+            # The first server is late, the second one runs the addition.
+            self.server.replies = [ready, stale, ready, (200, _record("6", "more").encode(), {})]
+            self.assertEqual(5, session.get_and_increment())
+            self.server.replies = [ready, stale, ready, stale]
+            with self.assertRaises(StaleReplica) as late:
+                session.get()
+            self.assertEqual("total", late.exception.counter)
+            # Another failure ends the search: the addition may have been applied.
+            self.server.replies = [ready, (503, b"", {})]
+            with self.assertRaises(LegioError):
+                session.increment_and_get()
+            self.assertEqual([], self.server.replies)
+            session.restart()
+            self.server.replies = [ready, (200, _record("1", "new").encode(), {})]
+            self.assertEqual(1, session.get())
+        sent = [(path, body) for method, path, _, body in self.server.requests if method == "POST"]
+        base = "/structures/counter/total/"
+        self.assertEqual(
+            [
+                (base + "sessionAdd?delta=5", b""),
+                (base + "sessionAdd?delta=1", b"seen"),
+                (base + "sessionAdd?delta=1", b"seen"),
+                (base + "sessionGet", b"more"),
+                (base + "sessionGet", b"more"),
+                (base + "sessionAdd?delta=1", b"more"),
+                (base + "sessionGet", b""),
+            ],
+            sent,
+        )
+
+    def test_a_single_server_refuses_a_counter_session(self):
+        with Nuntius(self.url) as client:
+            session = client.counter("total").session()
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                with self.assertRaises(UnsupportedCapability) as refused:
+                    session.increment_and_get()
+                self.assertEqual(COUNTER_SESSION, refused.exception.capability)
+            self.server.reply = 412, b"", {}
+            self.server.requests = []
+            with self.assertRaises(StaleReplica):
+                session.get()
+            self.assertEqual(1, len(self.server.requests))
 
     def test_codecs_translate_the_elements_of_services(self):
         with Nuntius(self.url) as client:

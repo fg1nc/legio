@@ -1,5 +1,6 @@
 package io.fginc.legio.collections;
 
+import io.fginc.legio.api.CounterSession;
 import java.util.Objects;
 
 /** Signed, eventually consistent counter. Local reads include all changes seen so far. */
@@ -25,6 +26,16 @@ final class Counter implements io.fginc.legio.CrdtCounter {
     @Override
     public long addAndGet(long delta) {
         return replicas.add(name, delta);
+    }
+
+    @Override
+    public CounterSession.Reading read(String observation) {
+        return replicas.read(name, Seen.parse(observation));
+    }
+
+    @Override
+    public CounterSession.Reading add(long delta, String observation) {
+        return replicas.add(name, delta, Seen.parse(observation));
     }
 
     @Override

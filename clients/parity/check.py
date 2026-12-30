@@ -28,6 +28,7 @@ from legio_client import (
     Task,
     Update,
 )
+from legio_client.services import CounterSession
 
 
 def fields(*values):
@@ -207,6 +208,8 @@ class Fixture(BaseHTTPRequestHandler):
             or self.path.startswith("/cluster/observe/")
         ):
             content = service_reply(self.path) + b"\n"
+        elif "/sessionGet" in self.path or "/sessionAdd?" in self.path:
+            content = b"+NDI.+c2Vlbg\n"  # 42, "seen"
         elif self.path.startswith("/structures/set/") or any(
             f"/{op}?" in self.path for op in ("offer", "offerWait")
         ):
@@ -284,9 +287,6 @@ def cases(local):
         "admin",
         "nextId",
         "fileTrees",
-        "counter.get",
-        "counter.incrementAndGet",
-        "counter.decrementAndGet",
         "crdtSet.values",
         "queue.poll",
         "queue.peek",
@@ -299,7 +299,13 @@ def cases(local):
         "admin.acceptDataLoss",
     ):
         yield (action,)
-    yield "counter.addAndGet", -7
+    for kind in ("counter", "counterSession"):
+        for op in ("get", "incrementAndGet", "decrementAndGet", "getAndIncrement", "getAndDecrement"):
+            yield (kind + "." + op,)
+        for op in ("addAndGet", "getAndAdd", "subtractAndGet", "getAndSubtract"):
+            yield kind + "." + op, -7
+        yield (kind + ".session",)
+    yield ("counterSession.restart",)
     yield "crdtSet.add", "é"
     yield "crdtSet.remove", "é"
     yield "queue.offer", "é"
@@ -517,6 +523,9 @@ def run(server, local):
                 types.append(
                     {
                         "addAndGet": "long",
+                        "getAndAdd": "long",
+                        "subtractAndGet": "long",
+                        "getAndSubtract": "long",
                         "subscribe": "long",
                         "poll": "Duration",
                         "offer": "Duration",
@@ -611,6 +620,8 @@ def run(server, local):
                 target = getattr(client, kind)("a /é", 5)
             if kind in ("counter", "files"):
                 target = getattr(client, kind)("a /é")
+            if kind == "counterSession":
+                target = client.counter("a /é").session()
             if kind == "crdtSet":
                 target = client.crdt_set("a /é")
             if kind == "cp":
@@ -655,7 +666,9 @@ def run(server, local):
                     "crdtSet",
                 ):
                     result = "ServiceView"
-                if isinstance(result, SessionMap):
+                if method == "restart":
+                    target.get()
+                if isinstance(result, (SessionMap, CounterSession)):
                     result = "ServiceView"
                 if dataclasses.is_dataclass(result) and not isinstance(result, MapPage):
                     result = render(result)

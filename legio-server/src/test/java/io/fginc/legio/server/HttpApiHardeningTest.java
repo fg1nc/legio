@@ -134,6 +134,43 @@ class HttpApiHardeningTest {
     }
 
     @Test
+    void aCounterSessionReadsWithTheReadRightAndRefusesAnUnknownObservation() throws Exception {
+        String counter = "/structures/counter/jobs/";
+        var added = send(rights, "POST", counter + "sessionAdd?delta=-4", EDITOR, "");
+        assertEquals(200, added.statusCode(), added.body());
+        var fields = io.fginc.legio.api.protocol.ServiceWire.parse(added.body().strip());
+        assertEquals("-4", fields.get(0));
+        var read = send(rights, "POST", counter + "sessionGet", VIEWER, fields.get(1));
+        assertEquals(added.body(), read.body());
+        assertEquals(
+                403,
+                send(rights, "POST", counter + "sessionAdd?delta=1", VIEWER, "").statusCode());
+        assertEquals(
+                403,
+                send(rights, "POST", "/structures/counter/elsewhere/sessionGet", VIEWER, "")
+                        .statusCode());
+        assertEquals(
+                405, send(rights, "GET", counter + "sessionGet", VIEWER, null).statusCode());
+        for (String invalid : List.of("sessionAdd", "sessionAdd?delta=many", "sessionAdd?delta=9223372036854775808"))
+            assertEquals(
+                    400, send(rights, "POST", counter + invalid, EDITOR, "").statusCode(), invalid);
+        for (String route : List.of("sessionGet", "sessionAdd?delta=1"))
+            assertEquals(
+                    400,
+                    send(rights, "POST", counter + route, EDITOR, "nonsense").statusCode(),
+                    route);
+        // What another counter has seen means nothing here: this copy lacks it.
+        assertEquals(1, legio.counter("other").incrementAndGet());
+        String elsewhere = legio.counter("other").read("").observation();
+        for (String route : List.of("sessionGet", "sessionAdd?delta=1")) {
+            var stale = send(rights, "POST", counter + route, EDITOR, elsewhere);
+            assertEquals(412, stale.statusCode(), route);
+            assertEquals("{\"error\":\"stale_replica\"}", stale.body().strip());
+        }
+        assertEquals(-4, legio.counter("jobs").get());
+    }
+
+    @Test
     void aWaitForAFreeSlotNeedsTheWriteRightAndABoundedTime() throws Exception {
         String wait = "/structures/queue/jobs/offerWait?timeoutMillis=";
         assertEquals(403, send(rights, "POST", wait + "0", VIEWER, "x").statusCode());

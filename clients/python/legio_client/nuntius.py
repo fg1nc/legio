@@ -16,11 +16,13 @@ from ._http import (
     _HEADER,
     Consistency,
     LegioError,
+    StaleReplica,
     UnsupportedCapability,
     _capabilities,
     _check,
     _encode,
     _option,
+    _Origin,
     _segment,
     _text,
 )
@@ -28,6 +30,7 @@ from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapPage, V, field, records
 from ._v1 import _TTL, EntryTransport, _ttl
 from .compute import Compute, Coordination
 from .services import (
+    COUNTER_SESSION,
     Administration,
     Counter,
     Feed,
@@ -98,6 +101,22 @@ class Nuntius(EntryTransport):
             if capability is not None and response.status in (404, 405):
                 raise UnsupportedCapability(capability)
             return _text(response)
+
+    def _counter_session(self, counter: str, path: str, observation: str) -> str:
+        """Ask one ready server after another, until one holds everything the session has seen.
+
+        The others refuse before they change anything, so an addition runs at most once.
+        """
+        behind: set[_Origin] = set()
+        while (owner := self._select_among(COUNTER_SESSION, behind)) is not None:
+            with self._open("POST", path, observation.encode(), owner=owner) as response:
+                if response.status in (404, 405):
+                    raise UnsupportedCapability(COUNTER_SESSION)
+                if response.status != 412:
+                    return _text(response)
+                response.read()
+            behind.add(owner)
+        raise StaleReplica(counter)
 
     def _optional(self, method: str, path: str, consistency: str | None = None) -> str | None:
         try:

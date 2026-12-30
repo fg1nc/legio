@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 
 /** Only the anonymous readiness check can move to another server. */
 final class ServerPool {
@@ -43,6 +44,11 @@ final class ServerPool {
 
     /** A ready server that offers the capability, or any ready one when it is null. */
     URI select(ClientTransport http, String capability) throws InterruptedException {
+        return select(http, capability, Set.of());
+    }
+
+    /** The same among the other servers. Null when some are excluded and no other one will do. */
+    URI select(ClientTransport http, String capability, Set<URI> excluded) throws InterruptedException {
         int start = preferred;
         IOException last = null;
         boolean incompatible = false;
@@ -50,6 +56,7 @@ final class ServerPool {
         for (int i = 0; i < servers.size(); i++) {
             int index = (start + i) % servers.size();
             URI server = servers.get(index);
+            if (excluded.contains(server)) continue;
             HttpResponse<Void> response;
             try {
                 response = http.send(probe(server, Duration.ofSeconds(2)), HttpResponse.BodyHandlers.discarding());
@@ -77,6 +84,7 @@ final class ServerPool {
             preferred = index;
             return server;
         }
+        if (!excluded.isEmpty()) return null;
         if (lacking) throw new UnsupportedCapabilityException(capability, last);
         throw new LegioException(
                 incompatible

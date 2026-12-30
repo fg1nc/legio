@@ -8,7 +8,7 @@ import selectors
 import time
 import weakref
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Sequence, Set
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 from math import isfinite
@@ -41,6 +41,21 @@ class UnsupportedCapability(Exception):
     def __init__(self, capability: str):
         self.capability = capability
         super().__init__(f"The server does not offer {capability}: update it. Nothing was changed")
+
+
+class StaleReplica(Exception):
+    """No server within reach holds everything a counter session has seen. Nothing was changed.
+
+    Try again once the copies have caught up. If the missing changes are gone for good, call
+    `restart()` on the session.
+    """
+
+    def __init__(self, counter: str):
+        self.counter = counter
+        super().__init__(
+            f"No copy of the counter {counter} within reach holds everything this session has seen."
+            " Nothing was changed: try again later, or restart the session"
+        )
 
 
 def _capabilities(response: HTTPResponse) -> frozenset[str]:
@@ -192,16 +207,26 @@ class Transport:
 
     def _select(self, capability: str | None = None) -> _Origin:
         """With several servers, one that offers the capability. A single server refuses by itself."""
+        origin = self._select_among(capability, frozenset())
+        assert origin is not None
+        return origin
+
+    def _select_among(
+        self, capability: str | None, excluded: Set[_Origin]
+    ) -> _Origin | None:
+        """The same among the other servers. None when some are excluded and no other one will do."""
         if self._closed:
             raise RuntimeError("Client is closed")
         if not self._checked:
-            return self._origins[0]
+            return None if excluded else self._origins[0]
         start = self._preferred
         incompatible = lacking = False
         last: Exception | None = None
         for offset in range(len(self._origins)):
             index = (start + offset) % len(self._origins)
             origin = self._origins[index]
+            if origin in excluded:
+                continue
             try:
                 response = self._ready(origin, min(2, self._timeout))
                 if response.status in (401, 403):
@@ -219,6 +244,8 @@ class Transport:
                 return origin
             except (OSError, HTTPException) as error:
                 last = error
+        if excluded:
+            return None
         if lacking and capability is not None:
             raise UnsupportedCapability(capability) from last
         if incompatible:
