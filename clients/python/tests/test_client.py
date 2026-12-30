@@ -10,6 +10,7 @@ from threading import Event, Thread
 from legio_client import (
     ATOMIC_REFERENCE,
     COUNTER_SESSION,
+    CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
     INTEGER,
     LONG,
@@ -33,6 +34,7 @@ from legio_client import (
     SET_CONTAINS,
     SET_ITEM_LISTENER,
     SET_SIZE,
+    TEXT,
     TOPIC_PUBLISH_ALL,
     UUID_TEXT,
     Codec,
@@ -832,6 +834,51 @@ class ClientTest(unittest.TestCase):
                     with self.assertRaises(UnsupportedCapability) as refused:
                         call()
                     self.assertEqual(RINGBUFFER, refused.exception.capability)
+
+    def test_a_session_writes_a_map_without_reading_it_first(self):
+        opened = 200, b"+MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAx\n", {}
+        with Nuntius(self.url) as client:
+            self.server.reply = opened
+            session = client.open_session()
+            settings = session.map("settings", TEXT, INTEGER)
+            self.server.reply = 200, b"~\n", {}
+            self.assertIsNone(settings.put_if_absent("day", 5))
+            self.server.reply = 200, b"+NQ\n", {}
+            self.assertEqual(5, settings.put_if_absent("day", 6))
+            self.assertEqual("5", session.map_put_if_absent("settings", "day", "6"))
+            self.server.reply = 200, b"", {}
+            settings.set("day", 7)
+            settings.delete("day")
+            session.map_set("settings", "day", "")
+            session.map_delete("settings", "day")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for call in (
+                    lambda: settings.put_if_absent("day", 1),
+                    lambda: settings.set("day", 1),
+                    lambda: settings.delete("day"),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(CP_MAP_WRITES, refused.exception.capability)
+            self.server.reply = 503, b"", {}
+            with self.assertRaises(LegioError):
+                settings.set("day", 1)
+            self.server.reply = 410, b"", {}
+            with self.assertRaises(SessionLost):
+                settings.delete("day")
+        self.assertEqual(
+            [
+                ("/portable/cp-map/put-if-absent", b"+c2V0dGluZ3M.+ZGF5.+NQ"),
+                ("/portable/cp-map/put-if-absent", b"+c2V0dGluZ3M.+ZGF5.+Ng"),
+                ("/portable/cp-map/put-if-absent", b"+c2V0dGluZ3M.+ZGF5.+Ng"),
+                ("/portable/cp-map/set", b"+c2V0dGluZ3M.+ZGF5.+Nw"),
+                ("/portable/cp-map/delete", b"+c2V0dGluZ3M.+ZGF5"),
+                ("/portable/cp-map/set", b"+c2V0dGluZ3M.+ZGF5.+"),
+                ("/portable/cp-map/delete", b"+c2V0dGluZ3M.+ZGF5"),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests[1:8]],
+        )
 
     def test_codecs_translate_the_elements_of_services(self):
         with Nuntius(self.url) as client:

@@ -278,6 +278,10 @@ Chaque session possède ses propres verrous et permis. Les durées sont en milli
 sont libres. Un changement hors bornes lève `LegioError` avec le statut 409. Un serveur sans `CP_SEMAPHORE_PERMITS` lève
 `UnsupportedCapability`. Voir [les bornes et les échecs](../../docs/reference/cluster.fr.md#permis-des-sémaphores).
 `session.map(nom, INTEGER, LONG)` donne une vue typée d’une map CP, dont `update` prépare une étape de `transact`.
+`put_if_absent(clé, valeur)` renvoie `None` si l’appel a créé l’entrée, ou la valeur déjà présente. `set` et `delete`
+écrivent sans lire ni renvoyer l’ancienne valeur. Les trois existent aussi sur la session (`map_put_if_absent`, `map_set`,
+`map_delete`), et un serveur sans `CP_MAP_WRITES` lève `UnsupportedCapability`.
+Voir [les écritures d’une map CP](../../docs/reference/cluster.fr.md#maps-cp-et-transactions).
 `try_lock` renvoie zéro en cas de délai dépassé. Fournir tout jeton positif à la
 ressource protégée, qui doit rejeter les jetons périmés. Appeler `renew()` avant la fin
 du bail pendant les pauses. Après `SessionLost`, abandonner les jetons et la session.

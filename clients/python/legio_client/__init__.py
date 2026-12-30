@@ -5,6 +5,7 @@ from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
 from ._reference import ATOMIC_REFERENCE, AtomicReference
 from ._v1 import Legio
 from .compute import (
+    CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
     SCHEDULE,
     SCHEDULE_RUNS,
@@ -67,6 +68,7 @@ from .services import (
 __all__ = [
     "ATOMIC_REFERENCE",
     "COUNTER_SESSION",
+    "CP_MAP_WRITES",
     "CP_SEMAPHORE_PERMITS",
     "INTEGER",
     "LONG",

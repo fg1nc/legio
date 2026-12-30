@@ -1701,6 +1701,48 @@ paths:
         '409': {description: Le cluster n’a pas de membres CP}
         '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/cp-map/{operation}:
+    post:
+      summary: Écrire dans une map CP sans la lire d’abord
+      description: |
+        Capacité cp-map-writes/1. Même format, même jeton opérateur et même
+        session que /portable/cp/{operation}. Une opération void donne un corps vide.
+
+        - put-if-absent(String name, String key, String value) → String?
+        - set(String name, String key, String value) → void
+        - delete(String name, String key) → void
+
+        put-if-absent écrit en une étape atomique si la clé est absente : null
+        signifie que cet appel a créé l’entrée, sinon la réponse est la valeur présente.
+        set et delete ne lisent ni ne renvoient l’ancienne valeur, et remplacent
+        ou retirent aussi une valeur qui n’est pas du texte.
+        Après un 503 l’écriture a pu avoir lieu : relire la clé avant de recommencer.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema: {type: string, enum: [put-if-absent, set, delete]}
+        - name: X-Legio-Session
+          in: header
+          required: true
+          description: Identifiant renvoyé par /portable/cp/open.
+          schema: {type: string, format: uuid}
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '404': {description: 'Opération inconnue du serveur, rien n’a changé'}
+        '409': {description: 'Pour put-if-absent, la valeur présente n’est pas du texte, rien n’a changé'}
+        '410': {description: 'Session fermée, expirée ou inconnue sur ce serveur'}
+        '413': {description: Corps dépassant 4 Mio}
+        default: {$ref: '#/components/responses/ServiceFailure'}
 components:
   parameters:
     ReportFormat:

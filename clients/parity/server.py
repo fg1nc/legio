@@ -510,6 +510,13 @@ class ServerTest(unittest.TestCase):
             self.assertFalse(other.transact(changes))
             self.assertEqual("", other.map_get("n", "clé"))
             self.assertEqual("Paris", other.map_remove("m", "k"))
+            settings = other.map("settings", TEXT, INTEGER)
+            self.assertIsNone(settings.put_if_absent("clé", 5))
+            self.assertEqual(5, settings.put_if_absent("clé", 6))
+            settings.set("clé", 7)
+            self.assertEqual("7", other.map_get("settings", "clé"))
+            settings.delete("clé")
+            self.assertEqual(0, settings.size())
 
     def test_structures_and_events(self):
         with Nuntius(self.url, token=self.operator) as client:

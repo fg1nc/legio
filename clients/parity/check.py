@@ -166,9 +166,10 @@ def portable_reply(path):
         "get-and-add",
         "available-permits",
         "drain",
+        "put-if-absent",
     ):
         return fields(42)
-    if op in ("increase", "reduce"):
+    if op in ("increase", "reduce") or path.startswith("/portable/cp-map/"):
         return b""
     return fields("true")
 
@@ -580,6 +581,9 @@ def cases(local):
     yield "cp.mapPut", name, "key", ""
     yield "cp.mapRemove", name, "key"
     yield "cp.mapCompareAndSet", name, "key", None, "after"
+    yield "cp.mapPutIfAbsent", name, "clé", ""
+    yield "cp.mapSet", name, "clé", ""
+    yield "cp.mapDelete", name, "clé"
     yield "cp.map", name, "INTEGER", "TEXT"
     yield "typedSessionMap.get", "clé"
     yield "typedSessionMap.put", "clé", -7
@@ -588,6 +592,9 @@ def cases(local):
         yield "typedSessionMap." + op, "clé", 42, -7
         yield "typedSessionMap." + op, "clé", None, 42
         yield "typedSessionMap." + op, "clé", 42, None
+    yield "typedSessionMap.putIfAbsent", "clé", -7
+    yield "typedSessionMap.set", "clé", -7
+    yield "typedSessionMap.delete", "clé"
     yield ("typedSessionMap.size",)
     yield ("typedSessionMap.keys",)
     yield "cp.transact", [Update(name, "key", None, "v"), Update("other", "clé", "value", None)]
