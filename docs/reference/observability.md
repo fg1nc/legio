@@ -178,7 +178,8 @@ from the address nor claim that there was no restart. Here, `rate` returns `None
 
 **Legio Observatory** opens at `http://<nœud>:8080/` for each server. The page is
 read-only. The jar also contains the styles, the scripts and the icons. With
-`LEGIO_UI=false`, the page and its local measurements are disabled.
+`LEGIO_UI=false` (`legio.ui: false` in the Helm chart), the page and its local measurements are
+disabled; `/metrics` remains available.
 
 ![Legio Observatory on a cluster of three servers](../images/observatory-clair.jpg)
 

@@ -178,7 +178,8 @@ restent valables, mais le client ne sait plus de quel processus elles viennent :
 
 **Legio Observatory** s’ouvre sur `http://<nœud>:8080/` pour chaque serveur. La page est
 en lecture seule. Le jar contient aussi les styles, les scripts et les icônes. Avec
-`LEGIO_UI=false`, la page et ses mesures locales sont désactivées.
+`LEGIO_UI=false` (`legio.ui: false` dans le chart Helm), la page et ses mesures locales sont
+désactivées ; `/metrics` reste disponible.
 
 ![Legio Observatory sur un cluster de trois serveurs](../images/observatory-clair.jpg)
 

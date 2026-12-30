@@ -376,6 +376,7 @@ class WebConsoleTest {
             assertEquals(404, get(off, "/api/observatory/cp").statusCode());
             assertEquals(404, get(off, "/ui/app.js").statusCode());
             assertEquals(200, get(off, "/api/maps").statusCode());
+            assertEquals(200, get(off, "/metrics").statusCode());
             assertEquals(200, get(off, "/info").statusCode());
         } finally {
             off.stop();

@@ -31,6 +31,9 @@ legio:
   banner: true
   # Register the node's local MXBean (LEGIO_JMX). Does not open a remote JMX port; /metrics stays.
   jmx: false
+  # Web console of the pods (LEGIO_UI). false: / and /ui/ answer 404 and its measurements are not
+  # collected; the HTTP API, /metrics and /health stay.
+  ui: true
   # Base URL of each pod's HTTP API and web console, published to the other members so that each
   # console links to the others' (LEGIO_HTTP_ADVERTISE). A URL (https://legio.example.com/$(LEGIO_POD_NAME)/)
   # or host[:port]; $(LEGIO_POD_NAME) is replaced by the pod name. Empty: the pod's stable DNS name,

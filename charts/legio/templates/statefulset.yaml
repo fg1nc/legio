@@ -136,6 +136,11 @@ spec:
               value: {{ .Values.legio.partitionCount | quote }}
             - name: LEGIO_JMX
               value: {{ .Values.legio.jmx | quote }}
+            {{- /* Only when off: LEGIO_UI may come from extraEnv, and an old release has no legio.ui. */}}
+            {{- if eq (toString .Values.legio.ui) "false" }}
+            - name: LEGIO_UI
+              value: "false"
+            {{- end }}
             - name: LEGIO_BANNER
               value: {{ .Values.legio.banner | quote }}
             {{- if .Values.topology.enabled }}

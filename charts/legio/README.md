@@ -73,6 +73,7 @@ refusée).
 | `image.repository`, `image.tag` | `legio-server`, `appVersion` | Image `legio-server` |
 | `legio.clusterName` | nom de la release | `LEGIO_CLUSTER_NAME` |
 | `legio.jmx` | `false` | `true` enregistre les MBeans dans la JVM du pod, sans ouvrir de port JMX distant |
+| `legio.ui` | `true` | `false` coupe la console web de tous les pods (`LEGIO_UI`) ; l'API HTTP, `/metrics` et les sondes restent |
 | `legio.backupCount` | `1` | Copies de secours de chaque entrée |
 | `legio.partitionCount` | `271` | Ne jamais changer sur un cluster en marche |
 | `legio.httpAdvertise` | nom DNS stable du pod | URL (`https://legio.example.com/$(LEGIO_POD_NAME)/`) ou `hôte[:port]` de la console de chaque pod, derrière un ingress par exemple ; `$(LEGIO_POD_NAME)` devient le nom du pod. Par défaut, les liens entre consoles ne marchent que depuis l'intérieur du cluster Kubernetes |
