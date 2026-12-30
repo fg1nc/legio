@@ -1,14 +1,16 @@
 # Guide de Legio
 
-Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, lancez deux consoles avec `--data` sur votre machine. Vous pourrez écrire dans l’une, lire dans l’autre et observer ce qui se passe quand un membre quitte le cluster.
+Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, il vous faut Docker. Deux serveurs démarrent sur votre machine. Vous écrivez une valeur sur l’un, vous la lisez sur l’autre et vous observez ce qui se passe quand un serveur s’arrête.
 
-**[Commencer avec deux consoles →](guides/demarrage.md)** · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Catalogue des démos](../legio-examples/README.md)
+Ces guides sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
+
+**[Lancer un premier cluster →](guides/getting-started.fr.md)** ([English](guides/getting-started.md)) · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Catalogue des démos](../legio-examples/README.md) · [Contribuer](../CONTRIBUTING.fr.md)
 
 ## Choisir un parcours
 
 | Je veux… | Guide | Résultat à vérifier |
 | --- | --- | --- |
-| comprendre le placement des clés | [Démarrage](guides/demarrage.md) | La deuxième console lit `monde` après le départ de la première |
+| lancer un cluster et voir où va une clé | [Premier cluster](guides/getting-started.fr.md) | Le second serveur lit `monde` après l’arrêt du premier |
 | savoir quels modules ajouter | [Choisir ses modules](guides/modules.md) | Mon application n’embarque que les fonctions qu’elle utilise |
 | savoir ce qui est gratuit et le vérifier | [Legio Community](COMMUNITY.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
 | décider quand accepter une écriture | [Données et cohérence](guides/donnees.md) | Je sais combien de copies doivent répondre pendant une coupure |
@@ -33,7 +35,7 @@ flowchart LR
     B -->|accusé| A
 ```
 
-Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A détenir la copie de secours. Un membre de données peut aussi exécuter des tâches. Un membre léger (*lite*) peut soumettre un calcul sans héberger de partitions. La console démarre un membre. Le client HTTP se connecte à un serveur existant.
+Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A détenir la copie de secours. Un membre de données peut aussi exécuter des tâches. Un membre léger (*lite*) peut soumettre un calcul sans héberger de partitions. Un serveur est un membre de données. La console démarre aussi un membre. Le client HTTP se connecte à un serveur existant.
 
 ## Références par composant
 

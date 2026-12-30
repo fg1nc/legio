@@ -37,10 +37,10 @@ curl "http://localhost:8080/info?format=text"
 ```text
 Cluster 'quickstart', version 0.9.0, 271 partitions, 1 backup, redundancy SAFE
   MEMBER                            ROLE  STATE  PRIMARIES  BACKUPS  ENTRIES  BYTES  BACKUP ENTRIES  BACKUP BYTES
-  172.22.0.2:5701 (1fcdde9a)        data  ALIVE        124      147        0    0 B               1          16 B
-  172.22.0.3:5701 (b4371f6c) local  data  ALIVE        147      124        1   16 B               0           0 B
-  MAP          ENTRIES  BYTES
-  greetings          1   16 B
+  172.22.0.2:5701 (eacba79c)        data  ALIVE        153      118        1   14 B               0           0 B
+  172.22.0.3:5701 (0eb4054a) local  data  ALIVE        118      153        0    0 B               1          14 B
+  MAP        ENTRIES  BYTES
+  greetings        1   14 B
 ```
 
 Your addresses and identifiers differ, and the real output has two more columns. Here is how to read it.

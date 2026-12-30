@@ -167,6 +167,7 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 
 | Je veux… | À lire |
 | --- | --- |
+| détailler chaque étape du premier cluster | [Premier cluster](docs/guides/getting-started.fr.md) |
 | suivre les guides | [docs.getlegio.dev](https://docs.getlegio.dev/) ou l’[index des guides](docs/README.md) |
 | lancer les démos | [Exemples](legio-examples/README.md) |
 | choisir les modules de mon application | [Modules](docs/guides/modules.md) |
@@ -175,6 +176,6 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | retrouver une option ou une commande | [Référence](REFERENCE.md) |
 | comprendre la conception | [Architecture](ARCHITECTURE.md) |
 | voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
-| contribuer | [Contribuer](REFERENCE.md#contribuer) |
+| construire depuis les sources et contribuer | [Contribuer](CONTRIBUTING.fr.md) |
 
 Legio est publié sous [licence Apache 2.0](LICENSE).

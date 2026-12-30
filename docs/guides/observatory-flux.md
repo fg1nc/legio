@@ -8,13 +8,13 @@ Sur un serveur protégé, utilisez un jeton opérateur.
 
 ## Essai sur un cluster local
 
-1. Suivez le [guide de démarrage](demarrage.md) dans un cluster de test. Pour le premier
-   membre, lancez `LEGIO_PORT=15701 "$console" --ui --data` afin d’ouvrir Observatory.
-   Démarrez le deuxième membre avec `--data` et attendez la redondance `SAFE`.
-2. Ouvrez **Flux**. Saisissez `orders`, choisissez **Texte**, indiquez `A-42` et cliquez
+1. Lancez les deux serveurs du [guide de démarrage](getting-started.fr.md) et ouvrez
+   Observatory sur <http://localhost:8080/>.
+2. Ouvrez **Membres → Flux**. Saisissez `orders`, choisissez **Texte**, indiquez `A-42` et cliquez
    sur **Suivre**. Attendez l’affichage du primaire et du secours. La partition est
    calculée à partir de la clé, même quand aucune entrée n’existe encore.
-3. Dans une console de ce cluster, lancez `put orders A-42 payée` puis `get orders A-42`.
+3. Dans un terminal, lancez `curl -X PUT --data payée http://localhost:8080/maps/orders/A-42`
+   puis `curl http://localhost:8081/maps/orders/A-42`.
    Retrouvez l’écriture, la lecture et la réplication dans **Activité de la clé**.
 4. Si le primaire change, le bandeau indique l’heure d’observation et les deux membres.
    **Suivre le primaire** recentre le diagramme TCP sur le nouveau primaire.
