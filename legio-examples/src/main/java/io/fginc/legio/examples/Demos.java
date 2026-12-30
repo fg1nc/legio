@@ -355,7 +355,10 @@ public final class Demos {
             new Demo("counter", "CRDT counter: contributions of two members add up", SalesCounter::run),
             new Demo("set", "CRDT set: additions of two members merge", SharedTags::run),
             new Demo("multimap", "MultiMap: several distinct values under one key", CustomerOrders::run),
-            new Demo("list", "Ordered list: two members change it by index, then read it page by page", DeliverySteps::run),
+            new Demo(
+                    "list",
+                    "Ordered list: two members change it by index, then read it page by page",
+                    DeliverySteps::run),
             new Demo("ids", "Unique ids that sort by creation time", OrderedIds::run),
             new Demo("rostra", "Rostra: interactive chat, polls and files [--lan] [--no-browser]", Rostra::run),
             new Demo(

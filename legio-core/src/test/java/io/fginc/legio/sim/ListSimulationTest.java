@@ -342,8 +342,13 @@ class ListSimulationTest {
             sim.awaitMembers(1, alone);
             sim.awaitMembers(2, other, others.getLast());
             int longer = (int) (sim.seed() % 2) * 5;
+            // The last write decides which side stays.
+            boolean leftLast = sim.seed() / 2 % 2 == 0;
+            if (leftLast)
+                for (String e : written("r", 15 - longer)) steps(other).add(e);
             for (String e : written("l", 5 + longer)) steps(alone).add(e);
-            for (String e : written("r", 15 - longer)) steps(other).add(e);
+            if (!leftLast)
+                for (String e : written("r", 15 - longer)) steps(other).add(e);
             var left = all(alone);
             var right = all(other);
             // Each has read one element that the other side does not have.
@@ -354,9 +359,9 @@ class ListSimulationTest {
 
             sim.heal();
             sim.awaitMembers(3, nodes);
-            SimulatedClusterTest.awaitRedundancy(sim, other, Redundancy.SAFE);
+            for (SimNode node : nodes) SimulatedClusterTest.awaitRedundancy(sim, node, Redundancy.SAFE);
             var kept = all(alone);
-            assertEquals(kept, all(other));
+            for (SimNode node : nodes) assertEquals(kept, all(node));
             assertTrue(kept.equals(left) || kept.equals(right), () -> "one side is kept whole: " + kept);
             boolean leftWins = kept.equals(left);
             var read = steps(other).page(leftWins ? here : there, 100);

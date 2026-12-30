@@ -28,7 +28,10 @@ public final class DeliverySteps {
             out.step("the list is read two steps at a time");
             var first = steps.page(null, 2);
             Pair.show(out, List.of("load", "drive"), first.elements());
-            Pair.show(out, List.of("deliver", "drive"), sameSteps.page(first.next(), 2).elements());
+            Pair.show(
+                    out,
+                    List.of("deliver", "drive"),
+                    sameSteps.page(first.next(), 2).elements());
 
             out.step("a step is inserted between two pages: the traversal starts again");
             sameSteps.add(0, "sign");
