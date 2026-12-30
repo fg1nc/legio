@@ -1,5 +1,6 @@
 package io.fginc.legio.dataset.csv;
 
+import io.fginc.legio.TaskContext;
 import io.fginc.legio.dataset.api.DataSink;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.dataset.testing.DataSinkContract;
@@ -18,7 +19,10 @@ class CsvSinkContractTest extends DataSinkContract {
 
     @Override
     protected Destination destination(Interruptions interruptions) throws Exception {
-        Path out = Files.createTempDirectory(dir, "out").resolve("csv");
+        return in(Files.createTempDirectory(dir, "out").resolve("csv"), interruptions, task());
+    }
+
+    static Destination in(Path out, Interruptions interruptions, TaskContext task) {
         CsvSink sink = CsvSink.to(InterruptedFiles.location(out, interruptions));
         return new Destination() {
             @Override
@@ -35,9 +39,9 @@ class CsvSinkContractTest extends DataSinkContract {
             public List<Row> rows() throws Exception {
                 List<Row> rows = new ArrayList<>();
                 if (Files.exists(out)) {
-                    CsvSource source = CsvSource.of(out.toString()).type("id", CsvType.LONG);
+                    CsvSource source = CsvSource.of(out.toUri().toString()).type("id", CsvType.LONG);
                     for (var split : source.splits()) {
-                        source.read(split, null, task()).forEachRemaining(rows::add);
+                        source.read(split, null, task).forEachRemaining(rows::add);
                     }
                 }
                 return rows;

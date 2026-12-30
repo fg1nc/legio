@@ -27,10 +27,11 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.StreamSupport;
 
 /**
- * Local files whose operations {@link Interruptions} can cut: give the sink under test the location
+ * Files of any file system whose operations {@link Interruptions} can cut: give the sink under test the location
  * {@link #location}, a URI of this provider ({@code interrupted:}), in place of the directory's path.
  *
  * <p>Creating a file, closing one that was written, creating a directory, deleting and renaming are
@@ -39,19 +40,25 @@ import java.util.stream.StreamSupport;
 public final class InterruptedFiles extends FileSystemProvider {
 
     private static final String SCHEME = "interrupted";
-    private static final Map<String, Interruptions> KNOWN = new ConcurrentHashMap<>();
+    /** By the path of its URI, a number: the directory of each location, with its interruptions. */
+    private static final Map<String, Name> KNOWN = new ConcurrentHashMap<>();
+
+    private static final AtomicInteger NEXT = new AtomicInteger();
+
+    /** All instances behave alike: the JDK makes its own. */
+    private static final InterruptedFiles PROVIDER = new InterruptedFiles();
 
     /// For discovery by [java.util.ServiceLoader].
     public InterruptedFiles() {}
 
     /// The directory `directory`, its operations cut by `interruptions`.
     ///
-    /// @param directory a local directory, which may not exist yet
+    /// @param directory a directory, which may not exist yet
     /// @param interruptions decides which effect fails
     /// @return a URI that `Path.of(URI)` opens
     public static String location(Path directory, Interruptions interruptions) {
-        String path = directory.toUri().getRawPath();
-        KNOWN.put(path, interruptions);
+        String path = "/" + NEXT.incrementAndGet();
+        KNOWN.put(path, new Name(new Files(interruptions, directory.getFileSystem()), directory));
         return SCHEME + ":" + path;
     }
 
@@ -62,11 +69,11 @@ public final class InterruptedFiles extends FileSystemProvider {
 
     @Override
     public Path getPath(URI uri) {
-        Interruptions interruptions = KNOWN.get(uri.getRawPath());
-        if (interruptions == null) {
+        Name directory = KNOWN.get(uri.getPath());
+        if (directory == null) {
             throw new IllegalArgumentException("Not a location of InterruptedFiles: " + uri);
         }
-        return new Files(this, interruptions).wrap(Path.of(URI.create("file:" + uri.getRawPath())));
+        return directory;
     }
 
     @Override
@@ -243,16 +250,15 @@ public final class InterruptedFiles extends FileSystemProvider {
         }
     }
 
-    /** The default file system, seen through the interruptions of one location. */
+    /** A file system, seen through the interruptions of one location. */
     private static final class Files extends FileSystem {
 
-        private final InterruptedFiles provider;
         private final Interruptions interruptions;
-        private final FileSystem real = Path.of("").getFileSystem();
+        private final FileSystem real;
 
-        Files(InterruptedFiles provider, Interruptions interruptions) {
-            this.provider = provider;
+        Files(Interruptions interruptions, FileSystem real) {
             this.interruptions = interruptions;
+            this.real = real;
         }
 
         Path wrap(Path path) {
@@ -261,7 +267,7 @@ public final class InterruptedFiles extends FileSystemProvider {
 
         @Override
         public FileSystemProvider provider() {
-            return provider;
+            return PROVIDER;
         }
 
         @Override
@@ -407,7 +413,7 @@ public final class InterruptedFiles extends FileSystemProvider {
 
         @Override
         public URI toUri() {
-            return URI.create(SCHEME + ":" + real.toUri().getRawPath());
+            throw new UnsupportedOperationException("only InterruptedFiles.location names a directory");
         }
 
         @Override
