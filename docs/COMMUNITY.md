@@ -49,6 +49,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-files`](../legio-files) | Fichiers `legio:` | ✓ |
 | [`legio-offheap`](../legio-offheap) | Stockage hors tas | ✓ |
 | [`legio-nearcache`](../legio-nearcache) | Cache local | ✓ |
+| [`legio-query-cache`](../legio-query-cache) | Vues locales d'un prédicat | ✓ |
 | [`legio-jcache`](../legio-jcache) | JCache (JSR-107) | ✓ |
 | [`legio-coordination`](../legio-coordination) | Coordination des calculs | ✓ |
 | [`legio-compute`](../legio-compute) | Tâches et jobs | ✓ |

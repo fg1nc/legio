@@ -807,6 +807,20 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Events'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/follow/{name}:
+    get:
+      summary: Recevoir les entrées qui vérifient un prédicat, puis leurs changements
+      description: >-
+        Proposée par un serveur qui annonce `map-follow/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 404 sans rien exécuter.
+        Chaque ligne `data:` est un appel en champs : `ENTRY`, partition, clé, valeur ; `REMOVED`, partition, clé ;
+        `STALE`, partition ; `LOADED`, partition, nombre de partitions encore en doute ; `UNREADABLE`, partition.
+        Une nouvelle connexion redonne tout.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {name: where, in: query, required: true, description: Prédicat portable., schema: {type: string, minLength: 1, maxLength: 4096}}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        '400': {description: Nom ou prédicat invalide}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/topics/{name}:
     get:
       summary: Lire le journal du topic et ses futures publications

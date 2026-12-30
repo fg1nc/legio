@@ -234,6 +234,10 @@ dernière trame complète.
 `queue(...)` et `crdtSet(...)` ont [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble). Chaque écouteur occupe
 un flux et un thread jusqu’à `close()`, ou jusqu’à la fermeture du client. Voir aussi [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
 
+`client.map("orders").follow(prédicat, suiveur)` donne les entrées choisies puis leurs changements. Le module
+[`legio-query-cache`](../legio-query-cache/README.md) en fait une copie locale à lire. Quand le flux se coupe, tout est en doute
+jusqu’au rechargement depuis un serveur prêt.
+
 Pour être appelé à chaque message, inscrivez un écouteur :
 
 ```java

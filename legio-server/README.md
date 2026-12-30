@@ -268,6 +268,7 @@ Les noms et clés sont encodés en UTF-8 dans l’URL. Ces routes renvoient un f
 | `/events/replicated/<nom>?key=<clé>&values=false` | Écoute la copie de ce serveur d’une map répliquée, avec les mêmes paramètres. |
 | `/events/queues/<nom>?values=false` | Écoute les éléments d’une file : `ADDED` avec l’élément dans la nouvelle valeur, `REMOVED` avec l’élément dans l’ancienne, sans clé. Ne retire rien et ne crée pas la file. |
 | `/events/sets/<nom>?values=false` | Même forme, pour la copie de ce serveur d’un ensemble. |
+| `/events/follow/<nom>?format=fields&where=<prédicat>` | Donne les entrées qui vérifient le prédicat, puis leurs changements, pour `follow` et les vues locales. Une ligne par appel : `ENTRY`, `REMOVED`, `STALE`, `LOADED` ou `UNREADABLE`, puis la partition et ses arguments. Sans reprise : chaque connexion redonne tout. |
 | `/events/topics/<nom>?capacity=128` | Lit les messages retenus, puis les suivants. La capacité se fixe au premier accès. |
 
 ```bash

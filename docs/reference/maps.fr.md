@@ -50,6 +50,7 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | `putTransient` | oui | oui | capacité `map-put-transient/1` |
 | `flush` | oui | oui | capacité `map-flush/1`, réservé à l'opérateur |
 | `loadAll(keys, replaceExisting)` | oui | oui | capacité `map-load-keys/1` |
+| `follow`, et la [vue locale par requête](#vue-locale-par-requête) | oui | oui | capacité `map-follow/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | oui | oui, vides | non |
 | `partitionOf`, `ownerOf` | oui | oui | non, voir `observe().route` |
 | `memberMap` : `compute`, `merge`, traitements, requêtes, `addEntryListener` sur des objets Java | oui | oui | non, voir `compute()` et `watch` |
@@ -1228,6 +1229,69 @@ Avec Nuntius, la copie est celle du serveur qui tient le flux.
 - **Depuis un client.** Capacité `replicated-entry-listener/1`. Les règles de [la section précédente](#écouter-depuis-un-client)
   s'appliquent. Après une reconnexion à un autre serveur, les événements continuent depuis une autre copie, qui peut avoir un peu de retard :
   relisez la map.
+
+## Vue locale par requête
+
+Une vue (`QueryCache`) est une copie locale, en lecture seule, des entrées qui vérifient un prédicat. Les membres envoient
+une fois les entrées choisies, puis chacun de leurs changements. Une lecture est une recherche dans votre JVM, sans requête.
+
+```java
+LegioMap<String, String> orders = legio.map("orders");           // a member, or Nuntius.connect(uri, token)
+try (QueryCache<String, String> late = QueryCache.open("late", orders, new MapPredicate("this = 'late'"))) {
+    if (!late.awaitReady(Duration.ofSeconds(10))) return;        // every matching entry is here
+    String order = late.get("order-7");                          // null: not late
+    Map<String, String> all = late.entries();                    // a copy of the whole view
+    if (late.state() == QueryCache.State.STALE) warn(late.status().staleFor());
+}
+```
+
+Ajoutez [`io.fginc.legio:legio-query-cache`](../../legio-query-cache/README.md) à l'application qui ouvre la
+vue. Les membres n'ont besoin de rien de plus. Sur un membre, `memberMap` donne aussi une vue d'objets Java, avec une condition
+écrite en Java :
+
+```java
+LegioMap<String, Order> orders = node.memberMap("orders");
+var large = QueryCache.<String, Order>open("large", 50_000, f -> orders.follow((id, o) -> o.amount() > 1000, f));
+```
+
+| État | Sens | Une lecture |
+|---|---|---|
+| `LOADING` | les entrées ne sont pas encore toutes là | lève `IllegalStateException` |
+| `READY` | toutes les entrées choisies sont là | répond |
+| `STALE` | des changements peuvent manquer ; la vue se recharge seule | répond avec les dernières entrées connues |
+| `CLOSED` | fermée, ou terminée pour la raison donnée par `status().cause()` | lève `IllegalStateException` |
+
+- **Ce qui entre et sort.** Une entrée entre quand sa valeur commence à vérifier le prédicat. Elle sort quand elle ne le
+  vérifie plus, est supprimée, expire ou est évincée. `clear` vide la vue. Une entrée lue dans le `MapStore` entre
+  comme une écriture. Une entrée expirée peut rester visible quelques secondes, jusqu'à la purge par son primaire.
+- **Cohérence des lectures.** Une vue suit la map avec un retard : le temps d'un trajet réseau, plus quand les membres
+  ou le lecteur sont chargés. Les changements d'une clé arrivent dans leur ordre. Ceux de clés différentes ne sont pas ordonnés,
+  et `entries()` n'est pas une photo de la map à un instant. Une écriture n'est pas visible aussitôt pour son auteur.
+  Lisez la map elle-même (`get`) quand il vous faut la dernière valeur.
+- **Vue périmée.** Un changement de primaire, un événement perdu, une coupure, la perte du quorum de lecture ou un lecteur lent
+  rend la vue `STALE`. Seules les partitions en doute sont relues, chez leur primaire, aussi longtemps qu'il le faut. Un client qui se
+  reconnecte recharge tout, depuis n'importe quel serveur prêt.
+- **Une coupure ne se voit pas aussitôt.** Une vue qui ne reçoit plus rien reste `READY` jusqu'à ce que son membre constate
+  l'absence des autres, ou pendant 10 secondes sur un client.
+- **Mémoire du lecteur.** Une vue garde au plus 10 000 entrées par défaut, ou le `maxEntries` que vous donnez. La borne
+  compte des entrées, pas des octets : multipliez-la par la taille d'une entrée. Une entrée de trop ferme la vue et la libère, avec la raison
+  dans `status()`. Elle ne répond jamais avec une partie des entrées. Deux vues, même de même nom, gardent chacune leurs
+  propres entrées.
+- **Mémoire des membres.** Chaque vue ouverte a la file d'un [écouteur d'entrées](#écouteurs-dentrées) sur chaque membre de
+  données : 10 000 changements et 64 Mio au plus. Au delà, le membre retire les plus anciens et la vue se recharge. Le membre
+  sur lequel vous ouvrez la vue, ou le serveur d'une vue distante, en garde au plus autant quand le lecteur est lent.
+- **Coût.** Ouvrir une vue, et la recharger, lit toutes les entrées des partitions concernées : les index ne servent
+  pas. Chaque écriture teste le prédicat sur l'ancienne et la nouvelle valeur, sous le verrou de la partition. Une vue distante
+  occupe un des 8 flux d'événements de son appelant.
+- **Fermez-la.** `close()` arrête les mises à jour sur chaque membre et libère les entrées. Une vue abandonnée
+  sans être fermée l'est quand le ramasse-miettes la trouve, avec un avertissement dans le journal.
+- **Prédicat qui échoue.** L'entrée est laissée de côté, et `status().unreadable()` la compte. De même pour une valeur
+  que le codec ne sait pas lire.
+- **Map chiffrée.** Une vue est refusée, car les membres n'ont que des valeurs scellées.
+- **Mise à jour progressive.** Ouvrez les vues une fois tous les membres de données mis à jour : avant, une vue reste `LOADING`.
+
+La vue repose sur `LegioMap.follow(prédicat, suiveur)`, qui donne l'état puis chaque différence à votre propre
+`MapFollower`. Utilisez-le pour garder les entrées dans une autre structure. Le client Python l'a aussi, mais pas la vue.
 
 ## Near cache
 

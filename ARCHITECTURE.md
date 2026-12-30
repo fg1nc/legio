@@ -216,6 +216,7 @@ legio-otlp       logs, métriques et traces de legio-server par OTLP   core, met
 legio-crypto     chiffrement côté application                    core
 legio-persistence  journaux, instantanés et blocs sur disque     core
 legio-nearcache  mémoire locale et invalidations                 core
+legio-query-cache  vues locales d'un prédicat, JDK 17            legio-api
 legio-trust      profil et autorisation des membres administrés  core
 legio-pem        certificats et clés PEM en mémoire              core
 legio-offheap    entrées des maps hors tas (FFM)                core
@@ -1234,6 +1235,16 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   écart de taille inconnue est possible (abonné oublié puis revenu). Un prédicat qui échoue consomme une place sans événement
   (`MARK`) : l'abonné signale une perte. `SubscribeRefused` arrête l'inscription d'un prédicat illisible sur un membre.
   L'abonné d'une clé écarte les autres clés reçues d'un membre de la génération précédente, qui ignore le filtre.
+- **Maps suivies** (`Maps.follow`, base des vues de `legio-query-cache`). Un abonnement filtré avec `Subscribe.follows` :
+  le primaire envoie ce que l'entrée est après chaque changement. L'état passe par le même flux que les changements, donc rien
+  ne manque entre les deux. L'abonné (`MapFollows`) demande au primaire d'énoncer une partition (`FollowMessages.Load`, 122). Le
+  primaire lit 100 clés ou 256 Kio à la fois et met chaque morceau en file sous le verrou de partition (`Item.STATED`, sans
+  numéro), derrière les changements déjà faits, puis `Item.LOADED` avec le numéro de la demande. Une remise à zéro, une
+  perte ou un `STATED` retiré d'une file pleine (envoyé comme `RESET`) font demander la partition à nouveau, au plus toutes les
+  500 ms. Une seule demande à la fois par primaire, 1 000 entrées ou 4 Mio par réponse. Chaque seconde, l'abonné met en
+  doute les partitions sans primaire, sans quorum de lecture, ou dont le primaire n'est plus celui qui les a énoncées. Si le
+  primaire interrogé répond d'une place antérieure à celle du flux (toutes les copies perdues, ou coupure réseau), le flux
+  repart de cette place et la partition est demandée à nouveau.
 - **Locaux.** Un écouteur local est appelé par son nœud quand il est primaire, sans réseau ni
   numérotation.
 - **Remises à zéro.** Ce que l'abonné sait d'une partition peut devenir faux sans trou visible : il

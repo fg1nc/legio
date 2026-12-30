@@ -54,7 +54,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Domaine | Méthodes |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `follow`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
 | Sur une map répliquée | `name`, `get`, `put`, `remove`, `contains_key`, `size`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
@@ -167,6 +167,36 @@ with client.queue("travaux", 1000).add_item_listener(lambda e: print(e.kind, e.v
 ```
 
 Voir [ce que ces événements garantissent](../../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+
+`follow` donne les entrées qui vérifient un prédicat, puis chacun de leurs changements. Gardez-les par partition :
+
+```python
+gardees, en_doute = {}, {}
+
+def entree(partition, cle, valeur):
+    gardees.setdefault(partition, {})[cle] = valeur
+
+def sortie(partition, cle):
+    for entrees in (gardees, en_doute):
+        entrees.get(partition, {}).pop(cle, None)
+
+def perimee(partition):  # -1 : toutes ; relues ensuite
+    for p in list(gardees) if partition < 0 else [partition]:
+        en_doute[p] = en_doute.get(p, {}) | gardees.pop(p, {})
+
+def chargee(partition, restantes):
+    en_doute.pop(partition, None)  # ce qui n’a pas été redonné ne vérifie plus le prédicat
+    if restantes == 0:
+        print("à jour")
+
+with client.map("orders").follow(
+    "this = 'late'", on_entry=entree, on_removed=sortie, on_stale=perimee, on_loaded=chargee
+):
+    attendre()
+```
+
+Après une coupure, `on_stale(-1)` est appelé, puis tout est redonné. Sans `MAP_FOLLOW` dans `client.capabilities()`, l’appel
+lève `UnsupportedCapability`. Voir [les limites](../../docs/reference/maps.fr.md#vue-locale-par-requête).
 
 `add_message_listener` appelle une fonction pour chaque message, dans l’ordre des séquences, sur un thread de
 l’inscription :

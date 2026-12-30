@@ -50,6 +50,7 @@ Three types share the name “map”. Choose by what the code needs:
 | `putTransient` | yes | yes | capability `map-put-transient/1` |
 | `flush` | yes | yes | capability `map-flush/1`, for the operator only |
 | `loadAll(keys, replaceExisting)` | yes | yes | capability `map-load-keys/1` |
+| `follow`, and the [query cache](#query-cache) | yes | yes | capability `map-follow/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | yes | yes, empty | no |
 | `partitionOf`, `ownerOf` | yes | yes | no, see `observe().route` |
 | `memberMap`: `compute`, `merge`, processors, queries, `addEntryListener` on Java objects | yes | yes | no, see `compute()` and `watch` |
@@ -1225,6 +1226,69 @@ With Nuntius, the copy is the one of the server that holds the stream.
 - **From a client.** Capability `replicated-entry-listener/1`. The rules of [the previous section](#listen-from-a-client)
   apply. After a reconnection to another server, the events continue from another copy, which can be a little behind:
   read the map again.
+
+## Query cache
+
+A query cache is a local, read-only view of the entries that match a predicate. The members send the matching
+entries once, then each change of them. A read is a lookup in your JVM, without a request.
+
+```java
+LegioMap<String, String> orders = legio.map("orders");           // a member, or Nuntius.connect(uri, token)
+try (QueryCache<String, String> late = QueryCache.open("late", orders, new MapPredicate("this = 'late'"))) {
+    if (!late.awaitReady(Duration.ofSeconds(10))) return;        // every matching entry is here
+    String order = late.get("order-7");                          // null: not late
+    Map<String, String> all = late.entries();                    // a copy of the whole view
+    if (late.state() == QueryCache.State.STALE) warn(late.status().staleFor());
+}
+```
+
+Add [`io.fginc.legio:legio-query-cache`](../../legio-query-cache/README.md) to the application that opens the
+view. The members need nothing more. On a member, `memberMap` also gives a view of Java objects, with a condition
+written in Java:
+
+```java
+LegioMap<String, Order> orders = node.memberMap("orders");
+var large = QueryCache.<String, Order>open("large", 50_000, f -> orders.follow((id, o) -> o.amount() > 1000, f));
+```
+
+| State | Meaning | A read |
+|---|---|---|
+| `LOADING` | the entries are not all here yet | throws `IllegalStateException` |
+| `READY` | every matching entry is here | answers |
+| `STALE` | changes may be missing; the view loads again by itself | answers with the last known entries |
+| `CLOSED` | closed, or ended for the reason in `status().cause()` | throws `IllegalStateException` |
+
+- **What enters and leaves.** An entry enters when its value starts to match, and leaves when it no longer
+  matches, is removed, expires or is evicted. `clear` empties the view. An entry loaded from the `MapStore` enters
+  like a write. An expired entry can stay visible for a few seconds, until its primary purges it.
+- **Read consistency.** A view follows the map with a delay: the time of a network trip, more when the members
+  or the reader are busy. The changes of one key come in their order. Changes of different keys are not ordered,
+  and `entries()` is not a snapshot of the map at one moment. A write is not visible to its author at once.
+  Read the map itself (`get`) when you need the latest value.
+- **Stale view.** A change of primary, a lost event, a cut, the loss of the read quorum or a slow reader makes the view
+  `STALE`. Only the partitions in doubt are loaded again, from their primary, for as long as it takes. A client that reconnects loads
+  everything again, from any ready server.
+- **A cut is not noticed at once.** A view that receives nothing more stays `READY` until its member notices that
+  the others are gone, or for 10 seconds on a client.
+- **Memory of the reader.** A view holds at most 10,000 entries by default, or the `maxEntries` you give. The bound
+  counts entries, not bytes: multiply it by the size of an entry. One entry too many closes the view and frees it, with the reason in
+  `status()`. It never answers with part of the entries. Two views, even with the same name, each hold their
+  own entries.
+- **Memory of the members.** Each open view has the queue of an [entry listener](#entry-listeners) on every data member:
+  10,000 changes and 64 MiB at most. Past that, the member drops the oldest and the view loads again. The member on
+  which you open the view, or the server of a remote view, holds as much at most when the reader is slow.
+- **Cost.** Opening a view, and loading it again, reads every entry of the partitions concerned: indexes are not
+  used. Each write tests the predicate on the old and the new value, under the lock of the partition. A remote view uses
+  one of the 8 event streams of its caller.
+- **Close it.** `close()` stops the updates on every member and frees the entries. A view that you
+  drop without closing it is closed when the garbage collector finds it, with a warning in the log.
+- **Predicate that fails.** The entry is left out, and `status().unreadable()` counts it. So does a value
+  that the codec cannot read.
+- **Encrypted map.** A view is refused, because the members only have sealed values.
+- **Rolling upgrade.** Open views once every data member has been upgraded: before that, a view stays `LOADING`.
+
+The view stands on `LegioMap.follow(predicate, follower)`, which gives the state then each difference to your own
+`MapFollower`. Use it to keep the entries in another structure. The Python client has it too, not the view.
 
 ## Near cache
 

@@ -101,6 +101,9 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
   [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
   Une [map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) a les mêmes méthodes. Une file et un ensemble ont
   [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+- `follow(prédicat, suiveur)` donne les entrées qui vérifient un `MapPredicate`, puis chacun de leurs changements. C’est une
+  opération facultative. Pour lire le résultat comme une map locale, prenez `QueryCache`. Voir
+  [la vue locale par requête](../docs/reference/maps.fr.md#vue-locale-par-requête).
 - `evict(k)` et `evictAll()` retirent des entrées de la mémoire sans toucher à la base placée derrière la map.
   `putTransient(k,v)` écrit une valeur que cette base ne voit pas, `flush()` y fait écrire ce qui attend et
   `loadAll(clés, remplacer)` y relit 64 clés au plus. Ces opérations sont facultatives. Voir

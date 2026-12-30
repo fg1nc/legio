@@ -133,6 +133,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-crypto`](legio-crypto/README.md) | Chiffrement applicatif des maps et des fichiers |
 | [`legio-persistence`](legio-persistence/README.md) | Journaux, instantanés des maps et blocs de fichiers sur disque |
 | [`legio-nearcache`](legio-nearcache/README.md) | Cache de lecture local et invalidations |
+| [`legio-query-cache`](legio-query-cache/README.md) | Vues locales Java 17 des entrées qui vérifient un prédicat, sur un membre ou un client |
 | [`legio-trust`](legio-trust/README.md) | Lecture du profil administré et autorisation HTTPS des membres |
 | [`legio-pem`](legio-pem/README.md) | Lecture des certificats et des clés TLS au format PEM |
 | [`legio-offheap`](legio-offheap/README.md) | Entrées des maps hors du tas Java (API FFM) : gros volumes sans pauses du ramasse-miettes (voir [Stockage hors tas](docs/reference/maps.fr.md#stockage-hors-tas)) |

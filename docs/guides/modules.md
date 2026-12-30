@@ -92,6 +92,7 @@ Three rules avoid most mistakes.
 | PEM certificates (the TLS transport reads PKCS12 stores directly) | [`legio-pem`](../../legio-pem/README.md) | Those that read these files |
 | Managed members | [`legio-trust`](../../legio-trust/README.md) | Those that have a managed profile |
 | Local read cache | [`legio-nearcache`](../../legio-nearcache/README.md) | Those that enable the cache |
+| Local views of a predicate | [`legio-query-cache`](../../legio-query-cache/README.md) | None: the application, member or client, that opens them |
 | JVM and Prometheus metrics | [`legio-metrics`](../../legio-metrics/README.md) | Those to measure |
 | OpenTelemetry traces | [`legio-otel`](../../legio-otel/README.md) | Those to trace |
 | Cluster banner and table | [`legio-reports`](../../legio-reports/README.md) | Those that display them |

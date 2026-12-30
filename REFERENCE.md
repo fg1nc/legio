@@ -133,6 +133,7 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-crypto`](legio-crypto/README.md) | Application-level encryption of maps and files |
 | [`legio-persistence`](legio-persistence/README.md) | Journals, map snapshots and file blocks on disk |
 | [`legio-nearcache`](legio-nearcache/README.md) | Local read cache and invalidations |
+| [`legio-query-cache`](legio-query-cache/README.md) | Java 17 local views of the entries that match a predicate, on a member or a client |
 | [`legio-trust`](legio-trust/README.md) | Reading of the managed profile and HTTPS authorization of members |
 | [`legio-pem`](legio-pem/README.md) | Reading of TLS certificates and keys in PEM format |
 | [`legio-offheap`](legio-offheap/README.md) | Map entries outside the Java heap (FFM API): large volumes without garbage collector pauses (see [Off-heap storage](docs/reference/maps.md#off-heap-storage)) |
