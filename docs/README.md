@@ -57,6 +57,7 @@ The settings, the guarantees and the limits of each feature, with no guided path
 | consistency, expiry, persistence, queries, near cache | [Maps](reference/maps.md) |
 | queues, sets, counters, topics, CP sessions and tasks, on a member and on a client | [Collections and services](reference/services.md) |
 | several values under one key | [MultiMap](reference/multimap.md) |
+| bounded log read by sequence | [RingBuffer](reference/ring-buffer.md) |
 | formats of keys and values | [Serializers](reference/serialization.md) |
 | cluster secret, TLS, HTTP tokens, encryption of values | [Security and encryption](reference/security.md) |
 | repair, network partition, states, topology, CP mode | [Cluster](reference/cluster.md) |

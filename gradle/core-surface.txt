@@ -134,6 +134,7 @@ io.fginc.legio.LegioNode.restoreMaps(java.lang.String, io.fginc.legio.RestoreMod
 io.fginc.legio.LegioNode.restoreMaps(java.nio.file.Path): io.fginc.legio.BackupInfo
 io.fginc.legio.LegioNode.restoreMaps(java.nio.file.Path, io.fginc.legio.RestoreMode): io.fginc.legio.BackupInfo
 io.fginc.legio.LegioNode.resumeMember(java.lang.String, long): void
+io.fginc.legio.LegioNode.ringBuffer(java.lang.String, int): io.fginc.legio.api.LegioRingBuffer<java.lang.String>
 io.fginc.legio.LegioNode.service(java.lang.Class<T>): java.util.Optional<T>
 io.fginc.legio.LegioNode.serviceDirectory(): io.fginc.legio.spi.ServiceDirectory
 io.fginc.legio.LegioNode.setClusterState(io.fginc.legio.ClusterState): void
@@ -262,6 +263,7 @@ io.fginc.legio.MemberStructures.counter(java.lang.String): io.fginc.legio.CrdtCo
 io.fginc.legio.MemberStructures.multiMap(java.lang.String): io.fginc.legio.api.LegioMultiMap<java.lang.String, java.lang.String>
 io.fginc.legio.MemberStructures.queue(java.lang.String, int, java.lang.Class<E>): java.util.concurrent.BlockingQueue<E>
 io.fginc.legio.MemberStructures.replicatedMap(java.lang.String): io.fginc.legio.ReplicatedMap<K, V>
+io.fginc.legio.MemberStructures.ringBuffer(java.lang.String, int): io.fginc.legio.api.LegioRingBuffer<java.lang.String>
 io.fginc.legio.MemberStructures.set(java.lang.String): java.util.Set<E>
 io.fginc.legio.MemberStructures.topic(java.lang.String, int): io.fginc.legio.ReliableTopic<E>
 io.fginc.legio.MigrationInfo
@@ -369,6 +371,8 @@ io.fginc.legio.api.Legio.multiMap(java.lang.String, io.fginc.legio.api.Codec<K>,
 io.fginc.legio.api.Legio.openSession(java.time.Duration): io.fginc.legio.api.Coordination
 io.fginc.legio.api.Legio.replicatedMap(java.lang.String): io.fginc.legio.api.LegioEntries<java.lang.String, java.lang.String>
 io.fginc.legio.api.Legio.replicatedMap(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.api.LegioEntries<K, V>
+io.fginc.legio.api.Legio.ringBuffer(java.lang.String, int): io.fginc.legio.api.LegioRingBuffer<java.lang.String>
+io.fginc.legio.api.Legio.ringBuffer(java.lang.String, int, io.fginc.legio.api.Codec<E>): io.fginc.legio.api.LegioRingBuffer<E>
 io.fginc.legio.api.Legio.service(java.lang.Class<T>): java.util.Optional<T>
 io.fginc.legio.api.LegioEntries
 io.fginc.legio.api.LegioException
@@ -378,6 +382,11 @@ io.fginc.legio.api.LegioMap
 io.fginc.legio.api.LegioMultiMap
 io.fginc.legio.api.LegioQueue
 io.fginc.legio.api.LegioReference
+io.fginc.legio.api.LegioRingBuffer
+io.fginc.legio.api.LegioRingBuffer$Batch
+io.fginc.legio.api.LegioRingBuffer$Bounds
+io.fginc.legio.api.LegioRingBuffer$Element
+io.fginc.legio.api.LegioRingBuffer$Overflow
 io.fginc.legio.api.LegioSet
 io.fginc.legio.api.LegioTopic
 io.fginc.legio.api.MapEvent
@@ -408,6 +417,7 @@ io.fginc.legio.api.Observation$Storage
 io.fginc.legio.api.Observation$Target
 io.fginc.legio.api.Schedule
 io.fginc.legio.api.Schedule$Mode
+io.fginc.legio.api.SequenceGoneException
 io.fginc.legio.api.Services
 io.fginc.legio.api.Services$Counter
 io.fginc.legio.api.Services$Event
@@ -481,6 +491,16 @@ io.fginc.legio.api.protocol.OrderedCalls
 io.fginc.legio.api.protocol.OrderedCalls$Call
 io.fginc.legio.api.protocol.OrderedCalls$Call.run(): long
 io.fginc.legio.api.protocol.OrderedCalls.submit(int, io.fginc.legio.api.protocol.OrderedCalls$Call): java.util.concurrent.CompletableFuture<java.lang.Long>
+io.fginc.legio.api.protocol.RingBufferWire
+io.fginc.legio.api.protocol.RingBufferWire.batch(java.lang.String): io.fginc.legio.api.LegioRingBuffer$Batch<java.lang.String>
+io.fginc.legio.api.protocol.RingBufferWire.bounds(java.lang.String): io.fginc.legio.api.LegioRingBuffer$Bounds
+io.fginc.legio.api.protocol.RingBufferWire.capacity(int): int
+io.fginc.legio.api.protocol.RingBufferWire.element(java.lang.String): [B
+io.fginc.legio.api.protocol.RingBufferWire.encode(io.fginc.legio.api.LegioRingBuffer$Batch<java.lang.String>): java.lang.String
+io.fginc.legio.api.protocol.RingBufferWire.encode(io.fginc.legio.api.LegioRingBuffer$Bounds): java.lang.String
+io.fginc.legio.api.protocol.RingBufferWire.encode(io.fginc.legio.api.SequenceGoneException): java.lang.String
+io.fginc.legio.api.protocol.RingBufferWire.gone(java.lang.String, java.lang.String): io.fginc.legio.api.SequenceGoneException
+io.fginc.legio.api.protocol.RingBufferWire.range(long, int): void
 io.fginc.legio.api.protocol.ServiceWire
 io.fginc.legio.api.protocol.ServiceWire.capabilities(java.util.List<java.lang.String>): java.util.Set<java.lang.String>
 io.fginc.legio.api.protocol.ServiceWire.capabilities(java.util.Set<java.lang.String>): java.lang.String
@@ -775,6 +795,12 @@ io.fginc.legio.spi.EntryCommand$Outcome.removed(): boolean
 io.fginc.legio.spi.EntryCommand$Outcome.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand$Outcome.value(): [B
 io.fginc.legio.spi.EntryCommand$Outcome.written(): [B
+io.fginc.legio.spi.EntryCommand$Primary
+io.fginc.legio.spi.EntryCommand$Primary.equals(java.lang.Object): boolean
+io.fginc.legio.spi.EntryCommand$Primary.hashCode(): int
+io.fginc.legio.spi.EntryCommand$Primary.term(): java.lang.String
+io.fginc.legio.spi.EntryCommand$Primary.timestamp(): long
+io.fginc.legio.spi.EntryCommand$Primary.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand$Provider
 io.fginc.legio.spi.EntryCommand$Provider.read(byte, java.io.DataInput): io.fginc.legio.spi.EntryCommand
 io.fginc.legio.spi.EntryCommand$Provider.service(): io.fginc.legio.spi.ServiceDirectory$Capability
@@ -785,6 +811,7 @@ io.fginc.legio.spi.EntryCommand$Reply.hashCode(): int
 io.fginc.legio.spi.EntryCommand$Reply.toString(): java.lang.String
 io.fginc.legio.spi.EntryCommand$Reply.value(): [B
 io.fginc.legio.spi.EntryCommand.apply([B): io.fginc.legio.spi.EntryCommand$Outcome
+io.fginc.legio.spi.EntryCommand.apply([B, io.fginc.legio.spi.EntryCommand$Primary): io.fginc.legio.spi.EntryCommand$Outcome
 io.fginc.legio.spi.EntryCommand.code(): byte
 io.fginc.legio.spi.EntryCommand.isRead(): boolean
 io.fginc.legio.spi.EntryCommand.writeArguments(java.io.DataOutput): void

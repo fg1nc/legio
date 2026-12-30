@@ -57,6 +57,7 @@ Les réglages, les garanties et les limites de chaque fonction, sans parcours gu
 | cohérence, expiration, persistance, requêtes, near cache | [Maps](reference/maps.fr.md) |
 | files, ensembles, compteurs, topics, sessions CP et tâches, sur un membre et sur un client | [Collections et services](reference/services.fr.md) |
 | plusieurs valeurs sous une clé | [MultiMap](reference/multimap.fr.md) |
+| journal borné lu par séquence | [RingBuffer](reference/ring-buffer.fr.md) |
 | formats des clés et des valeurs | [Sérialiseurs](reference/serialization.fr.md) |
 | secret du cluster, TLS, jetons HTTP, chiffrement des valeurs | [Sécurité et chiffrement](reference/security.fr.md) |
 | réparation, coupure réseau, états, topologie, mode CP | [Cluster](reference/cluster.fr.md) |

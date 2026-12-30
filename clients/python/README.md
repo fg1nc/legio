@@ -59,6 +59,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
+| Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
 | Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
@@ -92,6 +93,9 @@ Elle demande `COUNTER_SESSION`. Si aucun serveur joignable n’en a vu autant, e
 si la valeur est déjà là et lève `LegioError` 409 si la clé est pleine : 10 000 valeurs ou 1 Mio de texte.
 `multi_map` demande la capacité `MULTIMAP`, avec la même exception sur un serveur antérieur à la 0.10.0.
 Voir [ses garanties](../../docs/reference/multimap.fr.md).
+`ring_buffer(name, capacity)` garde les derniers éléments et les rend par numéro de séquence. `read(position, limit)`
+renvoie un lot dont `next` est la position suivante, et lève `SequenceGone` si des éléments manquent à cette position.
+Il demande la capacité `RINGBUFFER`. Voir [ses garanties](../../docs/reference/ring-buffer.fr.md).
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 
@@ -206,7 +210,8 @@ avec propagation asynchrone. Les opérations conditionnelles, les lots et les pa
 sont réservés aux maps partitionnées. La vue `ReplicatedMap` propose `name`, `get`, `put`,
 `remove`, `contains_key`, `size` et `clear`. Son interface exclut les méthodes de lot et le TTL.
 
-`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)` et `topic(nom, 128, codec=INTEGER)` utilisent les mêmes codecs.
+`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)`, `topic(nom, 128, codec=INTEGER)` et
+`ring_buffer(nom, 1000, codec=INTEGER)` utilisent les mêmes codecs.
 `poll()` retire l’élément même si le codec ne sait pas le lire.
 
 ### Calcul distant et coordination

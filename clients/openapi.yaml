@@ -610,6 +610,72 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/ringbuffer/{name}/add:
+    post:
+      summary: Ajouter un élément à un journal circulaire et rendre sa séquence
+      description: >-
+        Proposée par un serveur qui annonce `ringbuffer/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Le premier ajout fixe la capacité. Une séquence ne désigne jamais deux éléments. Elle dépasse
+        2 puissance 53 : lisez-la en entier de 64 bits. Avec `overflow=refuse`, un journal plein rend -1
+        et rien ne change.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/RingCapacity'
+        - name: overflow
+          in: query
+          required: false
+          description: Que faire d’un journal plein. `overwrite`, la valeur par défaut, retire les plus anciens.
+          schema: {type: string, enum: [overwrite, refuse]}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '400': {description: Le journal existe avec une autre capacité. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/ringbuffer/{name}/read:
+    get:
+      summary: Lire un lot d’éléments à partir d’une séquence, avec attente facultative
+      description: >-
+        Proposée par un serveur qui annonce `ringbuffer/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Avec `format=fields`, la ligne porte la position suivante, puis la séquence et la valeur de chaque
+        élément. Un lot vide signifie que rien n’a encore été ajouté à cette position.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/RingCapacity'
+        - $ref: '#/components/parameters/Fields'
+        - name: from
+          in: query
+          required: false
+          description: Position de lecture. -1, la valeur par défaut, désigne le plus ancien élément.
+          schema: {type: integer, format: int64, minimum: -1}
+        - name: max
+          in: query
+          required: false
+          description: Nombre maximal d’éléments. 64 par défaut.
+          schema: {type: integer, minimum: 1, maximum: 10000}
+        - name: timeoutMillis
+          in: query
+          required: false
+          description: Attente maximale du premier élément, en millisecondes. 0 par défaut.
+          schema: {type: integer, minimum: 0, maximum: 300000}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '400': {description: Le journal existe avec une autre capacité}
+        '410': {description: "Des éléments manquent à partir de cette position. Champs : position demandée, plus ancienne séquence, position où reprendre"}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/ringbuffer/{name}/bounds:
+    get:
+      summary: Lire la première séquence, la dernière et le nombre d’éléments gardés
+      description: >-
+        Proposée par un serveur qui annonce `ringbuffer/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/RingCapacity'}, {$ref: '#/components/parameters/Fields'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '400': {description: Le journal existe avec une autre capacité}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/maps/{name}:
     get:
       summary: Écouter les changements de la map
@@ -1558,6 +1624,12 @@ components:
       required: true
       description: Capacité fixée à la première écriture.
       schema: {type: integer, minimum: 1, maximum: 2147483647}
+    RingCapacity:
+      name: ringCapacity
+      in: query
+      required: true
+      description: Nombre d’éléments gardés, fixé par le premier ajout.
+      schema: {type: integer, minimum: 1, maximum: 10000}
     WaitMillis:
       name: waitMillis
       in: query

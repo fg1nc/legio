@@ -21,6 +21,7 @@ from legio_client import (
     MAP_SET_TTL,
     MULTIMAP,
     QUEUE_OFFER_WAIT,
+    RINGBUFFER,
     SCHEDULE,
     SCHEDULE_RUNS,
     SET_CONTAINS,
@@ -34,7 +35,9 @@ from legio_client import (
     MapEvent,
     Nuntius,
     Processor,
+    RingBuffer,
     Schedule,
+    SequenceGone,
     SessionLost,
     StaleReplica,
     SubmissionUnknown,
@@ -738,6 +741,84 @@ class ClientTest(unittest.TestCase):
             ],
             [(path, body) for _, path, _, body in self.server.requests[1:6]],
         )
+
+    def test_a_ring_buffer_reads_by_sequence(self):
+        with Nuntius(self.url) as client:
+            readings = client.ring_buffer("readings", 3, codec=INTEGER)
+            self.assertEqual(("readings", 3), (readings.name(), readings.capacity()))
+            self.server.replies = [(200, b"117440512\n", {}), (200, b"-1\n", {})]
+            self.assertEqual(117440512, readings.add(-7))
+            self.assertEqual(RingBuffer.FULL, readings.add(8, "REFUSE"))
+            # 11, 9, "-7", 10, "42"
+            batch = b"+MTE.+OQ.+LTc.+MTA.+NDI\n"
+            self.server.replies = [(200, batch, {}), (200, b"+NQ\n", {}), (200, b"+NQ\n", {})]
+            found = readings.read(RingBuffer.OLDEST, 2)
+            self.assertEqual([(9, -7), (10, 42)], [(e.sequence, e.value) for e in found.elements])
+            self.assertEqual(11, found.next)
+            empty = readings.read(5, 2, 1500)
+            self.assertEqual(([], 5), (empty.elements, empty.next))
+            self.assertIsNone(readings.read_one(5))
+            # 9, 10, 2
+            self.server.reply = 200, b"+OQ.+MTA.+Mg\n", {}
+            bounds = readings.bounds()
+            self.assertEqual((9, 10, 2, 11), (bounds.head, bounds.tail, bounds.size, bounds.next()))
+            # 5, 9, 9
+            self.server.reply = 410, b"+NQ.+OQ.+OQ\n", {}
+            with self.assertRaises(SequenceGone) as gone:
+                readings.read_one(5)
+            error = gone.exception
+            self.assertEqual((5, 9, 9), (error.requested, error.oldest, error.resume_at))
+            self.assertEqual(410, error.status)
+            self.server.reply = 400, b'{"error":"Existing capacity is 4"}', {}
+            with self.assertRaises(LegioError) as other:
+                readings.bounds()
+            self.assertEqual("Existing capacity is 4", other.exception.code)
+            sent = len(self.server.requests)
+            for refused in (
+                lambda: client.ring_buffer("readings", 0),
+                lambda: client.ring_buffer("readings", 10001),
+                lambda: client.ring_buffer("__legio.files", 1),
+                lambda: readings.read(-2, 1),
+                lambda: readings.read(0, 0),
+                lambda: readings.read(0, 1, 300001),
+                lambda: readings.add("7"),
+            ):
+                with self.assertRaises(ValueError):
+                    refused()
+            with self.assertRaises(KeyError):
+                readings.add(7, "BLOCK")
+            self.assertEqual(sent, len(self.server.requests))
+        base = "/structures/ringbuffer/readings/"
+        self.assertEqual(
+            [
+                ("POST", base + "add?ringCapacity=3&overflow=overwrite", b"-7"),
+                ("POST", base + "add?ringCapacity=3&overflow=refuse", b"8"),
+                ("GET", base + "read?ringCapacity=3&from=-1&max=2&format=fields", b""),
+                (
+                    "GET",
+                    base + "read?ringCapacity=3&from=5&max=2&format=fields&timeoutMillis=1500",
+                    b"",
+                ),
+                ("GET", base + "read?ringCapacity=3&from=5&max=1&format=fields", b""),
+                ("GET", base + "bounds?ringCapacity=3&format=fields", b""),
+            ],
+            [(method, path, body) for method, path, _, body in self.server.requests[:6]],
+        )
+
+    def test_a_ring_buffer_needs_a_server_that_offers_it(self):
+        with Nuntius(self.url) as client:
+            readings = client.ring_buffer("readings", 3)
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for call in (
+                    lambda: readings.add("a"),
+                    lambda: readings.read(0, 1),
+                    lambda: readings.read_one(0, 0),
+                    readings.bounds,
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(RINGBUFFER, refused.exception.capability)
 
     def test_codecs_translate_the_elements_of_services(self):
         with Nuntius(self.url) as client:

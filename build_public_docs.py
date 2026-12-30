@@ -69,6 +69,7 @@ SECTIONS = {
         "Maps": "reference/maps.md",
         "Collections et services": "reference/services.md",
         "MultiMap": "reference/multimap.md",
+        "RingBuffer": "reference/ring-buffer.md",
         "Sérialiseurs": "reference/serialization.md",
         "Sécurité et chiffrement": "reference/security.md",
         "Cluster": "reference/cluster.md",
