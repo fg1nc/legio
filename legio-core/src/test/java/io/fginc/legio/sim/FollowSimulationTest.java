@@ -26,9 +26,11 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -126,6 +128,7 @@ class FollowSimulationTest {
     private static final class Witness implements MapFollower<String, Integer> {
         final Map<String, Integer> latest = new HashMap<>();
         final List<String> wrong = new ArrayList<>();
+        final Set<Integer> doubtful = new HashSet<>();
         int stale;
         int unreadable;
         int loaded;
@@ -144,12 +147,14 @@ class FollowSimulationTest {
         @Override
         public void onStale(int partition) {
             stale++;
+            doubtful.add(partition);
         }
 
         @Override
         public void onLoaded(int partition, int remaining) {
             loaded++;
             left = remaining;
+            doubtful.remove(partition);
         }
 
         @Override
@@ -379,6 +384,8 @@ class FollowSimulationTest {
             fill(n.getFirst(), 500);
             QueryCache<String, Integer> large = view(n.get(0));
             QueryCache<String, Integer> small = view(n.get(4));
+            Witness witness = new Witness();
+            n.get(4).<String, Integer>map("m").follow(SOME, witness);
             awaitReady(sim, large);
             awaitReady(sim, small);
             Writers writers = new Writers(List.of(n.get(0), n.get(4)), sim.seed(), 100, 20);
@@ -430,13 +437,18 @@ class FollowSimulationTest {
             fill(n.getFirst(), 300);
             QueryCache<String, Integer> large = view(n.get(0));
             QueryCache<String, Integer> small = view(n.get(4));
+            Witness witness = new Witness();
+            n.get(4).<String, Integer>map("m").follow(SOME, witness);
             awaitReady(sim, large);
             awaitReady(sim, small);
+            sim.await("a loaded follower", () -> witness.left == 0, SOON);
             sim.partition(n.subList(0, 3), n.subList(3, 5));
             sim.awaitMembers(2, n.get(3), n.get(4));
             sim.await("a stale view", () -> small.state() == State.STALE, Duration.ofSeconds(5));
             int known = small.size();
             assertTrue(known > 0, "the last known entries");
+            sim.runFor(Duration.ofSeconds(2));
+            assertEquals(271, witness.doubtful.size(), "also the partitions whose primary is still there");
             sim.awaitMembers(3, n.get(0), n.get(1), n.get(2));
             awaitReady(sim, large);
             n.get(1).<String, Integer>map("m").put("large side", 1);
@@ -571,24 +583,130 @@ class FollowSimulationTest {
             QueryCache<String, Integer> view = view(lite);
             sim.await("a load", loading::get, SOON);
             sim.runFor(Duration.ofMillis(200));
-            // changes of a single partition push about half of what was stated out of the full queue
-            LegioMap<String, Integer> map = primary.map("m");
-            int hot = map.partitionOf("hot");
-            List<String> keys = IntStream.range(0, 100_000)
-                    .mapToObj(i -> "hot-" + i)
-                    .filter(key -> map.partitionOf(key) == hot)
-                    .limit(100)
-                    .toList();
-            Map<String, Integer> batch = new HashMap<>();
-            int rounds = 92 + new Random(sim.seed()).nextInt(6);
-            for (int round = 0; round < rounds; round++) {
-                for (String key : keys) batch.put(key, 3 * round + 1);
-                map.putAll(batch);
-            }
+            // about half of what was stated is pushed out of the full queue
+            flood(primary, 92 + new Random(sim.seed()).nextInt(6));
             assertEquals(State.LOADING, view.state());
             sim.network().dropRequests((from, bytes) -> false);
             assertSame(sim, primary, view);
             assertEquals(900, view.size());
+        });
+    }
+
+    /** Makes 100 changes a round, all in one partition: the others have nothing new to say. */
+    private static void flood(SimNode node, int rounds) {
+        LegioMap<String, Integer> map = node.map("m");
+        int hot = map.partitionOf("hot");
+        List<String> keys = IntStream.range(0, 100_000)
+                .mapToObj(i -> "hot-" + i)
+                .filter(key -> map.partitionOf(key) == hot)
+                .limit(100)
+                .toList();
+        Map<String, Integer> batch = new HashMap<>();
+        for (int round = 0; round < rounds; round++) {
+            for (String key : keys) batch.put(key, 3 * round + 1);
+            map.putAll(batch);
+        }
+    }
+
+    /** A partition larger than the queue of the primary comes in several answers. */
+    @Test
+    void aPartitionLargerThanTheQueueIsLoadedInFull() {
+        Seeds.runOne(26, withLite(c -> c.partitionCount(3)), sim -> {
+            SimNode primary = sim.start();
+            SimNode lite = sim.start("node-4");
+            sim.awaitMembers(2, primary, lite);
+            fill(primary, 45_000);
+            QueryCache<String, Integer> view = view(lite);
+            assertSame(sim, primary, view);
+            assertEquals(30_000, view.size());
+        });
+    }
+
+    /** The primary has little room left for the subscriber: a load must not push changes out. */
+    @Test
+    void aLoadWaitsForTheQueueToDrain() {
+        Seeds.check(withLite(c -> c), sim -> {
+            SimNode primary = sim.start();
+            SimNode lite = sim.start("node-4");
+            sim.awaitMembers(2, primary, lite);
+            fill(primary, 1_200);
+            AtomicBoolean loading = new AtomicBoolean();
+            AtomicBoolean loads = new AtomicBoolean();
+            sim.network().dropRequests((from, bytes) -> {
+                if (type(bytes) == LOAD && bytes.length > 1_000) loading.set(true); // most partitions at once
+                return loading.get() && (type(bytes) == EVENTS || type(bytes) == LOAD && !loads.get());
+            });
+            Witness witness = new Witness();
+            LegioMap<String, Integer> followed = lite.map("m");
+            var view = view("full", 100_000, f -> followed.follow(SOME, slowed(lite, new AtomicBoolean(), witness, f)));
+            sim.await("a load", loading::get, SOON);
+            flood(primary, 95);
+            loads.set(true);
+            sim.runFor(Duration.ofSeconds(12));
+            sim.network().dropRequests((from, bytes) -> false);
+            assertSame(sim, primary, view);
+            assertEquals(0, witness.stale, "changes were lost");
+        });
+    }
+
+    /** Each clear puts the whole view in doubt, but does not have it loaded again at once. */
+    @Test
+    void aMapClearedAgainAndAgainIsNotLoadedEachTime() {
+        Seeds.check(withLite(c -> c), sim -> {
+            SimNode primary = sim.start();
+            SimNode lite = sim.start("node-4");
+            sim.awaitMembers(2, primary, lite);
+            QueryCache<String, Integer> view = view(lite);
+            awaitReady(sim, view);
+            AtomicInteger loads = new AtomicInteger();
+            sim.network().dropRequests((from, bytes) -> {
+                if (type(bytes) == LOAD) loads.incrementAndGet();
+                return false;
+            });
+            LegioMap<String, Integer> map = primary.map("m");
+            for (int i = 0; i < 100; i++) {
+                map.put("k", 1);
+                map.clear();
+                sim.runFor(Duration.ofMillis(10));
+            }
+            map.put("last", 1);
+            assertSame(sim, primary, view);
+            assertTrue(loads.get() > 0 && loads.get() < 30, loads.get() + " loads for 100 clears");
+        });
+    }
+
+    /** The end of a load is read twice, with changes behind it, while the follower has not heard of it yet. */
+    @Test
+    void theEndOfALoadReadTwiceDoesNotBringOldValuesBack() {
+        Seeds.check(withLite(c -> c), sim -> {
+            SimNode primary = sim.start();
+            SimNode lite = sim.start("node-4");
+            sim.awaitMembers(2, primary, lite);
+            fill(primary, 300);
+            AtomicBoolean loading = new AtomicBoolean();
+            sim.network().dropRequests((from, bytes) -> {
+                if (type(bytes) == LOAD && bytes.length > 1_000) loading.set(true); // most partitions at once
+                return type(bytes) == EVENTS && loading.get();
+            });
+            AtomicBoolean stuck = new AtomicBoolean();
+            Witness witness = new Witness();
+            LegioMap<String, Integer> followed = lite.map("m");
+            var view = view("twice", 100_000, f -> followed.follow(SOME, slowed(lite, stuck, witness, f)));
+            sim.await("a load", loading::get, SOON);
+            sim.runFor(Duration.ofMillis(200));
+            LegioMap<String, Integer> map = primary.map("m");
+            for (int value = 1; value < 60; value++) {
+                for (int i = 0; i < 5; i++) map.put("hot-" + i, 1_000 + value);
+            }
+            stuck.set(true);
+            Random random = new Random(sim.seed());
+            sim.network().dropAnswers(bytes -> type(bytes) == EVENTS_ACK && random.nextBoolean());
+            sim.network().dropRequests((from, bytes) -> false);
+            sim.runFor(Duration.ofSeconds(40));
+            sim.network().dropAnswers(bytes -> false);
+            stuck.set(false);
+            assertSame(sim, primary, view);
+            assertEquals(List.of(), witness.wrong);
         });
     }
 

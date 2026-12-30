@@ -1396,9 +1396,7 @@ public final class MapEvents implements MembershipListener, Handover {
          * Caller holds {@code this}. Keeps an item of a later epoch, in the order of the marks; a new
          * head starts a new wait.
          */
-        private void hold(int p, Stream stream, Item next) {
-            // the new epoch, once entered, puts the partition in doubt: what it stated before is stated again
-            Item item = next.isStated() ? next.asMark() : next;
+        private void hold(int p, Stream stream, Item item) {
             List<Item> held = stream.held;
             int i = 0;
             while (i < held.size() && held.get(i).mark().compareTo(item.mark()) < 0) {
