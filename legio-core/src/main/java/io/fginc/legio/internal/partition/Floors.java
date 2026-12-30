@@ -48,7 +48,7 @@ public final class Floors {
     /** False until a floor is seen here, so that nobody pays for the look-ups. */
     private volatile boolean used;
 
-    Floors(PartitionStore store) {
+    public Floors(PartitionStore store) {
         this.store = store;
     }
 
