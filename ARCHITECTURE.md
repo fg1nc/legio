@@ -295,7 +295,8 @@ réinstalle l’écouteur de map avec un avertissement, ou reprend le topic à c
 solliciter les autres nœuds. Le MXBean expose un attribut composite et le serveur HTTP rend
 les mêmes jauges sur `/metrics` avec les droits opérateur ou le droit `metrics`. Le serveur retire le MXBean à l’arrêt.
 Le SPI facultatif `MapTracer` encadre le routage d’une opération mono-clé côté appelant,
-reprises comprises. Il reçoit uniquement le type d’opération et son succès. Les exceptions
+reprises comprises. Il reçoit uniquement le type d’opération et son succès. Une opération asynchrone
+passe par `startDetached`, dont le span ne suit aucun thread. Les exceptions
 d’exécution du traceur sont isolées du résultat. Seul l’adaptateur `legio-otel` dépend de l’API
 OpenTelemetry et le SDK reste à la charge de l’application, ou de `legio-otlp` dans `legio-server`.
 
@@ -1009,6 +1010,11 @@ application ──put(k,v)──► nœud local
   `UnknownOutcomeException` au lieu de compter deux fois. Pendant une coupure réseau,
   chaque côté a son primaire : la réconciliation garde alors la dernière écriture. Pour une
   garantie stricte même en cas de coupure, utilisez le mode CP (section 15).
+- **Opérations asynchrones.** `MapService.Route` et `Batch` coupent une tentative en deux : `send` envoie, `receive`
+  lit la réponse et décide d’une reprise. L’appel synchrone les enchaîne en attendant (`waitFor`). L’appel
+  asynchrone rend son thread entre les deux (`advance`) : la réponse lance un thread virtuel, qui termine le futur. Les
+  règles de reprise n’existent donc qu’une fois. `AsyncCalls` borne les opérations en cours d’un membre. Côté
+  Nuntius, `AsyncRequests` garde la même borne et n’envoie que 64 requêtes à la fois.
 
 ### Traitements sur le primaire (entry processors)
 

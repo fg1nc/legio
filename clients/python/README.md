@@ -218,6 +218,18 @@ Tous les lecteurs et rédacteurs d’une map doivent employer le même format.
 `replace(key, expected, new_value)` et `remove(key, expected)` renvoient un booléen.
 Les lots et pages acceptent au plus 64 entrées. Le serveur limite les requêtes groupées à 4 Mio.
 Chaque écriture est atomique par clé. Un lot peut être appliqué en partie si une erreur survient.
+Les opérations asynchrones de Java (`getAsync`, `putAsync`…) n’ont pas d’équivalent : ce client est bloquant et
+s’emploie depuis plusieurs threads. Pour lancer plusieurs appels en même temps, utilisez les futurs de la bibliothèque
+standard. Le nombre de threads borne alors les requêtes en cours :
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(8) as pool:
+    lectures = [pool.submit(stock.get, produit) for produit in (12, 13)]
+    print([lecture.result() for lecture in lectures])
+```
+
 Pour parcourir les entrées, lisez la première page avec `stock.page(limit=32)`.
 Tant que `page.next` vaut autre chose que `None`, appelez `stock.page(page.next, 32)`
 pour lire la suite. Pour filtrer avec un décalage, utilisez

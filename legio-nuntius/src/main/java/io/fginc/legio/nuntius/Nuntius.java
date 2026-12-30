@@ -157,6 +157,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private static final Duration LONG_TIMEOUT = Duration.ofHours(1);
     /** Longer than the default operation timeout of a member, so that its own answer comes first. */
     private static final Duration REFERENCE_TIMEOUT = Duration.ofMinutes(1);
+
     private static final Duration MAP_TIMEOUT = Duration.ofSeconds(30);
     /** Why a download without a length is refused, and what to do about it. */
     private static final String MISSING_LENGTH = "Cannot verify the download: the response has no Content-Length."
@@ -979,8 +980,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 Long ttlMillis,
                 Long idleMillis,
                 String capability) {
-            return operation(
-                    method, path, body, scoped, read, ttlMillis, idleMillis, capability, MAP_TIMEOUT);
+            return operation(method, path, body, scoped, read, ttlMillis, idleMillis, capability, MAP_TIMEOUT);
         }
 
         private String operation(

@@ -75,6 +75,8 @@ ainsi que `removeAll` et `executeOnEntries` avec un prédicat (opérateur).
 Devant une base de données, elles ont `evict`, `putTransient` et `loadAll(clés, remplacer)`, ainsi que
 `evictAll` et `flush` (opérateur). `flush` et `evictAll` attendent la réponse du serveur une heure au plus. Voir
 [leurs garanties](../docs/reference/maps.fr.md#agir-sur-la-mémoire-ou-sur-le-stockage-seulement).
+`getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` et `putAllAsync` envoient au plus 64 requêtes à la
+fois et en acceptent 1 024. Voir [les opérations asynchrones](../docs/reference/maps.fr.md#opérations-asynchrones).
 Pour la pagination filtrée avec décalage, voir [l’inspection des maps](../legio-api/README.md#inspection-des-maps).
 
 Utilisez `observe().info()` pour lire l’état du membre et `observe().persistence()` pour

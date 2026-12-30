@@ -44,6 +44,7 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | `getAll`, `putAll`, `removeAll`, `page` | oui | oui | oui |
 | `removeAll` avec un `MapPredicate` | oui | oui | capacité `map-remove-all-predicate/1`, réservé à l'opérateur |
 | `executeOnEntries` avec un `MapPredicate` | oui | oui | capacité `map-execute-on-entries/1`, réservé à l'opérateur avec un jeton |
+| `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync`, `putAllAsync` | oui | oui | oui |
 | `addEntryListener` sur la map, une clé ou un `MapPredicate` | oui | oui | capacité `map-entry-listener/1` |
 | `evict`, `evictAll` | oui | oui | capacité `map-evict/1`, `evictAll` réservé à l'opérateur |
 | `putTransient` | oui | oui | capacité `map-put-transient/1` |
@@ -83,6 +84,52 @@ Vérifier d'abord est facultatif. Sur un serveur qui n'a pas l'opération, l'app
 `UnsupportedCapabilityException` et ne change rien. Avec plusieurs serveurs, Nuntius en choisit un qui
 la propose. Si aucun serveur ne parle `nuntius/1`, chaque appel lève une `LegioException` avant l'envoi.
 Un membre offre toujours toutes les capacités de sa version.
+
+### Opérations asynchrones
+
+Chacune des six opérations rend un `CompletableFuture`. Elles donnent les mêmes résultats que `get`, `put`, `remove` et
+`putAll`, avec le même niveau de cohérence, le même near cache, le même chiffrement, les mêmes écouteurs et le même
+`MapStore`. `setAsync` se termine sans la valeur précédente et `deleteAsync` dit si la clé était présente.
+
+```java
+LegioMap<Integer, Long> stock = legio.map("stock", Codec.INTEGER, Codec.LONG);     // a member, or Nuntius
+CompletableFuture<Long> before = stock.putAsync(12, 4L);                          // the previous value, or null
+before.thenCompose(previous -> stock.getAsync(12))                                // sent after the answer to the put
+        .orTimeout(2, TimeUnit.SECONDS)
+        .whenComplete((current, failure) -> {
+            if (failure == null) show(current);
+            else log.warn("Stock 12 not updated or not read", failure);
+        });
+stock.putAllAsync(Map.of(13, 8L, 14, 0L)).join();                                 // at most 64 entries
+```
+
+| Sujet | Règle |
+|---|---|
+| Vos fonctions de rappel | ne tournent jamais sur un thread du réseau ou d'une partition : elles peuvent attendre, ou appeler la map |
+| Opérations en cours | 1 024 par membre ou client, toutes maps confondues (`LegioMap.MAX_ASYNC`) ; un lot compte pour une |
+| Au-delà de 1 024 | le futur échoue aussitôt avec une `RejectedExecutionException` et rien n'est envoyé : attendre qu'une opération finisse |
+| Argument invalide | levé par l'appel lui-même, avant qu'un futur existe |
+| Délais | ceux de l'appel synchrone : `operationTimeout` sur un membre, 30 s par requête avec Nuntius |
+| Réponse perdue à une écriture | le futur échoue avec une `UnknownOutcomeException` : relire avant de réessayer |
+| `cancel` | n'empêche qu'une opération qui n'a pas commencé ; une opération envoyée continue et peut encore écrire |
+| `putAllAsync` qui échoue | une partie des entrées peut être écrite, comme avec `putAll` |
+| Membre ou client fermé | les opérations en cours se terminent : aucune ne laisse son futur en attente |
+
+- **Ordre.** Deux opérations en cours n'ont aucun ordre entre elles, même sur la même clé. Pour écrire l'une après
+  l'autre, enchaînez-les avec `thenCompose`, comme ci-dessus.
+- **`orTimeout` et `cancel` n'agissent que sur le futur.** L'opération garde sa place parmi les 1 024 jusqu'à sa fin, et
+  une écriture dont le futur a expiré peut avoir été appliquée.
+- **Threads d'un membre.** Aucun thread n'est retenu pendant qu'un autre membre prépare sa réponse. Quand ce membre est
+  lui-même le primaire de la clé, l'opération retient un thread virtuel le temps du `MapStore` et des sauvegardes. Une
+  pause avant une nouvelle tentative, et la première lecture d'une map avec near cache, en retiennent un aussi.
+- **Avec Nuntius.** 64 requêtes au plus partent en même temps, car chacune occupe une connexion HTTP. Les autres
+  attendent leur tour dans l'ordre, hors des 30 s. Les fonctions de rappel tournent sur des threads virtuels à partir de
+  Java 21, et sur le pool commun de la JVM avec Java 17 : donnez alors votre propre exécuteur aux longues, avec
+  `thenAcceptAsync`.
+- **Serveur plus ancien.** Ces opérations emploient les requêtes des opérations synchrones : elles ne demandent aucune
+  capacité.
+- **`memberMap`** a les six mêmes opérations sur des objets Java. Son `putAllAsync` accepte un nombre quelconque
+  d'entrées et les envoie par membre, comme [`putAll`](#parcours-et-écritures-en-lot).
 
 ### Passer de `memberMap` au contrat commun
 

@@ -132,6 +132,10 @@ class Reference {
         var methods = new HashMap<String, Method>();
         collect(methods, "client", Nuntius.class, Legio.class);
         collect(methods, "map", LegioMap.class, null);
+        // Java futures over the requests of the synchronous methods: Python calls those from a thread pool.
+        for (var name : Set.of("getAsync(String)", "putAsync(String,String)", "setAsync(String,String)",
+                "removeAsync(String)", "deleteAsync(String)", "putAllAsync(Map)"))
+            if (methods.remove("map." + name) == null) throw new AssertionError(name);
         collect(methods, "replicated", LegioEntries.class, null);
         collect(methods,"reports",OperatorReports.class,null);
         collect(methods,"compute",Compute.class,null);

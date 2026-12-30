@@ -952,6 +952,7 @@ io.fginc.legio.spi.MapTracer
 io.fginc.legio.spi.MapTracer$Span
 io.fginc.legio.spi.MapTracer$Span.end(boolean): void
 io.fginc.legio.spi.MapTracer.start(java.lang.String): io.fginc.legio.spi.MapTracer$Span
+io.fginc.legio.spi.MapTracer.startDetached(java.lang.String): io.fginc.legio.spi.MapTracer$Span
 io.fginc.legio.spi.MemberService
 io.fginc.legio.spi.MemberService$Request
 io.fginc.legio.spi.MemberService$Request.equals(java.lang.Object): boolean
@@ -982,6 +983,7 @@ io.fginc.legio.spi.NearCacheProvider
 io.fginc.legio.spi.NearCacheProvider$Cache
 io.fginc.legio.spi.NearCacheProvider$Cache.close(): void
 io.fginc.legio.spi.NearCacheProvider$Cache.read([B, boolean, java.util.function.Supplier<io.fginc.legio.spi.NearCacheProvider$Read>): io.fginc.legio.spi.NearCacheProvider$Read
+io.fginc.legio.spi.NearCacheProvider$Cache.readAsync([B, boolean, java.util.function.Supplier<java.util.concurrent.CompletableFuture<io.fginc.legio.spi.NearCacheProvider$Read>>): java.util.concurrent.CompletableFuture<io.fginc.legio.spi.NearCacheProvider$Read>
 io.fginc.legio.spi.NearCacheProvider$Cache.resetAll(): void
 io.fginc.legio.spi.NearCacheProvider$Cache.stats(): io.fginc.legio.spi.NearCacheProvider$Stats
 io.fginc.legio.spi.NearCacheProvider$Cache.writing(io.fginc.legio.spi.NearCacheProvider$Keys): io.fginc.legio.spi.NearCacheProvider$Write

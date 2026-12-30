@@ -93,6 +93,9 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 - `page(curseur, limite)` lit de 1 à 64 entrées au maximum, dans l’ordre du moteur.
   Un curseur est opaque, propre à la map et réutilisable sur un autre membre du cluster.
   Le contenu peut évoluer entre deux pages. `next() == null` indique la fin.
+- `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` et `putAllAsync` rendent un `CompletableFuture`, sans
+  retenir de thread pendant l’attente du réseau. 1 024 opérations au plus sont en cours par membre ou client. Voir
+  [les règles, l’annulation et un exemple](../docs/reference/maps.fr.md#opérations-asynchrones).
 - `addEntryListener` écoute la map, une clé ou les entrées d’un `MapPredicate`, filtrées par les membres
   qui les détiennent. C’est une opération facultative. Voir
   [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).

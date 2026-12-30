@@ -44,6 +44,7 @@ Three types share the name “map”. Choose by what the code needs:
 | `getAll`, `putAll`, `removeAll`, `page` | yes | yes | yes |
 | `removeAll` with a `MapPredicate` | yes | yes | capability `map-remove-all-predicate/1`, for the operator only |
 | `executeOnEntries` with a `MapPredicate` | yes | yes | capability `map-execute-on-entries/1`, for the operator with a token only |
+| `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync`, `putAllAsync` | yes | yes | yes |
 | `addEntryListener` on the map, a key or a `MapPredicate` | yes | yes | capability `map-entry-listener/1` |
 | `evict`, `evictAll` | yes | yes | capability `map-evict/1`, `evictAll` for the operator only |
 | `putTransient` | yes | yes | capability `map-put-transient/1` |
@@ -83,6 +84,50 @@ Checking first is optional. On a server that lacks the operation, the call throw
 `UnsupportedCapabilityException` and changes nothing. With several servers, Nuntius picks one that
 offers it. If no server speaks `nuntius/1`, every call throws a `LegioException` before it is sent.
 A member always offers all the capabilities of its version.
+
+### Asynchronous operations
+
+Each of the six operations returns a `CompletableFuture`. They give the same results as `get`, `put`, `remove` and
+`putAll`, with the same consistency level, near cache, encryption, listeners and `MapStore`. `setAsync` ends without the
+previous value and `deleteAsync` says whether the key was present.
+
+```java
+LegioMap<Integer, Long> stock = legio.map("stock", Codec.INTEGER, Codec.LONG);     // a member, or Nuntius
+CompletableFuture<Long> before = stock.putAsync(12, 4L);                          // the previous value, or null
+before.thenCompose(previous -> stock.getAsync(12))                                // sent after the answer to the put
+        .orTimeout(2, TimeUnit.SECONDS)
+        .whenComplete((current, failure) -> {
+            if (failure == null) show(current);
+            else log.warn("Stock 12 not updated or not read", failure);
+        });
+stock.putAllAsync(Map.of(13, 8L, 14, 0L)).join();                                 // at most 64 entries
+```
+
+| Subject | Rule |
+|---|---|
+| Your callbacks | never run on a thread of the network or of a partition: they may wait, or call the map |
+| Operations in progress | 1,024 per member or client, all maps together (`LegioMap.MAX_ASYNC`); a batch counts as one |
+| Beyond 1,024 | the future fails at once with a `RejectedExecutionException` and nothing is sent: wait for one to end |
+| Invalid argument | thrown by the call itself, before a future exists |
+| Timeouts | those of the synchronous call: `operationTimeout` on a member, 30 s per request with Nuntius |
+| Lost answer to a write | the future fails with an `UnknownOutcomeException`: read again before you retry |
+| `cancel` | prevents only an operation that has not started; one already sent goes on and may still write |
+| `putAllAsync` that fails | some of the entries may be written, as with `putAll` |
+| Member or client closed | the operations in progress end: none leaves its future pending |
+
+- **Order.** Two operations in progress have no order between them, even on the same key. To write one after the other,
+  chain them with `thenCompose`, as above.
+- **`orTimeout` and `cancel` act on the future only.** The operation keeps its place among the 1,024 until it ends, and
+  a write whose future timed out may have been applied.
+- **Threads of a member.** No thread is held while another member prepares its answer. When this member is itself the
+  primary of the key, the operation holds one virtual thread for the time of the `MapStore` and of the backups. A pause
+  before a retry, and the first read of a map with a near cache, hold one too.
+- **With Nuntius.** 64 requests at most are sent at once, because each one uses an HTTP connection. The others wait their
+  turn in order, outside the 30 s. Callbacks run on virtual threads from Java 21, and on the common pool of the JVM
+  with Java 17: there, give long callbacks your own executor, with `thenAcceptAsync`.
+- **Older server.** These operations use the requests of the synchronous ones: they need no capability.
+- **`memberMap`** has the same six operations on Java objects. Its `putAllAsync` takes any number of entries and sends
+  them by member, as [`putAll`](#iteration-and-batch-writes) does.
 
 ### Move from `memberMap` to the common contract
 
