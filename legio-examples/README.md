@@ -9,7 +9,7 @@ cluster à elle), montre une fonction, vérifie ce qu'elle affiche, puis arrête
 ./gradlew demo -Pdemo=redundancy    # lance une démo
 ./gradlew demo -Pdemo=all           # les lance toutes
 ./gradlew demo -Pdemo=map -Plogs=info   # avec tous les logs des nœuds (avertissements seuls par défaut)
-legio-demo redundancy               # même chose sans Gradle, après ./gradlew devInstall (voir le README racine)
+legio-demo redundancy               # même chose sans Gradle, après ./gradlew devInstall (voir REFERENCE.md)
 ```
 
 Tout passe par le logger (slf4j, rendu par Logback selon `src/main/resources/legio-examples-logback.xml`) : ce que montre la démo, en lignes
@@ -55,7 +55,7 @@ isolé du réseau. Le mode `-Pdemo=all` vérifie la reprise automatiquement puis
 Utilisez un réseau de confiance. La démo garde son interface HTTP sur la boucle locale.
 Seuls les membres Legio communiquent entre les machines. Le secret authentifie les membres.
 Sans TLS, le trafic entre eux circule en clair. Les réglages `LEGIO_TLS_*` sont disponibles
-pour [configurer TLS](../README.md#sécurité). Réservez cette démo à des données fictives.
+pour [configurer TLS](../REFERENCE.md#sécurité). Réservez cette démo à des données fictives.
 
 **Avec [Trusted Nodes](../docs/guides/trusted-nodes.md)**, donnez à chaque poste un profil
 approuvé différent. Sur chaque machine, définissez `LEGIO_TRUST_DIR` avec le chemin du profil
@@ -285,7 +285,7 @@ Importez le dépôt comme projet Gradle dans votre IDE et ouvrez par exemple
 Demandez la documentation rapide sur `range`, `filter` ou `take` pour voir les bornes,
 le moment où le calcul est lancé et les données renvoyées.
 
-Dans un projet externe, importez la [dépendance Gradle](../README.md#dépendance-gradle-et-publication)
+Dans un projet externe, importez la [dépendance Gradle](../REFERENCE.md#dépendance-gradle-et-publication)
 et téléchargez les sources ou la Javadoc **de la même version** dans l’IDE. Le module
 `io.fginc.legio:legio` fournit les deux archives. Pour lancer vos propres lambdas, suivez le
 [guide de calcul](../docs/guides/calcul.md) pour autoriser leurs classes sur les membres.
@@ -334,7 +334,7 @@ Chaque fonction clé arrive avec sa démo, dans la même pull request :
    `cluster`, `files`, `crypto`, `security`, `compute`, `structures`, ou un nouveau), sur le modèle des autres : Javadoc de tutoriel,
    `public static void run(DemoOutput out)`, et `main` qui appelle `Demos.main("<nom>")` ;
 2. une ligne dans `Demos.ALL` (nom, description d'une ligne, `MaClasse::run`) ;
-3. une ligne dans le tableau ci-dessus et dans celui du README principal.
+3. une ligne dans le tableau ci-dessus et dans celui de la référence.
 
 Le test `DemosTest` exécute chaque démo de `Demos.ALL` : rien d'autre à écrire.
 

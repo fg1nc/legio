@@ -1,6 +1,6 @@
 # legio-crypto
 
-Moteur du [chiffrement de bout en bout](../README.md#chiffrement) des maps et des fichiers.
+Moteur du [chiffrement de bout en bout](../REFERENCE.md#chiffrement) des maps et des fichiers.
 Ajoutez le JAR de la même version que `io.fginc.legio:legio` dans chaque JVM configurée avec
 un `KeyProvider`, y compris quand celui-ci est créé par `LEGIO_KEY_CURRENT`.
 

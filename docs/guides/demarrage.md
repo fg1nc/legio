@@ -80,7 +80,7 @@ Sans secret ni TLS, l’écoute est limitée à la boucle locale par défaut. Av
 
 ### Entre deux sites ou sur Internet
 
-Reliez les machines par un VPN privé et limitez le port du cluster aux membres autorisés. Le secret authentifie les membres. Pour chiffrer les échanges au niveau de Legio, configurez aussi le [mTLS entre nœuds](../../README.md#sécurité). N’exposez pas le port de calcul à tout Internet.
+Reliez les machines par un VPN privé et limitez le port du cluster aux membres autorisés. Le secret authentifie les membres. Pour chiffrer les échanges au niveau de Legio, configurez aussi le [mTLS entre nœuds](../../REFERENCE.md#sécurité). N’exposez pas le port de calcul à tout Internet.
 
 Les machines A, B et C ont respectivement les adresses VPN `10.8.0.11`, `10.8.0.12` et `10.8.0.13`. Adaptez la première ligne à chaque machine. Le port `5701` doit être libre, sinon Legio peut choisir le suivant.
 

@@ -2,7 +2,7 @@
 
 Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, lancez deux consoles avec `--data` sur votre machine. Vous pourrez écrire dans l’une, lire dans l’autre et observer ce qui se passe quand un membre quitte le cluster.
 
-**[Commencer avec deux consoles →](guides/demarrage.md)** · [Référence du projet](../README.md) · [Catalogue des démos](../legio-examples/README.md)
+**[Commencer avec deux consoles →](guides/demarrage.md)** · [Démarrage rapide](../README.md) · [Référence du projet](../REFERENCE.md) · [Catalogue des démos](../legio-examples/README.md)
 
 ## Choisir un parcours
 
@@ -42,7 +42,7 @@ Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A d�
 - **Lire et écrire des données externes** avec [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) et [Kafka](../legio-stream-kafka/README.md).
 - **Interroger des datasets en SQL** avec [`legio-sql`](../legio-sql/README.md).
 - **Exploiter** le [chart Helm](../charts/legio/README.md), les [métriques](../legio-metrics/README.md) et leur [envoi vers Grafana](guides/metriques-grafana.md), les [traces](guides/traces-grafana.md) et les [logs dans Grafana](guides/logs-grafana.md).
-- **Évaluer les garanties** avec les [limites connues](../README.md#limites-connues) et le [banc de pannes](../legio-chaos/README.md).
+- **Évaluer les garanties** avec les [limites connues](../REFERENCE.md#limites-connues) et le [banc de pannes](../legio-chaos/README.md).
 
 ## Versions et évolution du projet
 

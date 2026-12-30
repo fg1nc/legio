@@ -289,7 +289,7 @@ autorités du JDK (ou du binaire natif, qui embarque celles de la GraalVM de con
 
 ## Voir aussi
 
-[README racine](../README.md#ligne-de-commande) · [`legio-nuntius`](../legio-nuntius/README.md) ·
+[Référence](../REFERENCE.md#ligne-de-commande) · [`legio-nuntius`](../legio-nuntius/README.md) ·
 [`legio-server`](../legio-server/README.md) (API HTTP, jetons et droits)
 
 ## Requêtes et index

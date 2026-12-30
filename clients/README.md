@@ -91,7 +91,7 @@ L’en-tête facultatif `X-Legio-Consistency` accepte `ONE`, `QUORUM`, `ALL` ou 
 renvoie le niveau demandé dans le même en-tête. Vérifiez sa présence avant de vous
 fier au seuil avec un serveur ancien. Un niveau inconnu donne HTTP 400. Si le seuil
 est inaccessible, HTTP 503 peut suivre une écriture partielle. Voir les
-[seuils et garanties](../README.md#cohérence-par-opération).
+[seuils et garanties](../REFERENCE.md#cohérence-par-opération).
 
 ## Contrat sur le réseau
 
