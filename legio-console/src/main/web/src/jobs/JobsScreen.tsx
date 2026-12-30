@@ -14,6 +14,7 @@ interface Job {
   steps: number;
   /** Zero when the job can start at once. */
   dueMillis: number;
+  /** When a CRON runs, as Schedule.java writes it: a cron expression, "@rate PT30S PT0S" or "@delay PT5M PT0S". */
   cron?: string;
   owner?: string;
   error?: string;
@@ -108,7 +109,7 @@ export function JobsScreen({ host }: { host: Host }) {
                   <td><button type="button" className="name mono">{j.id}</button></td>
                   <td>{kind(j)}</td>
                   <td><Badge state={j.state} /></td>
-                  <td>{j.kind === "JOB" ? steps(j) : due(j) ?? "—"}</td>
+                  <td>{due(j) ?? (j.kind === "JOB" ? steps(j) : "—")}</td>
                   <td>{j.owner ? host.memberName(j.owner) : "—"}</td>
                 </tr>
               ))}
@@ -130,7 +131,7 @@ function Detail({ job, host, acting, refused, onClose, onCancel, onRemove }: {
   job: Job; host: Host; acting: boolean; refused?: string; onClose(): void; onCancel(): void; onRemove(): void;
 }) {
   const suspended = job.state === "SUSPENDED", time = due(job);
-  const cancellable = job.kind === "JOB" && !ENDED.includes(job.state);
+  const cancellable = job.kind !== "SERVICE" && !ENDED.includes(job.state);
   return (
     <>
       <div className="side-head">
@@ -176,7 +177,15 @@ function Suspension({ reason }: { reason: string }) {
   );
 }
 
-const kind = (job: Job) => KINDS[job.kind] + (job.cron ? `, ${job.cron} (UTC)` : "");
+const kind = (job: Job) => KINDS[job.kind] + (job.cron ? ", " + when(job.cron) : "");
+function when(schedule: string) {
+  const [mode, interval] = schedule.split(" ");
+  if (mode === "@rate") return "période de " + duration(interval);
+  if (mode === "@delay") return "pause de " + duration(interval);
+  return schedule + " (UTC)";
+}
+/** "PT1H2.5S" gives "1 h 2,5 s". */
+const duration = (iso: string) => iso.slice(2).replace("H", " h ").replace("M", " min ").replace("S", " s").replace(".", ",").trim();
 const steps = (job: Job) => `${job.completedSteps} étape${job.completedSteps > 1 ? "s" : ""} sur ${job.steps}`;
 const due = (job: Job) => job.dueMillis > 0 && job.state === "WAITING" ? new Date(job.dueMillis).toLocaleString("fr-FR") : undefined;
 
