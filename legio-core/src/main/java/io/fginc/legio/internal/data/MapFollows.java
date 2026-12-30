@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p><b>Pass.</b> A partition is loaded in passes. A pass starts when the stream does, and each time
  * something may be missing: events lost, a new epoch, a copy merged, the map cleared
  * ({@link MapEvents.FollowingSink#lost}, {@link MapEvents.FollowingSink#reset}). It ends with the
- * {@link EventMessages.Item#LOADED} of its last request; one of an earlier pass is ignored.
+ * {@link EventMessages.Item#LOADED} of its last request; one of an earlier request is ignored.
  *
  * <p><b>Pace.</b> One request at a time to each primary, which states at most {@link #ENTRIES} entries for
  * it: a load never fills the queue of the events by itself. A partition starts a pass at most every
@@ -195,7 +195,7 @@ final class MapFollows {
             if (closed) return;
             Part part = parts[p];
             synchronized (this) {
-                part.pass++;
+                part.request++; // the end of an earlier one is not heeded
                 part.after = null;
                 part.wanted = true;
                 part.checked = false;
@@ -214,11 +214,11 @@ final class MapFollows {
         }
 
         @Override
-        public void loaded(int p, byte[] last, long pass) {
+        public void loaded(int p, byte[] last, long request) {
             Part part = parts[p];
             int left;
             synchronized (this) {
-                if (closed || pass != part.pass || part.loaded) return;
+                if (closed || request != part.request || part.loaded) return;
                 answered(part);
                 part.after = last;
                 part.wanted = last != null;
@@ -234,8 +234,8 @@ final class MapFollows {
         }
 
         @Override
-        public synchronized boolean awaits(int p, long pass) {
-            return !closed && pass == parts[p].pass && !parts[p].loaded;
+        public synchronized boolean awaits(int p, long request) {
+            return !closed && request == parts[p].request && !parts[p].loaded;
         }
 
         @Override
@@ -284,7 +284,7 @@ final class MapFollows {
                     part.wanted = false;
                     part.call = call;
                     call.open++;
-                    call.starts.add(new Start(p, part.pass, part.after));
+                    call.starts.add(new Start(p, ++part.request, part.after));
                 }
                 calls.putAll(toSend);
                 if (next < wakeAt) {
@@ -371,7 +371,8 @@ final class MapFollows {
         boolean told;
 
         // guarded by the follow
-        long pass;
+        /** The latest request, or a later number when its answer is of no use any more. */
+        long request;
         /** The entries of this pass were stated up to this key. */
         byte[] after;
         /** A request is to be sent, not before {@link #notBefore}. */
@@ -446,7 +447,7 @@ final class MapFollows {
                     }
                     boolean last = end && piece.next() == keys.size();
                     if (last || work.over()) {
-                        events.loaded(load.id(), p, last ? null : keys.get(piece.next() - 1), start.pass());
+                        events.loaded(load.id(), p, last ? null : keys.get(piece.next() - 1), start.request());
                         return Integer.MAX_VALUE;
                     }
                     return piece.next();

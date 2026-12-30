@@ -414,11 +414,11 @@ public final class MapEvents implements MembershipListener, Handover {
     }
 
     /** Ends the answer to a load, see {@link Item#LOADED}. Caller holds the lock of the partition. */
-    void loaded(String id, int p, byte[] last, long pass) {
+    void loaded(String id, int p, byte[] last, long request) {
         Outbound out = filtered.get(id);
         if (out != null) {
             long epoch = partitions.lastEvent(p, out.map).mark().epoch();
-            out.offer(p, Item.loaded(p, out.place(p).at(epoch), last, pass));
+            out.offer(p, Item.loaded(p, out.place(p).at(epoch), last, request));
         }
     }
 
@@ -1099,10 +1099,10 @@ public final class MapEvents implements MembershipListener, Handover {
         void stated(int partition, byte[] key, byte[] value);
 
         /** See {@link Item#LOADED}. */
-        void loaded(int partition, byte[] last, long pass);
+        void loaded(int partition, byte[] last, long request);
 
-        /** Whether the end of this pass is what the partition waits for. Called under the lock of the streams. */
-        boolean awaits(int partition, long pass);
+        /** Whether the partition waits for the end of this request. Called under the lock of the streams. */
+        boolean awaits(int partition, long request);
 
         /** This member stops: nothing comes after. */
         void stopped();
@@ -1318,17 +1318,11 @@ public final class MapEvents implements MembershipListener, Handover {
                 emit(item);
                 return;
             }
+            if (sink instanceof FollowingSink following && mark.compareTo(last) < 0) {
+                behind(p, stream, item, following);
+                return;
+            }
             if (mark.epoch() < last.epoch()) {
-                if (sink instanceof FollowingSink following) {
-                    // What the later epoch stated stands, unless the primary asked for the state of the
-                    // partition is of this one: every copy was lost, or a split left it none. Follow it.
-                    if (item.kind() == Item.LOADED && following.awaits(p, item.pass())) {
-                        stream.last = mark;
-                        stream.previous = null;
-                        reset(p);
-                    }
-                    return;
-                }
                 // An earlier primary, already left behind here: its events beyond what was seen or
                 // reported of its epoch are lost to this subscriber (delivering them now would break
                 // the order of their keys).
@@ -1364,6 +1358,23 @@ public final class MapEvents implements MembershipListener, Handover {
                 return;
             }
             enterEpoch(p, stream, item);
+        }
+
+        /**
+         * Caller holds {@code this}. An item of a followed map from before the place of its stream: read
+         * again, or late, and what was stated since stands. But when it ends the request the partition
+         * waits for, the primary asked stands there: it knows nothing of the later places, as every copy
+         * was lost, or a split left it none. The stream goes back to it, and the partition is loaded again.
+         */
+        private void behind(int p, Stream stream, Item item, FollowingSink following) {
+            if (item.kind() == Item.LOADED
+                    && item.request() > stream.request
+                    && following.awaits(p, item.request())) {
+                stream.request = item.request();
+                stream.last = item.mark();
+                stream.previous = null;
+                reset(p);
+            }
         }
 
         /** Caller holds {@code this}; the item starts a new epoch whose prior this subscriber has seen. */
@@ -1455,7 +1466,9 @@ public final class MapEvents implements MembershipListener, Handover {
                 return;
             }
             if (item.kind() == Item.LOADED) {
-                enqueue(() -> following.loaded(item.partition(), item.key(), item.pass()));
+                Stream stream = streams[item.partition()];
+                stream.request = Math.max(stream.request, item.request());
+                enqueue(() -> following.loaded(item.partition(), item.key(), item.request()));
             } else {
                 enqueue(() -> following.stated(item.partition(), item.key(), item.newValue()), bytes(item));
             }
@@ -1645,6 +1658,8 @@ public final class MapEvents implements MembershipListener, Handover {
         final List<Item> held = new ArrayList<>();
         /** Identifies the current wait, so that an old timer does nothing. */
         long round;
+        /** Of a followed map, the latest request whose end was read. */
+        long request;
     }
 
     // --- membership ---------------------------------------------------------------------------

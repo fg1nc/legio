@@ -224,7 +224,7 @@ public final class EventMessages {
         /**
          * Kind of an unnumbered item that ends the answer to a {@link FollowMessages.Load}: the entries of
          * the partition were stated up to {@link #key}, or to the end when that is {@code null}.
-         * {@link #newValue} is the {@link FollowMessages.Start#pass} of the request.
+         * {@link #newValue} is the {@link FollowMessages.Start#request}.
          */
         public static final byte LOADED = -8;
 
@@ -235,7 +235,7 @@ public final class EventMessages {
         public static final byte UNREADABLE = -9;
 
         /** A {@link #LOADED} item. */
-        static Item loaded(int partition, EventPosition at, byte[] last, long pass) {
+        static Item loaded(int partition, EventPosition at, byte[] last, long request) {
             return new Item(
                     partition,
                     at.mark(),
@@ -243,11 +243,11 @@ public final class EventMessages {
                     LOADED,
                     last,
                     null,
-                    ByteBuffer.allocate(Long.BYTES).putLong(pass).array());
+                    ByteBuffer.allocate(Long.BYTES).putLong(request).array());
         }
 
-        /** The pass of a {@link #LOADED} item. */
-        long pass() {
+        /** The request a {@link #LOADED} item answers. */
+        long request() {
             return ByteBuffer.wrap(newValue).getLong();
         }
 

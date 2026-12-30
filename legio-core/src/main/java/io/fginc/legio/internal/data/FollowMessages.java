@@ -18,10 +18,10 @@ public final class FollowMessages {
     /**
      * Where to state the entries of a partition from: after the key {@code after}, {@code null} for the first.
      *
-     * @param pass sent back at the end of the answer ({@link EventMessages.Item#pass}): the subscriber ignores
-     *             the end of an earlier pass
+     * @param request sent back at the end of the answer ({@link EventMessages.Item#request}): the subscriber
+     *                only heeds the end of its latest request for the partition, whose numbers grow
      */
-    public record Start(int partition, long pass, byte[] after) {}
+    public record Start(int partition, long request, byte[] after) {}
 
     /**
      * Asks a primary to state, in the stream of the subscription {@code id}, the entries that match in the
@@ -44,7 +44,7 @@ public final class FollowMessages {
             out.writeInt(starts.size());
             for (Start start : starts) {
                 out.writeInt(start.partition());
-                out.writeLong(start.pass());
+                out.writeLong(start.request());
                 Wire.writeBytes(out, start.after());
             }
         }

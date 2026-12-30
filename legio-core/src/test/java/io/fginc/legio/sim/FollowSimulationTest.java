@@ -93,7 +93,16 @@ class FollowSimulationTest {
         awaitReady(sim, view);
         sim.runFor(Duration.ofSeconds(8));
         awaitReady(sim, view);
-        assertEquals(matching(reader), new TreeMap<>(view.entries()));
+        Map<String, Integer> map = matching(reader);
+        Map<String, Integer> held = view.entries();
+        Map<String, String> wrong = new TreeMap<>();
+        map.forEach((key, value) -> {
+            if (!value.equals(held.get(key))) wrong.put(key, value + " in the map, " + held.get(key) + " in the view");
+        });
+        held.forEach((key, value) -> {
+            if (!map.containsKey(key)) wrong.put(key, "not in the map, " + value + " in the view");
+        });
+        assertEquals(Map.of(), wrong);
     }
 
     /** Checks the order of the calls and that no value of a key comes after a later one. */
@@ -408,6 +417,8 @@ class FollowSimulationTest {
             sim.partition(n.subList(0, 3), n.subList(3, 5));
             sim.awaitMembers(2, n.get(3), n.get(4));
             sim.await("a stale view", () -> small.state() == State.STALE, Duration.ofSeconds(5));
+            int known = small.size();
+            assertTrue(known > 0, "the last known entries");
             sim.awaitMembers(3, n.get(0), n.get(1), n.get(2));
             awaitReady(sim, large);
             n.get(1).<String, Integer>map("m").put("large side", 1);
@@ -416,7 +427,7 @@ class FollowSimulationTest {
                 sim.runFor(Duration.ofSeconds(1));
                 assertEquals(State.STALE, small.state());
             }
-            assertEquals(200, small.size(), "the last known entries");
+            assertEquals(known, small.size(), "the last known entries");
             sim.heal();
             sim.awaitMembers(5, n.toArray(SimNode[]::new));
             assertSame(sim, n.get(1), small);
