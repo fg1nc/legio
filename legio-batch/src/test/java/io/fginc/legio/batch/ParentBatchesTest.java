@@ -616,7 +616,7 @@ class ParentBatchesTest extends DurableCluster {
     private static List<String> left(LegioNode node) {
         var left = new ArrayList<>(node.<String, byte[]>memberMap("objects").keySet());
         left.removeIf(key -> key.matches("(code|plan)/.*|snapshot/positions"));
-        for (var map : node.info().maps()) {
+        for (var map : node.clusterInfo().join().maps()) {
             if (map.name().matches("objects/(pages|outputs)/.*")
                     && !node.memberMap(map.name()).isEmpty()) left.add(map.name());
         }
@@ -664,6 +664,8 @@ class ParentBatchesTest extends DurableCluster {
         for (int again = 0; again < 2; again++) {
             parent.erase("rows");
             parent.erase("unknown");
+            node.memberMap("objects").put("asked/cut", "REMOVE".getBytes());
+            parent.erase("cut"); // the last trace of a call stopped before its end
             parent.forgotten(ended);
         }
         assertEquals(List.of(), left(node));

@@ -47,7 +47,7 @@ class ForgottenWorkflowTest extends ExportCluster {
             if (!cut || !piece) left.add(key);
         }
         int copies = 0;
-        for (var map : node.info().maps()) {
+        for (var map : node.clusterInfo().join().maps()) {
             if (!map.name().startsWith("objects/")) continue;
             int rows = node.memberMap(map.name()).size();
             if (rows == 0) continue;

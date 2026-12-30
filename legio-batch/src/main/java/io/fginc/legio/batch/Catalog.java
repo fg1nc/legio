@@ -413,8 +413,8 @@ final class Catalog {
         var entry = registry.read(key(id));
         String accepted = entry == null ? log.acceptance(id) : entry.plan();
         if (accepted == null) {
-            // What a parent cancelled before submitting it.
-            if (Parent.owns(who) && log.asked(id) == Decision.CANCEL) log.ask(id, Decision.RUN);
+            // What a parent cancelled before submitting it, or the last trace of an interrupted call.
+            if (Parent.owns(who) && log.asked(id) != Decision.RUN) log.ask(id, Decision.RUN);
             return false;
         }
         var acceptance = Acceptance.decode(accepted);
