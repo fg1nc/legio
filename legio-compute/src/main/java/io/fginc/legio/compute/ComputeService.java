@@ -33,10 +33,13 @@ import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceDirectory;
 import io.fginc.legio.spi.ServiceScheduler;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -73,7 +76,8 @@ import java.util.stream.IntStream;
  * or dropped it) makes the caller place the task again, or fail a task pinned to that member with
  * an {@link UnknownOutcomeException}. So does a member that has not answered for
  * {@code operationTimeout} while it stays in the view (a broken link): the task may have run. The
- * caller thus never waits without end.
+ * caller thus never waits without end. A pinned task of a group ends this way each time it may have run:
+ * its member left after accepting it, or an acceptance was lost on the way.
  *
  * <p><b>Map/reduce.</b> {@link #aggregate} sends one sub-task per available worker, covering the
  * partitions assigned to it, preferring the primary when available. Partitions that change
@@ -99,8 +103,15 @@ public final class ComputeService
     /** Any advertised worker. successive tasks go to successive members. Rerun elsewhere if its member leaves. */
     record AnyMember() implements Target {}
 
-    /** This member only; the task fails if it leaves before answering. */
-    record OnMember(Member member) implements Target {}
+    /**
+     * This member only; the task fails if it leaves before answering. In a {@code group}, every failure
+     * of a task that may have run is an {@link UnknownOutcomeException}: see {@link Job#fail}.
+     */
+    record OnMember(Member member, boolean group) implements Target {
+        OnMember(Member member) {
+            this(member, false);
+        }
+    }
 
     /** The primary of {@code key}'s partition; rerun on the new primary if its member leaves. */
     record KeyOwner(byte[] key) implements Target {}
@@ -131,7 +142,7 @@ public final class ComputeService
         var context = io.fginc.legio.MemberContext.of(member);
         runTasksWith(new JavaTaskRuntime(member, context.serializer()));
         jobs = new Jobs(member, context, this);
-        return java.util.List.of(jobs, new TaskExecutor(this, context));
+        return java.util.List.of(jobs, new TaskExecutor(this, context, member::info));
     }
 
     @Override
@@ -381,11 +392,26 @@ public final class ComputeService
         return job.future;
     }
 
+    /** The members that run tasks, as this node sees them now. */
+    List<Member> workers() {
+        return membership.view().workers();
+    }
+
     Map<Member, CompletableFuture<byte[]>> broadcast(byte[] task) {
+        return submitToEach(workers(), false, task);
+    }
+
+    /** Runs the task once on each distinct member of the group, whatever becomes of the others. */
+    Map<Member, CompletableFuture<byte[]>> submitToMembers(Collection<Member> group, byte[] task) {
+        return submitToEach(new LinkedHashSet<>(group), true, task);
+    }
+
+    private Map<Member, CompletableFuture<byte[]>> submitToEach(
+            Collection<Member> members, boolean group, byte[] task) {
         Map<Member, CompletableFuture<byte[]>> futures = new LinkedHashMap<>();
         var context = calculation("BROADCAST");
-        for (Member m : membership.view().workers()) {
-            futures.put(m, submit(new OnMember(m), task, context, payer()));
+        for (Member m : members) {
+            futures.put(m, submit(new OnMember(m, group), task, context, payer()));
         }
         return futures;
     }
@@ -611,8 +637,14 @@ public final class ComputeService
     }
 
     private TaskAnswer request(Attempt attempt, TaskRequest request, String payer) {
+        Job<?> job = attempt.job();
+        boolean earlier = job.mayHaveRun;
+        // Until a definite refusal: the member can leave, or this node stop, before the answer comes.
+        job.mayHaveRun = true;
         if (isSelf(attempt.executor())) {
-            return handleRequest(request, payer);
+            TaskAnswer answer = handleRequest(request, payer);
+            if (!answer.accepted()) job.mayHaveRun = earlier;
+            return answer;
         }
         try {
             // Negotiate and send to the same process, even if the worker restarts between calls.
@@ -621,10 +653,20 @@ public final class ComputeService
             boolean delegated =
                     !payer.equals(request.caller().uuid()) && messenger.eligible(target, Set.of(PayerCapability.PAYER));
             Message answer = messenger.call(target, delegated ? new PaidTask(payer, request) : request);
-            return answer instanceof TaskAnswer a ? a : TaskAnswer.refused("unexpected answer " + answer);
+            if (!(answer instanceof TaskAnswer a)) return TaskAnswer.refused("unexpected answer " + answer);
+            if (!a.accepted()) job.mayHaveRun = earlier;
+            return a;
         } catch (IOException e) {
+            if (neverServed(e)) job.mayHaveRun = earlier;
             return TaskAnswer.refused(String.valueOf(e.getMessage()));
         }
+    }
+
+    /** Whether the member certainly did not serve the request: never sent, or refused before its service saw it. */
+    private static boolean neverServed(IOException e) {
+        return e instanceof ConnectException
+                || e instanceof MessageTooLarge
+                || e.getCause() instanceof ServiceDirectory.Refused;
     }
 
     /** The member running {@code attempt} left the view. */
@@ -1104,6 +1146,8 @@ public final class ComputeService
         final String payer;
         final CompletableFuture<T> future = new CompletableFuture<>();
         volatile Attempt current;
+        /** Whether a member accepted an attempt, or may have: its answer is awaited or was lost. */
+        volatile boolean mayHaveRun;
 
         Job(
                 Target where,
@@ -1143,7 +1187,8 @@ public final class ComputeService
                             ? null
                             : members.get(Math.floorMod(spread.getAndIncrement(), members.size()));
                 }
-                case OnMember(Member m) -> {
+                case OnMember pinned -> {
+                    Member m = pinned.member();
                     if (view.maintenance().contains(m.uuid())) throw new LegioException("Member in maintenance");
                     if (!view.contains(m.uuid())) {
                         throw new LegioException("Member " + m + " is not in the cluster");
@@ -1178,8 +1223,16 @@ public final class ComputeService
             }
         }
 
+        /** Ends the job without a result. A task of a group says when it may have run all the same. */
         void fail(Throwable error) {
-            future.completeExceptionally(error);
+            boolean uncertain = mayHaveRun
+                    && where instanceof OnMember pinned
+                    && pinned.group()
+                    && !(error instanceof UnknownOutcomeException);
+            future.completeExceptionally(
+                    uncertain
+                            ? new UnknownOutcomeException(error.getMessage() + ": the task may have run", error)
+                            : error);
         }
     }
 

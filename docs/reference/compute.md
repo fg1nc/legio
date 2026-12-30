@@ -25,6 +25,7 @@ ClusterExecutor executor = legio.executor();
 CompletableFuture<Integer> n = executor.submit(ctx -> ctx.map("orders").size());   // an available executor
 CompletableFuture<Member> m = executor.submitToMember(member, TaskContext::member); // that member
 Map<Member, CompletableFuture<String>> all = executor.broadcast(ctx -> ctx.member().host());
+Map<Member, CompletableFuture<String>> some = executor.submitToMembers(List.of(first, second), ctx -> ctx.member().host());
 
 // On the primary of the key: reading and writing the key do not go through the network.
 CompletableFuture<Order> o = executor.submitToKeyOwner("orders", "A-42",
@@ -45,18 +46,18 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
 - **Execution.** Each task runs on its own virtual thread, never on a transport thread;
   at most `LEGIO_TASK_CONCURRENCY` tasks at a time per node, the others wait their turn. When
   all the slots are taken, the waiting queues take turns: one per dataset or per
-  batch, and one for all the simple calls (`submit`, `aggregate`, `broadcast`) of the same member.
+  batch, and one for all the simple calls (`submit`, `submitToMembers`, `aggregate`, `broadcast`) of the same member.
   A task that waits for a subtask with `get()` or `join()` gives its slot back during the wait. This
   is not the case with `CompletableFuture.allOf`: wait for each future separately then.
 - **Failures.** If the member that runs a task leaves the cluster (crash or shutdown), `submit`
   restarts it on another member and `submitToKeyOwner` on the new primary of the key: a task
   runs **at least once**, and twice if its member was only cut off from the network; make it
-  idempotent. `submitToMember` and `broadcast` fail for that member instead of moving the task.
+  idempotent. `submitToMember`, `submitToMembers` and `broadcast` fail for that member instead of moving the task.
 - **No endless wait.** The member that finished a task resends its result until
   the caller receives it, and the caller asks where the task stands when it has had no news
   for `callTimeout`. If the member no longer knows the task (it restarted), or has not answered
   for `operationTimeout` while staying in the cluster (link cut), the task is restarted
-  elsewhere, or, for `submitToMember` and `broadcast`, the future fails with an
+  elsewhere, or, for `submitToMember`, `submitToMembers` and `broadcast`, the future fails with an
   `UnknownOutcomeException`: the task may have run.
 - **Exact map/reduce.** `aggregate` sends one subtask per data member, for the partitions
   it is primary for. A member returns only the partitions it stayed primary for from the start to the
@@ -76,6 +77,57 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
   capture must be `Serializable`, and their classes must be present on each member (this is the case in embedded
   mode, where each member is the application itself). The results go through the configured
   `Serializer`. To provide classes on demand, see `applications()` below.
+
+### Run a task on a group of members
+
+`submitToMembers` runs the task once on each member of a group. The group is a collection of members, or
+a selector that reads what each executor publishes about itself.
+
+```java
+// On the members of the group, once started. The attribute lasts as long as their process.
+legio.setMemberAttribute("role", "pricing");
+
+// On any member, “lite” included.
+Map<Member, CompletableFuture<Integer>> prices = legio.executor().submitToMembers(
+        info -> "pricing".equals(info.attributes().get("role")),
+        ctx -> ctx.map("prices").localKeySet().size());
+
+for (var answer : prices.entrySet()) {
+    try {
+        System.out.println(answer.getKey() + ": " + answer.getValue().orTimeout(30, TimeUnit.SECONDS).join());
+    } catch (CompletionException failed) {
+        if (failed.getCause() instanceof UnknownOutcomeException) {
+            System.out.println(answer.getKey() + ": the task may have run");
+        } else {
+            System.out.println(answer.getKey() + ": " + failed.getCause());
+        }
+    }
+}
+```
+
+The selector is a `Predicate<MemberInfo>`: it can also read `info.topology()` (zone, rack, host) or
+`info.member().lite()`, to keep only the data members for example. It runs in the calling JVM and does not travel.
+
+| Case | What happens |
+|---|---|
+| When the group is chosen | Once, before the call returns. A member that joins or changes its attributes later is not added, a member that leaves is not replaced |
+| Members offered to the selector | The announced executors, as for `broadcast`. An attribute takes a few probe periods (`probeInterval`) to reach the other members |
+| Member given twice | One execution, one future |
+| Empty collection, or no member accepted | Empty map, as `broadcast` without an executor. Nothing is sent |
+| Member unknown, already gone, in maintenance or without compute | Its future fails with a `LegioException`: the task never started there. The others run it |
+| Member that leaves after accepting the task | Its future fails with an `UnknownOutcomeException`: the task may have run. It is not moved |
+| Member that does not accept the task before `operationTimeout` | `LegioException` if the task never left, `UnknownOutcomeException` if an acceptance may have been lost |
+| Exception thrown by the task | It fails the future of that member alone |
+| Timeout or cancellation of a future | Interrupts the task on that member alone, on a best-effort basis |
+
+If the network loses the acceptance of a member, the caller sends it the task again: make the task idempotent.
+`submitToMember` and `broadcast` keep their plain `LegioException` for a member that leaves.
+
+**From Nuntius.** The HTTP client has no group. `client.compute().execute(task, destination)` runs a class
+already deployed, with the operator token, on one executor (`ANY`), on all of them (`ALL`), on one data member
+by identifier (`MEMBER`) or on the primary of a key (`KEY`). For a few data members, read their identifiers in
+`client.observe().clusterInfo()`, which does not give the attributes, and call `MEMBER` for each one: the client
+then receives each result or error separately. With `ALL`, one member that fails makes the whole call fail.
 
 ### Run Java tasks with ExecutorService
 

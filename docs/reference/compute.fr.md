@@ -25,6 +25,7 @@ ClusterExecutor executor = legio.executor();
 CompletableFuture<Integer> n = executor.submit(ctx -> ctx.map("orders").size());   // un exécuteur disponible
 CompletableFuture<Member> m = executor.submitToMember(member, TaskContext::member); // ce membre-là
 Map<Member, CompletableFuture<String>> all = executor.broadcast(ctx -> ctx.member().host());
+Map<Member, CompletableFuture<String>> some = executor.submitToMembers(List.of(first, second), ctx -> ctx.member().host());
 
 // Sur le primaire de la clé : la lecture et l'écriture de la clé ne passent pas par le réseau.
 CompletableFuture<Order> o = executor.submitToKeyOwner("orders", "A-42",
@@ -45,18 +46,18 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
 - **Exécution.** Chaque tâche tourne sur son propre thread virtuel, jamais sur un thread du transport ;
   au plus `LEGIO_TASK_CONCURRENCY` tâches à la fois par nœud, les autres attendent leur tour. Quand
   tous les créneaux sont pris, les files en attente passent à tour de rôle : une par dataset ou par
-  lot, et une pour l'ensemble des appels simples (`submit`, `aggregate`, `broadcast`) d'un même membre.
+  lot, et une pour l'ensemble des appels simples (`submit`, `submitToMembers`, `aggregate`, `broadcast`) d'un même membre.
   Une tâche qui attend une sous-tâche avec `get()` ou `join()` rend son créneau pendant l'attente. Ce
   n'est pas le cas avec `CompletableFuture.allOf` : attendez alors chaque future séparément.
 - **Pannes.** Si le membre qui exécute une tâche quitte le cluster (crash ou arrêt), `submit` la
   relance sur un autre membre et `submitToKeyOwner` sur le nouveau primaire de la clé : une tâche
   s'exécute **au moins une fois**, et deux fois si son membre n'était que coupé du réseau ; rendez-la
-  idempotente. `submitToMember` et `broadcast` échouent pour ce membre au lieu de déplacer la tâche.
+  idempotente. `submitToMember`, `submitToMembers` et `broadcast` échouent pour ce membre au lieu de déplacer la tâche.
 - **Pas d'attente sans fin.** Le membre qui a fini une tâche renvoie son résultat jusqu'à ce que
   l'appelant le reçoive, et l'appelant demande où en est la tâche quand il n'en a pas de nouvelles
   depuis `callTimeout`. Si le membre ne connaît plus la tâche (il a redémarré), ou ne répond plus
   depuis `operationTimeout` tout en restant dans le cluster (lien coupé), la tâche est relancée
-  ailleurs, ou, pour `submitToMember` et `broadcast`, le future échoue avec une
+  ailleurs, ou, pour `submitToMember`, `submitToMembers` et `broadcast`, le future échoue avec une
   `UnknownOutcomeException` : la tâche a pu s'exécuter.
 - **Map/reduce exact.** `aggregate` envoie une sous-tâche par membre de données, pour les partitions
   dont il est primaire. Un membre ne rend que les partitions dont il est resté primaire du début à la
@@ -76,6 +77,58 @@ long total = executor.aggregate("scores", sum, Long::sum).join();
   capturent doit être `Serializable`, et leurs classes doivent être présentes sur chaque membre (c'est le cas en mode
   embarqué, où chaque membre est l'application elle-même). Les résultats passent par le `Serializer`
   configuré. Pour fournir des classes à la demande, voir `applications()` ci-dessous.
+
+### Exécuter une tâche sur un groupe de membres
+
+`submitToMembers` exécute la tâche une fois sur chaque membre d’un groupe. Le groupe est une collection de membres, ou
+un sélecteur qui lit ce que chaque exécuteur publie sur lui-même.
+
+```java
+// Sur les membres du groupe, une fois démarrés. L’attribut dure autant que leur processus.
+legio.setMemberAttribute("role", "pricing");
+
+// Sur n’importe quel membre, « lite » compris.
+Map<Member, CompletableFuture<Integer>> prices = legio.executor().submitToMembers(
+        info -> "pricing".equals(info.attributes().get("role")),
+        ctx -> ctx.map("prices").localKeySet().size());
+
+for (var answer : prices.entrySet()) {
+    try {
+        System.out.println(answer.getKey() + " : " + answer.getValue().orTimeout(30, TimeUnit.SECONDS).join());
+    } catch (CompletionException failed) {
+        if (failed.getCause() instanceof UnknownOutcomeException) {
+            System.out.println(answer.getKey() + " : la tâche a pu s’exécuter");
+        } else {
+            System.out.println(answer.getKey() + " : " + failed.getCause());
+        }
+    }
+}
+```
+
+Le sélecteur est un `Predicate<MemberInfo>` : il peut aussi lire `info.topology()` (zone, rack, hôte) ou
+`info.member().lite()`, pour ne garder que les membres de données par exemple. Il s’exécute dans la JVM appelante et ne voyage pas.
+
+| Cas | Ce qui se passe |
+|---|---|
+| Moment du choix du groupe | Une seule fois, avant le retour de l’appel. Un membre qui arrive ou change d’attribut ensuite n’est pas ajouté, un membre qui part n’est pas remplacé |
+| Membres proposés au sélecteur | Les exécuteurs annoncés, comme pour `broadcast`. Un attribut met quelques périodes de sonde (`probeInterval`) à atteindre les autres membres |
+| Membre donné deux fois | Une exécution, un future |
+| Collection vide, ou aucun membre accepté | Map vide, comme `broadcast` sans exécuteur. Rien n’est envoyé |
+| Membre inconnu, déjà parti, en maintenance ou sans calcul | Son future échoue avec une `LegioException` : la tâche n’y a jamais démarré. Les autres l’exécutent |
+| Membre qui part après avoir accepté la tâche | Son future échoue avec une `UnknownOutcomeException` : la tâche a pu s’exécuter. Elle n’est pas déplacée |
+| Membre qui n’accepte pas la tâche avant `operationTimeout` | `LegioException` si la tâche n’est jamais partie, `UnknownOutcomeException` si une acceptation a pu se perdre |
+| Exception levée par la tâche | Elle fait échouer le future de ce seul membre |
+| Délai ou annulation d’un future | Interrompt la tâche sur ce seul membre, au mieux |
+
+Si le réseau perd l’acceptation d’un membre, l’appelant lui renvoie la tâche : rendez-la idempotente.
+`submitToMember` et `broadcast` gardent leur simple `LegioException` pour un membre qui part.
+
+**Depuis Nuntius.** Le client HTTP n’a pas de groupe. `client.compute().execute(task, destination)` exécute une classe
+déjà déployée, avec le jeton opérateur, sur un exécuteur (`ANY`), sur tous (`ALL`), sur un membre de données
+désigné par son identifiant (`MEMBER`) ou sur le primaire d’une clé (`KEY`). Pour quelques membres de données,
+lisez leurs identifiants dans `client.observe().clusterInfo()`, qui ne donne pas les attributs, puis appelez
+`MEMBER` pour chacun : le client reçoit alors chaque résultat ou erreur séparément. Avec `ALL`, un membre qui
+échoue fait échouer tout l’appel.
 
 ### Exécuter des tâches Java avec ExecutorService
 

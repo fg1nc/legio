@@ -152,4 +152,48 @@ class SimulatedTaskDeliveryTest {
             }
         }
     }
+
+    /**
+     * The worker of a group accepts its task, but its answer is lost, and it refuses the connections of
+     * the caller from then on. The caller never heard of the acceptance: it still says that the task may
+     * have run. A worker that refuses the connections from the start leaves nothing uncertain.
+     */
+    @Test
+    void aGroupTellsALostAcceptanceFromATaskNeverSent() {
+        Seeds.check(SimulatedTaskDeliveryTest::lostAcceptance);
+    }
+
+    private static volatile int accepted;
+
+    static void lostAcceptance(Simulation s) {
+        sim = s;
+        accepted = 0;
+        SimNode a = s.start("node-1");
+        SimNode b = s.start("node-2");
+        SimNode c = s.start("node-3");
+        s.awaitWorkers(3, a, b, c);
+        Mandatum<String> task = ctx -> {
+            accepted++;
+            pause("node-2", 60_000);
+            return "LOST";
+        };
+        s.network().dropAnswers(answer -> true);
+        var lost = a.executor().submitToMembers(List.of(b.member()), task).get(b.member());
+        s.await("the task runs", () -> accepted > 0, Duration.ofSeconds(5));
+        s.runFor(Duration.ofMillis(20)); // the answer leaves just after the task starts
+        s.network().dropAnswers(null);
+        s.network().refuse("node-1", "node-2");
+        s.await("task ended", lost::isDone, Duration.ofMinutes(1));
+        assertInstanceOf(
+                UnknownOutcomeException.class,
+                assertThrows(CompletionException.class, lost::join).getCause());
+
+        s.network().refuse("node-1", "node-3");
+        int before = accepted;
+        var refused = a.executor().submitToMembers(List.of(c.member()), task).get(c.member());
+        s.await("task ended", refused::isDone, Duration.ofMinutes(1));
+        Throwable error = assertThrows(CompletionException.class, refused::join).getCause();
+        assertEquals(LegioException.class, error.getClass(), error.toString());
+        assertEquals(before, accepted);
+    }
 }

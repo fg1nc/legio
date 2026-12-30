@@ -1,11 +1,13 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.LegioException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BinaryOperator;
+import java.util.function.Predicate;
 
 /**
  * Runs tasks on the members of the cluster. There is no driver: any member, lite or not, submits
@@ -38,7 +40,8 @@ import java.util.function.BinaryOperator;
  * {@link LegioException}. When the member running a task leaves the cluster (crash or shutdown),
  * {@link #submit} and {@link #submitToKeyOwner} run the task again on another member, or the key's
  * new primary: tasks run <em>at least once</em>, and a task can run twice when its member was only
- * cut off. {@link #submitToMember} and {@link #broadcast} fail that member's future instead.
+ * cut off. {@link #submitToMember}, {@code submitToMembers} and {@link #broadcast} fail that member's
+ * future instead.
  *
  * <p><b>Timeouts and cancellation.</b> Cancelling a returned future, or completing it in any other
  * way (for instance {@code future.orTimeout(30, SECONDS)}), interrupts the task on its member, best
@@ -105,6 +108,66 @@ public interface ClusterExecutor {
     /// @param task serializable task with the code and inputs needed on a member
     /// @return one independent result future per target member
     <R> Map<Member, CompletableFuture<R>> broadcast(Mandatum<R> task);
+
+    /// Runs the task once on each of `members`, and nowhere else. The members are those of the collection
+    /// when this method is called: changing it later changes nothing. A member given twice runs the task once.
+    /// No member gives an empty map, and nothing is sent.
+    ///
+    /// Each member has its own future: one that fails, or is cancelled, leaves the others running. A
+    /// member that is unknown, has left or runs no tasks fails its future too, rather than this call.
+    /// The exception tells whether the task may have run:
+    ///
+    /// - an [io.fginc.legio.api.UnknownOutcomeException] means that it may have run, in part or in
+    ///   full: its member left after accepting it, or no longer answers;
+    /// - any other exception is the one the task threw, or a [LegioException] saying why the member
+    ///   never started it.
+    ///
+    /// The member runs the task again if the network loses the message by which it accepted it: make
+    /// the task idempotent.
+    ///
+    /// ```java
+    /// var sizes = legio.executor().submitToMembers(List.of(first, second),
+    ///         context -> context.map("orders").localKeySet().size());
+    /// for (var size : sizes.entrySet()) {
+    ///     try {
+    ///         System.out.println(size.getKey() + ": " + size.getValue().get(5, TimeUnit.SECONDS));
+    ///     } catch (ExecutionException failed) {
+    ///         System.out.println(size.getKey() + ": " + failed.getCause());
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// @param <R> result type returned to the caller
+    /// @param members members selected to run the task
+    /// @param task serializable task with the code and inputs needed on a member
+    /// @return one independent result future per distinct member, in the order of `members`
+    <R> Map<Member, CompletableFuture<R>> submitToMembers(Collection<Member> members, Mandatum<R> task);
+
+    /// Runs the task once on each executor that `selector` accepts, with the results and failures of
+    /// [#submitToMembers(Collection, Mandatum)].
+    ///
+    /// The choice is made once, before this method returns, among the executors advertised to this node,
+    /// as [#broadcast] sees them: a member that joins or changes later is not added, one that leaves is
+    /// not replaced. The selector runs here, on the calling thread, once per executor, and does not have
+    /// to be serializable. What it throws comes out of this method, and nothing is sent.
+    ///
+    /// ```java
+    /// // On the members of the group, after they start.
+    /// legio.setMemberAttribute("role", "pricing");
+    ///
+    /// // On any member. An attribute takes a few probe periods to reach the others.
+    /// var prices = legio.executor().submitToMembers(
+    ///         member -> "pricing".equals(member.attributes().get("role")),
+    ///         context -> context.map("prices").localKeySet().size());
+    /// ```
+    ///
+    /// @param <R> result type returned to the caller
+    /// @param selector chooses the executors from their [MemberInfo#attributes()], their
+    ///     [MemberInfo#topology()] or their [Member#lite()] role; the storage of the other members is
+    ///     unknown here
+    /// @param task serializable task with the code and inputs needed on a member
+    /// @return one independent result future per selected member; empty when the selector accepts none
+    <R> Map<Member, CompletableFuture<R>> submitToMembers(Predicate<MemberInfo> selector, Mandatum<R> task);
 
     /// Map/reduce over the partitions of a map: `mapper` runs on each partition's primary,
     /// over that member's entries, and `reducer` combines the per-partition results on this

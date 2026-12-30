@@ -13,6 +13,7 @@ import io.fginc.legio.examples.Expect;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -80,6 +81,15 @@ public final class ExecutorDemo {
                     "player-42 = %d, read on its owner %s (key in its local key set: %s)",
                     owned.score(), owned.owner(), owned.ownerHoldsTheKey());
             Expect.that(owned.ownerHoldsTheKey(), "the task ran on the key's primary");
+
+            out.step("submitToMembers: only the members that store data, chosen by their role");
+            Map<Member, CompletableFuture<Integer>> storing = executor.submitToMembers(
+                    info -> !info.member().lite(),
+                    ctx -> ctx.map("scores").localKeySet().size());
+            storing.forEach((member, keys) -> out.printf("  %s: %,d keys", member, keys.join()));
+            Expect.that(
+                    storing.keySet().equals(Set.of(data1.localMember(), data2.localMember())),
+                    "the lite member is left out");
 
             out.step("broadcast: each data member counts the keys it is primary for");
             Map<Member, CompletableFuture<Integer>> counts =

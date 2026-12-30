@@ -95,9 +95,24 @@ connecteurs locaux restent disponibles pour préparer les traitements.
 La console lite utilise ce réglage. Avec `--data` ou `--lite-member=false`, elle exécute
 aussi les tâches, ce qui permet de travailler sans serveur.
 
+`submitToMembers` envoie la tâche une fois à chaque membre d’une collection, ou à
+chaque exécuteur qu’un sélecteur retient d’après ses attributs, sa topologie ou son rôle :
+
+```java
+var tailles = node.executor().submitToMembers(
+        info -> "tarification".equals(info.attributes().get("role")),
+        ctx -> ctx.map("prix").localKeySet().size());
+```
+
+Le choix est fait une fois, à l’appel. Chaque membre a son propre future : une
+`UnknownOutcomeException` signale une tâche qui a pu s’exécuter, une `LegioException`
+simple une tâche qui n’a jamais démarré. Voir les
+[cas détaillés](../docs/reference/compute.fr.md#exécuter-une-tâche-sur-un-groupe-de-membres),
+y compris ce que Nuntius permet.
+
 `submitToMember` rejette une cible qui ne propose pas le calcul. Sans exécuteur,
-`broadcast` renvoie une map vide et `submit` attend un exécuteur jusqu’à
-`operationTimeout` avant d’échouer. Dataset refuse une étape sans exécuteur
+`broadcast` et `submitToMembers` avec un sélecteur renvoient une map vide. `submit`
+attend un exécuteur jusqu’à `operationTimeout` avant d’échouer. Dataset refuse une étape sans exécuteur
 compatible. Aucun de ces appels ne se rabat sur la console lite.
 
 `submitToKeyOwner` exige que le primaire exécute le calcul. Pour une agrégation,

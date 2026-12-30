@@ -1826,7 +1826,9 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   `TaskCancel` l'interrompt. Une tâche longue n'occupe donc aucun appel réseau en attente, et le
   délai d'appel (`callTimeout`) ne borne pas sa durée.
 - **Placement.** `submit` distribue les tâches entre les exécuteurs disponibles et
-  `broadcast` les contacte tous. `submitToMember` cible un exécuteur et `submitToKeyOwner`
+  `broadcast` les contacte tous. `submitToMembers` passe par le même chemin que `broadcast` pour une
+  collection ou pour les exécuteurs retenus par un `Predicate<MemberInfo>`, évalué une fois chez
+  l'appelant. `submitToMember` cible un exécuteur et `submitToKeyOwner`
   exige que le primaire puisse exécuter la tâche. Le placement réessaie jusqu’à
   `operationTimeout`. L’option `liteMember` concerne uniquement le stockage.
 - **Reprise.** Le service écoute `MembershipListener` : quand le membre d'une tâche quitte la vue, la
@@ -1844,7 +1846,9 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   prêts. Un exécutant qui ne connaît plus la tâche, ou qui ne répond plus depuis `operationTimeout`
   tout en restant dans la vue (lien coupé), fait replacer la tâche, ou échouer avec
   `UnknownOutcomeException` une tâche qui visait ce membre : elle a pu s'exécuter. L'appelant
-  n'attend donc jamais sans fin.
+  n'attend donc jamais sans fin. Une tâche de groupe (`submitToMembers`) échoue aussi avec
+  `UnknownOutcomeException` quand son membre part après l'avoir reçue, ou quand la réponse à une
+  demande de placement s'est perdue. Une demande jamais partie ou refusée ne laisse aucun doute.
 - **Map/reduce** (`aggregate`). Une sous-tâche par membre de données, pour les partitions dont il
   est primaire selon l'appelant. Le membre calcule une partition s'il en est primaire, et ne rend son
   résultat que s'il l'est encore après le calcul. L'appelant range les résultats par numéro de
