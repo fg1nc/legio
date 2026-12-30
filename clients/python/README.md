@@ -55,7 +55,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | --- | --- |
 | Maps | `map`, `replicated_map` |
 | Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear` |
-| Compteurs et ensembles | `counter(name).add_and_get(delta)`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
+| Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
@@ -74,6 +74,10 @@ Un serveur antérieur à la 0.10.0 ne connaît pas cette opération : l’appel 
 n’est écrit. Pour le savoir avant, cherchez `MAP_PUT_IF_ABSENT_TTL` dans `client.capabilities()`.
 De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
 demandent `SET_CONTAINS` et `SET_SIZE`. L’attente d’une file va de 0 à 300 000 ms.
+`counter(name).session()` relit toujours ses propres changements et ne recule pas quand le client change de serveur.
+Elle demande `COUNTER_SESSION`. Si aucun serveur joignable n’en a vu autant, elle lève `StaleReplica` sans rien changer.
+`restart()` repart de la copie trouvée, sans toucher au total. Un compteur rend toujours le
+[total d’une copie](../../docs/reference/services.fr.md#compteurs-et-sessions), jamais celui du cluster.
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.

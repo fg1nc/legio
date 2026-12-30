@@ -448,9 +448,14 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(2**63 - 1, total.get_and_increment())
             self.assertEqual(-(2**63), total.subtract_and_get(-(2**63)))
             self.server.reply = 200, b"4\n", {}
-            self.assertEqual((5, 9, -1), (
-                total.get_and_decrement(), total.get_and_subtract(5), total.get_and_add(5),
-            ))
+            self.assertEqual(
+                (5, 9, -1),
+                (
+                    total.get_and_decrement(),
+                    total.get_and_subtract(5),
+                    total.get_and_add(5),
+                ),
+            )
             self.assertEqual(4, total.subtract_and_get(3))
             with self.assertRaises(ValueError):
                 total.subtract_and_get(2**63)

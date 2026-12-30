@@ -2,10 +2,12 @@ package io.fginc.legio.examples.compute;
 
 import io.fginc.legio.MemberMap;
 import io.fginc.legio.api.Codec;
+import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.LegioQueue;
 import io.fginc.legio.api.LegioSet;
+import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.examples.DemoCluster;
 import io.fginc.legio.examples.DemoOutput;
 import io.fginc.legio.examples.Demos;
@@ -34,6 +36,18 @@ public final class Client {
         Integer travail = travaux.poll(Duration.ofSeconds(5));
         if (travail != null) faits.add(travail);
         return travail;
+    }
+
+    /** Compte une vente et relit le total. Il contient cette vente, même si le client a changé de serveur. */
+    static long vendre(Legio legio, long quantite) throws Exception {
+        CounterSession ventes = legio.counter("ventes").session();
+        ventes.addAndGet(quantite);
+        try {
+            return ventes.get();
+        } catch (StaleReplicaException enRetard) {
+            ventes.restart(); // accepte la copie telle qu'elle est, sans changer le total
+            return ventes.get();
+        }
     }
 
     public static void run(DemoOutput out) throws Exception {
@@ -69,6 +83,10 @@ public final class Client {
                 Expect.that(traiter(b) == 42, "Le membre prend le travail du client");
                 Expect.that(b.crdtSet("faits", Codec.INTEGER).contains(42), "Le membre a noté le travail");
                 out.println("Travail 42 : déposé par le client, fait par le membre");
+
+                out.step("Un compteur qui relit ses propres écritures");
+                Expect.that(vendre(client, 5) == 5, "La session relit sa vente");
+                out.println("Ventes : " + client.counter("ventes").getAndAdd(2) + " avant la suivante");
             }
         }
     }

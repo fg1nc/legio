@@ -40,6 +40,10 @@ topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
 | `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
 | `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. |
 
+`counter(nom).session()` garantit de relire ses propres changements et de ne jamais reculer. Avec `read` et `add`,
+cette garantie suit un utilisateur d'un membre à l'autre. Voir
+[Compteurs et sessions](../docs/reference/services.fr.md#compteurs-et-sessions).
+
 Une petite map à copie locale, un compteur ou un ensemble lance les échanges
 périodiques à la première utilisation ou à la réception de changements.
 Une coupure peut retarder la convergence. Une modification peut disparaître
@@ -71,5 +75,6 @@ Choisissez la même capacité sur tous les membres. En maintenance, les nouvelle
 Les [simulations](../legio-core/src/test/java/io/fginc/legio/sim/CollectionsSimulationTest.java)
 vérifient la perte d’une réponse après retrait et mesurent le trafic entre un
 membre léger et les primaires. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
-couvrent pertes de messages, coupures et redémarrages. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
+couvrent pertes de messages, coupures et redémarrages. Les [tests des sessions](../legio-core/src/test/java/io/fginc/legio/sim/CounterSessionSimulationTest.java)
+déplacent une session de compteur entre des membres coupés les uns des autres. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
 couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente.

@@ -211,9 +211,7 @@ class Transport:
         assert origin is not None
         return origin
 
-    def _select_among(
-        self, capability: str | None, excluded: Set[_Origin]
-    ) -> _Origin | None:
+    def _select_among(self, capability: str | None, excluded: Set[_Origin]) -> _Origin | None:
         """The same among the other servers. None when some are excluded and no other one will do."""
         if self._closed:
             raise RuntimeError("Client is closed")
@@ -270,7 +268,9 @@ class Transport:
         if self._token:
             fields["Authorization"] = f"Bearer {self._token}"
         origin = owner or self._select(capability)
-        with self._exchange(origin, method, path, body, fields, timeout or self._timeout) as response:
+        with self._exchange(
+            origin, method, path, body, fields, timeout or self._timeout
+        ) as response:
             yield response
 
     def _ready(self, origin: _Origin, timeout: float) -> HTTPResponse:

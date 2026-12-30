@@ -145,6 +145,10 @@ static void traiter(Legio client) throws Exception {
 }
 ```
 
+Un compteur rend le total de la copie du serveur contacté. `client.counter("lots").session()` relit toujours ses propres
+changements et ne recule pas quand le client change de serveur. Sinon, elle lève `StaleReplicaException`. Voir
+[Compteurs et sessions](../docs/reference/services.fr.md#compteurs-et-sessions).
+
 `offer` accepte aussi une durée et attend alors une place. C’est, avec `contains` et `size` d’un ensemble, une
 [opération facultative](../docs/reference/services.fr.md#capacités-et-erreurs) du serveur. La page
 [Collections et services](../docs/reference/services.fr.md) dresse la liste de ce que Nuntius propose et de ce qui

@@ -131,12 +131,12 @@ Each name in the table runs with `./gradlew demo -Pdemo=<name>`. The classes are
 | `python` | `compute.Python` | GraalPy returns 21 | varies |
 | `arrow` | `compute.Arrow` | Two CPython processes exchange an Arrow table and check the sum 21 | varies |
 | `client-v1` | `client.ProtocolDemo` | HTTP v1 write and read on two members | varies |
-| `nuntius` | `compute.Client` | Read and removal of Paris over HTTP with two members in the cluster, then the same reservation code on a client and on a member, and a job queue that both share | varies |
+| `nuntius` | `compute.Client` | Read and removal of Paris over HTTP with two members in the cluster, then the same reservation code on a client and on a member, a job queue that both share and a counter session | varies |
 | `doctor` | `cluster.DoctorDemo` | HTTP diagnosis before and after the redundancy comes back | varies |
 | `replicated-map` | `structures.LocalPrices` | `memberReplicatedMap`: the second member reads the price 3 from its local copy | < 1 s |
 | `queue` | `structures.WorkQueue` | `memberQueue`: the queue refuses a second job, then gets its capacity back after consumption | < 1 s |
 | `topic` | `structures.NewsFeed` | `memberTopic`: “first” read again by sequence, then the subscription resumed on another member at “second” | < 1 s |
-| `counter` | `structures.SalesCounter` | `counter`: the contributions +9 and −2 give 7 on both members | < 1 s |
+| `counter` | `structures.SalesCounter` | `counter`: the contributions +9 and −2 give 7 on both members, then the observation of a write on one member guards the read on the other | < 1 s |
 | `set` | `structures.SharedTags` | `memberSet`: each member finds the two colours added separately | < 1 s |
 | `ids` | `structures.OrderedIds` | `nextId()`: three distinct identifiers, sorted by date | < 1 s |
 | `rostra` | `rostra.Rostra` | Interactive chat on three nodes. Open two tabs, vote, exchange a file, then stop the active node to watch the discussion carry on. | interactive |

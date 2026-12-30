@@ -95,7 +95,9 @@ class CounterSessionSimulationTest {
                 assertEquals(total, session.get());
             }
         });
-        assertTrue(moves.get() > 0 && refused.get() > 0, refused + " refusals in " + moves + " moves");
+        // A single replayed seed may meet no late copy.
+        if (Seeds.count() > 1)
+            assertTrue(moves.get() > 0 && refused.get() > 0, refused + " refusals in " + moves + " moves");
     }
 
     @Test
@@ -118,6 +120,8 @@ class CounterSessionSimulationTest {
                             List.of(author.host()),
                             others.stream().map(SimNode::host).toList());
             assertEquals(12, session.addAndGet(7));
+            // The network drops what is in flight when it should arrive.
+            sim.runFor(Duration.ofMillis(100));
             author.crash();
             sim.network().heal();
             sim.runFor(Duration.ofSeconds(30));
