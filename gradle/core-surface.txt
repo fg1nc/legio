@@ -401,6 +401,7 @@ io.fginc.legio.api.LegioSet
 io.fginc.legio.api.LegioTopic
 io.fginc.legio.api.MapEvent
 io.fginc.legio.api.MapEvent$Type
+io.fginc.legio.api.MapFollower
 io.fginc.legio.api.MapListener
 io.fginc.legio.api.MapPage
 io.fginc.legio.api.MapPredicate
@@ -457,6 +458,13 @@ io.fginc.legio.api.TopicListener
 io.fginc.legio.api.TopicMessage
 io.fginc.legio.api.UnknownOutcomeException
 io.fginc.legio.api.UnsupportedCapabilityException
+io.fginc.legio.api.protocol.FollowWire
+io.fginc.legio.api.protocol.FollowWire.entry(int, java.lang.String, java.lang.String): java.lang.String
+io.fginc.legio.api.protocol.FollowWire.loaded(int, int): java.lang.String
+io.fginc.legio.api.protocol.FollowWire.read(java.lang.String, io.fginc.legio.api.MapFollower<java.lang.String, java.lang.String>): java.lang.Runnable
+io.fginc.legio.api.protocol.FollowWire.removed(int, java.lang.String): java.lang.String
+io.fginc.legio.api.protocol.FollowWire.stale(int): java.lang.String
+io.fginc.legio.api.protocol.FollowWire.unreadable(int): java.lang.String
 io.fginc.legio.api.protocol.MapWire
 io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String): [Ljava.lang.String;
 io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String, java.lang.String): java.lang.String
