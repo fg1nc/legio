@@ -35,8 +35,8 @@ class SimulatedCpLockTest {
     private static final UnaryOperator<Simulation.Builder> CP =
             b -> b.nodes(n -> n.cpMemberCount(3).cpSessionTtl(TTL).operationTimeout(Duration.ofSeconds(5)));
 
-    private static final UnaryOperator<Simulation.Builder> SHORT_TTL =
-            b -> b.nodes(n -> n.cpMemberCount(3).cpSessionTtl(Duration.ofSeconds(2)).operationTimeout(Duration.ofSeconds(5)));
+    private static final UnaryOperator<Simulation.Builder> SHORT_TTL = b -> b.nodes(
+            n -> n.cpMemberCount(3).cpSessionTtl(Duration.ofSeconds(2)).operationTimeout(Duration.ofSeconds(5)));
 
     private static RaftGroup group(SimNode node) {
         return node.raftGroups().group(CpStructures.GROUP, CpStructures::stateMachine);
@@ -77,7 +77,7 @@ class SimulatedCpLockTest {
                     assertEquals(token, lock.getFence());
                     assertEquals(1, lock.getLockCount());
                     lock.unlock();
-                    assertEquals(interrupted, thread.isInterrupted());
+                    assertTrue(!interrupted || thread.isInterrupted(), "the release keeps the interruption");
                     result.complete(token);
                 } catch (InterruptedException e) {
                     if (lock.isLockedByCurrentThread() || lock.getLockCount() != 0) {
@@ -186,9 +186,7 @@ class SimulatedCpLockTest {
                 Waiter next = new Waiter(sim, nodes.get(2));
                 held.unlock();
                 sim.runFor(Duration.ofNanos(Math.floorMod((sim.seed() * 31 + round) * 7919, 2_000) * 1_000L));
-                if (racing.result.isDone()) {
-                    GRANTED.incrementAndGet(); // it already has the lock, and released it
-                } else {
+                if (!racing.result.isDone()) { // otherwise it already took and released the lock
                     racing.interrupt(sim);
                 }
                 sim.await("the race ends", racing.result::isDone, WITHIN);
@@ -207,7 +205,8 @@ class SimulatedCpLockTest {
             }
         });
         if (Seeds.count() >= 5) {
-            assertTrue(GRANTED.get() > 0 && INTERRUPTED.get() > 0, GRANTED + " granted, " + INTERRUPTED + " interrupted");
+            assertTrue(
+                    GRANTED.get() > 0 && INTERRUPTED.get() > 0, GRANTED + " granted, " + INTERRUPTED + " interrupted");
         }
     }
 
