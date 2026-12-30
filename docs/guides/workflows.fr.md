@@ -8,13 +8,11 @@ Un workflow relie plusieurs calculs. Le cluster les mène jusqu’au bout, même
 
 L’exemple suit un transporteur imaginaire. Il simule les colis en retard de ses 600 tournées, les totalise par dépôt, puis écrit le rapport dans une table.
 
-```mermaid
-flowchart LR
-    R["Entrée figée · routes"] --> L["Batch · late"]
-    R --> D["Dataset · by-depot"]
-    L --> D
-    D --> E["Export · report"]
-```
+| Étape | Lit | Rend |
+| --- | --- | --- |
+| `late`, un batch | Les tournées figées | Les colis en retard de chaque tournée |
+| `by-depot`, un Dataset | Les tournées et `late` | Un total par dépôt |
+| `report`, un export | `by-depot` | Les lignes de la table |
 
 ## 1. Lancer la démo
 

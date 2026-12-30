@@ -8,13 +8,11 @@ A workflow links several computations. The cluster runs them to the end, even if
 
 The example follows an imaginary parcel carrier. It simulates the late parcels of its 600 rounds, adds them up per depot, then writes the report to a table.
 
-```mermaid
-flowchart LR
-    R["Frozen input · routes"] --> L["Batch · late"]
-    R --> D["Dataset · by-depot"]
-    L --> D
-    D --> E["Export · report"]
-```
+| Step | Reads | Gives |
+| --- | --- | --- |
+| `late`, a batch | The frozen rounds | The late parcels of each round |
+| `by-depot`, a Dataset | The rounds and `late` | One total per depot |
+| `report`, an export | `by-depot` | The rows of the table |
 
 ## 1. Run the demo
 
