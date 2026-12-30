@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://getlegio.dev/sitemap.xml
