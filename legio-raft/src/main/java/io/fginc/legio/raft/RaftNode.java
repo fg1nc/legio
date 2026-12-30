@@ -65,8 +65,12 @@ final class RaftNode implements RaftGroup {
     static final class NotLeader extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
-        NotLeader(String message) {
+        /** Whether a command may be in the log all the same, and be applied under another leader. */
+        final boolean uncertain;
+
+        NotLeader(String message, boolean uncertain) {
             super(message, null, false, false);
+            this.uncertain = uncertain;
         }
     }
 
@@ -247,17 +251,22 @@ final class RaftNode implements RaftGroup {
 
     @Override
     public CompletableFuture<byte[]> submit(byte[] command) {
-        return service.operate(this, RaftService.Kind.SUBMIT, command, Duration.ZERO);
+        return submit(command, () -> command);
+    }
+
+    @Override
+    public CompletableFuture<byte[]> submit(byte[] command, Supplier<byte[]> repeat) {
+        return service.operate(this, RaftService.Kind.SUBMIT, command, repeat, Duration.ZERO);
     }
 
     @Override
     public CompletableFuture<byte[]> query(byte[] query) {
-        return service.operate(this, RaftService.Kind.QUERY, query, Duration.ZERO);
+        return service.operate(this, RaftService.Kind.QUERY, query, () -> query, Duration.ZERO);
     }
 
     @Override
     public CompletableFuture<byte[]> watch(byte[] query, Duration wait) {
-        return service.operate(this, RaftService.Kind.WATCH, query, wait);
+        return service.operate(this, RaftService.Kind.WATCH, query, () -> query, wait);
     }
 
     /**
@@ -1292,7 +1301,8 @@ final class RaftNode implements RaftGroup {
                     byte[] answer = result;
                     later(() -> p.future().complete(answer));
                 } else {
-                    later(() -> p.future().completeExceptionally(new NotLeader("entry replaced by another leader")));
+                    later(() ->
+                            p.future().completeExceptionally(new NotLeader("entry replaced by another leader", false)));
                 }
             }
             if (e.kind() == LogEntry.CONFIG
@@ -1454,7 +1464,7 @@ final class RaftNode implements RaftGroup {
         CompletableFuture<byte[]> future = new CompletableFuture<>();
         synchronized (this) {
             if (role != Role.LEADER || closed) {
-                future.completeExceptionally(new NotLeader("not the leader of CP group " + name));
+                future.completeExceptionally(new NotLeader("not the leader of CP group " + name, false));
             } else if (refuse(command, future)) {
                 // refused before the log: nothing appended
             } else {
@@ -1464,7 +1474,7 @@ final class RaftNode implements RaftGroup {
                     broadcast(service.now());
                     advanceCommit();
                 } catch (StorageFailure stopped) {
-                    future.completeExceptionally(new NotLeader(stopped.getMessage()));
+                    future.completeExceptionally(new NotLeader(stopped.getMessage(), true));
                 }
             }
         }
@@ -1500,7 +1510,7 @@ final class RaftNode implements RaftGroup {
         CompletableFuture<byte[]> future = new CompletableFuture<>();
         synchronized (this) {
             if (role != Role.LEADER || closed) {
-                future.completeExceptionally(new NotLeader("not the leader of CP group " + name));
+                future.completeExceptionally(new NotLeader("not the leader of CP group " + name, false));
             } else {
                 round++;
                 long now = service.now();
@@ -1588,11 +1598,11 @@ final class RaftNode implements RaftGroup {
 
     private void failAll(String why) {
         for (Pending p : pending.values()) {
-            later(() -> p.future().completeExceptionally(new NotLeader(why)));
+            later(() -> p.future().completeExceptionally(new NotLeader(why, true)));
         }
         pending.clear();
         for (Read r : reads) {
-            later(() -> r.future.completeExceptionally(new NotLeader(why)));
+            later(() -> r.future.completeExceptionally(new NotLeader(why, false)));
         }
         reads.clear();
     }

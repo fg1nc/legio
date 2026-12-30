@@ -3,6 +3,7 @@ package io.fginc.legio.sim;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.CpMap;
@@ -362,6 +363,12 @@ class SimulatedCpMapTest {
             assertEquals("x", leader.cp().<String, String>map("keys").get("k"));
             assertTrue(answer.isCompletedExceptionally(), () -> "answered " + answer.join());
             assertInstanceOf(UnknownOutcomeException.class, answer.exceptionNow());
+            // The other member without a copy asks the wrong ones first: they applied nothing, so it is certain.
+            SimNode newcomer = nodes.stream()
+                    .filter(n -> !copy(n, leader) && n != caller)
+                    .findFirst()
+                    .orElseThrow();
+            assertNull(newcomer.cp().<String, String>map("keys").putIfAbsent("new", "y"));
         }));
     }
 }

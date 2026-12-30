@@ -22,6 +22,7 @@ import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -579,9 +581,11 @@ public final class RaftService implements Consensus {
     /**
      * Runs a submit, a query or a watch waiting up to {@code wait} on the leader of {@code node},
      * from this member, retrying until the timeout; refuses at once a payload larger than a message
-     * carries ({@link TooLarge}).
+     * carries ({@link TooLarge}). {@code repeat} gives what to send in place of {@code payload} once an
+     * attempt may have been applied without an answer.
      */
-    CompletableFuture<byte[]> operate(RaftNode node, Kind kind, byte[] payload, Duration wait) {
+    CompletableFuture<byte[]> operate(
+            RaftNode node, Kind kind, byte[] payload, Supplier<byte[]> repeat, Duration wait) {
         if (payload.length > messenger.maxItemBytes()) {
             // a command the leader could not send to its followers: the group would stop there
             return CompletableFuture.failedFuture(new TooLarge("A CP " + (kind == Kind.SUBMIT ? "command" : "query")
@@ -589,7 +593,12 @@ public final class RaftService implements Consensus {
                     + messenger.maxItemBytes() + " bytes (maxMessageBytes, LEGIO_MAX_MESSAGE_BYTES)"));
         }
         Operation op = new Operation(
-                node, kind, payload, wait, now() + settings.operationTimeout().toNanos());
+                node,
+                kind,
+                payload,
+                repeat,
+                wait,
+                now() + settings.operationTimeout().toNanos());
         op.timer = scheduler.schedule(settings.operationTimeout(), op::expire);
         op.attempt();
         return op.result;
@@ -599,16 +608,20 @@ public final class RaftService implements Consensus {
     private final class Operation {
         final RaftNode node;
         final Kind kind;
-        final byte[] payload;
+        byte[] payload;
+        /** What to send once an attempt may have been applied; null when {@link #payload} is it already. */
+        Supplier<byte[]> repeat;
+
         final Duration wait;
         final long deadline;
         final CompletableFuture<byte[]> result = new CompletableFuture<>();
         ServiceScheduler.Cancellable timer;
 
-        Operation(RaftNode node, Kind kind, byte[] payload, Duration wait, long deadline) {
+        Operation(RaftNode node, Kind kind, byte[] payload, Supplier<byte[]> repeat, Duration wait, long deadline) {
             this.node = node;
             this.kind = kind;
             this.payload = payload;
+            this.repeat = repeat;
             this.wait = wait;
             this.deadline = deadline;
             result.whenComplete((r, e) -> {
@@ -644,7 +657,10 @@ public final class RaftService implements Consensus {
                 local.whenComplete((value, error) -> {
                     if (error == null) {
                         result.complete(value);
-                    } else if (error instanceof RaftNode.NotLeader) {
+                    } else if (error instanceof RaftNode.NotLeader lost) {
+                        if (lost.uncertain) {
+                            mayHaveApplied();
+                        }
                         retry(settings.retry());
                     } else {
                         result.completeExceptionally(error);
@@ -685,11 +701,22 @@ public final class RaftService implements Consensus {
             messenger
                     .request(
                             target.address(), request, Duration.ofMillis(millis).plus(settings.rpcTimeout()))
-                    .whenComplete((answer, error) -> answered(asked, answer));
+                    .whenComplete((answer, error) -> answered(asked, answer, error));
         }
 
-        private void answered(Member asked, Message answer) {
+        private void mayHaveApplied() {
+            if (repeat != null) {
+                payload = repeat.get();
+                repeat = null;
+            }
+        }
+
+        private void answered(Member asked, Message answer, Throwable error) {
             if (!(answer instanceof ForwardResponse r)) {
+                Throwable cause = error instanceof CompletionException ? error.getCause() : error;
+                if (!(cause instanceof ConnectException)) { // no connection: nothing was sent
+                    mayHaveApplied();
+                }
                 node.hint(null);
                 retry(settings.retry());
                 return;
@@ -700,18 +727,28 @@ public final class RaftService implements Consensus {
                     node.hint(asked);
                     result.complete(r.result() == null ? new byte[0] : r.result());
                 }
-                case ForwardResponse.NOT_LEADER -> {
-                    node.hint(r.leader());
-                    boolean elsewhere = r.leader() != null && !r.leader().uuid().equals(asked.uuid());
-                    retry(elsewhere ? Duration.ZERO : settings.retry());
-                }
+                case ForwardResponse.NOT_LEADER -> follow(asked, r.leader());
                 case ForwardResponse.REJECTED ->
                     result.completeExceptionally(new RaftNode.Rejected(
                             r.result() == null
                                     ? "CP group " + node.name() + " refused the operation"
                                     : new String(r.result(), StandardCharsets.UTF_8)));
-                default -> retry(settings.retry());
+                default -> {
+                    mayHaveApplied();
+                    if (r.leader() == null) {
+                        retry(settings.retry());
+                    } else {
+                        follow(asked, r.leader());
+                    }
+                }
             }
+        }
+
+        /** Tries again on {@code leader}, which {@code asked} named; null when it knew none. */
+        private void follow(Member asked, Member leader) {
+            node.hint(leader);
+            boolean elsewhere = leader != null && !leader.uuid().equals(asked.uuid());
+            retry(elsewhere ? Duration.ZERO : settings.retry());
         }
 
         private void retry(Duration delay) {
@@ -783,7 +820,9 @@ public final class RaftService implements Consensus {
                 return new ForwardResponse(
                         ForwardResponse.REJECTED, null, rejected.getMessage().getBytes(StandardCharsets.UTF_8));
             }
-            return new ForwardResponse(ForwardResponse.NOT_LEADER, node.leaderMember(), null);
+            boolean uncertain = e.getCause() instanceof RaftNode.NotLeader lost && lost.uncertain;
+            return new ForwardResponse(
+                    uncertain ? ForwardResponse.TIMEOUT : ForwardResponse.NOT_LEADER, node.leaderMember(), null);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new ForwardResponse(ForwardResponse.TIMEOUT, null, null);
