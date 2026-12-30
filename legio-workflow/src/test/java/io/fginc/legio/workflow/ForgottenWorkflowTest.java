@@ -127,6 +127,7 @@ class ForgottenWorkflowTest extends ExportCluster {
         var running =
                 assertThrows(IllegalStateException.class, () -> workflows(node).forget("close"));
         assertEquals("Workflow close is not over: cancel it first", running.getMessage());
+        assertFalse(ParentBatches.on(node, "objects", "close").registration().ending());
 
         if (end == State.CANCELLED) assertTrue(workflows(node).cancel("close"));
         else open("held");

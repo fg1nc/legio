@@ -720,7 +720,41 @@ class ParentBatchesTest extends DurableCluster {
         assertEquals(List.of(), left(node));
     }
 
-    /// Its definition, which names what it reads, cannot tell a published copy that something else reads.
+    /// What a coordinator still running wrote after the pages and the output were erased.
+    @Test
+    void aLateCoordinatorOfAForgottenBatchUndoesItsWrites() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(node, "close");
+        parent.submit(
+                "job",
+                new DurableBatch<>(
+                                0,
+                                10,
+                                new Scenario(1, tmp.resolve("calls").toString(), Long.MAX_VALUE),
+                                code(batches),
+                                CREDITS,
+                                parent.output("job"))
+                        .reading(positions));
+        await("its end", () -> parent.child("job").state() == ClusterJobs.State.SUCCEEDED);
+        var output = node.<Long, Object>memberMap(parent.output("job"));
+        Catalog.undoLate(node, "objects", "job", parent.output("job"));
+        assertEquals(10, output.size(), "a batch still known keeps everything");
+
+        parent.erase("job");
+        String pages = ObjectStore.pages("objects", "job");
+        node.<String, byte[]>memberMap(pages).put("late", new byte[1]);
+        output.put(1L, "late");
+        node.memberMap("usual").put(1L, "kept");
+        Catalog.undoLate(node, "objects", "job", "usual");
+        assertEquals(1, output.size(), "the output of an application is not its own");
+        Catalog.undoLate(node, "objects", "job", parent.output("job"));
+        assertEquals(List.of(), left(node));
+        assertEquals("kept", node.memberMap("usual").get(1L));
+    }
+
     @Test
     void aForgottenParentLeavesACopyThatAnotherBatchReads() throws Exception {
         var node = startAll();

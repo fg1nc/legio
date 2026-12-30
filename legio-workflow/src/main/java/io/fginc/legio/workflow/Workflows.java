@@ -380,11 +380,9 @@ public final class Workflows {
     /// @throws LegioException if the voters or the maps do not answer: call again
     public boolean forget(String id) throws InterruptedException {
         var batches = conductors.batches(id, objects);
-        var entry = registry.read(id);
-        if (mine(entry) && entry.active() && batches.lasts()) throw active(id);
         for (boolean deleted = false; ; ) {
             var asked = batches.end();
-            entry = registry.read(id);
+            var entry = registry.read(id);
             if (!mine(entry)) {
                 if (asked == null) return deleted;
                 var ended = batches.ended(asked);
@@ -402,14 +400,10 @@ public final class Workflows {
             // Active under a registration already over: this submission never gave a receipt.
             if (entry.active() && !(same && asked.over())) {
                 if (asked != null) batches.reopen(asked);
-                throw active(id);
+                throw new IllegalStateException("Workflow " + id + " is not over: cancel it first");
             }
             deleted |= registry.forget(entry);
         }
-    }
-
-    private static IllegalStateException active(String id) {
-        return new IllegalStateException("Workflow " + id + " is not over: cancel it first");
     }
 
     /// @param registration over, and without a record any more
