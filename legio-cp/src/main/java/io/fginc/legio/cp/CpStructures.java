@@ -44,14 +44,13 @@ import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -134,6 +133,8 @@ public final class CpStructures {
     private final OptimisticChange changes;
     /** Asynchronous calls whose future is not completed yet. */
     private final AtomicInteger asyncCalls = new AtomicInteger();
+    /** The waits in progress for a lock, permits or the end of a round: closing this member ends them. */
+    private final Set<CompletableFuture<?>> waits = ConcurrentHashMap.newKeySet();
 
     // Guarded by this.
     // A portable lease must fail closed instead of silently adopting a new owner after a partition.
@@ -156,9 +157,6 @@ public final class CpStructures {
     private long held;
     /** The lock holds given to the callers of the current session and not released yet. */
     private final Map<Holder, Hold> holds = new HashMap<>();
-
-    /** The waits in progress for a lock, permits or the end of a round: closing this member ends them. */
-    private final Set<CompletableFuture<?>> waits = new HashSet<>();
 
     private long lastUse;
     private ServiceScheduler.Cancellable heartbeat;
@@ -627,10 +625,8 @@ public final class CpStructures {
     public void close() {
         long id;
         long key;
-        List<CompletableFuture<?>> ending;
         synchronized (this) {
             closed = true; // already so after a loss of the session (failOnLoss), which ends no wait
-            ending = List.copyOf(waits);
             id = session;
             key = secret;
             session = 0;
@@ -641,7 +637,7 @@ public final class CpStructures {
         }
         // The timers that would end them stop with the member. Nothing is cancelled in the group: a place
         // in a queue, or a grant on its way, goes with the session.
-        ending.forEach(wait -> wait.completeExceptionally(stops()));
+        waits.forEach(wait -> wait.completeExceptionally(stops()));
         if (id == 0) {
             return;
         }
@@ -664,22 +660,11 @@ public final class CpStructures {
 
     /** Fails {@code wait} when this member closes, or now if it is closed, unless it is over before. */
     private void endOnClose(CompletableFuture<?> wait) {
-        boolean late;
-        synchronized (this) {
-            late = closed;
-            if (!late) {
-                waits.add(wait);
-            }
-        }
-        if (late) {
+        waits.add(wait); // before the check: close() sees it, or this call sees the close
+        wait.whenComplete((value, failure) -> waits.remove(wait));
+        if (isClosed()) {
             wait.completeExceptionally(stops());
-            return;
         }
-        wait.whenComplete((value, failure) -> {
-            synchronized (this) {
-                waits.remove(wait);
-            }
-        });
     }
 
     private static LegioException stops() {
