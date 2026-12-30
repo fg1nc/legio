@@ -17,8 +17,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
+/** The contract on H2, in memory; on PostgreSQL too when {@code LEGIO_TEST_POSTGRESQL} is set, as in {@link JdbcFilterTest}. */
 class JdbcSinkContractTest extends DataSinkContract {
 
     private final List<Connection> open = new ArrayList<>();
@@ -36,21 +39,30 @@ class JdbcSinkContractTest extends DataSinkContract {
         JdbcConnector db = JdbcConnector.url("jdbc:h2:mem:contract-" + UUID.randomUUID());
         Connection keep = db.connect();
         open.add(keep);
+        return in(db, keep, "", interruptions);
+    }
+
+    /** A new table in {@code schema}, empty or ending with a dot, read back by {@code keep}. */
+    private static Destination in(JdbcConnector db, Connection keep, String schema, Interruptions interruptions)
+            throws SQLException {
+        String table = schema + "visits";
         try (Statement s = keep.createStatement()) {
-            s.executeUpdate("CREATE TABLE visits (id BIGINT, city VARCHAR(20))");
+            s.executeUpdate("CREATE TABLE " + table + " (id BIGINT, city VARCHAR(20))");
         }
         JdbcConnector interrupted = () -> interrupted(db.connect(), interruptions);
         return new Destination() {
             @Override
             public DataSink<Row> sink() {
-                return JdbcSink.into(interrupted, "visits").batchSize(2);
+                return JdbcSink.into(interrupted, table)
+                        .commitTable(schema + "legio_commits")
+                        .batchSize(2);
             }
 
             @Override
             public List<Row> rows() throws SQLException {
                 List<Row> rows = new ArrayList<>();
                 try (Statement s = keep.createStatement();
-                        ResultSet r = s.executeQuery("SELECT id, city FROM visits")) {
+                        ResultSet r = s.executeQuery("SELECT id, city FROM " + table)) {
                     while (r.next()) {
                         rows.add(Row.of(List.of("id", "city"), r.getLong(1), r.getString(2)));
                     }
@@ -58,6 +70,38 @@ class JdbcSinkContractTest extends DataSinkContract {
                 return rows;
             }
         };
+    }
+
+    @Nested
+    @EnabledIfEnvironmentVariable(named = "LEGIO_TEST_POSTGRESQL", matches = ".+")
+    class OnPostgresql extends DataSinkContract {
+
+        private final JdbcConnector db = JdbcConnector.url(System.getenv("LEGIO_TEST_POSTGRESQL"));
+        private final List<String> schemas = new ArrayList<>();
+        private Connection keep;
+
+        @Override
+        protected Destination destination(Interruptions interruptions) throws Exception {
+            if (keep == null) {
+                keep = db.connect();
+            }
+            String schema = "contract_" + UUID.randomUUID().toString().replace('-', '_');
+            try (Statement s = keep.createStatement()) {
+                s.executeUpdate("CREATE SCHEMA " + schema);
+            }
+            schemas.add(schema);
+            return in(db, keep, schema + ".", interruptions);
+        }
+
+        @AfterEach
+        void dropSchemas() throws SQLException {
+            try (Connection connection = keep;
+                    Statement s = connection.createStatement()) {
+                for (String schema : schemas) {
+                    s.executeUpdate("DROP SCHEMA " + schema + " CASCADE");
+                }
+            }
+        }
     }
 
     /**
