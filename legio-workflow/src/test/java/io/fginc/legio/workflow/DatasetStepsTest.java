@@ -343,6 +343,7 @@ class DatasetStepsTest extends WorkflowCluster {
 
     @Test
     void attemptsThatCompeteGiveOneCompleteOutput() throws Exception {
+        slots = 16; // for the tasks held by three attempts at once
         var node = startAll();
         var builder = Workflow.named("close", code(node, "1"));
         var frozen = numbers(node);
