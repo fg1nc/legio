@@ -454,7 +454,9 @@ final class RaftNode implements RaftGroup {
         }
         if (boot == null && adopt) {
             boot = id;
-            service.adopted(id);
+            if (service.keep(id)) {
+                later(() -> service.bootAll(id)); // takes the lock of the other groups: never under this one
+            }
             resetElectionTimer(service.now());
             LOG.log(System.Logger.Level.INFO, () -> "Joined CP group " + name + " of the CP members " + id);
         }
