@@ -25,6 +25,9 @@ final class CpMapProtocol {
     /** id, resent, reads (map, key, version)*, expected (map, key, value or null)*, writes (map, key, value or null)*, previous. */
     static final byte TRANSACTION = 1;
 
+    /** id, resent, map: removes the map; {@link #COMMITTED} then whether it held a key, or {@link #UNKNOWN}. */
+    static final byte DESTROY = 2;
+
     // Queries.
     /** (map, key)* -> (value or null, version)*. */
     static final byte READ = 10;
@@ -34,6 +37,16 @@ final class CpMapProtocol {
     static final byte SIZE = 12;
     /** map -> its keys, in the order of their bytes. */
     static final byte KEYS = 13;
+
+    /** map, whether to include that name -> whether names remain after these, then the names from there on, in order. */
+    static final byte MAPS = 14;
+    /** map -> number of keys, bytes of the keys and values. */
+    static final byte MEASURES = 15;
+
+    /** The most names one {@link #MAPS} answers, and the bytes after which it stops. */
+    static final int MAPS_PAGE = 1_000;
+
+    static final int MAPS_PAGE_BYTES = 256 * 1024;
 
     // Answer statuses of a transaction.
     /** Applied; the values the writes replaced follow when asked for, in the order of the writes. */

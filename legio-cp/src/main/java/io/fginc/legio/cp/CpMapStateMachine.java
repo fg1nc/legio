@@ -2,7 +2,12 @@ package io.fginc.legio.cp;
 
 import static io.fginc.legio.cp.CpMapProtocol.COMMITTED;
 import static io.fginc.legio.cp.CpMapProtocol.CONFLICT;
+import static io.fginc.legio.cp.CpMapProtocol.DESTROY;
 import static io.fginc.legio.cp.CpMapProtocol.KEYS;
+import static io.fginc.legio.cp.CpMapProtocol.MAPS;
+import static io.fginc.legio.cp.CpMapProtocol.MAPS_PAGE;
+import static io.fginc.legio.cp.CpMapProtocol.MAPS_PAGE_BYTES;
+import static io.fginc.legio.cp.CpMapProtocol.MEASURES;
 import static io.fginc.legio.cp.CpMapProtocol.READ;
 import static io.fginc.legio.cp.CpMapProtocol.SIZE;
 import static io.fginc.legio.cp.CpMapProtocol.SNAPSHOT_FORMAT;
@@ -140,24 +145,52 @@ final class CpMapStateMachine implements StateMachine {
         }
     }
 
+    /** A {@link CpMapProtocol#DESTROY} command, decoded. */
+    private record Destruction(String id, boolean resent, String map) {
+        static Destruction decode(byte[] command) {
+            In in = new In(command);
+            in.readByte();
+            Destruction d = new Destruction(in.readString(), in.readBoolean(), in.readString());
+            in.end();
+            return d;
+        }
+    }
+
+    private static boolean destroys(byte[] command) {
+        return command.length > 0 && command[0] == DESTROY;
+    }
+
     @Override
     public void check(byte[] command) {
-        Transaction.decode(command);
+        if (destroys(command)) Destruction.decode(command);
+        else Transaction.decode(command);
     }
 
     @Override
     public byte[] apply(long index, long time, byte[] command) {
+        if (destroys(command)) {
+            Destruction d = Destruction.decode(command);
+            return once(time, d.id(), d.resent(), () -> new Out()
+                    .writeByte(COMMITTED)
+                    .writeBoolean(maps.remove(d.map()) != null)
+                    .toByteArray());
+        }
         Transaction t = Transaction.decode(command);
+        return once(time, t.id(), t.resent(), () -> transaction(index, t));
+    }
+
+    /** Applies the command {@code id}, or gives its first answer again. */
+    private byte[] once(long time, String id, boolean resent, Supplier<byte[]> command) {
         forget(time);
-        Done known = done.get(t.id());
+        Done known = done.get(id);
         if (known != null) {
             return known.answer();
         }
-        if (t.resent() && forgottenUpTo != Long.MIN_VALUE && forgottenUpTo >= time - DONE_RETENTION_MILLIS) {
+        if (resent && forgottenUpTo != Long.MIN_VALUE && forgottenUpTo >= time - DONE_RETENTION_MILLIS) {
             return new Out().writeByte(UNKNOWN).toByteArray();
         }
-        byte[] answer = transaction(index, t);
-        remember(t.id(), new Done(time, answer));
+        byte[] answer = command.get();
+        remember(id, new Done(time, answer));
         return answer;
     }
 
@@ -283,6 +316,25 @@ final class CpMapStateMachine implements StateMachine {
                     }
                 }
                 yield out.toByteArray();
+            }
+            case MAPS -> {
+                var from = maps.tailMap(in.readString(), in.readBoolean()).keySet().iterator();
+                List<String> names = new ArrayList<>();
+                int bytes = 0;
+                while (from.hasNext() && names.size() < MAPS_PAGE && bytes < MAPS_PAGE_BYTES) {
+                    names.add(from.next());
+                    bytes += names.getLast().length();
+                }
+                Out out = new Out().writeBoolean(from.hasNext()).writeInt(names.size());
+                names.forEach(out::writeString);
+                yield out.toByteArray();
+            }
+            case MEASURES -> {
+                TreeMap<Key, Entry> map = maps.getOrDefault(in.readString(), new TreeMap<>());
+                long bytes = 0;
+                for (Map.Entry<Key, Entry> e : map.entrySet())
+                    bytes += e.getKey().bytes().length + e.getValue().value().length;
+                yield new Out().writeLong(map.size()).writeLong(bytes).toByteArray();
             }
             default -> throw new IllegalArgumentException("Unknown CP map query " + type);
         };

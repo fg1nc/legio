@@ -120,6 +120,17 @@ public interface Legio extends AutoCloseable, Services {
         return new EncodedList<>(list(name), codec);
     }
 
+    /**
+     * Lists, measures and destroys the named objects of the cluster, of every type. An HTTP client needs the
+     * operator token.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#OBJECTS}. A client reports it on the
+     *                                        first operation
+     */
+    default DistributedObjects objects() {
+        throw new UnsupportedCapabilityException(Capabilities.OBJECTS, null);
+    }
+
     /** Release the resource opened by the caller. Closing a client never stops a server. */
     @Override
     void close();

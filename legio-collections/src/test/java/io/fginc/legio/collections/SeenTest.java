@@ -13,6 +13,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class SeenTest {
+    private static final java.util.function.Predicate<String> NONE = process -> false;
+
     private static Versioned total(String process, long date) {
         return new Versioned(new byte[8], date, process);
     }
@@ -20,10 +22,10 @@ class SeenTest {
     @Test
     void aCopyHoldsWhatWasSeenOnceItHoldsAsRecentAChangeOfEachProcess() {
         var seen = Seen.of(List.of(total("a", 5), total("b", 8)));
-        assertTrue(seen.heldBy(Map.of("a", total("a", 5), "b", total("b", 9), "c", total("c", 1))::get));
-        assertFalse(seen.heldBy(Map.of("a", total("a", 4), "b", total("b", 9))::get));
-        assertFalse(seen.heldBy(Map.of("b", total("b", 9))::get));
-        assertTrue(Seen.parse("").heldBy(process -> null));
+        assertTrue(seen.heldBy(NONE, Map.of("a", total("a", 5), "b", total("b", 9), "c", total("c", 1))::get));
+        assertFalse(seen.heldBy(NONE, Map.of("a", total("a", 4), "b", total("b", 9))::get));
+        assertFalse(seen.heldBy(NONE, Map.of("b", total("b", 9))::get));
+        assertTrue(Seen.parse("").heldBy(NONE, process -> null));
     }
 
     @Test

@@ -11,10 +11,13 @@ import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioReference;
+import io.fginc.legio.cp.CpStructuresProtocol.Kind;
 import io.fginc.legio.spi.ConsensusGroup;
+import io.fginc.legio.spi.ObjectFamily;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
@@ -100,6 +103,69 @@ public final class ConsensusProvider implements MemberConsensus {
     @Override
     public <K, V> CpMap<K, V> map(String name) {
         return new TransactionalMap<>(name, maps, member.serializer());
+    }
+
+    @Override
+    public List<ObjectFamily> objects() {
+        return List.of(
+                new StructureFamily("lock", Kind.LOCK),
+                new StructureFamily("semaphore", Kind.SEMAPHORE),
+                new StructureFamily("atomic-long", Kind.ATOMIC_LONG),
+                new StructureFamily("atomic-reference", Kind.ATOMIC_REFERENCE),
+                new MapFamily());
+    }
+
+    /** The objects of one kind in the group of the locks. */
+    private final class StructureFamily implements ObjectFamily {
+        private final String type;
+        private final Kind kind;
+
+        StructureFamily(String type, Kind kind) {
+            this.type = type;
+            this.kind = kind;
+        }
+
+        @Override
+        public String type() {
+            return type;
+        }
+
+        @Override
+        public Inventory inventory() {
+            return new Inventory(true, structures().names(kind));
+        }
+
+        @Override
+        public Map<String, Long> cluster(String name) {
+            return structures().measures(kind, name);
+        }
+
+        @Override
+        public boolean destroy(String name) {
+            return structures().destroy(kind, name);
+        }
+    }
+
+    private final class MapFamily implements ObjectFamily {
+        @Override
+        public String type() {
+            return "cp-map";
+        }
+
+        @Override
+        public Inventory inventory() {
+            return new Inventory(true, maps.names());
+        }
+
+        @Override
+        public Map<String, Long> cluster(String name) {
+            return maps.measures(name);
+        }
+
+        @Override
+        public boolean destroy(String name) {
+            return maps.destroy(name);
+        }
     }
 
     @Override

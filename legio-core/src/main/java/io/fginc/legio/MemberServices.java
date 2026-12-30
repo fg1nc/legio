@@ -75,7 +75,7 @@ record MemberServices(LegioNode node) implements Observation, Administration {
                 v.collectionMs());
     }
 
-    private Target observer() {
+    Target observer() {
         var uuid = node.localMember().uuid();
         var generation = node.memberGenerations().get(uuid);
         if (generation == null) throw new LegioException("Member generation unavailable");
