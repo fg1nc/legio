@@ -14,6 +14,9 @@ public interface MapQueries extends io.fginc.legio.spi.QueryStore.Provider<MapCo
 
     <K, V, R> Projection<K, V, R> attribute(String path);
 
+    /** Reads the text form of a condition; {@link IllegalArgumentException} when it is not one. */
+    <K, V> EntryPredicate<K, V> where(String expression);
+
     String dataPath(String name);
 
     void validate(String path);

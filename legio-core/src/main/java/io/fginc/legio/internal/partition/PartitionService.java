@@ -551,6 +551,14 @@ public final class PartitionService implements MembershipListener {
         }
     }
 
+    /** The latest event of {@code map} known here, given out as primary or heard from one. */
+    public EventMark knownEvent(int partition, String map) {
+        Slot slot = slots[partition];
+        synchronized (slot) {
+            return slot.eventMarks.getOrDefault(map, EventMark.NONE);
+        }
+    }
+
     /** Records the latest event of {@code map} heard from a primary (with an expiry or an eviction). */
     public void noteEvent(int partition, String map, EventMark event) {
         Slot slot = slots[partition];

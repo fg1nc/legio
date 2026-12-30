@@ -1,5 +1,6 @@
 package io.fginc.legio.query;
 
+import io.fginc.legio.EntryPredicate;
 import io.fginc.legio.MapConfig.IndexType;
 import io.fginc.legio.MapQueries;
 import io.fginc.legio.Projection;
@@ -34,6 +35,11 @@ public final class JavaQueryProvider implements MapQueries {
     @Override
     public <K, V, R> Projection<K, V, R> attribute(String path) {
         return new AttributeProjection<>(new AttributePath(path));
+    }
+
+    @Override
+    public <K, V> EntryPredicate<K, V> where(String expression) {
+        return Predicates.where(expression);
     }
 
     @Override

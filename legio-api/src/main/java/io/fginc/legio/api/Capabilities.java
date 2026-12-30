@@ -34,7 +34,10 @@ public final class Capabilities {
     /** The operations of a {@link CounterSession}. */
     public static final String COUNTER_SESSION = "counter-session/1";
 
+    /** {@link LegioMap#addEntryListener}, for the whole map, one key or a predicate. */
+    public static final String MAP_ENTRY_LISTENER = "map-entry-listener/1";
+
     /** Everything this version offers. */
-    public static final Set<String> CURRENT =
-            Set.of(MAP_PUT_IF_ABSENT_TTL, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE, COUNTER_SESSION);
+    public static final Set<String> CURRENT = Set.of(
+            MAP_PUT_IF_ABSENT_TTL, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE, COUNTER_SESSION, MAP_ENTRY_LISTENER);
 }

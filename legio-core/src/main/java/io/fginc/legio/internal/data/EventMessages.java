@@ -26,8 +26,18 @@ public final class EventMessages {
      *               subscriber of the previous generation (field absent, false) gets a
      *               {@link Item#MARK} instead of the first, which it reports as a lost event, and
      *               nothing for the second
+     * @param filter the changes wanted, {@code null} for all
+     * @param established every data member had registered the subscription once: a member that does not
+     *               know it may have made changes without applying the filter
      */
-    public record Subscribe(String id, String map, boolean includeValues, Member subscriber, boolean resets)
+    public record Subscribe(
+            String id,
+            String map,
+            boolean includeValues,
+            Member subscriber,
+            boolean resets,
+            Maps.EventFilter filter,
+            boolean established)
             implements Message {
         public static final MessageType<Subscribe> TYPE = new MessageType<>(
                 90,
@@ -37,7 +47,19 @@ public final class EventMessages {
                         in.readUTF(),
                         in.readBoolean(),
                         Wire.readMember(in),
+                        Wire.appended(in, DataInput::readBoolean, false),
+                        Wire.appended(in, Subscribe::readFilter, null),
                         Wire.appended(in, DataInput::readBoolean, false)));
+
+        private static Maps.EventFilter readFilter(DataInput in) throws IOException {
+            byte kind = in.readByte();
+            return switch (kind) {
+                case 0 -> null;
+                case 1 -> new Maps.EventFilter.Key(Wire.readBytes(in));
+                case 2 -> new Maps.EventFilter.Matching(Wire.readBytes(in));
+                default -> throw new IOException("Unknown event filter " + kind);
+            };
+        }
 
         @Override
         public void write(DataOutput out) throws IOException {
@@ -46,6 +68,29 @@ public final class EventMessages {
             out.writeBoolean(includeValues);
             Wire.writeMember(out, subscriber);
             out.writeBoolean(resets);
+            switch (filter) {
+                case null -> out.writeByte(0);
+                case Maps.EventFilter.Key f -> {
+                    out.writeByte(1);
+                    Wire.writeBytes(out, f.key());
+                }
+                case Maps.EventFilter.Matching f -> {
+                    out.writeByte(2);
+                    Wire.writeBytes(out, f.predicate());
+                }
+            }
+            out.writeBoolean(established);
+        }
+    }
+
+    /** Answers a {@link Subscribe} this member cannot serve, its filter being unreadable here: asking again is useless. */
+    public record SubscribeRefused(String reason) implements Message {
+        public static final MessageType<SubscribeRefused> TYPE =
+                new MessageType<>(94, SubscribeRefused.class, in -> new SubscribeRefused(in.readUTF()));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(Wire.refusal(reason));
         }
     }
 
@@ -110,11 +155,13 @@ public final class EventMessages {
 
     /**
      * One event, or a {@link #MARK}: where the stream of a partition stood when the subscription
-     * reached its primary.
+     * reached its primary. A filtered subscription has a stream of its own, that numbers only the
+     * changes its filter selects.
      *
      * @param mark  the event's place in its partition's stream for the map
      * @param prior the latest event of earlier epochs its primary knew when it took the partition
-     * @param kind  {@link Maps.EventType} ordinal, {@link #MARK}, {@link #CLEARED} or {@link #RESET}
+     * @param kind  {@link Maps.EventType} ordinal, {@link #MARK}, {@link #CLEARED}, {@link #RESET},
+     *              {@link #START} or {@link #GAP}
      */
     public record Item(
             int partition, EventMark mark, EventMark prior, byte kind, byte[] key, byte[] oldValue, byte[] newValue) {
@@ -139,6 +186,31 @@ public final class EventMessages {
          * announced {@link Subscribe#resets}.
          */
         public static final byte RESET = -3;
+
+        /**
+         * Kind of an item that opens the stream of a filtered subscription on a primary: the stream
+         * goes on from its place, and nothing selected was left out before it.
+         */
+        public static final byte START = -4;
+
+        /**
+         * As {@link #START}, from a primary that made changes without applying the filter, which it did
+         * not know then: some of them may have been selected.
+         */
+        public static final byte GAP = -5;
+
+        boolean isStart() {
+            return kind == START || kind == GAP;
+        }
+
+        boolean isGap() {
+            return kind == GAP;
+        }
+
+        /** The same place, for a stream some of whose selected changes may be unknown before it. */
+        Item asGap() {
+            return new Item(partition, mark, prior, GAP, null, null, null);
+        }
 
         boolean isCleared() {
             return kind == CLEARED;

@@ -116,6 +116,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     static LegioNode start(Node node, java.util.function.Consumer<LegioNode> beforeJoin) {
         LegioNode legio = new LegioNode(node);
         node.runProcessorsWith(new JavaEntryProcessors(legio::applications, node.serializer(), node.serialFilter()));
+        node.runEventPredicatesWith(new JavaEventPredicates(node.serializer(), node.serialFilter()));
         node.runStoresWith(new JavaMapStores(node.config(), node.serializer()));
         node.installQueryCodec(QuerySupport.codec(node.serialFilter()));
         node.runResolversWith(new JavaConflictResolvers(node.config(), node.serializer()));

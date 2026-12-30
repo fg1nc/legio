@@ -8,13 +8,11 @@ import io.fginc.legio.api.Compute.Row;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.query.Aggregators;
 import io.fginc.legio.query.Predicates;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
-/** Only data paths and the bounded comparison grammar are evaluated. */
+/** Only data paths and the bounded comparison grammar of {@link Predicates#where} are evaluated. */
 final class MemberQueries {
     private MemberQueries() {}
 
@@ -30,7 +28,7 @@ final class MemberQueries {
     static Table query(LegioNode node, Query plan, String cursor, int limit) {
         if (limit < 1 || limit > 10000) throw new IllegalArgumentException("Invalid limit");
         LegioMap<Object, Object> data = node.memberMap(plan.map());
-        var predicate = predicate(plan.where());
+        EntryPredicate<Object, Object> predicate = Predicates.where(plan.where());
         List<Row> result = new ArrayList<>();
         if (plan.aggregate() != null) {
             if (cursor != null) throw new IllegalArgumentException("An aggregate has a single page");
@@ -82,49 +80,5 @@ final class MemberQueries {
             case MAX -> Aggregators.max(dataPath(plan.field()));
             case COUNT -> Aggregators.count();
         };
-    }
-
-    private static final Pattern TERM = Pattern.compile("([\\w.]+)\\s*(>=|<=|!=|=|<|>)\\s*(?:'([^']*)'|([^\\s']+))");
-    private static final Pattern JOIN = Pattern.compile("\\s+(and|or)\\s+", Pattern.CASE_INSENSITIVE);
-
-    private static EntryPredicate<Object, Object> predicate(String expression) {
-        if (expression == null || expression.length() > 4096)
-            throw new IllegalArgumentException("Missing or long predicate");
-        String s = expression.strip();
-        if (s.equals("*")) return Predicates.all();
-        var term = TERM.matcher(s);
-        var join = JOIN.matcher(s);
-        EntryPredicate<Object, Object> or = null, and = null;
-        int at = 0;
-        for (int i = 0; i < 32; i++) {
-            if (!term.region(at, s.length()).lookingAt()) break;
-            String path = dataPath(term.group(1));
-            Object v = term.group(3) != null ? term.group(3) : literal(term.group(4));
-            EntryPredicate<Object, Object> next = switch (term.group(2)) {
-                case "=" -> Predicates.equal(path, v);
-                case "!=" -> Predicates.notEqual(path, v);
-                case ">" -> Predicates.greaterThan(path, v);
-                case ">=" -> Predicates.greaterOrEqual(path, v);
-                case "<" -> Predicates.lessThan(path, v);
-                case "<=" -> Predicates.lessOrEqual(path, v);
-                default -> throw new IllegalArgumentException("Invalid comparison");
-            };
-            and = and == null ? next : Predicates.and(and, next);
-            if (term.end() == s.length()) return or == null ? and : Predicates.or(or, and);
-            if (!join.region(term.end(), s.length()).lookingAt()) break;
-            if (join.group(1).equalsIgnoreCase("or")) {
-                or = or == null ? and : Predicates.or(or, and);
-                and = null;
-            }
-            at = join.end();
-        }
-        throw new IllegalArgumentException("Expected up to 32 comparisons separated by and/or");
-    }
-
-    private static Object literal(String s) {
-        if (s.equals("true") || s.equals("false")) return Boolean.valueOf(s);
-        if (s.matches("-?[0-9]+")) return Long.valueOf(s);
-        if (s.matches("-?[0-9]+\\.[0-9]+")) return new BigDecimal(s);
-        return s;
     }
 }

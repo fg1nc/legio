@@ -4,9 +4,11 @@ import io.fginc.legio.EntryPredicate;
 import io.fginc.legio.MapConfig;
 import java.io.Serial;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Conditions on named attributes of the entries, which the members can answer from an index
@@ -332,5 +334,59 @@ public final class Predicates {
             case "__key", "this" -> name;
             default -> "@" + name;
         };
+    }
+
+    private static final Pattern TERM = Pattern.compile("([\\w.]+)\\s*(>=|<=|!=|=|<|>)\\s*(?:'([^']*)'|([^\\s']+))");
+    private static final Pattern JOIN = Pattern.compile("\\s+(and|or)\\s+", Pattern.CASE_INSENSITIVE);
+
+    /// The condition written as text, in the syntax clients use: up to 32 comparisons `attribute op constant`
+    /// (`=`, `!=`, `<`, `<=`, `>`, `>=`) joined by `and` and `or`, `and` first; `*` for every entry. Attributes
+    /// are [data paths][#dataPath], `__key` the key and `this` the value: no method is called. A constant in
+    /// quotes is text; without quotes, `true`, `false` and numbers have their type.
+    ///
+    /// @param <K> input key type
+    /// @param <V> input value type
+    /// @param expression at most 4096 characters, such as `city = 'Paris' and age >= 18`
+    /// @return a predicate evaluated on the members holding the entries
+    /// @throws IllegalArgumentException if the text is not such a condition
+    public static <K, V> EntryPredicate<K, V> where(String expression) {
+        if (expression == null || expression.length() > 4096)
+            throw new IllegalArgumentException("Missing or long predicate");
+        String s = expression.strip();
+        if (s.equals("*")) return all();
+        var term = TERM.matcher(s);
+        var join = JOIN.matcher(s);
+        EntryPredicate<K, V> or = null, and = null;
+        int at = 0;
+        for (int i = 0; i < 32; i++) {
+            if (!term.region(at, s.length()).lookingAt()) break;
+            String path = dataPath(term.group(1));
+            Object v = term.group(3) != null ? term.group(3) : literal(term.group(4));
+            EntryPredicate<K, V> next = switch (term.group(2)) {
+                case "=" -> equal(path, v);
+                case "!=" -> notEqual(path, v);
+                case ">" -> greaterThan(path, v);
+                case ">=" -> greaterOrEqual(path, v);
+                case "<" -> lessThan(path, v);
+                case "<=" -> lessOrEqual(path, v);
+                default -> throw new IllegalArgumentException("Invalid comparison");
+            };
+            and = and == null ? next : and(and, next);
+            if (term.end() == s.length()) return or == null ? and : or(or, and);
+            if (!join.region(term.end(), s.length()).lookingAt()) break;
+            if (join.group(1).equalsIgnoreCase("or")) {
+                or = or == null ? and : or(or, and);
+                and = null;
+            }
+            at = join.end();
+        }
+        throw new IllegalArgumentException("Expected up to 32 comparisons separated by and/or");
+    }
+
+    private static Object literal(String s) {
+        if (s.equals("true") || s.equals("false")) return Boolean.valueOf(s);
+        if (s.matches("-?[0-9]+")) return Long.valueOf(s);
+        if (s.matches("-?[0-9]+\\.[0-9]+")) return new BigDecimal(s);
+        return s;
     }
 }

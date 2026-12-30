@@ -1,10 +1,15 @@
 package io.fginc.legio;
 
+import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
+import io.fginc.legio.api.MapPredicate;
+import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.TextEntries;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -136,5 +141,49 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
     @Override
     public ListenerRegistration addLocalEntryListener(EntryListener<String, String> listener, boolean includeValue) {
         return entries.addLocalEntryListener(listener, includeValue);
+    }
+
+    @Override
+    public MapRegistration addEntryListener(MapListener<String, String> listener, boolean includeValue) {
+        return entries.addEntryListener(new Texts(listener), includeValue)::close;
+    }
+
+    @Override
+    public MapRegistration addEntryListener(String key, MapListener<String, String> listener, boolean includeValue) {
+        return entries.addEntryListener(TextEntries.key(key), new Texts(listener), includeValue)::close;
+    }
+
+    @Override
+    public MapRegistration addEntryListener(
+            MapPredicate predicate, MapListener<String, String> listener, boolean includeValue) {
+        EntryPredicate<String, String> condition = QuerySupport.require().where(predicate.where());
+        return entries.addEntryListener(condition, new Texts(listener), includeValue)::close;
+    }
+
+    /** A change of an entry that is not text is reported lost: the map may also hold Java objects. */
+    private record Texts(MapListener<String, String> listener) implements EntryListener<String, String> {
+        Texts {
+            Objects.requireNonNull(listener, "listener");
+        }
+
+        @Override
+        public void onEvent(EntryEvent<String, String> event) {
+            EntryEvent<?, ?> raw = event;
+            if (!(raw.key() instanceof String key) || !text(raw.oldValue()) || !text(raw.newValue())) {
+                listener.onLost(-1, 1);
+                return;
+            }
+            listener.onEvent(new MapEvent<>(
+                    MapEvent.Type.valueOf(event.type().name()), key, (String) raw.oldValue(), (String) raw.newValue()));
+        }
+
+        private static boolean text(Object value) {
+            return value == null || value instanceof String;
+        }
+
+        @Override
+        public void onLost(EventsLost lost) {
+            listener.onLost(lost.partition(), lost.count());
+        }
     }
 }
