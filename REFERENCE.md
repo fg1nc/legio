@@ -149,9 +149,11 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-collections`](legio-collections/README.md) | Maps répliquées intégralement, compteurs, ensembles, files et topics |
 | [`legio-query`](legio-query/README.md) | Requêtes Java sur les maps, projections, agrégations et index secondaires |
 | [`legio-compute`](legio-compute/README.md) | Tâches distribuées, jobs nommés, applications Java et requêtes portables |
+| [`legio-batch`](legio-batch/README.md) | Lots de tâches adaptatifs, détachés et durables |
 | [`legio-coordination`](legio-coordination/README.md) | Attribution des mandats et validation exclusive de l’avancement des jobs |
 | [`legio-dataset-client`](legio-dataset-client/README.md) | Soumission et suivi de plans Dataset sans moteur local |
 | [`legio-dataset`](legio-dataset/README.md) | Calcul par étapes, lectures distantes, échanges et résultats |
+| [`legio-dataset-files`](legio-dataset-files/README.md) | Base commune des connecteurs de fichiers : trouver les fichiers, écrire un fichier par partition |
 | [`legio-dataset-csv`](legio-dataset-csv/README.md), [`-jdbc`](legio-dataset-jdbc/README.md), [`-parquet`](legio-dataset-parquet/README.md) | Sources et destinations des datasets : fichiers CSV, bases JDBC, fichiers Parquet (voir [Datasets](docs/reference/datasets.md#datasets)) |
 | [`legio-sql`](legio-sql/README.md) | Requêtes SQL sur les datasets : Apache Calcite les analyse, Dataset les exécute (`SELECT … FROM` des tables jointes `WHERE … GROUP BY … HAVING …`) |
 | [`legio-stream-client`](legio-stream-client/README.md) | Démarrage, suivi et annulation de flux à distance |
@@ -163,6 +165,8 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-bench`](legio-bench/README.md) | Mesures JMH des maps, de la sérialisation, des fichiers et du calcul |
 | [`legio-benchmark`](legio-benchmark/README.md) | Comparaison avec Hazelcast et Caffeine, fonction par fonction |
 | [`legio-chaos`](legio-chaos/README.md) | Banc de pannes réelles sous Docker Compose (voir [Banc de pannes réelles](#banc-de-pannes-réelles)) |
+| [`legio-service-test`](legio-service-test/README.md) | Fournisseur d’écho non publié, pour vérifier le contrat des services entre membres |
+| `legio-testing` | Outils partagés par les tests des modules, non publié |
 | [`legio-stress`](legio-stress/README.md) | Banc en charge des versions candidates : VM Vagrant, pannes, rapport comparé |
 | [`charts/legio`](charts/legio/README.md) | Chart Helm : un cluster `legio-server` dans Kubernetes |
 

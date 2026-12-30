@@ -1,8 +1,8 @@
 # legio-console
 
 `legio-console` démarre un nœud (membre lite par défaut) et exécute les commandes de
-[`legio`](../legio-cli/README.md) directement sur ce membre. Deux consoles sur le même réseau se
-trouvent par multicast. Pour interroger un serveur sans rejoindre le cluster, utilisez `legio`.
+[`legio`](../legio-cli/README.md) directement sur ce membre. Deux consoles d’une même machine se
+trouvent par multicast ; sur un réseau, donnez-leur le même `LEGIO_CLUSTER_SECRET`. Pour interroger un serveur sans rejoindre le cluster, utilisez `legio`.
 
 Le lanceur `io.fginc.legio.console.LegioConsole` utilise le cœur par son API publique, les commandes et
 l'éditeur de `legio-cli`, les rendus de `legio-reports`, Picocli pour les commandes propres au nœud
@@ -12,7 +12,7 @@ et slf4j avec Logback pour les logs. Avec `--ui`, il sert aussi une
 Avec `legio-console --trust-admin`, la console sert exclusivement l’autorité
 [Trusted Nodes](../docs/guides/trusted-nodes.md) et sa page d’administration locale.
 Pour démarrer un membre approuvé, lancez `legio-console --trust-dir=/chemin/du/profil`.
-Avec `--ui`, **Membres → Trusted Nodes** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.md#consulter-les-échéances-dans-observatory)
+Avec `--ui`, **Membres → Accès** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.md#consulter-les-échéances-dans-observatory)
 si l’autorité a désigné ce profil avec `LEGIO_TRUST_OBSERVER`.
 
 Les modules courants sont inclus, sauf le streaming et le stockage hors tas.
@@ -513,7 +513,7 @@ le serveur en maintenance jusqu’à sa réintégration.
 [`doctor [--json]`](../legio-cli/README.md#diagnostic-avec-doctor) vérifie le réseau, les copies,
 le stockage, la mémoire hors tas et la configuration en lecture seule. La collecte dure au plus
 cinq secondes sur le nœud déjà démarré. Le lanceur `legio-console` rejoint le cluster au démarrage.
-Dans Observatory, retrouvez ces contrôles dans la [fiche du membre](../docs/guides/doctor.md).
+Dans Observatory, retrouvez ces contrôles avec [**Accueil → Diagnostic**](../docs/guides/doctor.md).
 Pour diagnostiquer sans ajouter de membre, utilisez `legio doctor` par HTTP.
 
 ### Vérifier les liaisons depuis ce membre
