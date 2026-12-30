@@ -393,7 +393,7 @@ après redémarrage. Un membre arrêté reste inaccessible.
 
 ## Voir aussi
 
-[README racine](../README.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) (console web, clients HTTP v1) ·
+[README racine](../README.fr.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) (console web, clients HTTP v1) ·
 démos de [`legio-examples`](../legio-examples/README.md) : `web-console`, `client-rights`, `client-v1`,
 `nuntius`. Client Java sans dépendance : [`legio-nuntius`](../legio-nuntius/README.md).
 

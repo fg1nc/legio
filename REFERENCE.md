@@ -1,6 +1,6 @@
 # Legio — Référence
 
-[Retour au démarrage rapide](README.md)
+[Retour au démarrage rapide](README.fr.md) · [English](README.md)
 
 [![Build](https://github.com/fg1nc/legio/actions/workflows/build.yml/badge.svg)](https://github.com/fg1nc/legio/actions/workflows/build.yml)
 
@@ -3709,7 +3709,7 @@ pas la cohérence de toutes les répliques.
 
 ## Dépendance Gradle et publication
 
-Pour le client HTTP, consultez les [exemples Gradle et Maven](README.md#2-ajouter-le-client-java).
+Pour le client HTTP, consultez les [exemples Gradle et Maven](README.fr.md#utiliser-legio-depuis-java).
 
 ### Installer le client localement
 
