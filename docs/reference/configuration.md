@@ -97,23 +97,30 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_TLS_CERTIFICATE`, `LEGIO_TLS_PRIVATE_KEY`, `LEGIO_TLS_CA` | aucun | Le module `legio-pem` lit les trois fichiers PEM du certificat du nœud et de sa chaîne, de la clé privée non chiffrée et des autorités du cluster. Les trois ensemble, jamais avec un magasin |
 | `LEGIO_TLS_RELOAD_INTERVAL_MS` | `60000` | Période de relecture des fichiers TLS, y compris ceux de `LEGIO_HTTP_TLS_…` ; `0` : seulement sur demande (voir [Renouveler les certificats](security.md#renouveler-les-certificats)) |
 | `LEGIO_CLUSTER_SECRET` | aucun | Secret que chaque nœud doit détenir pour rejoindre le cluster, 16 caractères au moins (`openssl rand -base64 32`) |
-| `LEGIO_HTTP_PORT` | `8080`, ou le suivant libre | `legio-server` seulement : port de l'API HTTP. Non défini, un port occupé est sauté ; défini, ce port exactement |
-| `LEGIO_JMX` | `false` | `legio-server` seulement. `true` enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste |
-| `LEGIO_<NOM>_FILE` | aucun | `legio-server` et `legio-console` : lit `LEGIO_<NOM>` (secret de cluster, jetons, mots de passe des magasins…) dans un fichier, hors de l'environnement du processus |
-| `LEGIO_HTTP_ADVERTISE` | adresse annoncée et port lié | `legio-server` seulement : URL de la console publiée aux autres membres, pour les liens entre consoles. Une URL (`https://legio-0.example.com/`) gardée telle quelle, ou `hôte[:port]` (schéma de l'API, `https` avec `LEGIO_HTTP_TLS` ; port lié par défaut) |
+| `LEGIO_HTTP_PORT` | `8080`, ou le suivant libre (100 essais) | `legio-server` seulement : port de l'API HTTP. Non défini, un port occupé est sauté ; défini, ce port exactement ou le serveur s'arrête |
+| `LEGIO_JMX` | `false` | `legio-server` seulement. `true` enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste dans tous les cas |
+| `LEGIO_<NOM>_FILE` | aucun | `legio-server` et `legio-console` : lit `LEGIO_<NOM>` dans ce fichier, sans son dernier saut de ligne. Un secret monté en fichier (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) reste hors de l'environnement du processus. Définir les deux formes arrête le serveur |
+| `LEGIO_HTTP_ADVERTISE` | adresse annoncée et port lié | `legio-server` seulement : URL de la console publiée aux autres membres, pour les liens entre consoles, derrière un proxy ou un NAT. Une URL (`https://legio-0.example.com/`) gardée telle quelle, ou `hôte[:port]` (schéma de l'API, `https` avec `LEGIO_HTTP_TLS` ; port lié par défaut) |
 | `LEGIO_UI` | `true` | `legio-server` seulement : `false` coupe la console web : `/`, `/ui/` et `/api/observatory` répondent 404. Les autres API restent disponibles |
 | `LEGIO_UI_THEME` | `neutre` | `legio-server` et `legio-console --ui` : couleurs, polices et icône de la console web. Un nom inconnu arrête le démarrage |
 | `LEGIO_HTTP_TLS` | `true` avec `LEGIO_TLS_KEYSTORE`, `LEGIO_TLS_CERTIFICATE` ou `LEGIO_TRUST_DIR` | `legio-server` seulement : API en HTTPS (TLS 1.3) |
-| `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | le certificat du nœud | `legio-server` seulement : certificat HTTPS présenté aux clients de l'API |
-| `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | le certificat du nœud | `legio-server` seulement : le même en deux fichiers PEM, à la place du magasin |
+| `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | le certificat du nœud, mot de passe vide | `legio-server` seulement : certificat HTTPS présenté aux clients de l'API, [relu sans redémarrage](security.md#renouveler-les-certificats) |
+| `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | le certificat du nœud | `legio-server` seulement : le même en deux fichiers PEM (certificat et sa chaîne, clé non chiffrée), à la place du magasin |
 | `LEGIO_HTTP_TOKEN` | aucun | `legio-server` seulement, jeton opérateur avec accès complet, 16 caractères au moins |
-| `LEGIO_HTTP_CLIENTS` | absent | `legio-server` seulement, une ligne `nom:jeton:read=map,rw=autre` par client (jetons de 16 caractères au moins). `batch-read=id` et `batch-control=id` ouvrent un lot détaché |
-| `LEGIO_EXTENSIONS` | absent | `legio-server` seulement. [Extensions installées](../../legio-server/README.md#extensions) à démarrer, par leur nom, séparées par des virgules |
-| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` seulement : préfixe des maps qui gardent les JAR et les copies des [lots durables](../../legio-batch/README.md#lancer-sans-application-java), à déclarer dans `LEGIO_PERSISTENT_MAPS` |
-| `LEGIO_HTTP_ALLOWED_HOSTS` | aucun | `legio-server` sans jeton seulement : noms d'hôte acceptés en plus des adresses IP, de `localhost` et des noms du serveur ; `*` pour tous |
+| `LEGIO_HTTP_CLIENTS` | absent | `legio-server` seulement, une ligne `nom:jeton:read=map,rw=autre` par client, sans joker (jetons de 16 caractères au moins). `batch-read=id` et `batch-control=id` ouvrent un lot détaché |
+| `LEGIO_EXTENSIONS` | absent | `legio-server` seulement. [Extensions installées](../../legio-server/README.md#extensions) à démarrer, par leur nom, séparées par des virgules. Un JAR installé mais non nommé reste inactif |
+| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` seulement : préfixe des maps qui gardent les JAR et les copies des [lots durables](../../legio-batch/README.md#lancer-sans-application-java), à déclarer dans `LEGIO_PERSISTENT_MAPS`. Même valeur sur tous les serveurs |
+| `LEGIO_HTTP_ALLOWED_HOSTS` | aucun | `legio-server` sans jeton seulement : noms d'hôte acceptés en plus des adresses IP, de `localhost` et des noms du serveur ; `*` pour tous ([sans jeton](../../legio-server/README.md#sans-jeton)) |
 | `LEGIO_HTTP_MAX_CONNECTIONS` | 512 | `legio-server` et `legio-console --ui` : connexions HTTP ouvertes à la fois ; une de plus est fermée aussitôt |
 | `LEGIO_HTTP_MAX_KEY_BYTES` | 389 120 | `legio-server` accepte au plus ce nombre d’octets UTF-8 par clé de map dans le chemin après décodage. Au-delà, HTTP 414 |
-| `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` et `legio-console --ui` : secondes pour recevoir une requête entière (en-têtes et corps, téléversement compris) ; au-delà, la connexion est fermée |
+| `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` et `legio-console --ui` : secondes pour recevoir une requête entière (en-têtes et corps, téléversement compris) ; au-delà, la connexion est fermée. La réponse n'est pas limitée (flux d'événements) |
+| `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` seulement : niveau initial des logs. `--log-level` est prioritaire |
+| `LEGIO_LOG_BUFFER` | 5 242 880 | `legio-server` seulement : octets de logs récents conservés en mémoire, dont 20 % pour WARN et ERROR. `0` désactive le tampon |
+| `LEGIO_LOG_DIR` | aucun | `legio-server` seulement : répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs ([fichiers et niveaux temporaires](../../legio-server/README.md#historique-local-des-logs)) |
+| `LEGIO_LOG_FILE_BYTES` | 104 857 600 | `legio-server` seulement : budget total des fichiers de logs en octets, minimum 100 000. Indépendant du tampon mémoire |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | aucune | `legio-server` avec [`legio-otlp`](../../legio-otlp/README.md) (inclus dans l’image Docker) : destination des logs par OTLP |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | aucune | Avec le même module : destination des métriques par OTLP ([guide](../guides/metrics-grafana.md)) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | aucune | Avec le même module : destination des traces par OTLP ([guide](../guides/traces-grafana.md)) |
 | `LEGIO_FILE_TREE` | `demo` | Arborescence par défaut des commandes de fichiers |
 | `LEGIO_CONSOLE_LOG` | `legio-console.log` du dossier courant | `legio-console` seulement : fichier des logs du nœud (l'écran ne montre que les avertissements, `logs on` pour tout) |
 

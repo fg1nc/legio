@@ -520,6 +520,7 @@ legio dataset run cities distinct
 legio dataset jobs
 legio dataset status <id> --json
 legio dataset watch <id>
+legio dataset outcome <id> --json
 ```
 
 `run` lance un vrai calcul distribué sur une map partitionnée non chiffrée, attend la fin
@@ -530,3 +531,5 @@ puis `dataset watch` pour voir les tâches de chaque étape toutes les secondes.
 Ctrl-C interrompt le suivi. `status` lit un seul état. Les jobs terminés restent visibles
 environ dix minutes. Avec `--json`, le suivi écrit un document par ligne.
 Les données et les actions sont celles de Legio, aucun code Java à transmettre.
+`outcome` lit le [résultat publié](../legio-console/README.md#résultat-publié) d’un job, et
+`status --json` donne les champs qui servent à [repérer une étape lente](../legio-console/README.md#repérer-une-étape-lente).

@@ -478,52 +478,19 @@ JLine (sinon Java affiche un avertissement).
 [`legio-examples`](../legio-examples/README.md) montrent les mêmes fonctions en code (`map`, `files`,
 `compute`, `lite`) ; la console n'a pas de démo propre.
 
-## Requêtes et index
+## Commandes partagées avec `legio`
 
-```sh
-legio query cities "this='Paris' or __key=DE" --select __key,this --json
-legio query orders "cost>=5 and town.id='Paris'" --aggregate sum:cost --group-by town.id
-legio query orders "*" --aggregate count
-legio index add orders cost sorted
-legio index list orders
-legio index drop orders cost
-```
+La console et la ligne de commande `legio` partagent ces commandes. Elles sont décrites une fois,
+dans le README de [`legio-cli`](../legio-cli/README.md). Dans la console, retirez le préfixe `legio`.
 
-Dans le shell, `use orders` permet d’omettre la map pour `query`. Les comparaisons
-`=`, `!=`, `<`, `<=`, `>`, `>=` acceptent nombres, booléens et chaînes (apostrophes pour les
-espaces ou les chaînes numériques). Un littéral décimal (`1.10`) garde sa valeur exacte : il
-correspond à un `BigDecimal("1.10")`, et `9007199254740993.0` au seul `long` 9007199254740993. Face à
-un `double` (ou un `float`, élargi en `double`), il est d’abord arrondi au `double` le plus proche, comme
-`Double.parseDouble` : `amount=0.1` trouve le `double` 0.1, et `this<0.3` exclut le `double` 0.3, comme
-`==` et `<` en Java. Un `long` reste comparé exactement, même à un `double`. `and` est prioritaire
-sur `or`, sans parenthèses, 32 conditions maximum.
-`__key` et `this` désignent la clé et la valeur. Les chemins traversent les clés de Map et les composants
-de records. Les classes doivent être disponibles sur les nœuds. Une chaîne JSON reste du texte.
-La projection se fait sur le nœud qui reçoit les entrées, en mémoire. Les objets complexes sont rendus par
-`toString`. Pour les gros volumes, préférer les agrégations distribuées `count`, `sum:champ` (double),
-`avg:champ`, `min:champ`, `max:champ`. Sans agrégat, `--group-by` compte par groupe.
-
-L’opérateur peut ajouter un index `hash` (défaut) ou `sorted`, ou le retirer. Ces changements touchent
-les membres de données présents et le nœud contacté. Répéter après une arrivée, un redémarrage ou un échec partiel.
-La liste est locale. Les chemins imbriqués de la console utilisent des index de données distincts des
-index Java qui acceptent aussi les méthodes. Ces derniers sont affichés avec le préfixe
-`java:`. Reprendre ce préfixe pour leur retrait, par exemple `index drop orders java:cost`.
-
-## Arborescences et transferts
-
-```sh
-legio upload ./rapport.pdf 2026/rapport.pdf --tree docs
-legio download 2026/rapport.pdf ./copie.pdf --tree docs
-legio trees --json
-```
-
-Dans le shell, `use files docs` sélectionne l’arbre indépendamment de la map.
-`--tree` prime pour une commande. Par défaut, `LEGIO_FILE_TREE` vaut `demo`.
-`ls [dir]`, `stat chemin`, `cat chemin` (64 Kio), `mkdir dir`, `mv source cible` et
-`rm chemin` acceptent aussi `--json`. Les fichiers sont transférés en flux. En cas de coupure,
-relancer depuis le début. Un téléchargement passe par un fichier temporaire voisin de sa destination.
-Le dépôt utilise l’écriture tout ou rien de Legio. En HTTP, utiliser le jeton opérateur.
-Dans la page web, passer par le sélecteur de fichiers pour les échanges locaux.
+| Pour | Commandes | Description |
+| --- | --- | --- |
+| interroger une map et gérer ses index | `query`, `index` | [Requêtes et index](../legio-cli/README.md#requêtes-et-index) |
+| parcourir et transférer des fichiers | `trees`, `ls`, `stat`, `upload`, `download` | [Arborescences et transferts](../legio-cli/README.md#arborescences-et-transferts) |
+| lire l’état du cluster | `members`, `partitions`, `migrations`, `quorum`, `metrics`, `attribute`, `state` | [Administration du cluster](../legio-cli/README.md#administration-du-cluster) |
+| suivre les calculs et les applications | `task`, `job`, `cron`, `service`, `apps` | [Jobs et applications](../legio-cli/README.md#jobs-et-applications) |
+| sauvegarder et restaurer | `backup`, `restore`, `persistence` | [État, sauvegarde et restauration](../legio-cli/README.md#état-sauvegarde-et-restauration) |
+| lancer et suivre un job Dataset | `dataset` | [Jobs Dataset](../legio-cli/README.md#jobs-dataset-et-suivi-des-étapes) |
 
 ## Administration du cluster
 
@@ -542,16 +509,6 @@ le stockage, la mémoire hors tas et la configuration en lecture seule. La colle
 cinq secondes sur le nœud déjà démarré. Le lanceur `legio-console` rejoint le cluster au démarrage.
 Dans Observatory, retrouvez ces contrôles dans la [fiche du membre](../docs/guides/doctor.md).
 Pour diagnostiquer sans ajouter de membre, utilisez `legio doctor` par HTTP.
-
-`members` montre les rôles et les attributs, `partitions` les primaires et leurs copies,
-`migrations` les transferts, `quorum` les politiques et leur disponibilité. `info` les regroupe.
-`metrics` donne les mesures Prometheus du nœud contacté. Ajouter `--json` pour les scripts.
-
-`attribute set zone ouest` publie sur le membre contacté, `attribute get zone` lit sa valeur.
-Les attributs sont publics et volatils. Ne jamais y mettre de secret. Les noms `legio.*`
-et `http.url` sont réservés. `state` lit la politique. `state FROZEN` suspend les migrations,
-`state PASSIVE` suspend aussi les écritures, `state ACTIVE` rétablit le fonctionnement normal.
-La diffusion est asynchrone. Contrôler la convergence avant la maintenance.
 
 ### Vérifier les liaisons depuis ce membre
 
@@ -597,86 +554,10 @@ ou sans autre membre à tester.
    Une réponse peut arriver avant la fin des copies. Attendez que `migrations` affiche `(none)`
    et que `info --json` confirme `"complete":true` et `"redundancy":"SAFE"` sur `hub`.
 
-## Jobs et applications
-
-```sh
-legio apps deploy ./tools.jar tools-v1
-legio apps list
-legio task tools-v1 tools.Report all
-legio task tools-v1 tools.Report key orders A
-legio job submit nightly tools-v1 tools.Report
-legio job status nightly --json
-legio cron add noon "0 12 * * *" tools-v1 tools.Report
-legio cron list
-legio jobs
-legio job remove noon
-legio apps remove tools-v1
-```
-
-Chaque tâche est une classe publique du JAR qui implémente `Mandatum` avec constructeur public
-sans argument. Le nom du fichier sans extension sert d’identifiant par défaut. Seules les classes
-sont chargées (16 Mio décompressés, 4 096 entrées maximum). Une application existante reste inchangée.
-Réserver le déploiement aux JAR de confiance, le code s’exécute avec les droits du processus.
-En HTTP, configurer un jeton opérateur explicite pour les soumissions et déploiements.
-
-La cible `member <uuid>` désigne un membre de données. Lire l’UUID complet avec `members --json`.
-Les résultats immédiats des tâches sont convertis en texte, y compris dans l’enveloppe JSON.
-Les horaires sont en UTC. `service start <id> <app> <classe>` relance la tâche à son retour,
-`service list` liste les services. `job remove <id>` retire aussi les tâches récurrentes et
-les services. L’interruption est coopérative. Arrêter les inscriptions avant de retirer le JAR.
-Toutes ces commandes acceptent `--json`.
-
-### Retrouver un calcul depuis un autre membre
-
-```sh
-legio job detach cloture-42 tools-v1 tools.Report read=matin control=exploitation retain-ms=21600000 --json
-legio --server "$LEGIO_MORNING_URL" job status cloture-42 --json
-legio --server "$LEGIO_MORNING_URL" job result cloture-42 --json
-```
-
-Le reçu confirme que le client peut quitter. `read` et `control` acceptent les
-identifiants de membres séparés par des virgules. Les trois options sont facultatives.
-Consulter le résultat après `SUCCEEDED`. Il peut expirer entre deux lectures.
-En cas de réponse perdue, répéter la commande `detach` à l’identique.
-`job cancel <id>` tente d’arrêter le calcul et réserve son identifiant.
-`job remove <id>` le libère et autorise une nouvelle exécution.
-Voir [le contrat partagé](../legio-api/README.md#calcul-détaché).
-
-## État, sauvegarde et restauration
-
-```sh
-legio persistence
-legio backup nightly --json
-legio restore nightly
-```
-
-`persistence` affiche la phase de récupération, les membres attendus, les pertes et le journal
-du nœud contacté. Les trois commandes acceptent `--json`. Les scripts de sauvegarde et de
-restauration qui lisaient le JSON implicite doivent ajouter cette option.
-Le nom est relatif à `LEGIO_BACKUP_DIR` sur ce nœud. Utiliser un répertoire vide pour
-chaque sauvegarde. Sans nom, `backup` en choisit un en UTC. Seules les maps persistantes
-sont concernées. La restauration fusionne les versions. Une suppression plus récente reste effective tant que
-sa marque est gardée (`tombstoneTtl`, 10 min par défaut). En HTTP, utiliser le jeton opérateur.
-
 ## Jobs Dataset et suivi des étapes
 
-```sh
-legio dataset run cities count --json
-legio dataset run cities distinct
-legio dataset jobs
-legio dataset status <id> --json
-legio dataset watch <id>
-legio dataset outcome <id> --json
-```
-
-`run` lance un vrai calcul distribué sur une map partitionnée non chiffrée, attend la fin
-et affiche l’identifiant du job et le nombre de valeurs. `distinct` compte les valeurs
-distinctes avec redistribution. Les écritures concurrentes peuvent être prises en compte.
-Pendant le calcul, utiliser `dataset jobs` dans une autre session pour trouver l’identifiant,
-puis `dataset watch` pour voir les tâches de chaque étape toutes les secondes.
-Ctrl-C interrompt le suivi. `status` lit un seul état. Les jobs terminés restent visibles
-environ dix minutes. Avec `--json`, le suivi écrit un document par ligne.
-Les données et les actions sont celles de Legio, aucun code Java à transmettre.
+Les commandes `dataset run`, `jobs`, `status`, `watch` et `outcome` sont décrites avec
+[`legio`](../legio-cli/README.md#jobs-dataset-et-suivi-des-étapes).
 
 ### Repérer une étape lente
 
