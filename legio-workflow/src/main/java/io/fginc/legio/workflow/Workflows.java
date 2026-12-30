@@ -1,0 +1,289 @@
+package io.fginc.legio.workflow;
+
+import io.fginc.legio.ClusterExecutor;
+import io.fginc.legio.JobRefusedException;
+import io.fginc.legio.JobRefusedException.Reason;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.batch.DurableBatches;
+import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.protocol.ParentBatches;
+import io.fginc.legio.coordination.Mandates;
+import io.fginc.legio.coordination.Mandates.Entry;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
+import io.fginc.legio.spi.ServiceDirectory.Target;
+import io.fginc.legio.workflow.Conductors.Acceptance;
+import io.fginc.legio.workflow.WorkflowStatus.StepState;
+import io.fginc.legio.workflow.internal.Conducting;
+import io.fginc.legio.workflow.internal.WorkflowProvider;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/// Runs workflows of batch steps to their end, whatever happens to the members.
+///
+/// ```java
+/// var workflows = Workflows.on(node, "risk-objects");
+/// var receipt = workflows.submit(close);
+/// // Later, from any member
+/// var status = workflows.status("close-2026-12-24");
+/// if (status.state() == WorkflowStatus.State.SUCCEEDED) {
+///     var losses = node.<Long, Batch.Result<Double>>memberMap(status.step("losses").output());
+/// }
+/// ```
+///
+/// One member conducts each workflow, and another takes over when it leaves. Independent steps run at the
+/// same time, up to 32 per workflow. After the stop of every member, the steps already finished keep their
+/// output and the others go on after their last committed segment.
+///
+/// Every member that computes enables [#COORDINATION] and has this module. The cluster otherwise follows the
+/// rules of [DurableBatches], with one persistent family of maps: `risk-objects*`. A workflow starts and
+/// ends with the same Legio version and major Java version.
+///
+/// Any member with the service can follow and cancel every workflow.
+public final class Workflows {
+    /// Enable on every member that computes, with the same fixed CP voters. It brings
+    /// [io.fginc.legio.batch.Batch#COORDINATION] and the compute service.
+    public static final Capability COORDINATION = WorkflowProvider.SERVICE;
+
+    static {
+        Conducting.serve(Conductors::new);
+    }
+
+    /// Time for the service of a member that just joined to be known here.
+    private static final Duration PATIENCE = Duration.ofSeconds(5);
+
+    private final MemberContext local;
+    private final WorkflowProvider provider;
+    private final Conductors conductors;
+    private final Mandates registry;
+    private final String objects;
+
+    private Workflows(LegioNode node, String objects) {
+        DurableBatches.on(node, objects); // checks the name and the services it needs
+        this.objects = objects;
+        local = MemberContext.of(node);
+        provider = local.engine(WorkflowProvider.class);
+        if (provider == null) {
+            throw new IllegalStateException("Workflows.COORDINATION is not enabled on this member");
+        }
+        conductors = (Conductors) provider.conducting();
+        registry = provider.mandates();
+    }
+
+    /// @param node member with [#COORDINATION] enabled
+    /// @param objects prefix of the maps keeping the frozen objects, as given to [DurableBatches#on] to freeze
+    ///     the code and the inputs. The outputs of the steps go there too
+    /// @throws IllegalStateException if the service is not enabled
+    public static Workflows on(LegioNode node, String objects) {
+        return new Workflows(node, objects);
+    }
+
+    // --- submission
+
+    /// Accepts a workflow. Its definition, code and inputs are checked and on disk before the decision, and
+    /// the decision is on the disk of a majority of the voters before the receipt.
+    ///
+    /// The same request gives the same receipt, from any member and even once the workflow is over: a failed
+    /// or cancelled workflow does not start again. To run it again, or to change its code, its inputs or its
+    /// steps, choose another identifier.
+    ///
+    /// @throws IllegalArgumentException if a step is a Dataset step, which cannot run yet, or if a task needs
+    ///     a class missing from the frozen code or refused by the serialization filter
+    /// @throws JobRefusedException `CONFLICT` if the identifier has another definition, `UNAVAILABLE` if the
+    ///     cluster would not keep or compute the workflow. Nothing is accepted
+    /// @throws io.fginc.legio.batch.MissingArtifactException if the code or an input is absent or altered
+    /// @throws UnknownOutcomeException if the workflow may have been accepted: send the same request again
+    public WorkflowReceipt submit(Workflow workflow) throws InterruptedException {
+        var definition = workflow.definition();
+        requireBatches(definition);
+        String id = definition.id();
+        byte[] bytes = definition.encode();
+        String digest = Definition.sha256(bytes);
+        var known = read(id);
+        if (known != null) return known(known, digest);
+
+        requireService(id);
+        var batches = conductors.batches(id, objects);
+        var classes = conductors.verified(definition, batches);
+        batches.define(bytes);
+        batches.keep(
+                List.of(new FrozenCode(definition.code())),
+                definition.nodes().stream()
+                        .filter(Definition.Input.class::isInstance)
+                        .map(input -> ((Definition.Input) input).snapshot())
+                        .toList());
+        var acceptance = new Acceptance(digest, local.clock().millis(), ParentBatches.environment(), objects);
+        Entry entry;
+        try {
+            entry = registry.create(
+                    id, acceptance.encode(), Progress.first(definition).encode());
+            if (entry == null) {
+                // Another submission came first.
+                known = registry.read(id);
+                if (known != null) return known(known, digest);
+                throw new JobRefusedException(id, Reason.UNAVAILABLE, "deleted meanwhile", null);
+            }
+        } catch (JobRefusedException refused) {
+            throw refused;
+        } catch (LegioException lost) {
+            throw new UnknownOutcomeException(
+                    "Workflow " + id + " may have been accepted; send it again (" + lost.getMessage() + ")", lost);
+        }
+        conductors.launch(entry, new Conductors.Loaded(definition, batches, classes));
+        return acceptance.receipt(id, true);
+    }
+
+    private static void requireBatches(Definition definition) {
+        for (var node : definition.nodes()) {
+            if (node instanceof Definition.DatasetStep) {
+                throw Definition.refused(
+                        node.name(),
+                        "is a Dataset step, which this version of Legio cannot run in a workflow yet: submit only"
+                                + " batch steps");
+            }
+        }
+    }
+
+    private Entry read(String id) {
+        try {
+            return registry.read(id);
+        } catch (LegioException unavailable) {
+            throw new JobRefusedException(id, Reason.UNAVAILABLE, "no majority of the voters", unavailable);
+        }
+    }
+
+    private WorkflowReceipt known(Entry entry, String digest) {
+        var acceptance = Acceptance.of(entry);
+        acceptance.requireSame(entry, digest, objects);
+        return acceptance.receipt(entry.id(), false);
+    }
+
+    /// A member that computes without this module would fail the first packet it receives.
+    private void requireService(String id) throws InterruptedException {
+        var host = provider.host();
+        long deadline = host.clock().nanos() + PATIENCE.toNanos();
+        while (true) {
+            var ready = host.directory().targets(COORDINATION).stream()
+                    .map(Target::uuid)
+                    .collect(Collectors.toSet());
+            var missing = host.directory().targets(ClusterExecutor.SERVICE).stream()
+                    .map(Target::uuid)
+                    .filter(member -> !ready.contains(member))
+                    .sorted()
+                    .toList();
+            if (missing.isEmpty()) return;
+            if (host.clock().nanos() - deadline >= 0) {
+                throw new JobRefusedException(
+                        id,
+                        Reason.UNAVAILABLE,
+                        "enable Workflows.COORDINATION on every member that computes: " + missing + " lack it",
+                        null);
+            }
+            host.scheduler().sleep(Duration.ofMillis(50));
+        }
+    }
+
+    // --- follow-up
+
+    /// {@return where a workflow stands, or null if no workflow of these objects has this identifier} It stays
+    /// readable once the workflow is over and after the stop of every member.
+    ///
+    /// @throws LegioException if the voters or the maps do not answer: call again
+    public WorkflowStatus status(String id) {
+        var entry = registry.read(id);
+        if (!mine(entry)) return null;
+        var acceptance = Acceptance.of(entry);
+        var progress = Progress.decode(entry.checkpoint());
+        // Only its names and keys are read here: no class of the application is loaded.
+        var batches = conductors.batches(id, objects);
+        var definition = Definition.decode(batches.definition(acceptance.digest()));
+        return new WorkflowStatus(
+                id,
+                acceptance.digest(),
+                Instant.ofEpochMilli(acceptance.millis()),
+                progress.state(entry.active()),
+                steps(definition, progress, batches));
+    }
+
+    private boolean mine(Entry entry) {
+        return entry != null && Acceptance.of(entry).objects().equals(objects);
+    }
+
+    private static List<WorkflowStatus.Step> steps(Definition definition, Progress progress, ParentBatches batches) {
+        var keys = definition.keys();
+        var steps = new ArrayList<WorkflowStatus.Step>();
+        // Step whose failure blocks each step that failed or is blocked.
+        var culprits = new HashMap<String, String>();
+        for (var task : Progress.tasks(definition)) {
+            var step = progress.steps().get(steps.size());
+            String name = task.name();
+            String child = BatchSteps.child(definition.id(), name, keys.get(name));
+            long attempts = step.attempts();
+            String error = step.error();
+            switch (step.state()) {
+                case PENDING -> child = null;
+                case RUNNING -> {
+                    var batch = batches.child(child);
+                    if (batch != null) attempts = batch.attempts();
+                }
+                case FAILED -> culprits.put(name, name);
+                case BLOCKED -> {
+                    String culprit = task.dependsOn().stream()
+                            .map(culprits::get)
+                            .filter(java.util.Objects::nonNull)
+                            .findFirst()
+                            .orElseThrow();
+                    culprits.put(name, culprit);
+                    child = null;
+                    error = "Step '" + culprit + "' failed";
+                }
+                case CANCELLED -> {
+                    if (attempts == 0) child = null;
+                }
+                case SUCCEEDED -> {}
+            }
+            String output = step.state() == StepState.SUCCEEDED ? batches.output(child) : null;
+            steps.add(new WorkflowStatus.Step(name, step.state(), child, attempts, error, output));
+        }
+        return steps;
+    }
+
+    /// Stops a workflow for good. The cancellation is on the disk of a majority of the voters when this method
+    /// returns. The steps in progress then stop, even if every member stops meanwhile: the state goes from
+    /// `CANCELLING` to `CANCELLED`. An index being computed may still end, and what a task did elsewhere stays.
+    ///
+    /// @return true if the workflow is cancelled, by this call or an earlier one. False if it ended before, or
+    ///     if no workflow of these objects has this identifier
+    /// @throws UnknownOutcomeException if the cancellation may be recorded: call again
+    /// @throws LegioException if the voters do not answer: call again
+    public boolean cancel(String id) {
+        while (true) {
+            var entry = registry.read(id);
+            if (!mine(entry)) return false;
+            var progress = Progress.decode(entry.checkpoint());
+            if (progress.cancelled()) return true;
+            if (!entry.active()) return false;
+            Entry claimed;
+            try {
+                // A new mandate, so that the former conductor starts nothing more.
+                claimed = registry.claim(entry, progress.asCancelled().encode());
+            } catch (LegioException lost) {
+                throw new UnknownOutcomeException(
+                        "Workflow " + id + " may be cancelled; ask again (" + lost.getMessage() + ")", lost);
+            }
+            if (claimed == null) continue; // the conductor decided something meanwhile
+            try {
+                conductors.launch(claimed, conductors.load(id, Acceptance.of(claimed), true));
+            } catch (LegioException unavailable) {
+                // The next scan tries again. The cancellation is recorded.
+            }
+            return true;
+        }
+    }
+}

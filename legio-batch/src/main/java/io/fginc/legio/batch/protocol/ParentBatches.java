@@ -9,6 +9,7 @@ import io.fginc.legio.batch.DurableBatch;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.batch.Snapshot;
+import io.fginc.legio.batch.internal.DiskAnswer;
 import io.fginc.legio.batch.internal.ParentAccess;
 import java.util.Collection;
 import java.util.List;
@@ -50,6 +51,12 @@ public interface ParentBatches {
     static List<String> parents(LegioNode node, String objects) {
         var batches = DurableBatches.on(node, objects);
         return ParentAccess.get().parents(batches);
+    }
+
+    /// {@return Legio version and major Java version of this member} A parent computes with one pair from end to
+    /// end, as its batches do.
+    static String environment() {
+        return DiskAnswer.running();
     }
 
     /// Classes and resources of this code, with the packages of this parent. Each call loads them again.

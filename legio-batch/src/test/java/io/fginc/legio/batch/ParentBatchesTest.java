@@ -477,7 +477,8 @@ class ParentBatchesTest extends DurableCluster {
         assertThrows(IllegalArgumentException.class, () -> batches.submit("gap2", batch));
         var future = System.currentTimeMillis() + FUTURE;
         var deleted = new Catalog(node, "objects", batches.store()).clean(future);
-        assertEquals(List.of(), deleted, "the batch still reads them");
+        // The refused request left its plan. The batch still reads the snapshots.
+        assertTrue(deleted.stream().allMatch(object -> object.startsWith("plan ")), deleted.toString());
     }
 
     @Test

@@ -69,6 +69,11 @@ final class ObjectStore {
         return List.of(name, name + "/rows/check", name + "/pages/check");
     }
 
+    /// The same, for a parent.
+    static List<String> mapsOfParent(String name) {
+        return List.of(name, name + "/rows/check", name + "/pages/check", outputs(name) + "check");
+    }
+
     static String pages(String name, String job) {
         return name + "/pages/" + job;
     }

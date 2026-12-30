@@ -390,7 +390,7 @@ public final class DurableBatches {
     /// Writes the definition of a parent, which then keeps it.
     /// @return its SHA-256
     String define(String parent, byte[] definition) throws InterruptedException {
-        requireDurable(parent, ObjectStore.maps(objects));
+        requireDurable(parent, ObjectStore.mapsOfParent(objects));
         return Blobs.soonConfirmed(() -> {
             String digest = store.put(Parent.DEFINITION, definition);
             store.keep(parent, Set.of(Parent.DEFINITION + "/" + digest), true);
