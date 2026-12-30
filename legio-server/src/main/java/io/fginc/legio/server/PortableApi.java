@@ -8,8 +8,10 @@ import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.Compute.*;
 import io.fginc.legio.api.Coordination;
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.BatchOperations;
 import io.fginc.legio.operations.BatchOperations.Action;
 import io.fginc.legio.operations.ComputeWire;
@@ -52,7 +54,8 @@ final class PortableApi implements AutoCloseable {
             String path = ex.getRequestURI().getRawPath().substring(PATH.length());
             boolean cp = path.startsWith("cp/");
             boolean permits = path.startsWith("cp-semaphore/");
-            if (cp || permits) operator(ex, true);
+            boolean reference = path.startsWith("reference/");
+            if (cp || permits || reference) operator(ex, true);
             byte[] bytes = ex.getRequestBody().readNBytes(MAX_BYTES + 1);
             if (bytes.length > MAX_BYTES) {
                 Http.sendError(ex, 413, "Plan too large");
@@ -62,6 +65,7 @@ final class PortableApi implements AutoCloseable {
             String result;
             if (cp) result = cp(ex, path.substring(3), body);
             else if (permits) result = inSession(ex, session -> permits(ex, session, path.substring(13), body));
+            else if (reference) result = reference(ex, path.substring(10), body);
             else if (path.startsWith("compute/")) result = compute(ex, path.substring(8), body);
             else {
                 Http.sendError(ex, 404, "Unknown operation");
@@ -87,6 +91,40 @@ final class PortableApi implements AutoCloseable {
             Http.sendError(ex, 409, "Operation refused");
         } catch (RuntimeException failure) {
             Http.sendError(ex, 503, "Cluster operation failed");
+        }
+    }
+
+    /** One operation of an atomic reference. No session: the reference belongs to nobody. */
+    private String reference(HttpExchange ex, String operation, String body) throws IOException {
+        try {
+            return switch (operation) {
+                case "get" -> {
+                    var f = ComputeWire.read(body, 1);
+                    yield fields(node.atomicReference(f.get(0)).get());
+                }
+                case "set" -> {
+                    var f = ComputeWire.read(body, 2);
+                    node.atomicReference(f.get(0)).set(f.get(1));
+                    yield "";
+                }
+                case "get-and-set" -> {
+                    var f = ComputeWire.read(body, 2);
+                    yield fields(node.atomicReference(f.get(0)).getAndSet(f.get(1)));
+                }
+                case "compare-and-set" -> {
+                    var f = ComputeWire.read(body, 3);
+                    yield fields(node.atomicReference(f.get(0)).compareAndSet(f.get(1), f.get(2)));
+                }
+                default -> {
+                    Http.sendError(ex, 404, "Unknown operation");
+                    yield null;
+                }
+            };
+        } catch (UnknownOutcomeException uncertain) {
+            throw uncertain;
+        } catch (LegioException certain) {
+            Http.sendError(ex, 503, ServiceWire.NOTHING_CHANGED);
+            return null;
         }
     }
 

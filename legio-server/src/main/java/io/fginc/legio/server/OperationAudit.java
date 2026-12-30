@@ -66,6 +66,7 @@ final class OperationAudit {
             "map-keys",
             "transact");
     private static final Set<String> CP_SEMAPHORE = Set.of("drain", "increase", "reduce");
+    private static final Set<String> REFERENCE = Set.of("get", "set", "get-and-set", "compare-and-set");
     private static final Set<String> MAP_OPS = Set.of(
             "stats",
             "route",
@@ -122,7 +123,9 @@ final class OperationAudit {
                         ? named("data.cp.", path, "/portable/cp/", CP)
                         : path.startsWith("/portable/cp-semaphore/")
                                 ? named("data.cp.semaphore.", path, "/portable/cp-semaphore/", CP_SEMAPHORE)
-                                : named("compute.portable.", path, "/portable/compute/", PORTABLE);
+                                : path.startsWith("/portable/reference/")
+                                        ? named("data.reference.", path, "/portable/reference/", REFERENCE)
+                                        : named("compute.portable.", path, "/portable/compute/", PORTABLE);
             default -> null;
         };
     }
