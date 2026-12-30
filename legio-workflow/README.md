@@ -1,6 +1,6 @@
 # legio-workflow
 
-Ce module enchaîne des calculs par lots en un workflow que le cluster mène jusqu’au bout, même si des membres
+Ce module enchaîne des étapes Batch et Dataset en un workflow que le cluster mène jusqu’au bout, même si des membres
 s’arrêtent. Les branches indépendantes avancent en même temps, et une étape terminée n’est jamais refaite.
 
 **En cours.** L’export vers un fichier ou une base et l’effacement d’un workflow terminé ne sont pas encore là.

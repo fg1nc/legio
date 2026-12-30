@@ -30,6 +30,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
@@ -249,6 +254,46 @@ class DatasetStepsTest extends WorkflowCluster {
         assertEquals(
                 before,
                 calls("tens").values().stream().mapToInt(Integer::intValue).sum());
+    }
+
+    @Test
+    void onlyAMemberWithDatasetsTakesTheWorkflowOver() throws Exception {
+        var node = startAll();
+        var workflow = held("close", code(node, "1"), positions(node));
+        workflows(node).submit(workflow);
+        awaitHeld();
+        crashAll();
+
+        var waiting = new CountDownLatch(1);
+        var warnings = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getMessage().equals("Workflow close waits for a member with Datasets.SERVICE")) {
+                    waiting.countDown();
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        var log = Logger.getLogger(Workflows.class.getName());
+        log.addHandler(warnings);
+        try {
+            for (String name : List.of("A", "B", "C")) start(name, Workflows.COORDINATION);
+            awaitCopies();
+            assertTrue(waiting.await(90, TimeUnit.SECONDS), "nobody waits");
+        } finally {
+            log.removeHandler(warnings);
+        }
+        TestCrash.crash(nodes.removeLast());
+        start("C", Workflows.COORDINATION, Datasets.SERVICE);
+        open("tens");
+        var status = awaitState(nodes.getFirst(), "close", State.SUCCEEDED);
+        assertEquals(tens(), output(nodes.getFirst(), status, "tens"));
+        assertEquals(2, status.step("tens").attempts());
     }
 
     @Test
