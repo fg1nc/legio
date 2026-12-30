@@ -8,7 +8,7 @@ final class SessionSemaphore extends CpSemaphore {
     private final CpStructures structures;
 
     SessionSemaphore(String name, CpStructures structures) {
-        super(name);
+        super(CpStructuresProtocol.checkedName(name));
         this.structures = structures;
     }
 

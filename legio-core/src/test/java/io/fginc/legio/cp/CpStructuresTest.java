@@ -3,6 +3,7 @@ package io.fginc.legio.cp;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.api.LegioException;
@@ -61,6 +62,26 @@ class CpStructuresTest {
 
         long second = b.lock("l", 1, null);
         assertTrue(second > first, second + " > " + first);
+    }
+
+    @Test
+    void aNameTooLongForACommandIsRefusedAtOnce() {
+        CpStructures member = member(group.view());
+        String longest = "é".repeat(65_535 / 2) + "x";
+        String tooLong = longest + "x";
+
+        assertThrows(IllegalArgumentException.class, () -> new SessionLock(tooLong, member));
+        assertThrows(IllegalArgumentException.class, () -> new SessionSemaphore(tooLong, member));
+        assertThrows(IllegalArgumentException.class, () -> new AtomicCounter(tooLong, member));
+        assertThrows(IllegalArgumentException.class, () -> new TransactionalMap<>(tooLong, null, null));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            SessionLock lock = new SessionLock(longest, member);
+            lock.lock();
+            lock.unlock();
+            assertTrue(new SessionSemaphore(longest, member).init(1));
+            assertEquals(3, new AtomicCounter(longest, member).addAndGet(3));
+        });
     }
 
     @Test

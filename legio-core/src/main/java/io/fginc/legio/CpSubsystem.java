@@ -87,6 +87,7 @@ public final class CpSubsystem {
     ///
     /// @param name shared name used to obtain this primitive
     /// @return a handle to the named fenced lock
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
     /// @throws IllegalStateException while the subsystem is off
     public FencedLock lock(String name) {
         return provider().lock(name);
@@ -96,6 +97,7 @@ public final class CpSubsystem {
     ///
     /// @param name shared name used to obtain this primitive
     /// @return a handle to the named consensus-backed counter
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
     /// @throws IllegalStateException while the subsystem is off
     public CpAtomicLong atomicLong(String name) {
         return provider().atomicLong(name);
@@ -105,6 +107,7 @@ public final class CpSubsystem {
     ///
     /// @param name shared name used to obtain this primitive
     /// @return a handle to the named semaphore
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
     /// @throws IllegalStateException while the subsystem is off
     public CpSemaphore semaphore(String name) {
         return provider().semaphore(name);
@@ -118,6 +121,7 @@ public final class CpSubsystem {
     /// @param <V> type of the stored values
     /// @param name shared name used to obtain this primitive
     /// @return a handle to the named consensus-backed map
+    /// @throws IllegalArgumentException if the name takes more than 65,535 bytes
     /// @throws IllegalStateException while the subsystem is off
     public <K, V> CpMap<K, V> map(String name) {
         return provider().map(name);

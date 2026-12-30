@@ -81,7 +81,7 @@ final class MemberSession implements Coordination {
 
     private String resource(String name) {
         renew();
-        return TextEntries.mapName(name);
+        return CpStructuresProtocol.checkedName(TextEntries.mapName(name));
     }
 
     private Duration waitLimit(Duration timeout) {

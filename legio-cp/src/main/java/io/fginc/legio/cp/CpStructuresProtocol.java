@@ -252,6 +252,21 @@ final class CpStructuresProtocol {
         return new Out(OK).writeBoolean(value).toBytes();
     }
 
+    /**
+     * {@code name}, if it fits in a command. Check a name when its object is created: the commands are
+     * written later, on a thread that has no caller to tell.
+     *
+     * @throws IllegalArgumentException if the name takes more than 65,535 bytes
+     */
+    static String checkedName(String name) {
+        try {
+            new Out(OK).writeString(name);
+        } catch (UncheckedIOException tooLong) {
+            throw new IllegalArgumentException("A CP name takes at most 65535 bytes", tooLong);
+        }
+        return name;
+    }
+
     /** The header of a command of {@code session}. */
     static Out sessionCommand(byte type, long session, long secret, long sequence, long floor) {
         return new Out(type)
