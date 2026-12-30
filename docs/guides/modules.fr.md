@@ -25,7 +25,8 @@ Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez
 | SQL | Exécute les requêtes | Prépare et exécute les requêtes |
 | Streaming | Oui, activé | Non |
 | Stockage hors tas | Oui, selon la configuration | Non |
-| CSV, Kafka, JCache, OpenTelemetry | Non | Non |
+| CSV, Kafka, JCache | Non | Non |
+| Envoi OpenTelemetry (OTLP) | Dans l’image Docker, inactif tant qu’aucune destination n’est donnée. Absent de l’archive : copiez ses JAR dans son dossier `drivers` | Non |
 
 **Écrire du SQL.** Lancez vos `legio-server`, puis `legio-console --ui`, et ouvrez
 [**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio). Aucun paramètre n’est nécessaire sur le serveur.
@@ -37,7 +38,7 @@ pas de texte SQL : passez par la console ou par une application Java. Voir [les 
 ## Application Java
 
 Partez du cœur. Il suffit pour les maps partitionnées, leur réplication et les opérations atomiques sur une clé.
-Configurez [GitHub Packages et la version de Legio](../../REFERENCE.fr.md#dépendance-gradle-et-publication) dans votre projet Gradle.
+Configurez le [dépôt Maven et la version de Legio](../../REFERENCE.fr.md#dépendance-gradle-et-publication) dans votre projet Gradle : le dépôt public `https://maven.getlegio.dev`, sans jeton, ou GitHub Packages.
 
 ```kotlin
 dependencies {

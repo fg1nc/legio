@@ -62,9 +62,9 @@ in your `PATH` or call them by their full path.
 Run each command in its own terminal. Wait until the first server is ready before you start the other two.
 
 ```sh
-legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701
-legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701
-legio-console --ui --seeds=127.0.0.1:5701
+legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701,127.0.0.1:5702
+legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701,127.0.0.1:5702
+legio-console --ui --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
 The console opens your browser and prints the link in its terminal. The `curl` commands

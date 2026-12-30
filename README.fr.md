@@ -63,9 +63,9 @@ Lancez chaque commande dans un terminal distinct. Attendez que le premier serveu
 avant de lancer les deux autres.
 
 ```sh
-legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701
-legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701
-legio-console --ui --seeds=127.0.0.1:5701
+legio-server --port=5701 --http-port=8080 --seeds=127.0.0.1:5701,127.0.0.1:5702
+legio-server --port=5702 --http-port=8081 --seeds=127.0.0.1:5701,127.0.0.1:5702
+legio-console --ui --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
 La console ouvre le navigateur et affiche aussi le lien dans son terminal. Les commandes `curl`

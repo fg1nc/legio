@@ -154,15 +154,15 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 |---|---|---|---|
 | `WAITING`, `RUNNING` | `completedSteps` out of `steps`, member and attempts | `IllegalStateException` | Receipt of the same job |
 | `SUCCEEDED` | All the steps committed | The value | Receipt of the same job, nothing is computed again |
-| `FAILED` | `error` | `LegioException` with the cause | Receipt of the same job, with no new attempt |
+| `FAILED` | `error` | `JobFailedException` with the recorded error | Receipt of the same job, with no new attempt |
 | `CANCELLED` | State kept | `CancellationException` | Receipt of the same job, with no new attempt |
 | `EXPIRED` | Computation succeeded, value expired | `JobResultExpiredException` | Receipt of the same job, with no extension |
 | `SUSPENDED` | This side of a network partition cannot run it, `error` names the missing members | `IllegalStateException` | `JobRefusedException`, `UNAVAILABLE` |
 | Removed by `remove(id)` | `null` | `IllegalArgumentException` | A new job |
 
-- **Rights.** The submitter and the controllers can do everything. The readers follow and read. Another member receives `SecurityException` and does not see the job in `registrations()`. Replaying the request from a new member returns a receipt, without giving it any right: name the `nodeId` of the morning client in `readableBy` in advance. These checks are meant for trusted members.
+- **Rights.** The submitter and the controllers can do everything. The readers follow and read. Another member receives `SecurityException` and does not see the job in `registrations()`. Replaying the request from a new member returns a receipt, without giving it any right: name in `readableBy`, in advance, the `nodeId` of the member that will read the result. These checks are meant for trusted members.
 - **Concurrent cancellation and completion.** Only one of the two transitions is kept. `cancel` returns `true` if the job is cancelled, `false` if it finished before. An interrupted step may already have produced external effects.
-- **Replayed steps.** If the member that runs the job fails, or restarts, the current step starts again from its beginning on another member. The committed steps are kept. Make its effects idempotent. A member that froze and was then declared dead can still be running its step while the other one starts it again.
+- **Replayed steps.** If the member that runs the job fails, or restarts, the current step starts again from its beginning on another member. The committed steps are kept. Make the effects of each step idempotent. A member that froze and was then declared dead can still be running its step while the other one starts it again.
 - **Result.** The member that finishes the computation checks that the result can be read back before it publishes `SUCCEEDED`. A failure of the storage or of the validation gives `FAILED`. The readers must have the classes and the serializers of the result.
 - **Limits.** Stopping all the members loses the job. A Dataset action or an `aggregate` started outside a job stays tied to its caller.
 
@@ -227,6 +227,8 @@ Plan **three data members** so that one crash suspends nothing. The *lite* membe
 - **What is not guaranteed.** In the first seconds of a network partition, before it is detected, both sides can run the same step. A single result is kept when the network comes back: a success wins over a failure, then the most recent attempt wins. The external effects, however, may have happened twice. A member restarted while it is isolated forms a new cluster and accepts jobs.
 
 The precise rule is in [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
+
+### Starting a Dataset from a step
 
 A step can start a Dataset action, including with the classes of a [deployed application](../reference/compute.md#distributed-computation).
 
@@ -320,8 +322,8 @@ switch (publication.status()) {
 ```
 
 - **Attempts and result.** `job(id)` follows the stages of the first attempt. `outcome(id)` includes the possible recoveries after a loss of the cache, the local reduction and the final commit of a write. If the future succeeds, the published result can be read again after the submitting member has left, as long as one copy remains. A departure before the publication can leave an action waiting. Each waiting phase is limited to 24 hours. Recovery after the whole cluster has stopped remains outside the guarantee.
-- **Cancellation.** The submitting member and the controllers can call `Datasets.on(legio).cancelJob(id)`. In a connected cluster, the first transition recorded by the primary decides. The method returns `true` if the cancellation wins or has already taken place. From `COMMITTING` on, the commit of the output has priority and can still fail. If the answer is lost, read `outcome(id)` again. The running tasks can carry on despite the interruption. `externalEffectsPossible()` flags the `write`, `foreach` or `saveToMap` actions whose effects can remain, even after a cancellation. Make the user functions idempotent too.
-- **Rights and retention.** The checks apply to the UUID of the member in a trusted cluster. Set `nodeId` or keep the default identity directory to keep the rights after a restart. With `persistIdentity(false)` and no `nodeId`, the UUID changes at each start. They separate neither the users of one member nor the code that runs on it. A member with no right receives `SecurityException`. The result is available from 1 ms to 1 h after the end, depending on `retention`. It then becomes `EXPIRED` with no value for about one minute before it is deleted. An unknown, unpublished or forgotten identifier returns `Optional.empty()`.
+- **Cancellation.** The submitting member and the controllers can call `Datasets.on(legio).cancelJob(id)`. In a connected cluster, the first transition recorded by the primary decides. The method returns `true` if the cancellation wins or has already taken place. From `COMMITTING` on, the commit of the output has priority and can still fail. If the answer is lost, read `outcome(id)` again. The running tasks can carry on despite the interruption. `externalEffectsPossible()` flags the `write`, `foreach`, `saveToMap`, `visitWhile` or `anyMatch` actions whose effects can remain, even after a cancellation. Make the user functions idempotent too.
+- **Rights and retention.** The checks apply to the UUID of the member in a trusted cluster. Set `nodeId` or keep the default identity directory to keep the rights after a restart. With `persistIdentity(false)` and no `nodeId`, the UUID changes at each start. These checks separate neither the users of one member nor the code that runs on it. A member with no right receives `SecurityException`. The result is available from 1 ms to 1 h after the end, depending on `retention`. It then becomes `EXPIRED` with no value for about one minute before it is deleted. An unknown, unpublished or forgotten identifier returns `Optional.empty()`.
 - **Volume.** Beyond 256 KiB serialized, the publication fails with no truncated result. Use `saveToMapTracked("classement")` for a large output. `outputMap()` gives its name. Check `SUCCEEDED` before you read the map, which can contain partial writes. The rights and the retention period of the publication do not carry over to this map.
 
 From the repository root, then try the [distributed demos](../examples/demos.md).

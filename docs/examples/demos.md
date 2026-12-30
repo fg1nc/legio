@@ -4,8 +4,8 @@
 
 # Run the demos
 
-One short, readable demo per key feature of Legio. Each demo starts its own nodes (2 or 3, in the
-same JVM, on free ports of 127.0.0.1, in a cluster of its own), shows one feature, checks what it
+One short, readable demo per key feature of Legio. Each demo starts its own nodes (most often 2 or 3 in the
+same JVM, sometimes more or in child JVMs, on free ports of 127.0.0.1, in a cluster of its own), shows one feature, checks what it
 prints, then stops its nodes.
 
 The demos run from a copy of the repository, with a JDK 25. The Gradle wrapper downloads the rest.
@@ -133,11 +133,11 @@ Each name in the table runs with `./gradlew demo -Pdemo=<name>`. The classes are
 | `client-v1` | `client.ProtocolDemo` | HTTP v1 write and read on two members | varies |
 | `nuntius` | `compute.Client` | Read and removal of Paris over HTTP with two members in the cluster | varies |
 | `doctor` | `cluster.DoctorDemo` | HTTP diagnosis before and after the redundancy comes back | varies |
-| `replicated-map` | `structures.LocalPrices` | `replicatedMap`: the second member reads the price 3 from its local copy | < 1 s |
-| `queue` | `structures.WorkQueue` | `queue`: the queue refuses a second job, then gets its capacity back after consumption | < 1 s |
-| `topic` | `structures.NewsFeed` | `topic`: “first” read again by sequence, then the subscription resumed on another member at “second” | < 1 s |
+| `replicated-map` | `structures.LocalPrices` | `memberReplicatedMap`: the second member reads the price 3 from its local copy | < 1 s |
+| `queue` | `structures.WorkQueue` | `memberQueue`: the queue refuses a second job, then gets its capacity back after consumption | < 1 s |
+| `topic` | `structures.NewsFeed` | `memberTopic`: “first” read again by sequence, then the subscription resumed on another member at “second” | < 1 s |
 | `counter` | `structures.SalesCounter` | `counter`: the contributions +9 and −2 give 7 on both members | < 1 s |
-| `set` | `structures.SharedTags` | `crdtSet`: each member finds the two colours added separately | < 1 s |
+| `set` | `structures.SharedTags` | `memberSet`: each member finds the two colours added separately | < 1 s |
 | `ids` | `structures.OrderedIds` | `nextId()`: three distinct identifiers, sorted by date | < 1 s |
 | `rostra` | `rostra.Rostra` | Interactive chat on three nodes. Open two tabs, vote, exchange a file, then stop the active node to watch the discussion carry on. | interactive |
 | `web-console` | `web.WebConsole` | Web console of two nodes, each linked to the other: maps, orders rendered without their classes, an encrypted map shown as “encrypted”, files; `-Pserve=600` keeps it open for 600 s for the browser | ~1 s |
