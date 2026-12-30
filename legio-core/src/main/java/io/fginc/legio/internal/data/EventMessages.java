@@ -112,8 +112,25 @@ public final class EventMessages {
         }
     }
 
-    /** Events of one subscription, in the order the primary gave them out; answered by an {@link EventsAck}. */
-    public record Events(String id, List<Item> items) implements Message {
+    /**
+     * The process that numbers the events it sends: two of them may give out the same places, when the
+     * later one knew nothing of the earlier.
+     *
+     * @param member  uuid of the member
+     * @param process differs each time the member starts
+     */
+    public record Origin(String member, String process) {
+        static Origin read(DataInput in) throws IOException {
+            return new Origin(in.readUTF(), in.readUTF());
+        }
+    }
+
+    /**
+     * Events of one subscription, in the order the primary gave them out; answered by an {@link EventsAck}.
+     *
+     * @param origin the primary; {@code null} from a member of the previous generation (field absent)
+     */
+    public record Events(String id, List<Item> items, Origin origin) implements Message {
         public static final MessageType<Events> TYPE = new MessageType<>(92, Events.class, in -> {
             String id = in.readUTF();
             int n = BoundedInput.count(in, 1);
@@ -128,7 +145,7 @@ public final class EventMessages {
                         Wire.readBytes(in),
                         Wire.readBytes(in)));
             }
-            return new Events(id, items);
+            return new Events(id, items, Wire.appended(in, Origin::read, null));
         });
 
         @Override
@@ -145,6 +162,10 @@ public final class EventMessages {
                 Wire.writeBytes(out, item.key());
                 Wire.writeBytes(out, item.oldValue());
                 Wire.writeBytes(out, item.newValue());
+            }
+            if (origin != null) {
+                out.writeUTF(origin.member());
+                out.writeUTF(origin.process());
             }
         }
     }
