@@ -51,7 +51,8 @@ final class PortableApi implements AutoCloseable {
         try {
             String path = ex.getRequestURI().getRawPath().substring(PATH.length());
             boolean cp = path.startsWith("cp/");
-            if (cp) operator(ex, true);
+            boolean permits = path.startsWith("cp-semaphore/");
+            if (cp || permits) operator(ex, true);
             byte[] bytes = ex.getRequestBody().readNBytes(MAX_BYTES + 1);
             if (bytes.length > MAX_BYTES) {
                 Http.sendError(ex, 413, "Plan too large");
@@ -60,6 +61,7 @@ final class PortableApi implements AutoCloseable {
             String body = new String(bytes, java.nio.charset.StandardCharsets.US_ASCII);
             String result;
             if (cp) result = cp(ex, path.substring(3), body);
+            else if (permits) result = inSession(ex, session -> permits(ex, session, path.substring(13), body));
             else if (path.startsWith("compute/")) result = compute(ex, path.substring(8), body);
             else {
                 Http.sendError(ex, 404, "Unknown operation");
@@ -122,23 +124,43 @@ final class PortableApi implements AutoCloseable {
         if (op.equals("open"))
             return open(
                     Duration.ofMillis(Long.parseLong(ComputeWire.read(body, 1).getFirst())));
-        var tokens = ex.getRequestHeaders().get(HEADER);
-        if (tokens == null || tokens.size() != 1) throw new Coordination.Lost();
-        String ticket = tokens.getFirst();
-        var lease = sessions.get(ticket);
-        if (lease == null) throw new Coordination.Lost();
         if (op.equals("close")) {
+            String ticket = ticket(ex);
+            var lease = lease(ticket);
             ComputeWire.read(body, 0);
             sessions.remove(ticket, lease);
             lease.session.close();
             return "";
         }
+        return inSession(ex, session -> coordinate(ex, session, op, body));
+    }
+
+    private static String ticket(HttpExchange ex) {
+        var tokens = ex.getRequestHeaders().get(HEADER);
+        if (tokens == null || tokens.size() != 1) throw new Coordination.Lost();
+        return tokens.getFirst();
+    }
+
+    private Lease lease(String ticket) {
+        var lease = sessions.get(ticket);
+        if (lease == null) throw new Coordination.Lost();
+        return lease;
+    }
+
+    private interface SessionCall {
+        String on(Coordination session) throws IOException, InterruptedException;
+    }
+
+    /** Runs one operation of the session the request names, and renews its lease. */
+    private String inSession(HttpExchange ex, SessionCall call) throws IOException, InterruptedException {
+        String ticket = ticket(ex);
+        var lease = lease(ticket);
         try {
             if (lease.expired()) {
                 lease.session.close();
                 throw new Coordination.Lost();
             }
-            String result = coordinate(ex, lease.session, op, body);
+            String result = call.on(lease.session);
             lease.touch();
             return result;
         } catch (Coordination.Lost expired) {
@@ -387,6 +409,31 @@ final class PortableApi implements AutoCloseable {
                 yield "";
             }
             default -> throw new IllegalArgumentException("Invalid operation");
+        };
+    }
+
+    /** The operations of a semaphore behind {@code Capabilities.CP_SEMAPHORE_PERMITS}. */
+    private static String permits(HttpExchange ex, Coordination target, String operation, String body)
+            throws IOException, InterruptedException {
+        return switch (operation) {
+            case "drain" -> {
+                var f = ComputeWire.read(body, 1);
+                yield fields(target.drainPermits(Objects.requireNonNull(f.get(0))));
+            }
+            case "increase" -> {
+                var f = ComputeWire.read(body, 2);
+                target.increasePermits(Objects.requireNonNull(f.get(0)), Integer.parseInt(f.get(1)));
+                yield "";
+            }
+            case "reduce" -> {
+                var f = ComputeWire.read(body, 2);
+                target.reducePermits(Objects.requireNonNull(f.get(0)), Integer.parseInt(f.get(1)));
+                yield "";
+            }
+            default -> {
+                Http.sendError(ex, 404, "Unknown operation");
+                yield null;
+            }
         };
     }
 

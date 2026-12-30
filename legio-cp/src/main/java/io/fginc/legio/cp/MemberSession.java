@@ -126,6 +126,20 @@ final class MemberSession implements Coordination {
         return semaphore(name).availablePermits();
     }
 
+    public int drainPermits(String name) {
+        int taken = semaphore(name).drainPermits();
+        renew();
+        return taken;
+    }
+
+    public void increasePermits(String name, int permits) {
+        semaphore(name).increasePermits(permits);
+    }
+
+    public void reducePermits(String name, int permits) {
+        semaphore(name).reducePermits(permits);
+    }
+
     private AtomicCounter counter(String name) {
         return new AtomicCounter(resource(name), structures);
     }

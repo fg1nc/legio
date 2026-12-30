@@ -16,12 +16,16 @@ import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFUSED;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INCREASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INIT;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_REDUCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.STALE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
+import static io.fginc.legio.cp.CpStructuresProtocol.drained;
 import static io.fginc.legio.cp.CpStructuresProtocol.ok;
 import static io.fginc.legio.cp.CpStructuresProtocol.status;
 
@@ -69,10 +73,15 @@ import java.util.function.Supplier;
  *
  * <p><b>Waits.</b> A lock or acquire that cannot be granted now, and asks to wait, joins the lock's
  * or the semaphore's queue and answers {@link CpStructuresProtocol#QUEUED}. Whatever frees the lock
- * or permits (an unlock, a release, a cancel, a session that ends, an init) grants them, in the same
+ * or permits (an unlock, a release, a cancel, a session that ends, an init, an increase) grants them, in the same
  * entry, to the waiters in the order they arrived; a new demand never passes a waiter. The kept
  * answer of the waiting command becomes its grant, which the client learns by {@link #watch}, with no
  * new command.
+ *
+ * <p><b>Permits.</b> The total of a semaphore, its free permits plus those the sessions hold, stays
+ * between 0 and {@link Integer#MAX_VALUE}. Only an init, an increase and a reduce change it. A reduce
+ * takes nothing from a holder: when the free permits are too few, their number goes below 0, and what
+ * is given back next brings it up again before anything is granted.
  *
  * <p><b>Fencing.</b> A lock granted to a new owner takes the log index of the granting command as
  * its fencing token: indexes strictly increase, so tokens do across owners, leaders and restarts.
@@ -131,7 +140,9 @@ final class CpStructuresStateMachine implements StateMachine {
     private record Waiter(long session, long sequence, long thread, int permits) {}
 
     private static final class Semaphore {
+        /** Below 0 after a reduce, by the permits that must come back before the next grant. */
         int available;
+
         final TreeMap<Long, Integer> held = new TreeMap<>();
 
         Semaphore(int available) {
@@ -183,7 +194,17 @@ final class CpStructuresStateMachine implements StateMachine {
                 in.readLong();
                 in.readLong();
             }
-            case LOCK, UNLOCK, LONG_SET, LONG_ADD, LONG_CAS, SEMAPHORE_INIT, SEMAPHORE_ACQUIRE, SEMAPHORE_RELEASE -> {
+            case LOCK,
+                    UNLOCK,
+                    LONG_SET,
+                    LONG_ADD,
+                    LONG_CAS,
+                    SEMAPHORE_INIT,
+                    SEMAPHORE_ACQUIRE,
+                    SEMAPHORE_RELEASE,
+                    SEMAPHORE_DRAIN,
+                    SEMAPHORE_INCREASE,
+                    SEMAPHORE_REDUCE -> {
                 sessionHeader(in);
                 fields(type, in);
             }
@@ -191,7 +212,7 @@ final class CpStructuresStateMachine implements StateMachine {
                 sessionHeader(in);
                 in.readLong();
                 byte target = in.readByte();
-                if (target != LOCK && target != SEMAPHORE_ACQUIRE) {
+                if (target != LOCK && target != SEMAPHORE_ACQUIRE && target != SEMAPHORE_DRAIN) {
                     throw new IllegalArgumentException("A CP cancel of command type " + target);
                 }
                 fields(target, in);
@@ -226,6 +247,7 @@ final class CpStructuresStateMachine implements StateMachine {
                 in.readInt();
                 in.readBoolean();
             }
+            case SEMAPHORE_DRAIN -> {}
             default -> in.readInt();
         }
     }
@@ -291,7 +313,7 @@ final class CpStructuresStateMachine implements StateMachine {
             }
             byte[] kept = gone == null ? null : gone.answers.get(sequence);
             // a lock or permits granted to an ended session, or waited for, were freed with it
-            boolean grant = type == LOCK || type == SEMAPHORE_ACQUIRE;
+            boolean grant = type == LOCK || type == SEMAPHORE_ACQUIRE || type == SEMAPHORE_DRAIN;
             return kept != null && !(grant && (kept[0] == OK || kept[0] == QUEUED)) ? kept : status(EXPIRED);
         }
         if (session.secret != secret) {
@@ -348,7 +370,7 @@ final class CpStructuresStateMachine implements StateMachine {
             }
             return ok(true);
         }
-        int permits = in.readInt();
+        int permits = type == SEMAPHORE_DRAIN ? drained(kept) : in.readInt();
         Semaphore semaphore = semaphores.get(name);
         int held = semaphore == null ? 0 : semaphore.held.getOrDefault(session.id, 0);
         if (semaphore == null || permits <= 0 || held < permits) {
@@ -429,6 +451,18 @@ final class CpStructuresStateMachine implements StateMachine {
                 drain(name);
                 yield status(OK);
             }
+            case SEMAPHORE_DRAIN -> {
+                Semaphore semaphore = semaphores.get(name);
+                if (semaphore == null || semaphoreQueues.containsKey(name) || semaphore.available <= 0) {
+                    yield drained(0);
+                }
+                int permits = semaphore.available;
+                semaphore.available = 0;
+                semaphore.held.merge(session, permits, Integer::sum);
+                yield drained(permits);
+            }
+            case SEMAPHORE_INCREASE -> changeTotal(name, in.readInt(), 1);
+            case SEMAPHORE_REDUCE -> changeTotal(name, in.readInt(), -1);
             case LONG_SET -> {
                 Long replaced = longs.put(name, in.readLong());
                 yield ok(replaced == null ? 0 : replaced);
@@ -449,6 +483,24 @@ final class CpStructuresStateMachine implements StateMachine {
             }
             default -> throw new IllegalArgumentException("Unknown CP command " + type);
         };
+    }
+
+    /** Adds or removes {@code permits}, and serves the waiters that can now go. */
+    private byte[] changeTotal(String name, int permits, int sign) {
+        Semaphore semaphore = semaphores.get(name);
+        if (semaphore == null || permits < 0) {
+            return status(REFUSED);
+        }
+        long total = semaphore.available + (long) sign * permits;
+        for (int held : semaphore.held.values()) {
+            total += held;
+        }
+        if (total < 0 || total > Integer.MAX_VALUE) {
+            return status(REFUSED);
+        }
+        semaphore.available += sign * permits;
+        drain(name);
+        return status(OK);
     }
 
     private byte[] lock(long index, long session, long sequence, String name, long thread, boolean queue) {

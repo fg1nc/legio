@@ -56,6 +56,12 @@ public final class Capabilities {
     /** {@link LegioMap#executeOnEntries(Compute.Processor, MapPredicate)}. */
     public static final String MAP_EXECUTE_ON_ENTRIES = "map-execute-on-entries/1";
 
+    /**
+     * {@link Coordination#drainPermits(String)}, {@link Coordination#increasePermits(String, int)} and
+     * {@link Coordination#reducePermits(String, int)}.
+     */
+    public static final String CP_SEMAPHORE_PERMITS = "cp-semaphore-permits/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -68,5 +74,6 @@ public final class Capabilities {
             MAP_MAX_IDLE,
             MULTIMAP,
             MAP_REMOVE_ALL_PREDICATE,
-            MAP_EXECUTE_ON_ENTRIES);
+            MAP_EXECUTE_ON_ENTRIES,
+            CP_SEMAPHORE_PERMITS);
 }
