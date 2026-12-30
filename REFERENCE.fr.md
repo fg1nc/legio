@@ -146,7 +146,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-render`](legio-render/README.md) | Rendus texte et JSON Java 21 communs à la CLI et aux rapports |
 | [`legio-reports`](legio-reports/README.md) | Rendus texte et JSON du serveur et de la console embarquée |
 | [`legio-raft`](legio-raft/README.md) | Consensus, journal, instantanés et registre des moteurs avec votants fixes |
-| [`legio-cp`](legio-cp/README.md) | Sessions, verrous à jeton, sémaphores, compteurs atomiques et maps CP |
+| [`legio-cp`](legio-cp/README.md) | Sessions, verrous à jeton, sémaphores, compteurs et références atomiques, maps CP |
 | [`legio-backup`](legio-backup/README.md) | Sauvegarde et restauration des maps persistantes |
 | [`legio-collections`](legio-collections/README.md) | Maps répliquées intégralement, compteurs, ensembles, multimaps, files et topics |
 | [`legio-query`](legio-query/README.md) | Requêtes Java sur les maps, projections, agrégations et index secondaires |

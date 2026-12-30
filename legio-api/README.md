@@ -169,6 +169,15 @@ class Villes {
   `stream` et `cancelStream` avec l’identifiant retourné. Les fonctions Java libres et
   les graphes de calcul personnalisés restent sur les membres.
 
+### Référence atomique
+
+`legio.atomicReference(nom, codec)` renvoie une `LegioReference<T>`, une valeur unique tenue par les membres CP,
+avec `get`, `set`, `getAndSet` et `compareAndSet`. Elle vaut `null` avant la première écriture. La comparaison
+porte sur le texte encodé, donc le codec doit être déterministe et commun à tous. La valeur encodée tient en
+64 Kio (`LegioReference.MAX_BYTES`). C’est une
+[opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
+dans la [référence](../docs/reference/cluster.fr.md#références-atomiques).
+
 ### Calcul détaché
 
 Déployer la classe sur le cluster et configurer des identifiants de membres stables.

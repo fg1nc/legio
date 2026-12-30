@@ -30,8 +30,8 @@ package io.fginc.legio.api;
  *
  * <p><b>Failures.</b> An operation needs a majority of the CP members. A change that got no answer in
  * time, or whose caller was interrupted, throws {@link UnknownOutcomeException}: it is applied once
- * or not at all, possibly shortly after the failure. Read the reference before trying again; a value
- * no other caller writes (an identifier, a version) tells whether the change took place. Any other
+ * or not at all, possibly shortly after the failure. Read the reference before trying again. Finding a
+ * value that no other caller writes (one with an identifier) proves that the change took place. Any other
  * {@link LegioException} means that nothing changed. A comparison never answers {@code false} for a
  * replacement that it made. The interrupt flag of an interrupted caller stays set.
  *

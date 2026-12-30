@@ -1409,6 +1409,46 @@ paths:
         '410': {description: 'Session fermée, expirée ou inconnue sur ce serveur'}
         '413': {description: Corps dépassant 4 Mio}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/reference/{operation}:
+    post:
+      summary: Lire ou remplacer une référence atomique avec le jeton opérateur
+      description: |
+        Capacité atomic-reference/1. Corps au format fields sans LF final. Aucune
+        session n’est nécessaire. Le suffixe ? indique une valeur nullable, codée ~.
+        Une référence vaut null avant sa première écriture, et écrire null l’efface.
+        Une valeur contient au plus 65536 octets UTF-8. compare-and-set compare ces octets.
+
+        - get(String name) → String?
+        - set(String name, String? value) → void
+        - get-and-set(String name, String? value) → String?
+        - compare-and-set(String name, String? expected, String? update) → boolean
+
+        Un changement qui reçoit une réponse 5xx, ou aucune réponse, a pu être appliqué,
+        une fois, sauf si le corps est {"error":"nothing_changed"}. Relire la valeur
+        avant de recommencer.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [get, set, get-and-set, compare-and-set]
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '400': {description: 'Nom, valeur ou nombre de champs invalide'}
+        '404': {description: Opération inconnue de ce serveur}
+        '409': {description: Le cluster n’a pas de membres CP}
+        '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
 components:
   parameters:
     ReportFormat:

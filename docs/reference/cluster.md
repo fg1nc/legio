@@ -338,7 +338,7 @@ Demo: `./gradlew demo -Pdemo=cp-raft`.
 
 With CP members (`cpMemberCount`), `legio.cp()` gives three structures held by Raft,
 usable from any member (CP member or not); without CP members, these methods throw
-`IllegalStateException`:
+`IllegalStateException`. A fourth one, the [atomic reference](#atomic-references), has its own section:
 
 ```java
 CpSubsystem cp = legio.cp();
@@ -536,6 +536,72 @@ try {
   reaches `get`, `set`, `addAndGet`, `getAndAdd` and `compareAndSet` over HTTP. An increment is
   written `addAndGet(name, 1)`. `getAndSet`, the functions and the asynchronous
   variants need a member of the cluster.
+
+### Atomic references
+
+`legio.atomicReference(name, codec)` gives a `LegioReference<T>`: one value, replaced as a whole, that
+all callers see the same way. The same code runs on a member, a lite member and a
+[Nuntius client](../../legio-nuntius/README.md#référence-atomique). Without a codec, the value is text. On a
+member, `legio.cp().atomicReference(name, codec)` gives the same reference.
+
+```java
+record Grid(int version, String author) {}
+Codec<Grid> grids = Codec.of(
+        grid -> grid.version() + ":" + grid.author(),
+        text -> new Grid(Integer.parseInt(text.split(":", 2)[0]), text.split(":", 2)[1]));
+
+LegioReference<Grid> active = legio.atomicReference("price-grid", grids);
+Grid seen = active.get();                          // null until the first write
+Grid next = new Grid(seen == null ? 1 : seen.version() + 1, "node-7");
+try {
+    if (!active.compareAndSet(seen, next)) {
+        // another caller replaced the grid first: read it, then decide again
+    }
+} catch (UnknownOutcomeException lost) {
+    boolean mine = next.equals(active.get());      // true: applied. false: not applied so far, or replaced since
+}
+```
+
+| Operation | Answer | What one call sends |
+|---|---|---|
+| `get()` | the last value written, or `null` | One linearizable read, without a log entry |
+| `set(value)` | nothing | One Raft command |
+| `getAndSet(value)` | the value replaced, or `null` | One Raft command |
+| `compareAndSet(expected, update)` | `true` if the value was replaced | One Raft command |
+
+- **Initial value and `null`.** A reference holds `null` until its first write. `null` is allowed
+  everywhere: `compareAndSet(null, x)` writes only if there is no value, and `set(null)` erases the
+  value. The empty text is a value, different from `null`. The codec never receives `null`.
+- **Comparison.** `compareAndSet` compares the **encoded bytes** (the UTF-8 text given by the codec), never
+  `equals` nor the identity of the objects: two JVMs then always agree. Of several concurrent replacements of
+  the same value by distinct ones, exactly one succeeds. Only the current value counts: a value that went from A to B,
+  then back to A, matches A. Put a version in the value if that matters.
+- **Codec.** It must be deterministic, and the same for all the users of a reference. If it can write one value in
+  several ways (the fields of a `HashMap`, a date of writing), `compareAndSet` may answer `false` for an
+  equal value. If it drops a detail, two different values match. When it cannot read
+  the old value, `getAndSet` throws after the replacement took place.
+- **Size.** At most 64 KiB of encoded text (`LegioReference.MAX_BYTES`), the size of one chunk of a Raft snapshot:
+  each change goes through the log of every CP member, which also keeps every value in memory. A longer value
+  throws `IllegalArgumentException` before anything is sent. Put large data in a map or
+  a file, and its key in the reference. The names follow the rules of the maps.
+- **Failures.** The member sends a command again after a lost answer, for `operationTimeout`: it is applied
+  once and keeps its first answer, so `compareAndSet` never answers `false` for a replacement it made. Without
+  an answer from a majority, or if its thread is interrupted, a change throws `UnknownOutcomeException`: it is
+  applied once or not at all, possibly shortly after. Read the value before you try again, and make each value unique (a
+  version, an author) to recognize yours. Any other `LegioException` means that
+  the value was not changed. A read without a majority throws a `LegioException`.
+- **From Nuntius.** The client needs the operator token and a server that offers
+  [`atomic-reference/1`](maps.md#capabilities-of-a-server). Otherwise the first operation throws
+  `UnsupportedCapabilityException` and changes nothing. With several servers, each operation goes to one that
+  is ready and is never sent twice by the client: an HTTP answer lost during a change throws `UnknownOutcomeException`.
+- **Without CP members**, the call throws `IllegalStateException`: at once on a member, at the
+  first operation on a client.
+- **Rolling upgrade.** Upgrade every CP member before the first write to a reference: a CP member of an
+  earlier version cannot apply it.
+
+There is no variant with a function nor an asynchronous one: loop on `get` and `compareAndSet`.
+
+Demo: `./gradlew demo -Pdemo=cp-reference`.
 
 ### CP maps and transactions
 
