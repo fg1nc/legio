@@ -46,6 +46,7 @@ Les lignes `legio_batch_…` et `legio_voters_absent` n’existent que sur les n
 
 S’y ajoutent les séries `legio_tcp_…` des [échanges TCP](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
 et, avec TLS, les séries `legio_tls_…` des [certificats](../../legio-metrics/README.md#suivre-les-certificats).
+Les séries `legio_jvm_…` décrivent les [ressources de la JVM](#ressources-de-la-jvm).
 
 Avec `LEGIO_JMX=true`, `legio-server` enregistre aussi un MXBean local, lisible dans JConsole, sans ouvrir
 de port JMX distant. [`legio-metrics`](../../legio-metrics/README.md) décrit cet attribut et l’enregistrement
@@ -55,6 +56,54 @@ Pour tracer les opérations sur une clé dans une application embarquée, ajoute
 [`legio-otel`](../../legio-otel/README.md) : chaque appel produit un span, sans clé ni valeur exportée.
 `legio-server` peut [envoyer ces traces par OTLP](../guides/traces-grafana.fr.md) sans code, une opération sur cent par
 défaut, et les rattacher à la trace de l’appelant HTTP.
+
+### Ressources de la JVM
+
+Ces séries décrivent tout le processus Java qui héberge le nœud. Lues à chaque collecte, elles ne demandent ni
+appel aux autres membres ni thread de collecte.
+
+| Série | Type | Unité | Mesure |
+|---|---|---|---|
+| `legio_jvm_heap_used_bytes` | jauge | octets | Tas Java utilisé |
+| `legio_jvm_heap_max_bytes` | jauge | octets | Taille maximale du tas ; absente quand la JVM ne fixe aucune limite |
+| `legio_jvm_direct_buffer_bytes` | jauge | octets | Mémoire native des tampons directs NIO, sans les autres allocations natives |
+| `legio_jvm_platform_threads` | jauge | threads | Threads de plateforme vivants, sans les threads virtuels |
+| `legio_jvm_uptime_seconds` | jauge | secondes | Temps depuis le démarrage de la JVM |
+| `legio_jvm_gc_cycles_total` | compteur | cycles | Passages du ramasse-miettes, additionnés sur tous les collecteurs que la JVM déclare |
+| `legio_jvm_gc_seconds_total` | compteur | secondes | Durée de ces passages ; certains se déroulent à côté de l’application, ce n’est donc pas son temps de pause |
+| `legio_jvm_available_processors` | jauge | processeurs | Processeurs accessibles à la JVM, limite du conteneur comprise |
+| `legio_jvm_cpu_seconds_total` | compteur | secondes | Temps CPU du processus, utilisateur et système, tous processeurs confondus |
+
+**Indisponible ou zéro.** Une mesure que la JVM ou le système ne fournit pas est absente de la réponse.
+Un `0` a été mesuré.
+
+**Redémarrage.** Les trois compteurs et la durée de marche repartent de zéro avec le processus Java. Un membre embarqué
+qui redémarre dans la même JVM change de génération sans les remettre à zéro.
+
+**Deux membres dans une même JVM** partagent ces ressources et publient les mêmes mesures. Ne les additionnez pas : gardez un
+seul membre par processus. `sum(legio_jvm_heap_used_bytes)` est juste quand chaque membre a son propre processus, comme
+avec `legio-server`.
+
+Le taux CPU se calcule entre deux relevés de la même génération du membre, quel que soit le temps qui
+les sépare : la différence de temps CPU divisée par le temps écoulé. Le résultat est le nombre moyen de
+processeurs occupés. Divisez-le par les processeurs accessibles pour obtenir une part de la machine ou du conteneur :
+
+```promql
+rate(legio_jvm_cpu_seconds_total[5m])                                                  # processeurs occupés
+rate(legio_jvm_cpu_seconds_total[5m]) / avg_over_time(legio_jvm_available_processors[5m])   # part, 1 = tous
+```
+
+- La fenêtre doit contenir au moins deux relevés : `[5m]` convient à une collecte toutes les 15 ou 60 secondes.
+- Quand la génération change entre deux relevés, écartez l’intervalle si vous faites le calcul vous-même. `rate` reconnaît
+  un compteur qui retombe, mais le temps CPU utilisé entre le dernier relevé et l’arrêt est perdu.
+- Quand le nombre de processeurs change, par exemple avec la limite d’un conteneur, le temps CPU reste juste
+  mais la part devient approximative : chaque relevé ne donne que le nombre à cet instant, et
+  la moyenne ignore ce qui se passe entre deux relevés. Après une baisse, ou avec un
+  `-XX:ActiveProcessorCount` inférieur à ce que le système accorde, la part peut dépasser 1. Le nombre de processeurs occupés
+  n’a aucune de ces limites.
+
+Ce taux est indépendant du pourcentage CPU d’[Observatory](../guides/observatory-jvm.fr.md), qui porte sur quelques
+secondes et affiche un tiret après dix secondes sans mesure. Collecter l’un ne change pas l’autre.
 
 ## Console web
 

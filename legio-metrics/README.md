@@ -17,6 +17,19 @@ La sonde fonctionne sans serveur HTTP et sans enregistrement du MXBean.
 Le premier appel crée la sonde. Les appels suivants sur le même membre et la même
 génération réutilisent son relevé pendant une seconde.
 
+## Ressources de la JVM
+
+`measures()` et `prometheus()` donnent aussi les séries `jvm_…` : tas, tampons directs, threads de plateforme, durée de
+marche, ramasse-miettes, processeurs accessibles et temps CPU cumulé. Le
+[catalogue](../docs/reference/observability.fr.md#ressources-de-la-jvm) donne leurs types, leurs unités et le calcul du taux CPU.
+
+- Elles portent sur tout le processus Java. Deux membres dans une même JVM publient les mêmes ressources : ne pas les
+  additionner.
+- Une mesure que la JVM ne fournit pas est absente, jamais négative. Un zéro a été mesuré.
+- Chaque appel relit le processus, sans thread ni cache. Il ne touche ni au relevé d'une seconde de la sonde ci-dessus, ni
+  à son pourcentage CPU.
+- Le MXBean et `NodeMetrics.Snapshot` ne les contiennent pas : la JVM publie déjà les siennes par JMX.
+
 ## Utilisation
 
 Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).

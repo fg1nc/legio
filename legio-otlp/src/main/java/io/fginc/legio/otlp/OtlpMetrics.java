@@ -16,6 +16,7 @@ import io.opentelemetry.sdk.metrics.data.SumData;
 import io.opentelemetry.sdk.metrics.export.MetricExporter;
 import io.opentelemetry.sdk.metrics.export.MetricProducer;
 import io.opentelemetry.sdk.resources.Resource;
+import java.lang.management.ManagementFactory;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -33,6 +34,11 @@ final class OtlpMetrics implements MetricProducer {
     private static final Logger LOG = LoggerFactory.getLogger(OtlpMetrics.class);
     private static final InstrumentationScopeInfo SCOPE = InstrumentationScopeInfo.create("io.fginc.legio");
     private static final String TOTAL = "_total";
+
+    /** The series of the whole process, whose counters started with the JVM rather than with the member. */
+    private static final String JVM = "jvm_";
+
+    private static final long JVM_START = ManagementFactory.getRuntimeMXBean().getStartTime() * 1_000_000L;
 
     /** Before the member, whose counters start at zero. */
     private final long start = now();
@@ -61,7 +67,8 @@ final class OtlpMetrics implements MetricProducer {
             return List.of();
         }
         return measures.stream()
-                .map(measure -> (MetricData) series(resource, measure, start, now))
+                .map(measure ->
+                        (MetricData) series(resource, measure, measure.name().startsWith(JVM) ? JVM_START : start, now))
                 .toList();
     }
 

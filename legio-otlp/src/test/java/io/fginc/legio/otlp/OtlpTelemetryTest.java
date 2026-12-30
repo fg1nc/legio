@@ -26,6 +26,7 @@ import io.opentelemetry.sdk.metrics.export.MetricExporter;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.testing.exporter.InMemoryLogRecordExporter;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -155,6 +156,39 @@ class OtlpTelemetryTest {
         int sent = received.size();
         Thread.sleep(200);
         assertEquals(sent, received.size(), "nothing after the end");
+    }
+
+    @Test
+    void theSeriesOfTheJvmKeepTheirUnitTheirTypeAndTheStartOfTheProcess() throws Exception {
+        long joined = System.currentTimeMillis() * 1_000_000;
+        var metrics = new OtlpMetrics();
+        var telemetry = OtlpTelemetry.start(null, false, true, environment());
+        try (var node = member(telemetry)) {
+            metrics.read(new NodeMetrics(node)::measures);
+            var series = metrics.produce(Resource.empty());
+            assertEquals(
+                    List.of(
+                            "legio.jvm_heap_used_bytes By LONG_GAUGE",
+                            "legio.jvm_heap_max_bytes By LONG_GAUGE",
+                            "legio.jvm_direct_buffer_bytes By LONG_GAUGE",
+                            "legio.jvm_platform_threads  LONG_GAUGE",
+                            "legio.jvm_uptime_seconds s DOUBLE_GAUGE",
+                            "legio.jvm_gc_cycles  LONG_SUM",
+                            "legio.jvm_gc_seconds s DOUBLE_SUM",
+                            "legio.jvm_available_processors  LONG_GAUGE",
+                            "legio.jvm_cpu_seconds s DOUBLE_SUM"),
+                    series.stream()
+                            .filter(metric -> metric.getName().startsWith("legio.jvm_"))
+                            .map(metric -> metric.getName() + " " + metric.getUnit() + " " + metric.getType())
+                            .toList());
+            long process = ManagementFactory.getRuntimeMXBean().getStartTime() * 1_000_000;
+            for (MetricData metric : series) {
+                long start = metric.getData().getPoints().iterator().next().getStartEpochNanos();
+                if (metric.getName().startsWith("legio.jvm_")) assertEquals(process, start, metric.getName());
+                else assertTrue(start >= joined, metric.getName());
+            }
+        }
+        telemetry.close();
     }
 
     private static LegioNode member(OtlpTelemetry telemetry) throws Exception {

@@ -46,6 +46,7 @@ The `legio_batch_…` and `legio_voters_absent` lines exist only on the nodes th
 
 Added to these are the `legio_tcp_…` series of the [TCP exchanges](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
 and, with TLS, the `legio_tls_…` series of the [certificates](../../legio-metrics/README.md#suivre-les-certificats).
+The `legio_jvm_…` series describe the [resources of the JVM](#jvm-resources).
 
 With `LEGIO_JMX=true`, `legio-server` also registers a local MXBean, readable in JConsole, without opening
 a remote JMX port. [`legio-metrics`](../../legio-metrics/README.md) describes this attribute and the registration
@@ -55,6 +56,54 @@ To trace the operations on a key in an embedded application, add
 [`legio-otel`](../../legio-otel/README.md): each call produces a span, with no key or value exported.
 `legio-server` can [send these traces over OTLP](../guides/traces-grafana.md) without code, one operation in a hundred by
 default, and attach them to the trace of the HTTP caller.
+
+### JVM resources
+
+These series describe the whole Java process that hosts the node. Read at each collection, they need neither
+a call to the other members nor a collection thread.
+
+| Series | Type | Unit | Measurement |
+|---|---|---|---|
+| `legio_jvm_heap_used_bytes` | gauge | bytes | Java heap used |
+| `legio_jvm_heap_max_bytes` | gauge | bytes | Maximum size of the heap; absent when the JVM sets no limit |
+| `legio_jvm_direct_buffer_bytes` | gauge | bytes | Native memory of the NIO direct buffers, without the other native allocations |
+| `legio_jvm_platform_threads` | gauge | threads | Live platform threads, without the virtual threads |
+| `legio_jvm_uptime_seconds` | gauge | seconds | Time since the JVM started |
+| `legio_jvm_gc_cycles_total` | counter | cycles | Garbage collections, summed over all the collectors the JVM declares |
+| `legio_jvm_gc_seconds_total` | counter | seconds | Time of these collections; some run beside the application, so this is not its pause time |
+| `legio_jvm_available_processors` | gauge | processors | Processors available to the JVM, container limit included |
+| `legio_jvm_cpu_seconds_total` | counter | seconds | CPU time of the process, user and system, all processors together |
+
+**Unavailable or zero.** A measurement that the JVM or the system does not provide is absent from the response.
+A `0` was measured.
+
+**Restart.** The three counters and the uptime start again from zero with the Java process. An embedded member
+that restarts in the same JVM changes generation without resetting them.
+
+**Two members in one JVM** share these resources and publish the same measurements. Do not add them up: keep only one
+member per process. `sum(legio_jvm_heap_used_bytes)` is right when each member has its own process, as
+with `legio-server`.
+
+The CPU rate is calculated between two samples of the same generation of the member, whatever the time
+between them: the difference in CPU time divided by the time elapsed. The result is the average number of
+processors in use. Divide it by the available processors to get a share of the machine or of the container:
+
+```promql
+rate(legio_jvm_cpu_seconds_total[5m])                                                  # processors in use
+rate(legio_jvm_cpu_seconds_total[5m]) / avg_over_time(legio_jvm_available_processors[5m])   # share, 1 = all
+```
+
+- The window must hold at least two samples: `[5m]` suits a collection every 15 or 60 seconds.
+- When the generation changes between two samples, discard the interval if you do the calculation yourself. `rate` recognizes
+  a counter that falls back, but the CPU time used between the last sample and the stop is lost.
+- When the number of processors changes, for example with the limit of a container, the CPU time stays right
+  but the share becomes approximate: each sample gives only the number at that instant, and
+  the average ignores what happens between two samples. After a decrease, or with an
+  `-XX:ActiveProcessorCount` lower than what the system grants, the share can exceed 1. The number of processors in use
+  has none of these limits.
+
+This rate is independent of the CPU percentage of [Observatory](../guides/observatory-jvm.md), which covers a few
+seconds and shows a dash after ten seconds without a measurement. Collecting one does not change the other.
 
 ## Web console
 

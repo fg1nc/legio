@@ -26,6 +26,9 @@ A dash marks an unavailable value. Zero means that it was measured.
 After a lost link, a generation change or a failed measurement,
 wait for a new sample from the member before you conclude.
 
+To follow these resources over time, use the [`legio_jvm_…` series](../reference/observability.md#jvm-resources)
+of `GET /metrics`. They include the cumulative CPU time and do not change the measurements of this page.
+
 ## Collection and rights
 
 The browser contacts only the service that gave it the page. The route

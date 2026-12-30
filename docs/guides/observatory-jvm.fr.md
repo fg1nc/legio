@@ -26,6 +26,9 @@ Un tiret indique une valeur indisponible. Zéro signifie qu’elle a été mesur
 Après perte de la liaison, changement de génération ou échec de la mesure,
 attendez un nouveau relevé du membre avant de conclure.
 
+Pour suivre ces ressources dans le temps, utilisez les [séries `legio_jvm_…`](../reference/observability.fr.md#ressources-de-la-jvm)
+de `GET /metrics`. Elles comprennent le temps CPU cumulé et ne changent pas les mesures de cette page.
+
 ## Collecte et droits
 
 Le navigateur contacte uniquement le service qui lui a fourni la page. La route

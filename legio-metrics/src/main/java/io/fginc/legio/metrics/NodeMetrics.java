@@ -2,11 +2,13 @@ package io.fginc.legio.metrics;
 
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberInfo;
+import io.fginc.legio.metrics.internal.JvmReading;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
 import javax.management.JMException;
 import javax.management.ObjectName;
 import javax.management.StandardMBean;
@@ -17,6 +19,7 @@ import javax.management.StandardMBean;
  */
 public final class NodeMetrics {
     private final LegioNode node;
+    private final Supplier<JvmReading> jvm;
 
     private static final List<MeasureSource> SOURCES =
             ServiceLoader.load(MeasureSource.class, NodeMetrics.class.getClassLoader()).stream()
@@ -27,7 +30,13 @@ public final class NodeMetrics {
     ///
     /// @param node member whose local measurements should be exposed
     public NodeMetrics(LegioNode node) {
+        this(node, JvmReading::now);
+    }
+
+    /// With another source than this process for the `jvm_` series.
+    NodeMetrics(LegioNode node, Supplier<JvmReading> jvm) {
         this.node = Objects.requireNonNull(node);
+        this.jvm = jvm;
     }
 
     /** One JMX attribute, mapped to CompositeData by the platform. */
@@ -205,13 +214,18 @@ public final class NodeMetrics {
      * @param name its Prometheus name without the {@code legio_} prefix, such as {@code primary_bytes};
      *     a counter ends with {@code _total}
      * @param help what it measures, in one sentence
-     * @param counter whether it only grows until the member restarts; otherwise a gauge
+     * @param counter whether it only grows until the member restarts, or the JVM for the {@code jvm_}
+     *     series; otherwise a gauge
      * @param value a {@link Long} or a {@link Double}
      */
     public record Measure(String name, String help, boolean counter, Number value) {}
 
     /// The series of [#prometheus()], for another way to send them. What does not apply to this member,
-    /// such as the journal without persistent maps, is absent.
+    /// such as the journal without persistent maps, is absent. So is what the JVM cannot measure.
+    ///
+    /// The `jvm_` series describe the whole Java process: members sharing a JVM all report the same
+    /// resources, which must not be added up. Each call reads them again, apart from
+    /// [LegioNode#jvmInfo], whose cache and CPU percentage it leaves alone.
     ///
     /// @return the local measurements, read once
     public List<Measure> measures() {
@@ -354,8 +368,59 @@ public final class NodeMetrics {
                     "1 while the TLS stores in place are refused and the previous ones stay in use.",
                     tls.failure() == null ? 0 : 1);
         });
+        jvm(out, jvm.get());
         for (var source : SOURCES) out.addAll(source.measures(node));
         return out;
+    }
+
+    private static void jvm(List<Measure> out, JvmReading jvm) {
+        if (jvm.heapUsed() >= 0) {
+            gauge(out, "jvm_heap_used_bytes", "Java heap used by this process.", jvm.heapUsed());
+        }
+        if (jvm.heapMax() >= 0 && jvm.heapMax() < Long.MAX_VALUE) {
+            gauge(out, "jvm_heap_max_bytes", "Largest size the Java heap of this process can take.", jvm.heapMax());
+        }
+        if (jvm.directBytes() >= 0) {
+            gauge(
+                    out,
+                    "jvm_direct_buffer_bytes",
+                    "Native memory of the direct NIO buffers of this process.",
+                    jvm.directBytes());
+        }
+        if (jvm.threads() >= 0) {
+            gauge(
+                    out,
+                    "jvm_platform_threads",
+                    "Live platform threads of this process, without the virtual ones.",
+                    jvm.threads());
+        }
+        if (jvm.uptimeMs() >= 0) {
+            gauge(out, "jvm_uptime_seconds", "Time since this JVM started.", jvm.uptimeMs() / 1e3);
+        }
+        if (jvm.collections() >= 0) {
+            counter(
+                    out,
+                    "jvm_gc_cycles_total",
+                    "Garbage collections since this JVM started, all collectors together.",
+                    jvm.collections());
+        }
+        if (jvm.collectionMs() >= 0) {
+            counter(
+                    out,
+                    "jvm_gc_seconds_total",
+                    "Time the garbage collections took since this JVM started, all collectors together.",
+                    jvm.collectionMs() / 1e3);
+        }
+        if (jvm.processors() >= 0) {
+            gauge(out, "jvm_available_processors", "Processors available to this JVM.", jvm.processors());
+        }
+        if (jvm.cpuNanos() >= 0) {
+            counter(
+                    out,
+                    "jvm_cpu_seconds_total",
+                    "CPU time this process used since it started, on all processors together.",
+                    jvm.cpuNanos() / 1e9);
+        }
     }
 
     private static void counter(List<Measure> out, String name, String help, long value) {
