@@ -54,7 +54,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Domaine | Méthodes |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
@@ -94,6 +94,24 @@ Utilisez ce bloc pendant que le client est ouvert. `watch("cities", "FR")` et `s
 retournent un flux à fermer. `poll()` peut renvoyer `None` pendant une période sans message.
 Le curseur d’un topic désigne le prochain message attendu. Le type `LOST` indique une perte.
 Après une coupure, la reprise part de la dernière trame complète. Un refus 401 ou 403 arrête la reprise.
+
+`add_entry_listener` appelle une fonction pour chaque changement d’une map, d’une clé ou des entrées d’un
+prédicat `where`, filtré par les membres qui détiennent les entrées :
+
+```python
+def change(evenement):
+    print(evenement.kind, evenement.key, evenement.old_value, evenement.value)
+
+villes = client.map("cities")
+with villes.add_entry_listener(change, "FR", on_lost=lambda partition, nombre: relire()):
+    attendre()
+villes.add_entry_listener(change, where="this = 'Paris'", include_value=False).close()
+```
+
+Les fonctions sont appelées une à la fois, sur un thread de l’inscription. `on_lost` signale une perte certaine
+ou possible, aussi après une reconnexion (`-1` si le nombre est inconnu) : relisez les entrées suivies. `on_end` reçoit
+le refus définitif du serveur, par exemple un jeton retiré. Sans `MAP_ENTRY_LISTENER` dans `client.capabilities()`,
+l’appel lève `UnsupportedCapability`. Voir [les règles du prédicat](../../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
 
 ### Maps typées et lots
 

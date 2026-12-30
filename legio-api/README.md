@@ -86,6 +86,9 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 - `page(curseur, limite)` lit de 1 à 64 entrées au maximum, dans l’ordre du moteur.
   Un curseur est opaque, propre à la map et réutilisable sur un autre membre du cluster.
   Le contenu peut évoluer entre deux pages. `next() == null` indique la fin.
+- `addEntryListener` écoute la map, une clé ou les entrées d’un `MapPredicate`, filtrées par les membres
+  qui les détiennent. C’est une opération facultative. Voir
+  [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
 - `Consistency.ONE`, `QUORUM`, `ALL` et `AVAILABLE` concernent les opérations sur clé
   et les lots. `size`, `clear` et `page` gardent leur portée globale. Le serveur réserve `clear` à l’opérateur.
 - `replicatedMap("tarifs", Codec.INTEGER, Codec.LONG)` renvoie une `LegioEntries`

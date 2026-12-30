@@ -40,9 +40,10 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | `put` avec une durée de vie | oui | oui | oui |
 | `putIfAbsent` avec une durée de vie | oui | oui | capacité `map-put-if-absent-ttl/1` |
 | `getAll`, `putAll`, `removeAll`, `page` | oui | oui | oui |
+| `addEntryListener` sur la map, une clé ou un `MapPredicate` | oui | oui | capacité `map-entry-listener/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | oui | oui, vides | non |
 | `partitionOf`, `ownerOf` | oui | oui | non, voir `observe().route` |
-| `memberMap` : `compute`, `merge`, traitements, requêtes, `addEntryListener` | oui | oui | non, voir `compute()` et `watch` |
+| `memberMap` : `compute`, `merge`, traitements, requêtes, `addEntryListener` sur des objets Java | oui | oui | non, voir `compute()` et `watch` |
 
 **Limites et garanties.** Elles sont les mêmes dans tous les modes, sauf mention contraire.
 
@@ -894,7 +895,83 @@ stock.addLocalEntryListener(e -> recompute(e.key()), false);  // les clés dont 
 - **Limites.** `clear()` ne publie pas d'événement par entrée. Une partition qui change de primaire
   pendant l'enregistrement de l'écouteur commence à son premier événement reçu. Une entrée expirée
   remarquée par une copie pendant une synchronisation, ou purgée par une copie de secours, ne publie
-  rien. Pas encore de filtre par prédicat (avec les requêtes).
+  rien. Un événement dont la clé ou la valeur est illisible ici est écrit dans le journal et signalé par `onLost`.
+
+### Une clé ou un prédicat
+
+Avec une clé ou un prédicat, le primaire teste chaque changement et n'envoie que ceux qui sont choisis : les autres
+n'occupent ni file ni réseau.
+
+```java
+LegioMap<String, Order> orders = node.memberMap("orders");
+orders.addEntryListener("order-7", e -> show(e.newValue()), true);               // one key, present or not
+orders.addEntryListener(Predicates.where("status = 'late'"), e -> alert(e.key()), false);   // the late orders
+```
+
+Une clé peut être absente à l'inscription. L'écouteur la suit quand elle est créée, supprimée puis créée
+à nouveau. Un prédicat voit les entrées qui le vérifient comme une map à part :
+
+| Ancienne valeur | Nouvelle valeur | Événement | Valeurs envoyées avec `includeValue` |
+|---|---|---|---|
+| absente ou hors prédicat | vérifie | `ADDED` | la nouvelle |
+| vérifie | vérifie | `UPDATED` | les deux |
+| vérifie | hors prédicat | `REMOVED` | l'ancienne |
+| vérifie | aucune : supprimée, expirée ou évincée | `REMOVED`, `EXPIRED` ou `EVICTED` | l'ancienne |
+| hors prédicat | hors prédicat, ou aucune | rien | |
+
+Les événements sont les mêmes sans `includeValue`. Une valeur hors prédicat n'est jamais envoyée : un `REMOVED`
+ne veut donc pas dire que l'entrée a quitté la map. Lisez la clé pour le savoir.
+
+- **Pertes.** Un écouteur filtré a son propre flux numéroté. Un changement qu'il n'a pas choisi n'est jamais signalé
+  perdu, et une perte signalée ne compte que des changements choisis. Les copies reçoivent ce numéro avec
+  les écritures : un nouveau primaire sait combien d'événements choisis manquent. Le nombre vaut -1 quand l'écouteur
+  est resté coupé assez longtemps pour que les membres l'oublient.
+- **Quels prédicats.** Sur un membre, tout `EntryPredicate`, envoyé par sérialisation Java comme pour une requête.
+  L'inscription lève une `LegioException` si un membre ne peut pas le lire. Il s'exécute sur le primaire
+  pendant l'écriture, sous le verrou de la partition : gardez-le rapide, et fonction pure de l'entrée. S'il lève une
+  exception, l'écriture réussit et l'écouteur reçoit un événement perdu.
+- **Coût.** Chaque écriture teste tous les écouteurs filtrés de sa map. Pour plusieurs clés, un prédicat comme
+  `__key = 'a' or __key = 'b'` coûte moins qu'un écouteur par clé.
+- **Map chiffrée.** Un écouteur sur une clé fonctionne. Un prédicat est refusé, car les membres n'ont que des
+  valeurs scellées.
+- **Mise à jour progressive.** Un membre d'une version antérieure ignore le filtre. Inscrivez les écouteurs à prédicat
+  une fois tous les membres de données mis à jour.
+
+### Écouter depuis un client
+
+Le contrat commun a les trois mêmes formes, sur la map, sur une clé et sur un `MapPredicate`. Elles fonctionnent
+sur un membre et avec Nuntius :
+
+```java
+LegioMap<String, String> cities = legio.map("cities");           // a member, or Nuntius.connect(uri, token)
+MapRegistration paris = cities.addEntryListener(new MapPredicate("this = 'Paris'"), new MapListener<>() {
+    @Override
+    public void onEvent(MapEvent<String, String> e) {
+        show(e.type(), e.key(), e.newValue());
+    }
+
+    @Override
+    public void onLost(int partition, long count) {              // -1: unknown, also after a reconnection
+        reload();
+    }
+}, true);
+paris.close();
+```
+
+- **Prédicat en texte.** Un client n'envoie pas de code : un `MapPredicate` contient le `where` d'une
+  [requête](#requêtes), 4 096 caractères et 32 comparaisons au plus. `__key` et `this` sont les textes écrits par
+  les codecs. Mettez leurs constantes entre apostrophes : `this = '42'`.
+- **Serveur plus ancien.** Sans la capacité `map-entry-listener/1`, l'appel lève une
+  `UnsupportedCapabilityException`.
+- **Reconnexion.** Les événements survenus pendant que le client est déconnecté ne sont pas gardés. Nuntius se
+  reconnecte, à un autre serveur si nécessaire, et appelle `onLost(-1, -1)` : relisez les entrées suivies. Si le serveur refuse
+  définitivement, par exemple parce que le jeton a été retiré, `onEnd` est appelé et rien ne vient après.
+- **Limites.** Chaque écouteur est un flux ouvert. Un serveur en accepte 8 par identité et retire les plus anciens
+  événements d'un client en retard de plus de 256 événements, ce que `onLost` signale.
+- **Pas un abonnement durable.** Un écouteur vit aussi longtemps que son membre ou son client. Un lecteur
+  qui doit rattraper ce qu'il a manqué peut utiliser un topic, qui garde ses derniers messages.
+
+`watch(map, clé)` utilise le même filtre : seuls les changements de cette clé arrivent au serveur et au client.
 
 ## Near cache
 
