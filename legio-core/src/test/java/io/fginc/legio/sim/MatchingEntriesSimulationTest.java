@@ -59,7 +59,16 @@ class MatchingEntriesSimulationTest {
     /** Seeds where members came and went during the run, and where the outcome was unknown. */
     private static final AtomicInteger UNKNOWN = new AtomicInteger();
 
-    /** What {@link #once} runs the first time a key is tested. */
+    /** Seeds where a run that returned saw the primary of a matching entry change. */
+    private static final AtomicInteger MOVED = new AtomicInteger();
+
+    /** Seeds where both the reservations and the removal took something. */
+    private static final AtomicInteger SHARED = new AtomicInteger();
+
+    /** Entries tested once already: the first test takes simulated time, the one under the lock does not. */
+    private static final Set<String> SEEN = ConcurrentHashMap.newKeySet();
+
+    /** What a predicate runs between the choice of an entry and its change. */
     private static final AtomicReference<Runnable> BETWEEN = new AtomicReference<>();
 
     private static final EntryProcessor<Integer, Integer, Integer> INCREMENT = entry -> {
@@ -68,6 +77,11 @@ class MatchingEntriesSimulationTest {
     };
 
     private static final EntryPredicate<Integer, Integer> EVEN = (k, v) -> k % 2 == 0;
+
+    private static boolean slowly(Object key, Object value) {
+        if (SEEN.add(key + "=" + value)) BETWEEN.get().run();
+        return true;
+    }
 
     /** "orders" has indexes, "plain" the same entries without. */
     private static final UnaryOperator<LegioConfig.Builder> INDEXED = c -> c.map(
@@ -81,6 +95,7 @@ class MatchingEntriesSimulationTest {
     void reset() {
         TESTED.set(0);
         BETWEEN.set(null);
+        SEEN.clear();
     }
 
     private static Order order(int i) {
@@ -361,6 +376,8 @@ class MatchingEntriesSimulationTest {
             LegioMap<Integer, Integer> map = a.map("seats");
             int keys = 300;
             map.putAll(zeros(keys));
+            SEEN.clear();
+            BETWEEN.set(() -> a.sleep(Duration.ofMillis(1)));
             Set<Integer> reserved = ConcurrentHashMap.newKeySet();
             AtomicLong removed = new AtomicLong(-1);
             AtomicBoolean done = new AtomicBoolean();
@@ -379,11 +396,13 @@ class MatchingEntriesSimulationTest {
             });
             c.run(
                     "remove the free ones",
-                    () -> removed.set(c.<Integer, Integer>map("seats").removeAll((k, v) -> v == 0)));
+                    () -> removed.set(c.<Integer, Integer>map("seats").removeAll((k, v) -> v == 0 && slowly(k, v))));
             sim.await("both", () -> done.get() && removed.get() >= 0, Duration.ofMinutes(2));
             assertEquals(reserved, map.keySet(), "every reservation is there, and nothing else");
             assertEquals(keys - reserved.size(), removed.get());
+            if (removed.get() > 0 && !reserved.isEmpty()) SHARED.incrementAndGet();
         });
+        assertTrue(SHARED.get() > Seeds.count() / 2, "seeds where both took something: " + SHARED);
     }
 
     /** Members join and leave between and during the runs: every matching entry runs once per run. */
@@ -397,6 +416,9 @@ class MatchingEntriesSimulationTest {
             LegioMap<Integer, Integer> map = a.map("counters");
             int keys = 600;
             map.putAll(zeros(keys));
+            SEEN.clear();
+            BETWEEN.set(() -> a.sleep(Duration.ofMillis(1)));
+            AtomicBoolean moved = new AtomicBoolean();
             AtomicBoolean stop = new AtomicBoolean();
             AtomicBoolean stopped = new AtomicBoolean();
             AtomicInteger runs = new AtomicInteger();
@@ -404,8 +426,11 @@ class MatchingEntriesSimulationTest {
             AtomicReference<String> wrong = new AtomicReference<>();
             a.run("runs", () -> {
                 while (!stop.get()) {
+                    Map<Integer, Object> owners = owners(map, keys);
                     try {
-                        int visited = map.executeOnEntries(INCREMENT, EVEN).size();
+                        int visited = map.executeOnEntries(INCREMENT, (k, v) -> k % 2 == 0 && slowly(k, v))
+                                .size();
+                        if (!owners.equals(owners(map, keys))) moved.set(true);
                         if (visited != keys / 2) wrong.set(visited + " entries in run " + runs);
                         runs.incrementAndGet();
                     } catch (UnknownOutcomeException e) {
@@ -424,8 +449,9 @@ class MatchingEntriesSimulationTest {
             stop.set(true);
             sim.await("stopped", stopped::get, Duration.ofMinutes(2));
             assertNull(wrong.get());
-            assertTrue(runs.get() > 2, "runs: " + runs);
+            assertTrue(runs.get() > 0, "runs: " + runs);
             if (unknown.get() > 0) UNKNOWN.incrementAndGet();
+            if (moved.get()) MOVED.incrementAndGet();
             map.forEach((k, v) -> {
                 if (k % 2 == 1) {
                     assertEquals(0, v, "key " + k + " does not match");
@@ -437,7 +463,16 @@ class MatchingEntriesSimulationTest {
             });
         });
         int seeds = Seeds.count();
+        assertTrue(MOVED.get() > seeds / 2, "seeds where partitions moved during a run: " + MOVED + " of " + seeds);
         assertTrue(UNKNOWN.get() <= seeds / 2, "seeds with an unknown outcome: " + UNKNOWN + " of " + seeds);
+        System.getLogger(MatchingEntriesSimulationTest.class.getName())
+                .log(System.Logger.Level.INFO, "moved: " + MOVED + ", unknown: " + UNKNOWN + " of " + seeds);
+    }
+
+    private static Map<Integer, Object> owners(LegioMap<Integer, Integer> map, int keys) {
+        Map<Integer, Object> owners = new HashMap<>();
+        for (int i = 0; i < keys; i += 2) owners.put(i, map.ownerOf(i));
+        return owners;
     }
 
     /** A member that got the request and fell silent may have run it: never sent again, and said so. */
