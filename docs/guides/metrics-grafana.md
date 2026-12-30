@@ -16,6 +16,49 @@ The names and the values are the same on both sides.
 
 To try it with a ready-made dashboard, see [the full example](traces-grafana.md#try-it-with-docker).
 
+## Allow Prometheus to read the metrics
+
+Without a token on the server, `GET /metrics` is open and this section is not needed. With tokens, declare a client that
+has the `metrics` right alone: it reads the metrics of each server and nothing else.
+
+Put this line, with a token from `openssl rand -hex 32`, in a file read by every server:
+
+```text
+prometheus:<METRICS_TOKEN>:metrics
+```
+
+```bash
+export LEGIO_HTTP_CLIENTS_FILE=/etc/legio/secrets/http-clients
+```
+
+Then write the same token, alone, in a file readable only by Prometheus. Configure one target per member, never a load balancer:
+
+```yaml
+scrape_configs:
+  - job_name: legio
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/legio-metrics-token
+    tls_config:
+      ca_file: /etc/prometheus/secrets/legio-ca.pem
+    static_configs:
+      - targets: ["node-1:8080", "node-2:8080", "node-3:8080"]
+        labels:
+          cluster: roma
+```
+
+Remove `scheme` and `tls_config` if the API is in HTTP, on a trusted network only: the token then travels in clear.
+
+| Answer to `GET /metrics` | Meaning |
+|---|---|
+| 200 | The right is in place |
+| 401 | Token missing, unknown, or added since the last start of this server |
+| 403 | Known token, without the `metrics` right |
+
+If this client is the only credential of the servers, the whole API now requires a token and nobody has the operator rights.
+[The reference](../reference/security.md#security) describes this case, the rotation and the withdrawal of the token.
+
 ## Send over OTLP
 
 Start Prometheus 3 with `--web.enable-otlp-receiver`, then give its address to each node:

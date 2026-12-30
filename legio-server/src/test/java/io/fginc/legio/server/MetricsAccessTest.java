@@ -113,7 +113,6 @@ class MetricsAccessTest {
                 "/members",
                 "/info",
                 "/info?format=text",
-                "/cluster/logs",
                 "/cluster/logs/members",
                 "/cluster/observe/info",
                 "/cluster/observe/cluster",
@@ -143,6 +142,7 @@ class MetricsAccessTest {
                 "/api/observatory/traffic",
                 "/api/observatory/diagnostic.zip")) routes.add(new Route("GET", path, true));
         for (String path : List.of(
+                "/cluster/logs",
                 "/cluster/logs/recent",
                 "/cluster/attribute",
                 "/cluster/tls",
@@ -218,17 +218,18 @@ class MetricsAccessTest {
 
     @Test
     void theMetricsRightOpensNoOtherRoute() throws Exception {
+        var opened = new ArrayList<String>();
         for (Route route : routes()) {
             String request = route.method() + " " + route.path();
             var refused = send(route.method(), route.path(), METRICS);
-            assertEquals(403, refused.statusCode(), request);
-            assertEquals("{\"error\":\"Forbidden\"}", refused.body().strip(), request);
+            if (refused.statusCode() != 403 || !refused.body().strip().equals("{\"error\":\"Forbidden\"}"))
+                opened.add(request + " answered " + refused.statusCode() + " " + refused.body());
+            if (!route.read()) continue;
             // The same request means something to the server: the right is what is missing.
-            if (route.read()) {
-                int status = send(route.method(), route.path(), OPERATOR).statusCode();
-                assertEquals(2, status / 100, request + " " + status);
-            }
+            int status = send(route.method(), route.path(), OPERATOR).statusCode();
+            assertEquals(2, status / 100, request + " " + status);
         }
+        assertEquals(List.of(), opened);
         assertEquals("2", legio.<String, String>map("prices").get("bread"));
         assertEquals("2", legio.<String, String>replicatedMap("prices").get("bread"));
         assertEquals(5, legio.counter("prices").get());

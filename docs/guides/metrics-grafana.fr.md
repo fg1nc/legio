@@ -16,6 +16,49 @@ Les noms et les valeurs sont les mêmes des deux côtés.
 
 Pour essayer avec un tableau de bord prêt, voir [l'exemple complet](traces-grafana.fr.md#essayer-avec-docker).
 
+## Autoriser Prometheus à lire les métriques
+
+Sans jeton sur le serveur, `GET /metrics` est ouvert et cette section est inutile. Avec des jetons, déclarez un client qui
+a le seul droit `metrics` : il lit les métriques de chaque serveur et rien d'autre.
+
+Mettez cette ligne, avec un jeton issu de `openssl rand -hex 32`, dans un fichier lu par tous les serveurs :
+
+```text
+prometheus:<METRICS_TOKEN>:metrics
+```
+
+```bash
+export LEGIO_HTTP_CLIENTS_FILE=/etc/legio/secrets/http-clients
+```
+
+Écrivez ensuite le même jeton, seul, dans un fichier lisible seulement par Prometheus. Configurez une cible par membre, jamais un répartiteur de charge :
+
+```yaml
+scrape_configs:
+  - job_name: legio
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/legio-metrics-token
+    tls_config:
+      ca_file: /etc/prometheus/secrets/legio-ca.pem
+    static_configs:
+      - targets: ["node-1:8080", "node-2:8080", "node-3:8080"]
+        labels:
+          cluster: roma
+```
+
+Retirez `scheme` et `tls_config` si l'API est en HTTP, sur un réseau de confiance seulement : le jeton circule alors en clair.
+
+| Réponse à `GET /metrics` | Signification |
+|---|---|
+| 200 | Le droit est en place |
+| 401 | Jeton absent, inconnu, ou ajouté depuis le dernier démarrage de ce serveur |
+| 403 | Jeton connu, sans le droit `metrics` |
+
+Si ce client est le seul identifiant des serveurs, toute l'API exige désormais un jeton et personne n'a les droits d'opérateur.
+[La référence](../reference/security.fr.md#sécurité) décrit ce cas, la rotation et le retrait du jeton.
+
 ## Envoyer par OTLP
 
 Démarrez Prometheus 3 avec `--web.enable-otlp-receiver`, puis donnez son adresse à chaque nœud :

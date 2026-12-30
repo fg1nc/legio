@@ -269,6 +269,29 @@ vendeur:$vendeur:rw=prix,read=produits"
   shows an allowed read, then a refused write. Restart the servers to change
   the rights. These checks apply to HTTP clients; the cluster members are trusted.
 
+**Metrics only.** `metrics` lets a client read `GET /metrics` on each server, and nothing else: neither
+maps, nor files, nor logs, nor cluster views, nor administration (403 everywhere outside `/health`).
+
+```bash
+prometheus=$(openssl rand -hex 32)
+export LEGIO_HTTP_CLIENTS="prometheus:$prometheus:metrics"
+```
+
+- On the same line as `read`, `rw` or a batch right (`read=prix,metrics`), it adds to them. The operator token
+  still reads the metrics, and the clients without this right are still refused there.
+- Like any other client, it makes a token mandatory on the whole API. Declared alone, it leaves no
+  operator: set `LEGIO_HTTP_TOKEN` too for the web console and the administration, and give a token to the
+  applications that had none.
+- Servers before 0.10.0 refuse this rule and stop at startup: upgrade them all before adding it.
+- A server extension grants it with `Access.metrics()`. Its caller is then confined to the metrics, unless
+  `metricsOnly()` returns `false`.
+- **Rotation.** The credentials, even in a file (`LEGIO_HTTP_CLIENTS_FILE`), are read at startup only. Add
+  a second line with another name and another token, restart the servers one by one, give the new token
+  to Prometheus, then remove the old line and restart again. **Withdrawal** follows the same rule: an old
+  token stays accepted by each server until its restart.
+
+[Prometheus configuration](../guides/metrics-grafana.md#allow-prometheus-to-read-the-metrics).
+
 The Helm chart mounts the stores and the secrets from existing Kubernetes Secrets (values
 `security.*`, see [its README](../../charts/legio/README.md#sécurité)). Demo:
 `./gradlew demo -Pdemo=secure-cluster`.

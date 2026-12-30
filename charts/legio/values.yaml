@@ -87,7 +87,7 @@ security:
     secretName: ""
     key: secret
     generate: true
-  # Per-client bearer tokens and map permissions (LEGIO_HTTP_CLIENTS), one client per line.
+  # Per-client bearer tokens and permissions on maps, batches or /metrics (LEGIO_HTTP_CLIENTS), one client per line.
   # Use an existing Secret. Do not put credentials in the values or on the command line.
   httpClients:
     secretName: ""

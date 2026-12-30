@@ -290,7 +290,7 @@ réinstalle l’écouteur de map avec un avertissement, ou reprend le topic à c
 
 **Métriques et traces.** `NodeMetrics` lit la vue locale (`LegioNode.info()`) à la demande sans
 solliciter les autres nœuds. Le MXBean expose un attribut composite et le serveur HTTP rend
-les mêmes jauges sur `/metrics` avec les droits opérateur. Le serveur retire le MXBean à l’arrêt.
+les mêmes jauges sur `/metrics` avec les droits opérateur ou le droit `metrics`. Le serveur retire le MXBean à l’arrêt.
 Le SPI facultatif `MapTracer` encadre le routage d’une opération mono-clé côté appelant,
 reprises comprises. Il reçoit uniquement le type d’opération et son succès. Les exceptions
 d’exécution du traceur sont isolées du résultat. Seul l’adaptateur `legio-otel` dépend de l’API
@@ -2837,7 +2837,8 @@ et ignore la sécurité ; elle rejoue les mêmes scénarios qu'avant.
   primaire sans rendre une opération linéaire.
 - **API HTTP** (`legio-server`) : `HttpSecurity` choisit HTTPS (`HttpsServer`, TLS 1.3) et un
   `com.sun.net.httpserver.Authenticator` posé sur chaque contexte sauf `/health`. Chaque jeton
-  correspond à un principal `MapAccess`. Les routes globales sont réservées à l’opérateur.
+  correspond à un principal `MapAccess`. Les routes globales sont réservées à l’opérateur, `/metrics` aussi au droit
+  `metrics`. Un appelant qui n’a que ce droit est refusé avant le handler de toute autre route.
   Les handlers des maps vérifient le nom décodé avant de demander la map à Legio et filtrent
   le catalogue JSON selon les mêmes droits. Les membres intégrés restent de confiance.
 - **Secrets en fichiers** (`legio-server`, `legio-console`) : au démarrage, `SecretFiles.resolve` remplace chaque

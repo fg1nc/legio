@@ -293,7 +293,7 @@ valeurs `security.*` activent, à partir de Secrets existants :
 | `service.allowUnauthenticated` | `false` | Le chart refuse `service.type` `NodePort` ou `LoadBalancer` sans jeton HTTP ; `true` pour l'accepter |
 | `networkPolicy.enabled`, `.clusterFrom`, `.httpFrom` | `false`, `[]`, `[]` | NetworkPolicy : port de cluster ouvert aux seuls pods de la release et à `clusterFrom` (membres lite des applications), port HTTP à `httpFrom` (à tous si vide). Le Service headless ne publie que le port de cluster |
 | `security.httpToken.secretName`, `.key` | vide, `token` | `LEGIO_HTTP_TOKEN` donne tous les droits à l’opérateur. Une clé vide dans le Secret arrête le pod au démarrage : l'API n'est jamais servie sans jeton quand le chart en attend un |
-| `security.httpClients.secretName`, `.key` | vide, `clients` | `LEGIO_HTTP_CLIENTS` contient les identités, jetons et droits par map ; vide, même refus |
+| `security.httpClients.secretName`, `.key` | vide, `clients` | `LEGIO_HTTP_CLIENTS` contient les identités, jetons et droits (maps, lots, métriques) ; vide, même refus |
 | `legio.httpAllowedHosts` | `[]` | Sans jeton HTTP : noms d'hôte acceptés en plus des adresses IP, de `localhost`, des noms du pod et du Service client (`LEGIO_HTTP_ALLOWED_HOSTS`), par exemple celui d'un ingress |
 
 Pour limiter chaque client aux maps autorisées, préparez un fichier local au format
@@ -394,9 +394,10 @@ port 5701 hors du réseau des pods et limitez l'accès avec `networkPolicy.enabl
 Chaque nœud expose ses propres compteurs sur `/metrics`. Dans Prometheus, ciblez chaque
 pod sur le port de l’API HTTP. Le Service répartit les requêtes entre pods et mélangerait
 leurs compteurs. Si HTTPS est activé, configurez l’autorité de certification et le nom
-du serveur. Si l’API est protégée, utilisez le jeton opérateur dans la configuration
-d’authentification de Prometheus. Un client limité à certaines maps reçoit un refus
-et ne peut pas collecter les métriques du nœud.
+du serveur. Si l’API est protégée, ajoutez au Secret de `security.httpClients` une ligne
+`prometheus:<jeton>:metrics`, redémarrez les pods, puis donnez ce jeton à Prometheus
+([exemple](../../docs/guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques)).
+Un client limité à certaines maps reçoit un refus et ne peut pas collecter les métriques du nœud.
 
 Les MBeans de Legio ne sont enregistrés qu'avec `legio.jmx=true`. La collecte HTTP reste disponible.
 
