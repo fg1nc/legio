@@ -54,7 +54,7 @@ record RemoteReference(Nuntius client, String name) implements LegioReference<St
     private static String value(String answer) {
         var fields = ServiceWire.parse(answer);
         if (fields.size() != 1) throw new IllegalArgumentException("Expected one value");
-        return fields.getFirst();
+        return fields.get(0);
     }
 
     private <R> R call(String operation, boolean change, Function<String, R> read, Object... fields) {
