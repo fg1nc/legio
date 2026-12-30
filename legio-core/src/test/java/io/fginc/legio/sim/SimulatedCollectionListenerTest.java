@@ -137,13 +137,14 @@ class SimulatedCollectionListenerTest {
             ReplicatedMap<String, String> map = sim.start().replicatedMap("m");
             var big = new SimulatedEntryListenerTest.Recorder<String, String>();
             var keysOnly = new SimulatedEntryListenerTest.Recorder<String, String>();
+            var refused = new SimulatedEntryListenerTest.Recorder<String, String>();
             map.addEntryListener((k, v) -> v.length() > 1, big, true);
             map.addEntryListener((k, v) -> v.length() > 1, keysOnly, false);
             map.addEntryListener(
                     (k, v) -> {
                         throw new IllegalStateException("refused");
                     },
-                    new SimulatedEntryListenerTest.Recorder<>(),
+                    refused,
                     true);
             map.put("k", "1");
             map.put("k", "10");
@@ -161,6 +162,8 @@ class SimulatedCollectionListenerTest {
                             event(Type.EXPIRED, "t", "12", null)),
                     big.events());
             assertTrue(keysOnly.events().stream().allMatch(e -> e.oldValue() == null && e.newValue() == null));
+            assertEquals(0, refused.size());
+            assertEquals(7, refused.lost().size(), "each change that the predicate could not judge is a loss");
         });
     }
 

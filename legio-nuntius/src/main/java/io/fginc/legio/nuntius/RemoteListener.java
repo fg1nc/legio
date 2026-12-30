@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 /**
- * One map listener: a thread reads its event stream and calls it, so a slow listener slows the stream
+ * One listener of a map, a queue or a set: a thread reads its event stream and calls it, so a slow listener slows the stream
  * down until the server counts what it drops. The stream is opened again when it breaks, and the server
  * then announces a possible loss.
  */
@@ -79,8 +79,8 @@ final class RemoteListener implements MapRegistration {
     private void end(Exception failure) {
         var cause = failure instanceof LegioException known
                 ? known
-                : new LegioException("The map listener ended: " + failure.getMessage(), failure);
-        LOG.log(System.Logger.Level.WARNING, "The server ended a map listener", failure);
+                : new LegioException("The listener ended: " + failure.getMessage(), failure);
+        LOG.log(System.Logger.Level.WARNING, "The server ended a listener", failure);
         call(() -> listener.onEnd(cause));
     }
 
@@ -88,7 +88,7 @@ final class RemoteListener implements MapRegistration {
         try {
             callback.run();
         } catch (RuntimeException failure) {
-            LOG.log(System.Logger.Level.WARNING, "A map listener failed", failure);
+            LOG.log(System.Logger.Level.WARNING, "A listener failed", failure);
         }
     }
 
