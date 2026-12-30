@@ -7,6 +7,7 @@ import io.fginc.legio.api.Services.Kind;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Framing for format=fields. A tilde denotes null. A plus precedes every base64url field,
@@ -17,7 +18,28 @@ public final class ServiceWire {
 
     public static final String PROTOCOL = "nuntius/1";
 
+    /**
+     * Beside {@link #PROTOCOL_HEADER} on the readiness answer: the {@link io.fginc.legio.api.Capabilities}
+     * of the server, separated by commas. Absent from a server that has none. An optional operation also
+     * needs a route of its own: an older server must refuse it, never run it as another operation.
+     */
+    public static final String CAPABILITIES_HEADER = "X-Legio-Capabilities";
+
     private ServiceWire() {}
+
+    /** The value of {@link #CAPABILITIES_HEADER}. */
+    public static String capabilities(Set<String> names) {
+        return names.stream().sorted().collect(Collectors.joining(","));
+    }
+
+    /** Reads every value of {@link #CAPABILITIES_HEADER}. Unknown names are kept. */
+    public static Set<String> capabilities(List<String> values) {
+        return values.stream()
+                .flatMap(value -> Arrays.stream(value.split(",")))
+                .map(String::strip)
+                .filter(name -> !name.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
+    }
 
     public static boolean flag(String value) {
         if ("true".equals(value)) return true;

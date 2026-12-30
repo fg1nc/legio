@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -174,6 +175,14 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                 Http.send(ex, 200, String.valueOf(map.containsKey(key)));
             } else if (!replicated && method.equals("PUT") && action.equals("replaceIf")) {
                 new MapBatchApi(partitioned, keys).compare(ex, key);
+            } else if (!replicated && method.equals("PUT") && action.equals("putIfAbsentTtl")) {
+                var lifetimes = ex.getRequestHeaders().get("X-Legio-Ttl-Millis");
+                if (lifetimes == null || lifetimes.size() != 1) throw new IllegalArgumentException();
+                var ttl = Duration.ofMillis(Long.parseLong(lifetimes.getFirst()));
+                if (ttl.isNegative()) throw new IllegalArgumentException();
+                String value = body(ex);
+                if (value == null) return;
+                Http.send(ex, 200, String.valueOf(partitioned.putIfAbsent(key, value, ttl)));
             } else if (!replicated
                     && method.equals("PUT")
                     && (action.equals("putIfAbsent") || action.equals("replace") || action.equals("removeIf"))) {

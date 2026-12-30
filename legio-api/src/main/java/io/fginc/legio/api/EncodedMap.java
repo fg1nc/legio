@@ -22,6 +22,10 @@ final class EncodedMap<K, V> extends EncodedEntries<K, V> implements LegioMap<K,
         return text.putIfAbsent(key(key), value(value));
     }
 
+    public boolean putIfAbsent(K key, V value, Duration ttl) {
+        return text.putIfAbsent(key(key), value(value), ttl);
+    }
+
     public boolean replace(K key, V value) {
         return text.replace(key(key), value(value));
     }

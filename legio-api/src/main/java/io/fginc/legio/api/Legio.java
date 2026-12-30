@@ -8,6 +8,14 @@ public interface Legio extends AutoCloseable, Services {
         return java.util.Optional.empty();
     }
 
+    /// The optional operations available through this connection, named in [Capabilities]. A client asks
+    /// its server; with several servers, one of those that are ready.
+    ///
+    /// @throws LegioException if no server answers
+    default java.util.Set<String> capabilities() {
+        return Capabilities.CURRENT;
+    }
+
     Compute compute();
 
     Coordination openSession(java.time.Duration lease) throws java.io.IOException, InterruptedException;

@@ -1,6 +1,7 @@
 package io.fginc.legio.nuntius;
 
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
 import java.net.URI;
@@ -32,21 +33,26 @@ final class ServerPool {
         }
     }
 
-    URI select(ClientTransport http) throws InterruptedException {
+    static HttpRequest probe(URI server, Duration timeout) {
+        return HttpRequest.newBuilder(server.resolve("/health/ready"))
+                .header("Cache-Control", "no-cache")
+                .timeout(timeout)
+                .GET()
+                .build();
+    }
+
+    /** A ready server that offers the capability, or any ready one when it is null. */
+    URI select(ClientTransport http, String capability) throws InterruptedException {
         int start = preferred;
         IOException last = null;
         boolean incompatible = false;
+        boolean lacking = false;
         for (int i = 0; i < servers.size(); i++) {
             int index = (start + i) % servers.size();
             URI server = servers.get(index);
-            var probe = HttpRequest.newBuilder(server.resolve("/health/ready"))
-                    .header("Cache-Control", "no-cache")
-                    .timeout(Duration.ofSeconds(2))
-                    .GET()
-                    .build();
             HttpResponse<Void> response;
             try {
-                response = http.send(probe, HttpResponse.BodyHandlers.discarding());
+                response = http.send(probe(server, Duration.ofSeconds(2)), HttpResponse.BodyHandlers.discarding());
             } catch (IOException unavailable) {
                 last = unavailable;
                 continue;
@@ -62,9 +68,16 @@ final class ServerPool {
                 incompatible = true;
                 continue;
             }
+            if (capability != null
+                    && !ServiceWire.capabilities(response.headers().allValues(ServiceWire.CAPABILITIES_HEADER))
+                            .contains(capability)) {
+                lacking = true;
+                continue;
+            }
             preferred = index;
             return server;
         }
+        if (lacking) throw new UnsupportedCapabilityException(capability, last);
         throw new LegioException(
                 incompatible
                         ? "Incompatible Nuntius protocol, expected " + ServiceWire.PROTOCOL

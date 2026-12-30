@@ -97,8 +97,14 @@ io.fginc.legio.LegioNode.keyActivity(java.lang.String, java.lang.Object): java.u
 io.fginc.legio.LegioNode.localMapNames(): java.util.Set<java.lang.String>
 io.fginc.legio.LegioNode.localMember(): io.fginc.legio.Member
 io.fginc.legio.LegioNode.maintenanceStatus(): io.fginc.legio.MaintenanceStatus
-io.fginc.legio.LegioNode.map(java.lang.String): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
-io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.map(java.lang.String): io.fginc.legio.MemberMap<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.map(java.lang.String): io.fginc.legio.api.LegioMap
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Codec, io.fginc.legio.api.Codec): io.fginc.legio.api.LegioMap
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Codec, io.fginc.legio.api.Codec, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>): io.fginc.legio.MemberMap<K, V>
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Codec<K>, io.fginc.legio.api.Codec<V>, io.fginc.legio.api.Consistency): io.fginc.legio.MemberMap<K, V>
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Consistency): io.fginc.legio.MemberMap<java.lang.String, java.lang.String>
+io.fginc.legio.LegioNode.map(java.lang.String, io.fginc.legio.api.Consistency): io.fginc.legio.api.LegioMap
 io.fginc.legio.LegioNode.mapTraffic(java.lang.String, long): java.util.concurrent.CompletableFuture<io.fginc.legio.MapTraffic>
 io.fginc.legio.LegioNode.memberAttributes(): java.util.Map<java.lang.String, java.lang.String>
 io.fginc.legio.LegioNode.memberGenerations(): java.util.Map<java.lang.String, java.lang.Long>
@@ -244,6 +250,7 @@ io.fginc.legio.MemberInfo
 io.fginc.legio.MemberInfo$OffHeap
 io.fginc.legio.MemberInfo$State
 io.fginc.legio.MemberInfo$Storage
+io.fginc.legio.MemberMap
 io.fginc.legio.MemberStructures
 io.fginc.legio.MemberStructures.bind(io.fginc.legio.MemberContext, io.fginc.legio.engine.PeerReplication$Channel): io.fginc.legio.engine.PeerReplication
 io.fginc.legio.MemberStructures.counter(java.lang.String): io.fginc.legio.CrdtCounter
@@ -310,6 +317,7 @@ io.fginc.legio.api.Administration$Backup
 io.fginc.legio.api.Administration$IndexType
 io.fginc.legio.api.Administration$Restore
 io.fginc.legio.api.Administration$State
+io.fginc.legio.api.Capabilities
 io.fginc.legio.api.Codec
 io.fginc.legio.api.Compute
 io.fginc.legio.api.Compute$Aggregate
@@ -337,6 +345,7 @@ io.fginc.legio.api.Coordination
 io.fginc.legio.api.Coordination$Lost
 io.fginc.legio.api.Coordination$Update
 io.fginc.legio.api.Legio
+io.fginc.legio.api.Legio.capabilities(): java.util.Set<java.lang.String>
 io.fginc.legio.api.Legio.close(): void
 io.fginc.legio.api.Legio.compute(): io.fginc.legio.api.Compute
 io.fginc.legio.api.Legio.map(java.lang.String): io.fginc.legio.api.LegioMap<java.lang.String, java.lang.String>
@@ -391,6 +400,7 @@ io.fginc.legio.api.Services.waitMillis(java.time.Duration): int
 io.fginc.legio.api.Services.watch(java.lang.String, java.lang.String): io.fginc.legio.api.Services$Feed
 io.fginc.legio.api.TextEntries
 io.fginc.legio.api.UnknownOutcomeException
+io.fginc.legio.api.UnsupportedCapabilityException
 io.fginc.legio.api.protocol.MapWire
 io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String): [Ljava.lang.String;
 io.fginc.legio.api.protocol.MapWire.comparison(java.lang.String, java.lang.String): java.lang.String
@@ -431,6 +441,8 @@ io.fginc.legio.api.protocol.ObservationWire.snapshot(java.lang.String): io.fginc
 io.fginc.legio.api.protocol.ObservationWire.storage(java.lang.String): io.fginc.legio.api.Observation$Storage
 io.fginc.legio.api.protocol.ObservationWire.target(java.lang.String): io.fginc.legio.api.Observation$Target
 io.fginc.legio.api.protocol.ServiceWire
+io.fginc.legio.api.protocol.ServiceWire.capabilities(java.util.List<java.lang.String>): java.util.Set<java.lang.String>
+io.fginc.legio.api.protocol.ServiceWire.capabilities(java.util.Set<java.lang.String>): java.lang.String
 io.fginc.legio.api.protocol.ServiceWire.event(io.fginc.legio.api.Services$Event): java.lang.String
 io.fginc.legio.api.protocol.ServiceWire.event(java.lang.String): io.fginc.legio.api.Services$Event
 io.fginc.legio.api.protocol.ServiceWire.fields([Ljava.lang.Object;): java.lang.String

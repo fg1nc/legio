@@ -5,10 +5,11 @@ import io.fginc.legio.api.TextEntries;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** Both embedded applications and HTTP requests use the same checked operations. */
-record TextMap(LegioMap<String, String> entries) implements io.fginc.legio.api.LegioMap<String, String> {
+record TextMap(LegioMap<String, String> entries) implements MemberMap<String, String> {
     @Override
     public String name() {
         return entries.name();
@@ -49,6 +50,11 @@ record TextMap(LegioMap<String, String> entries) implements io.fginc.legio.api.L
 
     public boolean putIfAbsent(String key, String value) {
         return entries.putIfAbsent(TextEntries.key(key), TextEntries.value(value)) == null;
+    }
+
+    public boolean putIfAbsent(String key, String value, Duration ttl) {
+        var lifetime = Duration.ofMillis(TextEntries.ttlMillis(ttl));
+        return entries.putIfAbsent(TextEntries.key(key), TextEntries.value(value), lifetime) == null;
     }
 
     public boolean replace(String key, String value) {
@@ -103,5 +109,32 @@ record TextMap(LegioMap<String, String> entries) implements io.fginc.legio.api.L
                         .map(e -> Map.entry(String.class.cast(e.getKey()), String.class.cast(e.getValue())))
                         .toList(),
                 page.next());
+    }
+
+    @Override
+    public Set<String> localKeySet() {
+        var keys = entries.localKeySet();
+        for (Object key : keys) String.class.cast(key);
+        return keys;
+    }
+
+    @Override
+    public int partitionOf(String key) {
+        return entries.partitionOf(TextEntries.key(key));
+    }
+
+    @Override
+    public Optional<Member> ownerOf(String key) {
+        return entries.ownerOf(TextEntries.key(key));
+    }
+
+    @Override
+    public MapStats localStats() {
+        return entries.localStats();
+    }
+
+    @Override
+    public ListenerRegistration addLocalEntryListener(EntryListener<String, String> listener, boolean includeValue) {
+        return entries.addLocalEntryListener(listener, includeValue);
     }
 }

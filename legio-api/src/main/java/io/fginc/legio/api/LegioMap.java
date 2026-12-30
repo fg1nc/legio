@@ -15,6 +15,17 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
 
     /** True if inserted. */
     boolean putIfAbsent(K key, V value);
+
+    /**
+     * Same with a lifetime, set in the same atomic step. Zero disables expiry. A positive duration is
+     * at least one millisecond. An existing value keeps its own lifetime.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_PUT_IF_ABSENT_TTL}
+     */
+    default boolean putIfAbsent(K key, V value, Duration ttl) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_PUT_IF_ABSENT_TTL, null);
+    }
+
     /** True if an existing value was replaced. */
     boolean replace(K key, V value);
     /** Compare encoded values and replace on a match. */
