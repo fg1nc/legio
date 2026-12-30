@@ -49,6 +49,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -516,6 +517,41 @@ class DurableBatchTest {
         Thread.sleep(3_000);
         assertNull(node.jobs().status("job"), "a finished batch has nothing left to do");
         assertResults(node, 0, 270, 1);
+    }
+
+    @Test
+    void aBatchAnotherMemberPutsBackWhileItIsSubmittedIsAnnouncedOnce() throws Exception {
+        var events = new ConcurrentLinkedQueue<String>();
+        var node = startAll();
+        nodes.forEach(member -> member.jobs().onExecution((execution, event) -> events.add(execution + " " + event)));
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = batches.freezeCode(
+                classes("app.jar", Scenario.class, Position.class, Rates.class), rate("rate.jar", "100"));
+        var positions = batches.freeze("positions", "positions");
+        var batch = new DurableBatch<>(0, 10, new Scenario(1), code, CREDITS, "results").reading(positions);
+        // What a member does after another one came or left.
+        var over = new AtomicBoolean();
+        var others = nodes.subList(1, 3).stream()
+                .map(other -> CompletableFuture.runAsync(() -> {
+                    while (!over.get()) DurableBatches.resume(other);
+                }))
+                .toList();
+        var submitted = new ArrayList<String>();
+        try {
+            for (int i = 0; i < 30; i++) {
+                batches.submit("job" + i, batch);
+                submitted.add(node.jobs().executionId("job" + i).orElseThrow() + " SUBMITTED");
+            }
+        } finally {
+            over.set(true);
+        }
+        for (var other : others) other.get(30, TimeUnit.SECONDS);
+
+        await("every announcement", () -> events.containsAll(submitted));
+        var announced = events.stream().filter(event -> event.endsWith(" SUBMITTED"));
+        assertEquals(submitted.stream().sorted().toList(), announced.sorted().toList());
+        for (int i = 0; i < 30; i++) finished(node, "job" + i);
     }
 
     @Test
