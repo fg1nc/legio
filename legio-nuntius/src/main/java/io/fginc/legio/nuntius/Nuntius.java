@@ -203,10 +203,8 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             String map, String filter, MapListener<String, String> listener, boolean includeValue) {
         java.util.Objects.requireNonNull(listener, "listener");
         String path = "/events/entries/" + segment(map) + "?format=fields&values=" + includeValue + filter;
-        var remote = new RemoteListener(http, new ListenerRequests(path), listener, listeners);
         try {
-            if (closed) throw new IllegalStateException("Client is closed");
-            remote.start();
+            var remote = open(path, listener);
             if (closed) {
                 remote.close();
                 throw new IllegalStateException("Client is closed");
@@ -223,6 +221,25 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
             throw new LegioException("Interrupted", stopped);
+        }
+    }
+
+    /** A server counts a stream just closed until it writes to it again: waits for its place. */
+    private static final Duration STREAM_PATIENCE = Duration.ofSeconds(6);
+
+    private RemoteListener open(String path, MapListener<String, String> listener)
+            throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + STREAM_PATIENCE.toNanos();
+        while (true) {
+            if (closed) throw new IllegalStateException("Client is closed");
+            var remote = new RemoteListener(http, new ListenerRequests(path), listener, listeners);
+            try {
+                remote.start();
+                return remote;
+            } catch (HttpStatusException refused) {
+                if (refused.statusCode() != 429 || System.nanoTime() - deadline > 0) throw refused;
+            }
+            Thread.sleep(250);
         }
     }
 

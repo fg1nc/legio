@@ -314,6 +314,7 @@ class CommonMapContractTest {
 
     @ParameterizedTest
     @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
     void aListenerOfOneKeyFollowsItThroughEveryChange(Mode mode) throws Exception {
         var map = legio(mode).map(name());
         var values = new Recorder<String, String>();
@@ -351,6 +352,7 @@ class CommonMapContractTest {
 
     @ParameterizedTest
     @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
     void aListenerWithAPredicateSeesTheMatchingEntriesAsAMap(Mode mode) throws Exception {
         var map = legio(mode).map(name());
         var open = new Recorder<String, String>();
@@ -383,6 +385,7 @@ class CommonMapContractTest {
 
     @ParameterizedTest
     @EnumSource
+    @SuppressWarnings("try") // the resources are only closed
     void aListenerReadsKeysAndValuesWithTheCodecs(Mode mode) throws Exception {
         String name = name();
         var numbers = legio(mode).map(name, Codec.INTEGER, Codec.LONG);

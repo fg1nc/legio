@@ -86,7 +86,7 @@ class MapListenerTest {
                     .ownerOf("k" + i)
                     .orElseThrow()
                     .uuid()
-                    .equals(far.self().uuid())) keys.add("k" + i);
+                    .equals(far.localMember().uuid())) keys.add("k" + i);
         }
         return keys;
     }
@@ -273,10 +273,10 @@ class MapListenerTest {
         try (var api = HttpApi.local(near, security, false);
                 var reader = Nuntius.connect(uri(api), readerToken)) {
             var recorder = new Recorder();
-            try (var allowed = reader.map("docs").addEntryListener("k", recorder, true)) {
-                near.map("docs").put("k", "v");
-                await(() -> recorder.events.size() == 1);
-            }
+            var allowed = reader.map("docs").addEntryListener("k", recorder, true);
+            near.map("docs").put("k", "v");
+            await(() -> recorder.events.size() == 1);
+            allowed.close();
             for (var refused : List.of(
                     assertThrows(
                             LegioException.class, () -> reader.map("secrets").addEntryListener("k", recorder, true)),
