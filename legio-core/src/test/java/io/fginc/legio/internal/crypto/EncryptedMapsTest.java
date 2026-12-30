@@ -5,11 +5,13 @@ import static io.fginc.legio.internal.crypto.MapCipherTest.utf8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.MapStats;
+import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.internal.data.MapOperation;
 import io.fginc.legio.internal.data.Maps;
@@ -350,6 +352,40 @@ class EncryptedMapsTest {
                     .flag());
             assertNull(maps.readPrimaryAsync(null, map, utf8("a")).join().value());
         }
+    }
+
+    /** A write kept out of the store stays so once sealed, whether the caller waits or not. */
+    @Test
+    void aTransientWriteReachesTheMembersAsOne() {
+        var writes = new ArrayList<MapOperation>();
+        var recording = new InMemoryMaps() {
+            @Override
+            public synchronized Result invoke(Consistency level, String map, byte[] key, MapOperation operation) {
+                if (!operation.isRead()) writes.add(operation);
+                return super.invoke(level, map, key, operation);
+            }
+        };
+        var sealing = new EncryptedMaps(recording, EncryptedMapsTest::protection, cipher);
+        for (String map : List.of("secret", "values")) {
+            for (boolean async : List.of(false, true)) {
+                byte[] key = utf8("k" + async);
+                for (var write : List.of(
+                        new MapOperation.PutIfAbsent(utf8("1"), 0),
+                        new MapOperation.ReplaceIf(utf8("1"), utf8("2"), 0),
+                        new MapOperation.Set(utf8("3"), 0))) {
+                    var operation = new MapOperation.Transient(write);
+                    if (async) sealing.invokeAsync(null, map, key, operation).join();
+                    else sealing.invoke(map, key, operation);
+                    var sent = assertInstanceOf(MapOperation.Transient.class, writes.getLast());
+                    assertEquals(write.getClass(), sent.write().getClass());
+                }
+                assertEquals("3", str(sealing.readPrimary(null, map, key).value()));
+                sealing.invoke(map, key, new MapOperation.Evict());
+                assertInstanceOf(MapOperation.Evict.class, writes.getLast());
+                assertNull(sealing.readPrimary(null, map, key).value());
+            }
+        }
+        assertEquals(16, writes.size());
     }
 
     @Test

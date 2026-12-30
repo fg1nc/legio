@@ -153,8 +153,7 @@ public final class EncryptedMaps implements Maps {
                 new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle());
             case MapOperation.Set set -> new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle());
             case MapOperation.Replace replace -> new MapOperation.Replace(binding.seal(replace.value()));
-            case MapOperation.Transient(MapOperation.Set set) ->
-                new MapOperation.Transient(sealed(map, binding, set));
+            case MapOperation.Transient(MapOperation.Set set) -> new MapOperation.Transient(sealed(map, binding, set));
             case MapOperation.Transient(MapOperation.PutIfAbsent put) ->
                 new MapOperation.Transient(sealed(map, binding, put));
             case MapOperation.Transient other ->
@@ -226,8 +225,7 @@ public final class EncryptedMaps implements Maps {
      * swaps on the exact stored bytes, again until the bytes read are still there or the value differs.
      * With {@code memoryOnly}, the new value does not reach the external store.
      */
-    private record Swap(
-            Binding binding, byte[] expected, byte[] sealedNext, long ttl, long idle, boolean memoryOnly) {
+    private record Swap(Binding binding, byte[] expected, byte[] sealedNext, long ttl, long idle, boolean memoryOnly) {
 
         /** The answer to give when {@code current} does not hold the expected value; null when it does. */
         Result refusal(Result current) {

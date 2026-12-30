@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /** {@link Maps} in one JVM map, every operation under one lock: the logic above the data layer without a cluster. */
-public final class InMemoryMaps implements Maps {
+public class InMemoryMaps implements Maps {
 
     private final Map<String, Map<ByteBuffer, byte[]>> maps = new HashMap<>();
     private long timestamp;
