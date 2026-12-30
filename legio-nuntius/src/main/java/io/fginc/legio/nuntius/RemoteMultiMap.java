@@ -20,7 +20,8 @@ record RemoteMultiMap(Nuntius client, String name) implements LegioMultiMap<Stri
             return client.structure(path, body, 0, Capabilities.MULTIMAP);
         } catch (HttpStatusException refused) {
             if (refused.statusCode() == 409 && operation.equals("add"))
-                throw new IllegalStateException("The key is full: " + refused.body().strip(), refused);
+                throw new IllegalStateException(
+                        "The key is full: " + refused.body().strip(), refused);
             throw failure(body != null && refused.statusCode() >= 500, operation, refused);
         } catch (IOException lost) {
             throw failure(body != null, operation, lost);
