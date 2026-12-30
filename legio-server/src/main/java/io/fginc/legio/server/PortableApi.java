@@ -56,7 +56,8 @@ final class PortableApi implements AutoCloseable {
             boolean cp = path.startsWith("cp/");
             boolean permits = path.startsWith("cp-semaphore/");
             boolean reference = path.startsWith("reference/");
-            if (cp || permits || reference) operator(ex, true);
+            boolean cpMap = path.startsWith("cp-map/");
+            if (cp || permits || cpMap || reference) operator(ex, true);
             byte[] bytes = ex.getRequestBody().readNBytes(MAX_BYTES + 1);
             if (bytes.length > MAX_BYTES) {
                 Http.sendError(ex, 413, "Plan too large");
@@ -66,6 +67,7 @@ final class PortableApi implements AutoCloseable {
             String result;
             if (cp) result = cp(ex, path.substring(3), body);
             else if (permits) result = inSession(ex, session -> permits(ex, session, path.substring(13), body));
+            else if (cpMap) result = inSession(ex, session -> mapWrite(ex, session, path.substring(7), body));
             else if (reference) result = reference(ex, path.substring(10), body);
             else if (path.startsWith("compute/")) result = compute(ex, path.substring(8), body);
             else if (path.equals("schedule/add") || path.equals("schedule/runs"))
@@ -469,6 +471,40 @@ final class PortableApi implements AutoCloseable {
             case "reduce" -> {
                 var f = ComputeWire.read(body, 2);
                 target.reducePermits(Objects.requireNonNull(f.get(0)), Integer.parseInt(f.get(1)));
+                yield "";
+            }
+            default -> {
+                Http.sendError(ex, 404, "Unknown operation");
+                yield null;
+            }
+        };
+    }
+
+    /** The writes of the CP maps behind {@code Capabilities.CP_MAP_WRITES}. */
+    private String mapWrite(HttpExchange ex, Coordination target, String operation, String body)
+            throws IOException, InterruptedException {
+        return switch (operation) {
+            case "put-if-absent" -> {
+                var f = ComputeWire.read(body, 3);
+                if (!keys.allows(ex, f.get(1))) yield null;
+                yield fields(target.mapPutIfAbsent(
+                        Objects.requireNonNull(f.get(0)),
+                        Objects.requireNonNull(f.get(1)),
+                        Objects.requireNonNull(f.get(2))));
+            }
+            case "set" -> {
+                var f = ComputeWire.read(body, 3);
+                if (!keys.allows(ex, f.get(1))) yield null;
+                target.mapSet(
+                        Objects.requireNonNull(f.get(0)),
+                        Objects.requireNonNull(f.get(1)),
+                        Objects.requireNonNull(f.get(2)));
+                yield "";
+            }
+            case "delete" -> {
+                var f = ComputeWire.read(body, 2);
+                if (!keys.allows(ex, f.get(1))) yield null;
+                target.mapDelete(Objects.requireNonNull(f.get(0)), Objects.requireNonNull(f.get(1)));
                 yield "";
             }
             default -> {

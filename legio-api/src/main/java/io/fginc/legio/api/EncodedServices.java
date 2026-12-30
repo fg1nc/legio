@@ -236,6 +236,21 @@ final class EncodedServices {
             return session.mapCompareAndSet(name, key(key), optional(expected), optional(update));
         }
 
+        @Override
+        public V putIfAbsent(K key, V value) throws IOException, InterruptedException {
+            return decode(valueCodec, session.mapPutIfAbsent(name, key(key), encode(valueCodec, value)));
+        }
+
+        @Override
+        public void set(K key, V value) throws IOException, InterruptedException {
+            session.mapSet(name, key(key), encode(valueCodec, value));
+        }
+
+        @Override
+        public void delete(K key) throws IOException, InterruptedException {
+            session.mapDelete(name, key(key));
+        }
+
         public int size() throws IOException, InterruptedException {
             return session.mapSize(name);
         }

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
 import io.fginc.legio.api.Capabilities;
+import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
@@ -678,6 +679,38 @@ class ServerPoolTest {
                     assertThrows(UnsupportedCapabilityException.class, () -> map.loadAll(Set.of("FR"), true))
                             .capability());
             assertTrue(older.calls.isEmpty());
+        }
+    }
+
+    @Test
+    void anOlderServerRefusesTheNewWritesOfTheMapsOfASession() throws Exception {
+        try (var older = new Node("Unknown operation");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), "secret");
+                var session = client.openSession(Duration.ofSeconds(30))) {
+            newer.capabilities = String.join(",", Capabilities.CURRENT);
+            var map = session.map("settings", Codec.TEXT, Codec.INTEGER);
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                var refused = List.of(
+                        assertThrows(UnsupportedCapabilityException.class, () -> map.putIfAbsent("k", 1)),
+                        assertThrows(UnsupportedCapabilityException.class, () -> map.set("k", 1)),
+                        assertThrows(UnsupportedCapabilityException.class, () -> map.delete("k")));
+                for (var failure : refused) assertEquals(Capabilities.CP_MAP_WRITES, failure.capability());
+                // Part of the base protocol: the refusal keeps its status.
+                assertThrows(HttpStatusException.class, () -> map.put("k", 1));
+            }
+            // A session stays with the server that opened it.
+            assertTrue(newer.calls.isEmpty());
+            assertEquals(
+                    List.of(
+                            "/portable/cp/open",
+                            "/portable/cp-map/put-if-absent",
+                            "/portable/cp-map/set",
+                            "/portable/cp-map/delete",
+                            "/portable/cp/map-put"),
+                    older.calls.subList(0, 5));
+            older.status = 200;
         }
     }
 

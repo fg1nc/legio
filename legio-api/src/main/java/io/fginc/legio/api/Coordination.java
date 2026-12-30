@@ -112,6 +112,38 @@ public interface Coordination extends AutoCloseable {
     boolean mapCompareAndSet(String name, String key, String expected, String update)
             throws IOException, InterruptedException;
 
+    /**
+     * Writes {@code value} if the key is absent, in one atomic step of the CP group: among concurrent
+     * calls exactly one gets null. If the answer is lost, read the key before calling again: it may hold
+     * {@code value} already, and a second call would find it.
+     *
+     * @return null if this call created the entry, or the value that was already there
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_MAP_WRITES}
+     */
+    default String mapPutIfAbsent(String name, String key, String value) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_MAP_WRITES, null);
+    }
+
+    /**
+     * {@link #mapPut} without the previous value, which is not even read: a value that is not text is
+     * replaced too, where {@link #mapPut} refuses.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_MAP_WRITES}
+     */
+    default void mapSet(String name, String key, String value) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_MAP_WRITES, null);
+    }
+
+    /**
+     * {@link #mapRemove} without the previous value, which is not even read: a value that is not text is
+     * removed too, where {@link #mapRemove} refuses.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_MAP_WRITES}
+     */
+    default void mapDelete(String name, String key) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_MAP_WRITES, null);
+    }
+
     int mapSize(String name) throws IOException, InterruptedException;
 
     List<String> mapKeys(String name) throws IOException, InterruptedException;
