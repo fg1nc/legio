@@ -221,17 +221,13 @@ Variables : `LEGIO_DATASET_SPECULATION`, `LEGIO_DATASET_SPECULATION_MULTIPLIER`,
   `DataSink`, une fois par partition même si une partition tourne deux fois, puis rend le nombre
   d'éléments écrits. Les éléments sont des `Row` (colonnes nommées). `where(Filter)` décrit un filtre
   déclaratif (colonne comparée à une constante, `isNull`, `isNotNull`, `and`, `or`, `not`) : la source applique ce qu'elle
-  sait faire, le reste devient un filtre ordinaire, et `explain()` montre ce qui est poussé. Trois
-  modules optionnels, sans autre dépendance que le cœur et slf4j : `legio-dataset-csv`
-  (`CsvSource`, `CsvSink`, sur FastCSV en plus), `legio-dataset-jdbc` (`JdbcSource` découpé par plages d'une colonne
-  numérique, `columns(...)` et le filtre traduits en SQL ; `JdbcSink` transactionnel par partition ; le pilote JDBC est
-  à fournir) et `legio-dataset-parquet` (`ParquetSource`, `ParquetSink`, lecteur et écrivain maison :
-  colonnes plates `INT32`, `INT64`, `FLOAT`, `DOUBLE`, `BOOLEAN`, texte, binaire, dates, décimaux, nullables ;
-  dictionnaire ; Snappy ou gzip ; les row groups dont les statistiques excluent le filtre ne sont pas lus ;
-  lecture page par page, `columns(...)` ne lit que les colonnes demandées).
-  Les fichiers doivent être visibles de tous les membres : disque partagé ou URI `legio:`. Un
-  fichier Parquet malformé ou trop gros pour les plafonds de `ParquetLimits` fait échouer le job
-  (`ParquetFormatException`), jamais le membre qui le lit.
+  sait faire, le reste devient un filtre ordinaire, et `explain()` montre ce qui est poussé.
+  Les fichiers doivent être visibles de tous les membres : disque partagé ou URI `legio:`.
+  Trois modules optionnels fournissent les connecteurs, chacun décrit dans son README :
+  [`legio-dataset-csv`](../../legio-dataset-csv/README.md) (`CsvSource`, `CsvSink`),
+  [`legio-dataset-jdbc`](../../legio-dataset-jdbc/README.md) (`JdbcSource` découpé par plages, `JdbcSink`
+  transactionnel par partition) et [`legio-dataset-parquet`](../../legio-dataset-parquet/README.md)
+  (`ParquetSource`, `ParquetSink`, types acceptés, row groups écartés par leurs statistiques, plafonds de lecture).
 
 ```java
 ParquetSchema schema = ParquetSchema.of(

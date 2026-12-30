@@ -172,6 +172,9 @@ la map avec résolveur garde tous les articles, celle sans résolveur le dernier
 
 Lire avec `legio.clusterState()` ou `state` dans legio-console. Utiliser `legio.setClusterState(ClusterState.FROZEN)` ou `state FROZEN` pour suspendre les migrations, `PASSIVE` pour interdire aussi les écritures et `ACTIVE` pour reprendre. Attendre la diffusion sur chaque membre avant intervention. Le réglage est en mémoire. Tous les membres doivent être à la version qui le comprend : un membre plus ancien l'ignore.
 
+Par HTTP, `GET` et `PUT /cluster/state` de [`legio-server`](../../legio-server/README.md#sans-jeton) demandent
+le jeton opérateur. Sans authentification configurée, `GET` est ouvert et `PUT` ne répond qu’à la boucle locale.
+
 Les données de `ClusterInfo` sont toujours disponibles. Pour afficher le tableau ci-dessous,
 ajoutez `runtimeOnly("io.fginc.legio:legio-reports:$legioVersion")` au membre embarqué.
 Sans ce module, `toString()` donne un identifiant court comme `ClusterInfo[shop]`.

@@ -233,9 +233,8 @@ Le cycle de vie complet est dans le [guide du calcul](../guides/compute.md#déta
   `DELETE /applications/<id>` de `legio-server` (jeton opérateur). La console ne garde que sa
   version courante (voir [`legio-console`](../../legio-console/README.md#commandes)).
 - `Mandatum.script(runtime, source, input)` accepte un `io.fginc.legio.spi.TaskRuntime`.
-  Ajoutez `legio-python` aux membres exécutants pour utiliser `GraalPython` (entrée UTF-8
-  dans `payload`, résultat texte) ou `ArrowPython` (flux IPC Arrow dans `table`, écrire
-  une table PyArrow dans `result`). Réservez ces fonctions à du code de confiance.
+  [`legio-python`](../../legio-python/README.md), ajouté aux membres exécutants, fournit `GraalPython`
+  et `ArrowPython`. Réservez ces fonctions à du code de confiance.
 - `Nuntius.connect(URI.create("http://localhost:8080"))` ouvre un client de `legio-server`
   pour les [maps typées](../../legio-api/README.md#maps-typées), la réplication et les [services](../../legio-api/README.md#services), sans rejoindre le cluster.
   Fermez le client avec un bloc try-with-resources.
