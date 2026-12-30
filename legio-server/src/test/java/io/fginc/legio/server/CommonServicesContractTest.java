@@ -1043,8 +1043,7 @@ class CommonServicesContractTest {
             if (mode == Mode.MEMBER || mode == Mode.LITE)
                 assertThrows(ClassCastException.class, () -> settings.putIfAbsent("object", 1));
             else {
-                var refused = assertThrows(
-                        HttpStatusException.class, () -> settings.putIfAbsent("object", 1));
+                var refused = assertThrows(HttpStatusException.class, () -> settings.putIfAbsent("object", 1));
                 assertEquals(409, refused.statusCode());
             }
             assertEquals(12L, third.cp().map(name).get("object"));

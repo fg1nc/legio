@@ -131,12 +131,20 @@ final class OperationAudit {
                         : path.startsWith("/portable/cp-semaphore/")
                                 ? named("data.cp.semaphore.", path, "/portable/cp-semaphore/", CP_SEMAPHORE)
                                 : path.startsWith("/portable/cp-map/")
-                                ? named("data.cp.map.", path, "/portable/cp-map/", CP_MAP)
-                                : path.startsWith("/portable/reference/")
-                                        ? named("data.reference.", path, "/portable/reference/", REFERENCE)
-                                        : path.startsWith("/portable/schedule/")
-                                                ? named("compute.schedule.", path, "/portable/schedule/", SCHEDULE)
-                                                : named("compute.portable.", path, "/portable/compute/", PORTABLE);
+                                        ? named("data.cp.map.", path, "/portable/cp-map/", CP_MAP)
+                                        : path.startsWith("/portable/reference/")
+                                                ? named("data.reference.", path, "/portable/reference/", REFERENCE)
+                                                : path.startsWith("/portable/schedule/")
+                                                        ? named(
+                                                                "compute.schedule.",
+                                                                path,
+                                                                "/portable/schedule/",
+                                                                SCHEDULE)
+                                                        : named(
+                                                                "compute.portable.",
+                                                                path,
+                                                                "/portable/compute/",
+                                                                PORTABLE);
             default -> null;
         };
     }
