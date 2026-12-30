@@ -1,0 +1,130 @@
+package io.fginc.legio.batch;
+
+import io.fginc.legio.ClusterJobs.MapOutput;
+import io.fginc.legio.JobReceipt;
+import io.fginc.legio.batch.internal.CodeLoader;
+import io.fginc.legio.batch.internal.ParentAccess;
+import io.fginc.legio.batch.protocol.ParentBatches;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
+
+/// The durable batches of one parent.
+///
+/// @param owner what the decisions name instead of a member, see [#owner]
+/// @param packages packages of Legio the code sees besides those of every batch
+record Parent(DurableBatches batches, String owner, List<String> packages) implements ParentBatches {
+    static final ParentAccess ACCESS = new ParentAccess() {
+        @Override
+        public ParentBatches of(DurableBatches batches, String parent, List<String> packages) {
+            return new Parent(batches, owner(parent), List.copyOf(new TreeSet<>(packages)));
+        }
+
+        @Override
+        public List<String> parents(DurableBatches batches) {
+            return batches.store().parents();
+        }
+    };
+
+    /// No member can take such a name: the slash is refused in a `nodeId`.
+    private static final String PREFIX = "parent/";
+
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,200}");
+
+    Parent {
+        // Checks the packages, before anything is submitted.
+        new CodeLoader(Map.of(), packages);
+    }
+
+    /// {@return the holder of the rights of a parent, never the identifier of a member}
+    static String owner(String parent) {
+        if (!NAME.matcher(parent).matches()) throw new IllegalArgumentException("Invalid parent name: " + parent);
+        return PREFIX + parent;
+    }
+
+    static boolean owns(String submitter) {
+        return submitter.startsWith(PREFIX);
+    }
+
+    private String parent() {
+        return owner.substring(PREFIX.length());
+    }
+
+    /// Names of two parents never meet, since a parent has no slash in its own.
+    private String snapshot(String name) {
+        if (name.isBlank()) throw new IllegalArgumentException("Empty snapshot name");
+        return owner + "/" + name;
+    }
+
+    @Override
+    public ClassLoader loader(FrozenCode code) {
+        return batches.loader(code, packages);
+    }
+
+    @Override
+    public void keep(Collection<FrozenCode> codes, Collection<Snapshot> snapshots) {
+        var keys = new TreeSet<String>();
+        for (var code : codes) keys.add(Plan.CODE + "/" + code.digest());
+        for (var snapshot : snapshots) keys.add(ObjectStore.key(snapshot.name()));
+        var store = batches.store();
+        store.keep(parent(), keys, true);
+        for (var code : codes) store.touch(Plan.CODE, code.digest());
+        for (var snapshot : snapshots) store.touch(snapshot);
+    }
+
+    @Override
+    public void release() {
+        batches.store().release(parent());
+    }
+
+    @Override
+    public Snapshot publish(String name, MapOutput rows) throws InterruptedException {
+        return publish(name, rows, bytes -> bytes);
+    }
+
+    private Snapshot publish(String name, MapOutput rows, UnaryOperator<byte[]> values) throws InterruptedException {
+        String snapshot = snapshot(name);
+        var key = Set.of(ObjectStore.key(snapshot));
+        return batches.publish(snapshot, rows, () -> batches.store().keep(parent(), key, false), values);
+    }
+
+    @Override
+    public Snapshot publishValues(String name, String id) throws InterruptedException {
+        var known = published(name);
+        // Nothing to read then: the batch may already be forgotten, and its output map gone.
+        if (known != null) return publish(name, new MapOutput(known.map(), known.entries()));
+        var plan = batches.catalog().plan(id, owner);
+        if (plan == null) throw new IllegalArgumentException("Unknown batch " + id);
+        return publish(name, child(id).output(), batches.values(plan));
+    }
+
+    @Override
+    public Snapshot published(String name) {
+        var header = batches.store().header(snapshot(name));
+        return header == null ? null : header.snapshot();
+    }
+
+    @Override
+    public JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException {
+        return batches.submit(id, batch, owner, packages);
+    }
+
+    @Override
+    public Child child(String id) {
+        return batches.catalog().child(id, owner);
+    }
+
+    @Override
+    public boolean cancel(String id) {
+        return batches.catalog().cancel(id, owner);
+    }
+
+    @Override
+    public boolean forget(String id) {
+        return batches.catalog().forget(id, owner);
+    }
+}

@@ -180,6 +180,21 @@ public final class ComputeService
         return jobs.state(id);
     }
 
+    @Override
+    public io.fginc.legio.ClusterJobs.Status status(String id, String who) {
+        return jobs.status(id, who);
+    }
+
+    @Override
+    public boolean cancel(String id, String who) {
+        return jobs.cancel(id, who);
+    }
+
+    @Override
+    public boolean remove(String id, String who) {
+        return jobs.remove(id, who);
+    }
+
     private static final System.Logger LOG = System.getLogger(ComputeService.class.getName());
 
     private static final String NO_WORKER = "No compute worker in the cluster";

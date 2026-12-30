@@ -1,3 +1,4 @@
+@SuppressWarnings("module")
 module io.fginc.legio.batch {
     requires transitive io.fginc.legio;
     requires transitive io.fginc.legio.operations;
@@ -6,6 +7,8 @@ module io.fginc.legio.batch {
     requires static io.fginc.legio.metrics;
 
     exports io.fginc.legio.batch;
+    exports io.fginc.legio.batch.protocol to
+            io.fginc.legio.workflow;
 
     provides io.fginc.legio.spi.MemberService with
             io.fginc.legio.batch.internal.BatchProvider;

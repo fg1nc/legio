@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
@@ -40,6 +41,8 @@ final class ObjectStore {
     /// Dates each copy of a map until a snapshot names it.
     private static final String COPY = "copy/";
     private static final String ROWS = "/rows/";
+    /// Objects a parent keeps, by parent. The hyphen sets these keys apart from those of [Blobs].
+    private static final String KEPT = "kept-by/";
 
     private final LegioNode node;
     private final MemberContext local;
@@ -101,12 +104,50 @@ final class ObjectStore {
     }
 
     Snapshot freeze(String snapshot, String source) throws InterruptedException {
+        var copy = copy(snapshot, source, source, 0, bytes -> bytes);
+        if (copy.known() == null) return copy.offered();
+        if (!copy.known().equals(copy.offered())) {
+            throw new IllegalStateException("Snapshot '" + snapshot + "' already names other data");
+        }
+        // Written again: reading it does not prove that two copies hold it.
+        touch(copy.known());
+        return copy.known();
+    }
+
+    /// Names a copy of `source`, unless the name already designates one: the first to publish wins and the
+    /// others get its snapshot. A function reads the copy under the name of the snapshot.
+    ///
+    /// @param entries number of entries the source must have
+    /// @param values gives the value to keep for each stored value, or null to leave the entry out
+    /// @throws IllegalStateException if the source has another number of entries or changes meanwhile
+    Snapshot publish(String snapshot, String source, long entries, UnaryOperator<byte[]> values)
+            throws InterruptedException {
+        var header = header(snapshot);
+        var known = header == null ? null : header.snapshot();
+        if (known == null) {
+            var copy = copy(snapshot, source, snapshot, entries, values);
+            if (copy.known() == null) return copy.offered();
+            known = copy.known();
+        }
+        touch(known);
+        return known;
+    }
+
+    /// @param offered what this call copied
+    /// @param known what the name already designated, or null when this call named its copy
+    private record Copy(Snapshot offered, Snapshot known) {}
+
+    /// @param map name under which functions read the copy
+    /// @param entries expected number of entries, or 0 to accept any
+    /// @param values as in [#publish]
+    private Copy copy(String snapshot, String source, String map, long entries, UnaryOperator<byte[]> values)
+            throws InterruptedException {
         if (host.config().encrypted().test(source)) {
             throw new IllegalArgumentException("Map '" + source + "' is encrypted: members cannot compute on it");
         }
         String run = local.newId();
-        String map = name + ROWS + run;
-        var rows = rows(map);
+        String target = name + ROWS + run;
+        var rows = rows(target);
         byte[] started = stamp(local.clock().millis());
         objects.set(COPY + run, started);
         Snapshot.Header header;
@@ -114,7 +155,7 @@ final class ObjectStore {
             var before = versions(source);
             var page = new HashMap<byte[], byte[]>();
             long[] size = {0};
-            var copied = scan(source, (key, value) -> {
+            BiConsumer<byte[], byte[]> write = (key, value) -> {
                 page.put(key, value);
                 size[0] += key.length + value.length;
                 if (size[0] >= PAGE) {
@@ -122,21 +163,27 @@ final class ObjectStore {
                     page.clear();
                     size[0] = 0;
                 }
-            });
+            };
+            var copied = scan(source, write, key -> key, values);
             if (!page.isEmpty()) rows.putAll(page);
-            if (copied.count() == 0) throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
+            if (copied.read() == 0) throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
+            if (entries > 0 && copied.read() != entries) {
+                throw new IllegalStateException(
+                        "Map '" + source + "' holds " + copied.read() + " entries instead of " + entries);
+            }
+            if (copied.count() == 0) throw new IllegalStateException("Map '" + source + "' has no row to keep");
             // Every version still there after the copy, and nothing else: the copy is what the map held.
             var after = versions(source);
-            var stored = scanCopy(map, (key, value) -> {});
+            var stored = scanCopy(target, (key, value) -> {});
             if (!before.value().equals(after.value())
-                    || copied.count() != after.count()
+                    || copied.read() != after.count()
                     || !copied.value().equals(stored.value())) {
                 throw new IllegalStateException(
                         "Map '" + source + "' changed while being frozen: stop its writers and try again");
             }
             header = new Snapshot.Header(
-                    new Snapshot(snapshot, source, copied.count(), copied.value()),
-                    map,
+                    new Snapshot(snapshot, map, copied.count(), copied.value()),
+                    target,
                     local.clock().millis());
             if (!objects.replace(COPY + run, started, stamp(header.used()))) {
                 throw new IllegalStateException("The copy of '" + source + "' took so long that it was cleaned");
@@ -152,16 +199,10 @@ final class ObjectStore {
         byte[] known = objects.putIfAbsent(key(snapshot), header.encode());
         if (known == null) {
             objects.delete(COPY + run);
-            return header.snapshot();
+            return new Copy(header.snapshot(), null);
         }
         discard(run);
-        var previous = Snapshot.Header.decode(known).snapshot();
-        if (!previous.equals(header.snapshot())) {
-            throw new IllegalStateException("Snapshot '" + snapshot + "' already names other data");
-        }
-        // Written again: reading it does not prove that two copies hold it.
-        touch(previous);
-        return previous;
+        return new Copy(header.snapshot(), Snapshot.Header.decode(known).snapshot());
     }
 
     /// Protects a snapshot from the next cleaning.
@@ -191,13 +232,69 @@ final class ObjectStore {
         objects.delete(COPY + run);
     }
 
+    // --- objects kept by a parent
+
+    /// Adds `keys` to what a parent keeps. Call [#touch] on each object afterwards: a cleaning that did not
+    /// see this record either leaves an object touched since, or has already deleted it and the call says so.
+    ///
+    /// @param open whether to register the parent when it is not
+    /// @throws IllegalStateException if the parent is not registered and `open` is false
+    void keep(String parent, Set<String> keys, boolean open) {
+        while (true) {
+            byte[] known = objects.get(KEPT + parent);
+            if (known == null && !open) {
+                throw new IllegalStateException("'" + parent + "' keeps nothing: it was released, or never kept");
+            }
+            var all = known == null ? new TreeSet<String>() : decodeKeys(known);
+            all.addAll(keys);
+            byte[] next = Codec.encode(out -> {
+                out.writeInt(all.size());
+                for (String key : all) out.writeUTF(key);
+            });
+            if (known == null
+                    ? objects.putIfAbsent(KEPT + parent, next) == null
+                    : objects.replace(KEPT + parent, known, next)) return;
+        }
+    }
+
+    /// Leaves what a parent kept to the next cleaning.
+    void release(String parent) {
+        objects.delete(KEPT + parent);
+    }
+
+    List<String> parents() {
+        return objects.keySet().stream()
+                .filter(key -> key.startsWith(KEPT))
+                .map(key -> key.substring(KEPT.length()))
+                .sorted()
+                .toList();
+    }
+
+    /// Keys of the objects the registered parents keep. Fails rather than forget one.
+    Set<String> kept() {
+        var kept = new TreeSet<String>();
+        for (String parent : parents()) {
+            byte[] keys = objects.get(KEPT + parent);
+            if (keys != null) kept.addAll(decodeKeys(keys));
+        }
+        return kept;
+    }
+
+    private static TreeSet<String> decodeKeys(byte[] bytes) {
+        return Codec.decodeExact(bytes, in -> {
+            var keys = new TreeSet<String>();
+            for (int i = BoundedInput.count(in, 2); i > 0; i--) keys.add(in.readUTF());
+            return keys;
+        });
+    }
+
     // --- cleaning
 
-    /// Deletes what nobody asked to keep since `limit` and no batch uses. An object takes its place among
+    /// Deletes what nobody asked to keep since `limit` and no batch or parent uses. An object takes its place among
     /// those used before a batch names it. Reading the dates first, the batches second, then deleting only
     /// what did not change is therefore enough, without stopping anyone.
     ///
-    /// @param used keys the batches need, asked for once the dates are read
+    /// @param used keys the batches and the parents need, asked for once the dates are read
     /// @return objects deleted
     List<String> clean(long limit, Supplier<Set<String>> used) {
         var frozen = blobs.unused(limit);
@@ -330,15 +427,15 @@ final class ObjectStore {
 
     private RowDigest scanCopy(String map, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
         var format = local.serializer();
-        return scan(map, visitor, bytes -> (byte[]) format.fromBytes(bytes));
+        UnaryOperator<byte[]> open = bytes -> (byte[]) format.fromBytes(bytes);
+        return scan(map, visitor, open, open);
     }
 
     /// Reads the stored bytes, without the classes of the entries.
-    private RowDigest scan(String map, BiConsumer<byte[], byte[]> visitor) throws InterruptedException {
-        return scan(map, visitor, bytes -> bytes);
-    }
-
-    private RowDigest scan(String map, BiConsumer<byte[], byte[]> visitor, UnaryOperator<byte[]> open)
+    ///
+    /// @param values gives the value to visit, or null to skip the entry
+    private RowDigest scan(
+            String map, BiConsumer<byte[], byte[]> visitor, UnaryOperator<byte[]> keys, UnaryOperator<byte[]> values)
             throws InterruptedException {
         var total = new RowDigest();
         for (int partition = 0; partition < host.partitions().partitionCount(); partition++) {
@@ -347,8 +444,12 @@ final class ObjectStore {
                 var part = new RowDigest();
                 boolean whole = host.data().scan(map, partition, page -> {
                     for (KeyValue entry : page) {
-                        byte[] key = open.apply(MemberContext.unframe(entry.key()));
-                        byte[] value = open.apply(entry.value());
+                        byte[] value = values.apply(entry.value());
+                        if (value == null) {
+                            part.skipped++;
+                            continue;
+                        }
+                        byte[] key = keys.apply(MemberContext.unframe(entry.key()));
                         part.add(key, value);
                         visitor.accept(key, value);
                     }
@@ -372,6 +473,8 @@ final class ObjectStore {
         private static final BigInteger LIMIT = BigInteger.ONE.shiftLeft(256);
         private BigInteger sum = BigInteger.ZERO;
         private long count;
+        /// Entries read and left out. Not part of the digest.
+        private long skipped;
 
         void add(byte[] key, byte[] value) {
             var sha = Blobs.sha256();
@@ -385,6 +488,7 @@ final class ObjectStore {
         void add(RowDigest part) {
             sum = sum.add(part.sum).mod(LIMIT);
             count += part.count;
+            skipped += part.skipped;
         }
 
         void write(DataOutput out) throws IOException {
@@ -401,6 +505,10 @@ final class ObjectStore {
 
         long count() {
             return count;
+        }
+
+        long read() {
+            return count + skipped;
         }
 
         String value() {

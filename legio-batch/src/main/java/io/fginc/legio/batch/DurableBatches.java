@@ -10,6 +10,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.batch.internal.BatchProvider;
 import io.fginc.legio.batch.internal.CodeLoader;
+import io.fginc.legio.batch.internal.ParentAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 import java.util.zip.ZipInputStream;
 
 /// Freezes the code and the inputs of a batch, then accepts it with a receipt that the stop of the
@@ -44,6 +46,10 @@ import java.util.zip.ZipInputStream;
 ///
 /// A batch starts and ends with the same Legio version and major Java version. Finish it before an upgrade.
 public final class DurableBatches {
+    static {
+        ParentAccess.serve(Parent.ACCESS);
+    }
+
     private static final int MAX_BYTES = 64 * 1024 * 1024;
     private static final int MAX_FILES = 20_000;
 
@@ -181,7 +187,11 @@ public final class DurableBatches {
     }
 
     private CodeLoader loader(FrozenCode code) {
-        return new CodeLoader(ObjectStore.decodeFiles(store.get(Plan.CODE, code.digest())));
+        return loader(code, List.of());
+    }
+
+    CodeLoader loader(FrozenCode code, List<String> packages) {
+        return new CodeLoader(ObjectStore.decodeFiles(store.get(Plan.CODE, code.digest())), packages);
     }
 
     /// Accepts a batch. Everything it needs is checked and on disk before the decision, and the decision
@@ -198,6 +208,13 @@ public final class DurableBatches {
     ///     identifier has another definition
     /// @throws UnknownOutcomeException if the batch may have been accepted: send the same request again
     public JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException {
+        return submit(id, batch, null, List.of());
+    }
+
+    /// @param owner parent that owns the batch, as [Parent#owner] gives it, or null for this member
+    /// @param packages packages of Legio the code sees besides those of every batch
+    JobReceipt submit(String id, DurableBatch<?> batch, String owner, List<String> packages)
+            throws InterruptedException {
         if (id.isBlank() || id.length() > 200) throw new IllegalArgumentException("Expected 1 to 200 characters");
         if (batch.outputMap().startsWith(objects)) {
             throw new IllegalArgumentException("The output map belongs to the frozen objects");
@@ -208,8 +225,8 @@ public final class DurableBatches {
         requireDurable(id, maps);
 
         byte[] function = MemberContext.encodeTask(batch.function());
-        var loader = loader(batch.code());
-        var plan = Plan.of(batch, function, formats(loader));
+        var loader = loader(batch.code(), packages);
+        var plan = Plan.of(batch, function, formats(loader), packages);
         try {
             plan.open(node, store).readSources();
         } catch (RuntimeException | InterruptedException failure) {
@@ -221,7 +238,7 @@ public final class DurableBatches {
         // From here on, the next cleaning keeps them long enough for the decision to name them.
         store.touch(Plan.CODE, batch.code().digest());
         for (var source : plan.sources()) store.touch(source);
-        return catalog.accept(id, plan, digest);
+        return catalog.accept(id, plan, digest, owner);
     }
 
     /// Registered types and codecs absent from the code cannot be frozen. Reading a snapshot that uses one
@@ -269,11 +286,11 @@ public final class DurableBatches {
     /// @throws IllegalStateException if the batch is not over
     /// @throws SecurityException if this member may not control the batch
     public boolean forget(String id) {
-        return catalog.forget(id);
+        return catalog.forget(id, local.self().uuid());
     }
 
-    /// Deletes the code and the snapshots that no known batch uses and that nobody froze or submitted for
-    /// a while. Batches may run meanwhile. The objects and the results of a batch stay until you
+    /// Deletes the code and the snapshots that no known batch or workflow uses and that nobody froze or
+    /// submitted for a while. Batches may run meanwhile. The objects and the results of a batch stay until you
     /// [forget][#forget] it.
     ///
     /// @param unused at least one hour, and longer than your application waits between freezing and
@@ -283,6 +300,50 @@ public final class DurableBatches {
     public List<String> clean(Duration unused) {
         if (unused.compareTo(Duration.ofHours(1)) < 0) throw new IllegalArgumentException("Expected an hour or more");
         return catalog.clean(local.clock().millis() - unused.toMillis());
+    }
+
+    Catalog catalog() {
+        return catalog;
+    }
+
+    ObjectStore store() {
+        return store;
+    }
+
+    /// As [#freeze], but the first copy published under this name wins: the others get its snapshot.
+    ///
+    /// @param keep what to do before the name can appear, repeated with the copy
+    /// @param values as in [ObjectStore#publish]
+    Snapshot publish(String name, ClusterJobs.MapOutput rows, Runnable keep, UnaryOperator<byte[]> values)
+            throws InterruptedException {
+        if (rows.name().startsWith(objects)) {
+            throw new IllegalArgumentException("'" + rows.name() + "' belongs to the frozen objects");
+        }
+        requireDurable(null, ObjectStore.maps(objects));
+        return Blobs.soonConfirmed(() -> {
+            keep.run();
+            return store.publish(name, rows.name(), rows.entries(), values);
+        });
+    }
+
+    /// Turns the stored rows of a batch into their values, and its failures into null.
+    UnaryOperator<byte[]> values(Plan plan) {
+        var opened = plan.open(node, store);
+        // The rows were written with the formats of a member, under the frozen classes.
+        var written = local.serializer();
+        return bytes -> {
+            try {
+                return opened.loader().run(() -> switch (written.fromBytes(bytes)) {
+                    case Batch.Value<?> row -> opened.format().toBytes(row.value());
+                    case Batch.Failure<?> failed -> null;
+                    case null, default -> throw new IllegalStateException("The output map holds something else");
+                });
+            } catch (RuntimeException failure) {
+                throw failure;
+            } catch (Exception | LinkageError failure) {
+                throw new IllegalStateException("Cannot read a row with the frozen code: " + failure, failure);
+            }
+        };
     }
 
     /// Refuses a cluster where an acknowledged write could disappear with the processes.

@@ -49,7 +49,8 @@ public interface DurableJobs extends EngineHost.Engine {
 
     /// As [ClusterJobs#submitDetached], on behalf of the member that submitted the batch first.
     ///
-    /// @param submitter member that keeps the rights of the submitter
+    /// @param submitter holder of the rights of the submitter: a member, or a name no member can have, whose
+    ///     rights [#status(String, String)], [#cancel] and [#remove] then exercise
     /// @param paused whether the job waits for a [Decision#RUN]
     /// @param execution execution the job carries if this call creates it. An existing job keeps its own
     JobReceipt submit(String id, JobDefinition definition, String submitter, boolean paused, Execution execution);
@@ -68,4 +69,13 @@ public interface DurableJobs extends EngineHost.Engine {
 
     /// State of any job, whatever the rights of this member. Null when there is none.
     ClusterJobs.State state(String id);
+
+    /// As [ClusterJobs#status], with the rights of `who` instead of those of this member.
+    ClusterJobs.Status status(String id, String who);
+
+    /// As [ClusterJobs#cancel], with the rights of `who` instead of those of this member.
+    boolean cancel(String id, String who);
+
+    /// As [ClusterJobs#remove], with the rights of `who` instead of those of this member.
+    boolean remove(String id, String who);
 }
