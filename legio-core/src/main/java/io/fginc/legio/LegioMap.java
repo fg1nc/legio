@@ -246,8 +246,8 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     }
 
     /// Stores the value with its own lifetime and its own maximum idle time, whatever the map's settings.
-    /// The entry expires at the first of the two deadlines. [Duration#ZERO] disables one. Reads of the
-    /// key renew the idle time: see [#setTtl].
+    /// The entry expires at the first of the two deadlines. [Duration#ZERO] disables one. `get`,
+    /// `getAll`, `containsKey` and every write renew the idle time; iterations, queries and `size` do not.
     ///
     /// @param key non-null key identifying the mapping
     /// @param value non-null value to store

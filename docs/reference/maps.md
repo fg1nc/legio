@@ -39,6 +39,8 @@ Three types share the name “map”. Choose by what the code needs:
 | `putIfAbsent`, `replace`, conditional `remove` | yes | yes | yes |
 | `put` with a lifetime | yes | yes | yes |
 | `putIfAbsent` with a lifetime | yes | yes | capability `map-put-if-absent-ttl/1` |
+| `put` and `putIfAbsent` with a lifetime and an idle time | yes | yes | capability `map-max-idle/1` |
+| `setTtl` | yes | yes | capability `map-set-ttl/1` |
 | `getAll`, `putAll`, `removeAll`, `page` | yes | yes | yes |
 | `addEntryListener` on the map, a key or a `MapPredicate` | yes | yes | capability `map-entry-listener/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | yes | yes, empty | no |
@@ -171,7 +173,7 @@ level in its response and returns HTTP 503 if the threshold cannot be reached.
 unreachable before the request is sent, the caller waits for the next primary. If the request was sent and
 no response came within `callTimeout`, only reads and `set` operations without an explicit level
 are sent again. The `put`, `putIfAbsent`,
-`replace`, `remove`, `compute`, `merge` and `executeOnKey` operations throw an `UnknownOutcomeException`
+`replace`, `remove`, `setTtl`, `compute`, `merge` and `executeOnKey` operations throw an `UnknownOutcomeException`
 (a `LegioException`): the write may have been applied, so read again before you retry. A second send
 would answer from the entry that the first one wrote (`putIfAbsent` would return its own value,
 `merge` would count twice). For `set`, each copy of the partition keeps a receipt of
@@ -292,7 +294,7 @@ files.
 - An expired entry is invisible at once to all operations (`get`, `size`,
   `putIfAbsent`…); a background purge then removes it, at a rate of at most 10,000 entries per second and
   per member (a few seconds for a small map). It skips the maps that stay within
-  their size limit and have neither a time to live nor a recent removal.
+  their size limit and have neither an entry that can expire nor a recent removal.
 - **Eviction**: approximate, like Redis or Hazelcast. The primary draws 15 entries at random and
   evicts the one that the policy designates. The limit is enforced per partition (`maxSize` divided by the
   number of primary partitions of the member, with a minimum of one entry per partition).
@@ -306,6 +308,54 @@ files.
   or not, writes, removals, expirations, evictions, processor runs (entry processors),
   events sent to listeners, registered listeners. The counters are kept by the primary
   that executes the operation, since the node started.
+
+### Limits of one entry
+
+An entry can have its own lifetime and its own idle time, and its lifetime can change without the value:
+
+```java
+LegioMap<String, Session> sessions = legio.memberMap("sessions");
+sessions.put("s-1", session, Duration.ofHours(8), Duration.ofMinutes(20)); // 8 h at most, 20 min without use
+sessions.setTtl("s-1", Duration.ofHours(1));                              // now 1 h from now, same value
+sessions.setTtl("s-1", Duration.ZERO);                                    // no lifetime any more, still 20 min idle
+```
+
+`put`, `set`, `putIfAbsent` and `putChecked` take both durations; `put`, `putIfAbsent` and `setTtl` exist in the
+[common contract](#the-same-code-on-a-member-and-on-a-client) too.
+
+| Subject | Rule |
+|---|---|
+| Two limits | the entry expires at the first one reached |
+| Entry or map | what the write gives wins over `MapConfig`, longer or shorter; a write that gives nothing takes the settings of the map again |
+| `put` with a lifetime only | the idle time of the map applies |
+| Zero | no limit of this kind, whatever the settings of the map |
+| Negative or `null` | `IllegalArgumentException` or `NullPointerException`, before anything is sent |
+| Less than 1 ms | rounded up to 1 ms |
+| `putIfAbsent` refused | the present entry keeps its two limits, and nothing is renewed |
+
+**What renews the idle time.** Every write does, `setTtl` included, and the reads of a key: `get`, `getAll` and
+`containsKey`, at any consistency level. Iterations, pages, queries, `size`, refused conditional writes and
+processors that write nothing do not. Neither does a read answered by a [near cache](#near-cache): its copy
+lives at most the idle time, then the next read reaches the primary. No read is sent to the backups.
+
+**`setTtl(key, duration)`.** The lifetime counts from the call, not from the last write.
+
+- It runs on the primary in one step: `true` if the entry was there. If it is absent, removed or already
+  expired, `false` and nothing changes: `setTtl` never brings an entry back.
+- The value stays, whatever its type, and so does the idle time of the entry.
+- Listeners receive no event, then `EXPIRED` when the entry expires. The external store is not written to, and
+  `MapStats` counts no write. A key that only the store holds is loaded first, as by `get`.
+- Near caches drop their copy when the entry expires sooner. With `invalidateOnChange(false)`, a copy can
+  outlive the new limit until its own ends.
+- For the copies, the journal and the conflicts between copies, it is a write like any other. The caller does not
+  send the value, but the primary sends it to the backups and writes it to the journal of a persistent map.
+- After an `UnknownOutcomeException`, call again: the lifetime then counts from the second call.
+
+**Copies and restarts.** The backups, the journal and the backup files hold both limits with the entry. The
+lifetime keeps running during a stop. The idle time counts again from the restart, as after a failover.
+
+**Memory.** An entry without any limit costs nothing more. With one or two limits, it is the cost of
+an entry with a lifetime: about 32 bytes on the heap, and nothing more off the heap.
 
 ### Time to live in a replicated map
 
@@ -1011,7 +1061,7 @@ NearCacheStats stats = catalogue.nearCacheStats();     // hits, misses, invalida
   or the comparison of `replace(k, ancienne, nouvelle)` and `remove(k, v)` of an encrypted map. A cache hit does not count as a read on the primary
   (`MapStats.hits`, idle time, LRU eviction of the map).
 - **Expiration.** The primary gives the remaining lifetime of the value, limited by the
-  idle timeout of the map. The cache counts it down from the moment the request leaves and also
+  idle time of the entry. The cache counts it down from the moment the request leaves and also
   checks its own limits. A local read does not extend the deadline set by the primary.
   If the old primary communicates no duration, the JVM returns the value without keeping it.
 - **Invalidation.** At the first read, the JVM subscribes to the event stream of the map (the same
