@@ -28,12 +28,14 @@ final class BearerTokenAuthenticator extends Authenticator {
         }
         if (clients != null) {
             var names = new HashSet<String>();
+            int number = 0;
             for (String line : clients.lines().toList()) {
+                number++;
                 String[] parts = line.split(":", 3);
                 if (parts.length != 3 || !names.add(parts[0]) || !parts[1].matches("[!-9;-~]+"))
                     throw MapAccess.invalid();
                 if (parts[1].length() < HttpSecurity.MIN_TOKEN_LENGTH) {
-                    throw new IllegalArgumentException("Invalid LEGIO_HTTP_CLIENTS: the token of " + parts[0]
+                    throw new IllegalArgumentException("Invalid LEGIO_HTTP_CLIENTS: the token of line " + number
                             + " must have at least " + HttpSecurity.MIN_TOKEN_LENGTH + " characters");
                 }
                 byte[] token = bytes(parts[1]);

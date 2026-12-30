@@ -344,6 +344,17 @@ class MetricsAccessTest {
         }
     }
 
+    @Test
+    void aShortTokenIsNamedByItsLine() {
+        String clients = "desk:" + METRICS + ":read=prices\nfirst-field:short:metrics";
+        var refused = assertThrows(
+                IllegalArgumentException.class,
+                () -> HttpSecurity.fromEnvironment(Map.of("LEGIO_HTTP_CLIENTS", clients)));
+        assertEquals(
+                "Invalid LEGIO_HTTP_CLIENTS: the token of line 2 must have at least 16 characters",
+                refused.getMessage());
+    }
+
     private static HttpResponse<String> send(String method, String path, String token) throws Exception {
         return send(api, method, path, token);
     }
