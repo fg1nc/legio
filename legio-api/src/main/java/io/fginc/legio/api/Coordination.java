@@ -71,6 +71,11 @@ public interface Coordination extends AutoCloseable {
     /** Atomically compare and update up to 64 CP entries. Null denotes absence or removal. */
     boolean transact(List<Update> updates) throws IOException, InterruptedException;
 
+    /** Typed view of a CP map, valid as long as this session. The codecs run in the caller's JVM. */
+    default <K, V> SessionMap<K, V> map(String name, Codec<K> keys, Codec<V> values) {
+        return new EncodedServices.Entries<>(this, name, keys, values);
+    }
+
     @Override
     void close() throws IOException;
 }

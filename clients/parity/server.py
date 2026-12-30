@@ -333,6 +333,21 @@ class ServerTest(unittest.TestCase):
             self.assertTrue(queue.offer("Lyon"))
             self.assertEqual("Lyon", queue.poll())
             self.assertIsNone(queue.peek())
+            narrow = client.queue("narrow", 1, codec=INTEGER)
+            self.assertTrue(narrow.offer(-7, 1000))
+            self.assertFalse(narrow.offer(8, 50))
+            self.assertEqual("-7", client.queue("narrow", 1).poll())
+            self.assertIsNone(narrow.poll(50))
+            numbers = client.crdt_set("numbers", INTEGER)
+            self.assertTrue(numbers.add(-7))
+            self.assertTrue(numbers.contains(-7))
+            self.assertFalse(numbers.contains(8))
+            self.assertEqual((1, [-7]), (numbers.size(), numbers.values()))
+            with client.topic("numbers", 4, codec=INTEGER).subscribe() as readings:
+                client.topic("numbers", 4).publish("42")
+                while (reading := readings.poll()) is None:
+                    pass
+                self.assertEqual((42, "MESSAGE"), (reading.value, reading.kind))
             cities = client.crdt_set("spots")
             self.assertTrue(cities.add("é\n"))
             self.assertEqual(["é\n"], cities.values())

@@ -117,6 +117,32 @@ class HttpApiHardeningTest {
     }
 
     @Test
+    void lookingForAnElementOfASetNeedsOnlyTheReadRight() throws Exception {
+        String set = "/structures/set/jobs/";
+        assertEquals(200, send(rights, "POST", set + "add", EDITOR, "a/b").statusCode());
+        for (var search : java.util.Map.of("a/b", "true", "a", "false").entrySet()) {
+            var found = send(rights, "POST", set + "contains", VIEWER, search.getKey());
+            assertEquals(200, found.statusCode(), found.body());
+            assertEquals(search.getValue(), found.body().strip());
+        }
+        assertEquals("1", send(rights, "GET", set + "size", VIEWER, null).body().strip());
+        assertEquals(403, send(rights, "POST", set + "add", VIEWER, "c").statusCode());
+        assertEquals(
+                403,
+                send(rights, "POST", "/structures/set/elsewhere/contains", VIEWER, "a")
+                        .statusCode());
+    }
+
+    @Test
+    void aWaitForAFreeSlotNeedsTheWriteRightAndABoundedTime() throws Exception {
+        String wait = "/structures/queue/jobs/offerWait?timeoutMillis=";
+        assertEquals(403, send(rights, "POST", wait + "0", VIEWER, "x").statusCode());
+        for (String invalid : new String[] {"-1", "300001", "soon"})
+            assertEquals(400, send(rights, "POST", wait + invalid, EDITOR, "x").statusCode(), invalid);
+        assertEquals(405, send(rights, "GET", wait + "0", VIEWER, null).statusCode());
+    }
+
+    @Test
     void mapWritesHaveTheSameSizeLimitOnEveryRoute() throws Exception {
         String big = "x".repeat(8 << 20);
         var legacy = send(rights, "PUT", "/maps/jobs/k", EDITOR, big);

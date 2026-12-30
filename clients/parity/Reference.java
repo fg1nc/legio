@@ -11,6 +11,11 @@ import io.fginc.legio.operations.OperatorReports;
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioEntries;
+import io.fginc.legio.api.LegioFeed;
+import io.fginc.legio.api.LegioQueue;
+import io.fginc.legio.api.LegioSet;
+import io.fginc.legio.api.LegioTopic;
+import io.fginc.legio.api.SessionMap;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.nuntius.HttpStatusException;
@@ -58,7 +63,7 @@ class Reference {
         }
         if (type == String.class || type == Object.class) return value;
         if (type == boolean.class) return Boolean.valueOf(value);
-        if (type == int.class) return Integer.valueOf(value);
+        if (type == int.class || type == Integer.class) return Integer.valueOf(value);
         if (type == long.class || type == Long.class) return Long.valueOf(value);
         if (type == Duration.class) return Duration.ofMillis(Long.parseLong(value));
         if (type == Path.class) return Path.of(value);
@@ -75,6 +80,11 @@ class Reference {
                 .collect(Collectors.joining(",", "(", ")"));
     }
 
+    /** The typed views use integers, and text for the keys of a CP map. */
+    static Class<?> typed(String kind, int index) {
+        return kind.equals("typedSessionMap") && index == 0 ? String.class : Integer.class;
+    }
+
     static final Set<Class<?>> resources = new HashSet<>();
 
     static void collect(Map<String, Method> methods, String kind, Class<?> type, Class<?> contract) {
@@ -88,7 +98,10 @@ class Reference {
                 continue;
             Class<?>[] params = method.getParameterTypes();
             // The fixture uses the text variants of both map contracts.
-            if (LegioEntries.class.isAssignableFrom(type)) Arrays.setAll(params, i -> params[i] == Object.class ? String.class : params[i]);
+            if (LegioEntries.class.isAssignableFrom(type) || Set.of("crdtSet", "queue", "topic").contains(kind))
+                Arrays.setAll(params, i -> params[i] == Object.class ? String.class : params[i]);
+            if (kind.startsWith("typed"))
+                Arrays.setAll(params, i -> params[i] != Object.class ? params[i] : typed(kind, i));
             String key = kind + "." + signature(method, params);
             if (methods.put(key, method) != null) throw new AssertionError("Ambiguous fixture: " + key);
         }
@@ -123,6 +136,10 @@ class Reference {
         collect(methods,"crdtSet",Services.StringSet.class,null);
         collect(methods,"queue",Services.Queue.class,null);
         collect(methods,"topic",Services.Topic.class,null);
+        collect(methods,"typedSet",LegioSet.class,null);
+        collect(methods,"typedQueue",LegioQueue.class,null);
+        collect(methods,"typedTopic",LegioTopic.class,null);
+        collect(methods,"typedSessionMap",SessionMap.class,null);
         collect(methods,"files",io.fginc.legio.operations.FileAccess.Files.class,null);
         collect(methods,"observe",Observation.class,null);
         collect(methods,"admin",Administration.class,null);
@@ -130,6 +147,8 @@ class Reference {
         var feed = new TreeMap<String, Method>();
         collect(feed,"feed",Services.Feed.class,null);
         if (!feed.keySet().equals(Set.of("feed.poll()","feed.close()"))) throw new AssertionError(feed);
+        resources.add(LegioFeed.class);
+        resources.add(LegioFeed.Message.class);
         // A new resource must be covered itself, not just its factory method.
         for (var resource : resources) {
             for (var method : resource.getMethods()) {
@@ -162,6 +181,10 @@ class Reference {
                     case "crdtSet" -> client.crdtSet("a /é");
                     case "queue" -> client.queue("a /é",5);
                     case "topic" -> client.topic("a /é",5);
+                    case "typedSet" -> client.crdtSet("typed", Codec.INTEGER);
+                    case "typedQueue" -> client.queue("typed", 5, Codec.INTEGER);
+                    case "typedTopic" -> client.topic("typed", 5, Codec.INTEGER);
+                    case "typedSessionMap" -> client.openSession(Duration.ofSeconds(30)).map("typed", Codec.TEXT, Codec.INTEGER);
                     case "files" -> client.files("a /é");
                     case "observe" -> client.observe();
                     case "admin" -> client.admin();
@@ -175,7 +198,12 @@ class Reference {
                 for (int i = 0; i < values.length; i++) {
                     values[i] = key.equals("cp.transact(List)")
                             ? Arrays.stream(fields[i+2].split(",")).map(ComputeWire::update).toList()
-                            : argument(method.getParameterTypes()[i], fields[i + 2], events);
+                            : argument(
+                                    fields[0].startsWith("typed") && method.getParameterTypes()[i] == Object.class
+                                            ? typed(fields[0], i)
+                                            : method.getParameterTypes()[i],
+                                    fields[i + 2],
+                                    events);
                 }
                 Object result;
                 try {
@@ -183,8 +211,8 @@ class Reference {
                     // Surface any close failure before Nuntius performs best-effort cleanup.
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();
-                    if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof Services.Queue
-                            || result instanceof Services.Topic || result instanceof Services.StringSet
+                    if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
+                            || result instanceof LegioTopic<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
                             || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
                     if (result instanceof Record && !(result instanceof MapPage<?>)) result = result.toString();

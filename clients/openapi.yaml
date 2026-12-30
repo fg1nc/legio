@@ -290,10 +290,50 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/set/{name}/contains:
+    post:
+      summary: Indiquer si l’ensemble local contient la valeur (read)
+      description: >-
+        Proposée par un serveur qui annonce `set-contains/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Avec le seul droit read, ce serveur plus ancien répond 403.
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/set/{name}/size:
+    get:
+      summary: Compter les valeurs de l’ensemble local
+      description: >-
+        Proposée par un serveur qui annonce `set-size/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /structures/queue/{name}/offer:
     post:
       summary: Indiquer si la file a accepté la valeur
       parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}]
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/queue/{name}/offerWait:
+    post:
+      summary: Attendre une place dans la file et indiquer si elle a accepté la valeur
+      description: >-
+        Proposée par un serveur qui annonce `queue-offer-wait/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/Capacity'
+        - name: timeoutMillis
+          in: query
+          required: false
+          description: Attente maximale en millisecondes. 0 par défaut.
+          schema: {type: integer, minimum: 0, maximum: 300000}
       requestBody: {$ref: '#/components/requestBodies/Value'}
       responses:
         '200': {$ref: '#/components/responses/Service'}

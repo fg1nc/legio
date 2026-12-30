@@ -191,6 +191,9 @@ The table presents the methods of `LegioNode`. Each structure has its demo in
 | `set` | `legio.memberSet("tags")` | Replicated Set, the add wins over a concurrent remove |
 | `ids` | `legio.nextId()` | Unique sortable strings, strict order locally and approximate order between members |
 
+[Collections and services](docs/reference/services.md) compares these methods with the common contract, for code that
+also runs on an HTTP client.
+
 Try `legio queue offer jobs x`, then `legio queue poll jobs --wait 5`.
 The [console](legio-cli/README.md#structures-distribuées) also offers `counter`, `set`,
 `topic publish` and `id` over HTTP and embedded. In a second terminal, run
@@ -483,6 +486,7 @@ and the limits are complete there.
 | --- | --- |
 | [Configuration](docs/reference/configuration.md) | Options of the launchers, `LEGIO_*` variables, logs |
 | [Maps](docs/reference/maps.md) | [Consistency per operation](docs/reference/maps.md#consistency-per-operation) · [Iteration and batch writes](docs/reference/maps.md#iteration-and-batch-writes) · [Expiration, maximum size and statistics](docs/reference/maps.md#expiration-maximum-size-and-statistics) · [Type-checked writes](docs/reference/maps.md#type-checked-writes) · [Map in front of a database](docs/reference/maps.md#map-in-front-of-a-database) · [Persistent maps](docs/reference/maps.md#persistent-maps) · [Off-heap storage](docs/reference/maps.md#off-heap-storage) · [Processing on the primary](docs/reference/maps.md#processing-on-the-primary-entry-processors) · [Affinity keys](docs/reference/maps.md#affinity-keys) · [Queries](docs/reference/maps.md#queries) · [Entry listeners](docs/reference/maps.md#entry-listeners) · [Near cache](docs/reference/maps.md#near-cache) |
+| [Collections and services](docs/reference/services.md) | [The same code on a member and on a client](docs/reference/services.md#the-same-code-on-a-member-and-on-a-client) · [Typed elements](docs/reference/services.md#typed-elements) · [Waits and limits](docs/reference/services.md#waits-and-limits) · [Capabilities and errors](docs/reference/services.md#capabilities-and-errors) · [After a disconnection](docs/reference/services.md#after-a-disconnection) |
 | [Serializers](docs/reference/serialization.md) | Formats of keys and values, type serializers |
 | [Security and encryption](docs/reference/security.md) | [Encryption](docs/reference/security.md#encryption) · [Security](docs/reference/security.md#security) |
 | [Cluster](docs/reference/cluster.md) | [Background repair](docs/reference/cluster.md#background-repair) · [Split-brain protection](docs/reference/cluster.md#split-brain-protection) · [Conflicts between copies](docs/reference/cluster.md#conflicts-between-copies) · [Cluster state](docs/reference/cluster.md#cluster-state) · [Topology](docs/reference/cluster.md#topology) · [“Lite” member](docs/reference/cluster.md#lite-member) · [CP mode](docs/reference/cluster.md#cp-mode-raft) |

@@ -57,7 +57,7 @@ class Nuntius(EntryTransport):
         timeout: float = 30,
     ):
         super().__init__(url, token=token, timeout=timeout)
-        self._feeds: set[Feed] = set()
+        self._feeds: set[Feed[Any]] = set()
         self._sessions: set[Coordination] = set()
 
     def __enter__(self) -> Nuntius:  # noqa: PYI034 - Python 3.10 has no typing.Self
@@ -98,10 +98,16 @@ class Nuntius(EntryTransport):
         *,
         consistency: str | None = None,
         timeout: float | None = None,
+        capability: str | None = None,
     ) -> str:
         headers = {_HEADER: consistency} if consistency is not None else {}
         data = body.encode() if body is not None else None
-        with self._open(method, path, data, headers=headers, timeout=timeout) as response:
+        with self._open(
+            method, path, data, headers=headers, timeout=timeout, capability=capability
+        ) as response:
+            # An optional operation has a route of its own: a server that ignores it did nothing.
+            if capability is not None and response.status in (404, 405):
+                raise UnsupportedCapability(capability)
             return _text(response)
 
     def _optional(self, method: str, path: str, consistency: str | None = None) -> str | None:
@@ -184,20 +190,35 @@ class Nuntius(EntryTransport):
     def counter(self, name: str) -> Counter:
         return Counter(self, name)
 
-    def crdt_set(self, name: str) -> StringSet:
-        return StringSet(self, name)
+    @overload
+    def crdt_set(self, name: str) -> StringSet[str]: ...
+    @overload
+    def crdt_set(self, name: str, codec: Codec[V]) -> StringSet[V]: ...
+    def crdt_set(self, name: str, codec: Codec[Any] = TEXT) -> StringSet[Any]:
+        return StringSet(self, name, codec)
 
-    def queue(self, name: str, capacity: int = 2147483647) -> Queue:
-        return Queue(self, name, capacity)
+    @overload
+    def queue(self, name: str, capacity: int = 2147483647) -> Queue[str]: ...
+    @overload
+    def queue(self, name: str, capacity: int = 2147483647, *, codec: Codec[V]) -> Queue[V]: ...
+    def queue(
+        self, name: str, capacity: int = 2147483647, *, codec: Codec[Any] = TEXT
+    ) -> Queue[Any]:
+        return Queue(self, name, capacity, codec)
 
-    def topic(self, name: str, capacity: int) -> Topic:
-        return Topic(self, name, capacity)
+    @overload
+    def topic(self, name: str, capacity: int) -> Topic[str]: ...
+    @overload
+    def topic(self, name: str, capacity: int, *, codec: Codec[V]) -> Topic[V]: ...
+    def topic(self, name: str, capacity: int, *, codec: Codec[Any] = TEXT) -> Topic[Any]:
+        return Topic(self, name, capacity, codec)
 
     def next_id(self) -> str:
         return self._request("GET", "/structures/id")
 
-    def watch(self, name: str, key: str | None = None) -> Feed:
-        return Feed(self, f"/events/maps/{_encode(name)}?format=fields" + _option("key", key))
+    def watch(self, name: str, key: str | None = None) -> Feed[str]:
+        path = f"/events/maps/{_encode(name)}?format=fields" + _option("key", key)
+        return Feed(self, path, TEXT)
 
     def files(self, tree: str) -> Files:
         return Files(self, tree)
@@ -254,7 +275,7 @@ class Nuntius(EntryTransport):
                 temp.replace(target)
                 return size
 
-    def _follow(self, path: str, output: Output, feed: Feed) -> None:
+    def _follow(self, path: str, output: Output, feed: Feed[Any]) -> None:
         headers = {"Accept": "text/event-stream"}
         if feed.cursor >= 0:
             headers["Last-Event-ID"] = str(feed.cursor)

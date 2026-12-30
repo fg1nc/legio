@@ -190,6 +190,53 @@ class ServerPoolTest {
     }
 
     @Test
+    void eachOptionalServiceGoesToAServerThatOffersIt() throws Exception {
+        try (var older = new Node("true");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            newer.capabilities = String.join(",", Capabilities.CURRENT);
+            var queue = client.queue("jobs", 2);
+            var set = client.crdtSet("tags");
+            assertTrue(queue.offer("a", Duration.ofSeconds(1)));
+            assertTrue(set.contains("a"));
+            assertTrue(older.calls.isEmpty());
+            assertEquals(List.of("/structures/queue/jobs/offerWait", "/structures/set/tags/contains"), newer.calls);
+            newer.ready = 503;
+            // The older server still serves the base protocol, and never receives the rest.
+            assertTrue(queue.offer("a"));
+            var refused = List.of(
+                    assertThrows(UnsupportedCapabilityException.class, () -> queue.offer("a", Duration.ZERO)),
+                    assertThrows(UnsupportedCapabilityException.class, () -> set.contains("a")),
+                    assertThrows(UnsupportedCapabilityException.class, set::size));
+            assertEquals(
+                    List.of(Capabilities.QUEUE_OFFER_WAIT, Capabilities.SET_CONTAINS, Capabilities.SET_SIZE),
+                    refused.stream()
+                            .map(UnsupportedCapabilityException::capability)
+                            .toList());
+            assertEquals(List.of("/structures/queue/jobs/offer"), older.calls);
+        }
+    }
+
+    @Test
+    void aSingleOlderServerRefusesAnOptionalService() throws Exception {
+        try (var older = new Node("Unsupported structure operation");
+                var client = Nuntius.connect(older.uri)) {
+            var queue = client.queue("jobs", 2);
+            var set = client.crdtSet("tags");
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                assertThrows(UnsupportedCapabilityException.class, () -> queue.offer("a", Duration.ZERO));
+                assertThrows(UnsupportedCapabilityException.class, () -> set.contains("a"));
+                assertThrows(UnsupportedCapabilityException.class, set::size);
+                // Part of the base protocol: the refusal keeps its status.
+                assertThrows(HttpStatusException.class, () -> queue.offer("a"));
+            }
+            older.status = 503;
+            assertThrows(HttpStatusException.class, () -> queue.offer("a", Duration.ZERO));
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {

@@ -252,6 +252,16 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
                 return set.remove(io.fginc.legio.api.TextEntries.value(value));
             }
 
+            @Override
+            public boolean contains(String value) {
+                return set.contains(io.fginc.legio.api.TextEntries.value(value));
+            }
+
+            @Override
+            public int size() {
+                return set.size();
+            }
+
             public List<String> values() {
                 return set.stream().map(String.class::cast).sorted().toList();
             }
@@ -264,6 +274,14 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         return new Queue() {
             public boolean offer(String value) {
                 return queue.offer(io.fginc.legio.api.TextEntries.value(value));
+            }
+
+            @Override
+            public boolean offer(String value, java.time.Duration wait) throws InterruptedException {
+                io.fginc.legio.api.TextEntries.value(value);
+                int millis = io.fginc.legio.api.Services.waitMillis(wait);
+                if (Thread.interrupted()) throw new InterruptedException();
+                return queue.offer(value, millis, java.util.concurrent.TimeUnit.MILLISECONDS);
             }
 
             public String peek() {

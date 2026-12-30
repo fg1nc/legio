@@ -4,6 +4,8 @@ import io.fginc.legio.MemberMap;
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioMap;
+import io.fginc.legio.api.LegioQueue;
+import io.fginc.legio.api.LegioSet;
 import io.fginc.legio.examples.DemoCluster;
 import io.fginc.legio.examples.DemoOutput;
 import io.fginc.legio.examples.Demos;
@@ -23,6 +25,15 @@ public final class Client {
     static boolean reserver(Legio legio, int place, String qui) {
         LegioMap<Integer, String> places = legio.map("places", Codec.INTEGER, Codec.TEXT);
         return places.putIfAbsent(place, qui, Duration.ofMinutes(5));
+    }
+
+    /** Prend un travail de la file et le note comme fait. Rend null si rien n'arrive en cinq secondes. */
+    static Integer traiter(Legio legio) throws Exception {
+        LegioQueue<Integer> travaux = legio.queue("travaux", 1, Codec.INTEGER);
+        LegioSet<Integer> faits = legio.crdtSet("faits", Codec.INTEGER);
+        Integer travail = travaux.poll(Duration.ofSeconds(5));
+        if (travail != null) faits.add(travail);
+        return travail;
     }
 
     public static void run(DemoOutput out) throws Exception {
@@ -50,6 +61,14 @@ public final class Client {
                 MemberMap<Integer, String> surA = a.map("places", Codec.INTEGER, Codec.TEXT);
                 out.println("Place 12 : " + surA.get(12) + ", gardée par "
                         + surA.ownerOf(12).orElseThrow().address());
+
+                out.step("Une file partagée entre un client et un membre");
+                var travaux = client.queue("travaux", 1, Codec.INTEGER);
+                Expect.that(travaux.offer(42, Duration.ofSeconds(5)), "La file a une place");
+                Expect.that(!travaux.offer(43, Duration.ofMillis(100)), "La file est pleine");
+                Expect.that(traiter(b) == 42, "Le membre prend le travail du client");
+                Expect.that(b.crdtSet("faits", Codec.INTEGER).contains(42), "Le membre a noté le travail");
+                out.println("Travail 42 : déposé par le client, fait par le membre");
             }
         }
     }

@@ -22,6 +22,15 @@ public final class Capabilities {
     /** {@link LegioMap#putIfAbsent(Object, Object, java.time.Duration)}. */
     public static final String MAP_PUT_IF_ABSENT_TTL = "map-put-if-absent-ttl/1";
 
+    /** {@link LegioQueue#offer(Object, java.time.Duration)}. */
+    public static final String QUEUE_OFFER_WAIT = "queue-offer-wait/1";
+
+    /** {@link LegioSet#contains(Object)}. */
+    public static final String SET_CONTAINS = "set-contains/1";
+
+    /** {@link LegioSet#size()}. */
+    public static final String SET_SIZE = "set-size/1";
+
     /** Everything this version offers. */
-    public static final Set<String> CURRENT = Set.of(MAP_PUT_IF_ABSENT_TTL);
+    public static final Set<String> CURRENT = Set.of(MAP_PUT_IF_ABSENT_TTL, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE);
 }

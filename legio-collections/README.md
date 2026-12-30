@@ -21,6 +21,10 @@ try (var node = LegioNode.start()) {
 }
 ```
 
+Pour du code qui tourne aussi sur un client HTTP, préférez `queue`, `crdtSet`, `topic` et `counter`, avec un codec
+si les éléments ne sont pas du texte. La page
+[Collections et services](../docs/reference/services.fr.md) compare les deux accès.
+
 La console appelle `CollectionCounts.from(info)` sur la vue du cluster pour compter les files et
 topics qui ont déjà reçu une écriture. Les curseurs ne comptent pas comme des
 topics. Pour utiliser ce relevé directement en Java, déclarez le module avec

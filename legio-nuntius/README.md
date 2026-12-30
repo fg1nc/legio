@@ -145,6 +145,11 @@ static void traiter(Legio client) throws Exception {
 }
 ```
 
+`offer` accepte aussi une durée et attend alors une place. C’est, avec `contains` et `size` d’un ensemble, une
+[opération facultative](../docs/reference/services.fr.md#capacités-et-erreurs) du serveur. La page
+[Collections et services](../docs/reference/services.fr.md) dresse la liste de ce que Nuntius propose et de ce qui
+reste réservé aux membres.
+
 Une file vide donne `null` après le délai demandé. Une chaîne vide reste une valeur.
 Le délai maximal est de cinq minutes. En cas d’interruption après l’envoi, le serveur
 peut déjà avoir retiré un élément. Évitez les relances automatiques des écritures.
