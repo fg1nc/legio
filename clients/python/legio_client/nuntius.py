@@ -60,17 +60,11 @@ class Nuntius(EntryTransport):
         self._feeds: set[Feed[Any]] = set()
         self._sessions: set[Coordination] = set()
 
-    def __enter__(self) -> Nuntius:  # noqa: PYI034 - Python 3.10 has no typing.Self
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.close()
-
     def close(self) -> None:
         for session in self._sessions.copy():
             with suppress(OSError, LegioError, HTTPException):
                 session.close()
-        self._closed = True
+        super().close()
         for stream in self._feeds.copy():
             stream.close()
 
@@ -79,16 +73,11 @@ class Nuntius(EntryTransport):
 
         Empty for a server older than the capabilities. Ignore unknown names, from a newer server.
         """
-        http = self._connection(*self._select(), timeout=min(5, self._timeout))
-        try:
-            http.request("GET", "/health/ready", headers={"Cache-Control": "no-cache"})
-            with http.getresponse() as response:
-                # A server that is joining or in maintenance answers 503, with its capabilities.
-                if response.status not in (200, 503):
-                    raise LegioError(response.status, "readiness_denied")
-                return _capabilities(response)
-        finally:
-            http.close()
+        response = self._ready(self._select(), min(5, self._timeout))
+        # A server that is joining or in maintenance answers 503, with its capabilities.
+        if response.status not in (200, 503):
+            raise LegioError(response.status, "readiness_denied")
+        return _capabilities(response)
 
     def _request(
         self,

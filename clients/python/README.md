@@ -235,11 +235,11 @@ Sur une map de démonstration `cities`, avec un compte qui possède le droit `rw
 import os
 from legio_client import Legio
 
-client = Legio("http://127.0.0.1:8080", token=os.environ["LEGIO_HTTP_TOKEN"])
-client.put("cities", "FR", "Paris")
-print(client.get("cities", "FR"))  # Paris
-print(client.delete("cities", "FR"))  # True
-print(client.get("cities", "FR"))  # None
+with Legio("http://127.0.0.1:8080", token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    client.put("cities", "FR", "Paris")
+    print(client.get("cities", "FR"))  # Paris
+    print(client.delete("cities", "FR"))  # True
+    print(client.get("cities", "FR"))  # None
 ```
 
 Utilisez HTTPS hors de la machine locale. Le client vérifie le certificat avec les autorités
@@ -265,11 +265,16 @@ de confiance du système. Pour un serveur local sans authentification, `Legio()`
 Le texte de la réponse est accessible dans `LegioError.body`. Un jeton invalide donne 401,
 un droit insuffisant 403. En v1, si le serveur ne confirme pas le niveau demandé, le client lève `LegioError` avec le code `consistency_not_confirmed`, même après un succès HTTP.
 
-Chaque appel ouvre puis ferme sa connexion. Le délai des opérations réseau se règle en secondes
+Le client garde ses connexions ouvertes d’un appel à l’autre, au plus huit par serveur, et remplace
+celles qui sont restées inactives dix secondes. Gardez donc un même client pour toute la durée du programme,
+y compris entre plusieurs threads, puis fermez-le avec `close()` ou un bloc `with`.
+
+Le délai des opérations réseau se règle en secondes
 avec `Legio(timeout=15)` ou `Nuntius(timeout=30)`. Nuntius adapte ce délai pour les transferts,
 les traitements longs, les flux et les files. Les erreurs réseau de Python, dont `TimeoutError`,
 remontent directement hors reprise des flux. Les clients ne suivent aucune redirection
-et ne relancent aucune écriture. Après une coupure, un délai
+et ne relancent aucune écriture. Seule une lecture (`GET`) est renvoyée, une fois, si le serveur a
+fermé la connexion gardée ouverte. Après une coupure, un délai
 dépassé ou une erreur 503, relisez la clé avant de décider de réécrire. La modification peut déjà
 avoir pris effet.
 

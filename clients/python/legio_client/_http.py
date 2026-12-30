@@ -1,13 +1,19 @@
-"""Common HTTP transport. Each response owns its connection."""
+"""Common HTTP transport. A connection serves one call at a time, then waits for the next one."""
 
 from __future__ import annotations
 
 import json
+import os
+import selectors
+import time
+import weakref
+from collections import deque
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 from math import isfinite
-from typing import BinaryIO, Literal
+from ssl import SSLEOFError, SSLZeroReturnError
+from typing import BinaryIO, Literal, TypeVar
 from urllib.parse import quote, urlsplit
 
 Consistency = Literal["ONE", "QUORUM", "ALL", "AVAILABLE"]
@@ -61,10 +67,75 @@ def _segment(text: str) -> str:
 
 
 _Origin = tuple[str, int | None]
+_Self = TypeVar("_Self", bound="Transport")
+_DROPPED = (ConnectionError, SSLEOFError, SSLZeroReturnError)
+
+
+class _Idle:
+    """Open connections between two calls, without a lock: deque operations are atomic.
+
+    A copy, pickled or not, starts empty. A forked process drops those of its parent.
+    """
+
+    PER_SERVER = 8
+    # A Legio server closes a connection left idle for 30 s. Stay well below.
+    SECONDS = 10
+
+    def __init__(self) -> None:
+        self._stacks: dict[_Origin, deque[tuple[HTTPConnection, float, int]]] = {}
+        weakref.finalize(self, _Idle._close, self._stacks)
+
+    def __reduce__(self) -> tuple[type[_Idle], tuple[()]]:
+        return _Idle, ()
+
+    def take(self, origin: _Origin, timeout: float) -> HTTPConnection | None:
+        """The connection used last, unless the server has closed it."""
+        stack = self._stacks.get(origin)
+        while stack:
+            try:
+                http, since, pid = stack.pop()
+            except IndexError:  # another thread took it
+                break
+            if pid == os.getpid() and time.monotonic() - since < self.SECONDS and _quiet(http):
+                http.timeout = timeout
+                http.sock.settimeout(timeout)
+                return http
+            http.close()
+        return None
+
+    def keep(self, origin: _Origin, http: HTTPConnection) -> None:
+        stack = self._stacks.setdefault(origin, deque())
+        if http.sock is None or len(stack) >= self.PER_SERVER:
+            http.close()
+        else:
+            stack.append((http, time.monotonic(), os.getpid()))
+
+    def clear(self) -> None:
+        self._close(self._stacks)
+
+    @staticmethod
+    def _close(stacks: dict[_Origin, deque[tuple[HTTPConnection, float, int]]]) -> None:
+        for stack in list(stacks.values()):
+            while stack:
+                try:
+                    stack.pop()[0].close()
+                except IndexError:
+                    break
+
+
+def _quiet(http: HTTPConnection) -> bool:
+    """Nothing to read between two calls. Otherwise the server has closed the connection."""
+    with selectors.DefaultSelector() as selector:
+        selector.register(http.sock, selectors.EVENT_READ)
+        return not selector.select(0)
 
 
 class Transport:
-    """Connect to a Legio HTTP(S) origin. No redirects, retries or shared sockets."""
+    """Connect to a Legio HTTP(S) origin, over connections kept open between calls.
+
+    No redirects. Only a GET is sent again, once, when the server had closed the kept connection.
+    Several threads may share a client. Close it, or use a with block.
+    """
 
     def __init__(
         self,
@@ -105,8 +176,19 @@ class Transport:
         self._connection = HTTPSConnection if scheme == "https" else HTTPConnection
         self._token = token
         self._timeout = timeout
-
+        self._idle = _Idle()
         self._closed = False
+
+    def __enter__(self: _Self) -> _Self:  # noqa: PYI019 - Python 3.10 has no typing.Self
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close the kept connections. Later calls raise RuntimeError."""
+        self._closed = True
+        self._idle.clear()
 
     def _select(self, capability: str | None = None) -> _Origin:
         """With several servers, one that offers the capability. A single server refuses by itself."""
@@ -120,27 +202,23 @@ class Transport:
         for offset in range(len(self._origins)):
             index = (start + offset) % len(self._origins)
             origin = self._origins[index]
-            http = self._connection(*origin, timeout=min(2, self._timeout))
             try:
-                http.request("GET", "/health/ready", headers={"Cache-Control": "no-cache"})
-                with http.getresponse() as response:
-                    if response.status in (401, 403):
-                        raise LegioError(response.status, "readiness_denied")
-                    if response.status != 200:
-                        last = LegioError(response.status, "not_ready")
-                        continue
-                    if response.getheader("X-Legio-Protocol") != "nuntius/1":
-                        incompatible = True
-                        continue
-                    if capability is not None and capability not in _capabilities(response):
-                        lacking = True
-                        continue
-                    self._preferred = index
-                    return origin
+                response = self._ready(origin, min(2, self._timeout))
+                if response.status in (401, 403):
+                    raise LegioError(response.status, "readiness_denied")
+                if response.status != 200:
+                    last = LegioError(response.status, "not_ready")
+                    continue
+                if response.getheader("X-Legio-Protocol") != "nuntius/1":
+                    incompatible = True
+                    continue
+                if capability is not None and capability not in _capabilities(response):
+                    lacking = True
+                    continue
+                self._preferred = index
+                return origin
             except (OSError, HTTPException) as error:
                 last = error
-            finally:
-                http.close()
         if lacking and capability is not None:
             raise UnsupportedCapability(capability) from last
         if incompatible:
@@ -164,13 +242,56 @@ class Transport:
         fields = dict(headers or {})
         if self._token:
             fields["Authorization"] = f"Bearer {self._token}"
-        http = self._connection(*(owner or self._select(capability)), timeout=timeout or self._timeout)
+        origin = owner or self._select(capability)
+        with self._exchange(origin, method, path, body, fields, timeout or self._timeout) as response:
+            yield response
+
+    def _ready(self, origin: _Origin, timeout: float) -> HTTPResponse:
+        """The state and capabilities of one server, asked without the token. The body is consumed."""
+        fields = {"Cache-Control": "no-cache"}
+        with self._exchange(origin, "GET", "/health/ready", None, fields, timeout) as response:
+            response.read(4096)
+            return response
+
+    @contextmanager
+    def _exchange(
+        self,
+        origin: _Origin,
+        method: str,
+        path: str,
+        body: bytes | BinaryIO | Iterator[bytes] | None,
+        fields: dict[str, str],
+        timeout: float,
+    ) -> Iterator[HTTPResponse]:
+        kept = self._idle.take(origin, timeout)
+        http = kept or self._connection(*origin, timeout=timeout)
+        complete = False
         try:
-            http.request(method, path, body, fields)
-            with http.getresponse() as response:
-                yield response
+            try:
+                http.request(method, path, body, fields)
+                response = http.getresponse()
+            except _DROPPED:
+                # The server may close a kept connection just as the call leaves. A write may have
+                # been applied, so only a read is safe to send again.
+                if kept is None or method != "GET":
+                    raise
+                http.close()
+                http = self._connection(*origin, timeout=timeout)
+                http.request(method, path, body, fields)
+                response = http.getresponse()
+            with response:
+                try:
+                    yield response
+                finally:
+                    # Bytes left unread would be taken for the next answer.
+                    complete = response.isclosed() or response.length == 0
         finally:
-            http.close()
+            if complete and not self._closed:
+                self._idle.keep(origin, http)
+                if self._closed:  # closed meanwhile by another thread
+                    self._idle.clear()
+            else:
+                http.close()
 
 
 def _encode(text: str) -> str:
