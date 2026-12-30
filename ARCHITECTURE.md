@@ -3022,7 +3022,22 @@ et fait attendre les threads par le `ServiceScheduler`.
   accordée répond pourtant `EXPIRED` au rejeu (ce qu'elle tenait est libre), jamais l'ancien jeton.
   Si la session a expiré pendant qu'une commande était rejouée, une prise de verrou ou de permis
   recommence donc dans une nouvelle session ; un changement de compteur échoue plutôt que de
-  compter deux fois.
+  compter deux fois. Un changement de compteur envoyé et resté sans réponse, ou dont l'appelant est
+  interrompu, lève `UnknownOutcomeException` ; tout autre échec garantit que rien n'a été appliqué.
+- **Fonctions.** `alter`, `alterAndGet` et `getAndAlter` n'envoient jamais leur fonction. L'exécuter
+  dans la machine à états exigerait sa classe sur chaque membre et un déterminisme que rien ne
+  vérifie : une fonction qui lit l'heure suffirait à faire diverger les copies et à changer l'état au
+  rejeu du journal. `OptimisticChange` la fait donc tourner chez l'appelant : lecture linéarisable,
+  fonction, `compareAndSet`, puis de nouveau après une pause aléatoire si une autre écriture est
+  passée entre les deux, pendant au plus `operationTimeout` (`CpConflictException`). Un
+  `compareAndSet` au résultat inconnu arrête la boucle, sans nouvelle exécution. La boucle ne connaît
+  que `Cell<T>` (lecture, `compareAndSet`, égalité) : elle sert à toute valeur qui offre ces trois opérations.
+- **Appels asynchrones.** Les commandes et les requêtes sont des futurs jusqu'au groupe : l'appel
+  synchrone attend ce futur, l'appel asynchrone le rend. L'envoi et la livraison passent par de courts
+  threads virtuels, pour que ni l'appelant ni ses actions chaînées ne bloquent un thread de Raft ou du
+  réseau ; une variante à fonction en garde un, où tourne la fonction. Le groupe garde les réponses
+  d'une session depuis sa plus ancienne commande en cours : le nombre d'appels asynchrones est borné
+  par membre (`CpAtomicLong.MAX_ASYNC`), et l'appel de trop est refusé sans rien envoyer.
 - **Prises abandonnées.** Une prise dont l'appelant est parti (`lock()`/`acquire()` en échec sur
   `operationTimeout` alors que la commande a pu s'appliquer, thread interrompu pendant l'attente)
   est rendue par `CANCEL(séquence)`, renvoyée par le client jusqu'à réponse ou fin de la session :
@@ -3051,7 +3066,10 @@ Tests : `CpStructuresStateMachineTest` (machine pure : jetons, réentrance, expi
 rejeux, instantanés, rejeu d'un journal aléatoire, secrets, annulation, files d'attente),
 `CpStructuresTest` (client sur un faux groupe : réponses perdues, majorité absente, détenteur coupé,
 sessions inactives fermées, une commande par attente, ordre d'arrivée), `CpStructuresFailuresTest` (prises abandonnées : réponse perdue, thread interrompu, commit
-lent, rejeu après expiration),
+lent, rejeu après expiration), `CpAtomicLongTest` (valeurs avant et après, réponses perdues,
+résultats inconnus, conflits de fonctions, borne et threads des appels asynchrones),
+`SimulatedCpAtomicLongTest` (vrai Raft : leader tué après l'application et avant la réponse, chute
+du leader sous des changements concurrents, majorité absente),
 `SimulatedCpStructuresTest` (vrai Raft, détenteur tué, détenteur isolé et fencé,
 compteur exact pendant la chute du leader, attentes servies dans l'ordre sans entrée de journal) ; `SimulatedCpRejectTest` (vrai Raft : commandes et requêtes malformées
 refusées par les groupes des structures et des maps, aucune copie cassée).

@@ -132,6 +132,25 @@ class CpStructuresStateMachineTest {
     }
 
     @Test
+    void aSetAnswersTheValueItReplacedAndTheSameWhenSentAgain() {
+        long a = open();
+        assertEquals(0, payload(set(a, 1, 40)).readLong(), "0 until set");
+        assertEquals(40, payload(set(a, 2, 7)).readLong());
+        assertEquals(40, payload(set(a, 2, 7)).readLong(), "sent again: the first answer, not its own value");
+
+        CpStructuresStateMachine restored = new CpStructuresStateMachine();
+        restored.restore(machine.snapshot());
+        Out again = CpStructuresProtocol.sessionCommand(LONG_SET, a, SECRET, 2, 1);
+        again.writeString("n").writeLong(7);
+        assertEquals(
+                40, payload(restored.apply(index + 1, time, again.toBytes())).readLong(), "after a snapshot too");
+    }
+
+    private byte[] set(long session, long seq, long value) {
+        return command(LONG_SET, session, seq, 1, out -> out.writeString("n").writeLong(value));
+    }
+
+    @Test
     void anUnlockByAnotherOwnerIsRefused() {
         long a = open();
         long b = open();

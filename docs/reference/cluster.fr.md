@@ -352,7 +352,7 @@ try {
 }
 
 CpAtomicLong numeros = cp.atomicLong("numeros");
-long n = numeros.incrementAndGet();      // get, set, addAndGet, getAndAdd, compareAndSet
+long n = numeros.incrementAndGet();      // les autres opérations : « Compteurs atomiques » plus bas
 
 CpSemaphore connexions = cp.semaphore("connexions");
 connexions.init(10);                     // le premier init gagne, les autres ne changent rien
@@ -392,6 +392,60 @@ if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
 `./gradlew demo -Pdemo=cp-lock` : deux membres se disputent un verrou qui garde une ressource ; le
 détenteur est tué (`kill -9`), l'autre obtient le verrou après le TTL avec un jeton plus grand, et la
 ressource refuse l'écriture retardée qui porte l'ancien jeton.
+
+### Compteurs atomiques
+
+Un `CpAtomicLong` part de 0 et offre les opérations de `java.util.concurrent.atomic.AtomicLong`,
+des changements calculés par une fonction, et une variante de chacune qui ne bloque pas.
+
+```java
+CpAtomicLong stock = legio.cp().atomicLong("stock");
+stock.set(100);
+long avant = stock.getAndDecrement();          // 100, la valeur est maintenant 99
+long remplace = stock.getAndSet(80);           // 99, la valeur est maintenant 80
+
+// jamais sous zéro, quoi que fassent les autres membres entre-temps
+long reste = stock.alterAndGet(n -> Math.max(0, n - 30));     // 50
+String etat = stock.apply(n -> n == 0 ? "vide" : "en vente"); // lit, ne change rien
+
+// sans bloquer le thread ; chaînés, donc dans cet ordre
+CompletableFuture<Void> vente = stock.decrementAndGetAsync()
+        .thenCompose(n -> n < 10 ? stock.setAsync(100) : CompletableFuture.completedFuture(null));
+
+try {
+    stock.decrementAndGet();
+} catch (UnknownOutcomeException incertain) {
+    long relu = stock.get();                   // appliqué une fois, ou pas du tout : relire avant de décider
+}
+```
+
+| Opérations | Ce qu'un appel envoie |
+|---|---|
+| `get`, `apply` | Une lecture linéarisable, sans entrée de journal |
+| `set`, `getAndSet`, `addAndGet`, `getAndAdd`, `incrementAndGet`, `decrementAndGet`, `getAndIncrement`, `getAndDecrement`, `compareAndSet` | Une commande Raft |
+| `alter`, `alterAndGet`, `getAndAlter` | Une lecture et une commande, de nouveau après chaque conflit ; aucune commande si la fonction rend la valeur reçue |
+
+- **Échecs.** Un changement qui a rendu la main est appliqué une fois, même si le leader tombe juste
+  après. Un changement envoyé sans réponse d'une majorité pendant `operationTimeout`, ou dont le
+  thread est interrompu, lève `UnknownOutcomeException` : il est appliqué une fois ou pas du tout,
+  peut-être peu après l'exception. Toute autre `LegioException` signifie que la valeur n'a pas été changée.
+- **Fonctions.** Elles tournent dans la JVM de l'appelant et ne sont jamais envoyées : les autres membres
+  n'ont besoin ni de leur classe ni de leur déterminisme, et le journal ne contient que des nombres. La
+  valeur lue est remplacée si elle n'a pas changé, sinon la fonction **tourne de nouveau** sur la valeur
+  à jour après une courte pause aléatoire. Elle doit donc être courte et sans effet de bord. Après un
+  `operationTimeout` de conflits, `CpConflictException` indique que rien n'a été appliqué. Une fois un
+  remplacement envoyé sans réponse, la fonction ne tourne plus : l'appel lève `UnknownOutcomeException`.
+  Pour une addition, préférez `addAndGet`, qui n'a jamais de conflit.
+- **Appels asynchrones.** `getAsync`, `setAsync`, `alterAndGetAsync` et les autres rendent tout de suite
+  un `CompletableFuture`. Aucun thread du membre appelant n'attend la réponse, sauf un thread virtuel
+  par appel qui prend une fonction. Au plus 1 024 appels sont en cours sur un membre
+  (`CpAtomicLong.MAX_ASYNC`), tous compteurs confondus : un de plus échoue tout de suite, sans rien
+  envoyer. Deux appels en cours peuvent s'appliquer dans n'importe quel ordre : chaînez-les si l'ordre
+  compte. Annuler le futur ne retire pas la commande.
+- **Depuis Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+  donne accès à `get`, `set`, `addAndGet`, `getAndAdd` et `compareAndSet` par HTTP. Un incrément
+  s'écrit `addAndGet(nom, 1)`. `getAndSet`, les fonctions et les variantes
+  asynchrones demandent un membre du cluster.
 
 ### Maps CP et transactions
 

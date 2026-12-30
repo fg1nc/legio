@@ -14,6 +14,10 @@ package io.fginc.legio.api;
  * cluster: that member no longer knows the task (it restarted or dropped it) and its result never
  * came, or it has not answered for {@code operationTimeout}. The task may have run, once, or not at
  * all; {@link #map()} is then {@code null}.
+ *
+ * <p>So does a change of a consensus-backed counter that got no answer from a majority in time, or
+ * whose caller was interrupted: it is applied once or not at all, possibly shortly after this
+ * failure. {@link #map()} is {@code null} there too.
  */
 public final class UnknownOutcomeException extends LegioException {
 

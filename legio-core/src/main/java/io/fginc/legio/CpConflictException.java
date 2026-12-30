@@ -3,10 +3,11 @@ package io.fginc.legio;
 import io.fginc.legio.api.LegioException;
 
 /**
- * A {@linkplain CpMap#transact CP map transaction} gave up: on each of its attempts, another write
- * changed a key it had read before it could commit. Nothing of the last attempt was applied, and no
- * earlier attempt was either. Usually a sign of many writers on the same few keys: retry later, with
- * more attempts, or spread the writes over more keys.
+ * A change computed by a function gave up, whether a {@linkplain CpMap#transact CP map transaction} or
+ * a function given to a {@link CpAtomicLong}: on each of its attempts, another write changed what it
+ * had read before it could commit. Nothing of the last attempt was applied, and no earlier attempt
+ * was either. Usually a sign of many writers on the same few values: retry later, or spread the
+ * writes over more keys.
  */
 public final class CpConflictException extends LegioException {
 
@@ -22,7 +23,19 @@ public final class CpConflictException extends LegioException {
         this.attempts = attempts;
     }
 
-    /// {@return how many times the transaction ran before giving up}
+    /**
+     * @param structure what kind of value the function changes, for the message, such as {@code
+     *                  atomic long}
+     * @param name      the name of that value
+     * @param attempts  how many times the function ran
+     */
+    public CpConflictException(String structure, String name, int attempts) {
+        super("The change of CP " + structure + " " + name + " by a function gave up after " + attempts + " attempt"
+                + (attempts == 1 ? "" : "s") + ": each time, another write replaced the value it had read");
+        this.attempts = attempts;
+    }
+
+    /// {@return how many times the transaction or the function ran before giving up}
     public int attempts() {
         return attempts;
     }

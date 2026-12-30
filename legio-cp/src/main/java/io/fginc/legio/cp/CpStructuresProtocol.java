@@ -41,8 +41,11 @@ final class CpStructuresProtocol {
     static final byte SEMAPHORE_ACQUIRE = 21;
 
     static final byte SEMAPHORE_RELEASE = 22;
+    /** name, value; answers the value replaced. */
     static final byte LONG_SET = 30;
+    /** name, delta; answers the new value. */
     static final byte LONG_ADD = 31;
+    /** name, expected, update; answers whether the value was the one expected. */
     static final byte LONG_CAS = 32;
 
     // Queries.

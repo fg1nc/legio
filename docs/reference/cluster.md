@@ -352,7 +352,7 @@ try {
 }
 
 CpAtomicLong numeros = cp.atomicLong("numeros");
-long n = numeros.incrementAndGet();      // get, set, addAndGet, getAndAdd, compareAndSet
+long n = numeros.incrementAndGet();      // the other operations: “Atomic counters” below
 
 CpSemaphore connexions = cp.semaphore("connexions");
 connexions.init(10);                     // the first init wins, the others change nothing
@@ -392,6 +392,60 @@ if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
 `./gradlew demo -Pdemo=cp-lock`: two members compete for a lock that guards a resource; the
 holder is killed (`kill -9`), the other one gets the lock after the TTL with a higher token, and the
 resource refuses the delayed write that carries the old token.
+
+### Atomic counters
+
+A `CpAtomicLong` starts at 0 and offers the operations of `java.util.concurrent.atomic.AtomicLong`,
+changes computed by a function, and a variant of each that does not block.
+
+```java
+CpAtomicLong stock = legio.cp().atomicLong("stock");
+stock.set(100);
+long avant = stock.getAndDecrement();          // 100, the value is now 99
+long remplace = stock.getAndSet(80);           // 99, the value is now 80
+
+// never below zero, whatever the other members do in the meantime
+long reste = stock.alterAndGet(n -> Math.max(0, n - 30));     // 50
+String etat = stock.apply(n -> n == 0 ? "vide" : "en vente"); // reads, changes nothing
+
+// without blocking the thread; chained, therefore in this order
+CompletableFuture<Void> vente = stock.decrementAndGetAsync()
+        .thenCompose(n -> n < 10 ? stock.setAsync(100) : CompletableFuture.completedFuture(null));
+
+try {
+    stock.decrementAndGet();
+} catch (UnknownOutcomeException incertain) {
+    long relu = stock.get();                   // applied once, or not at all: read before deciding
+}
+```
+
+| Operations | What one call sends |
+|---|---|
+| `get`, `apply` | One linearizable read, without a log entry |
+| `set`, `getAndSet`, `addAndGet`, `getAndAdd`, `incrementAndGet`, `decrementAndGet`, `getAndIncrement`, `getAndDecrement`, `compareAndSet` | One Raft command |
+| `alter`, `alterAndGet`, `getAndAlter` | One read and one command, again after each conflict; no command if the function returns the value it was given |
+
+- **Failures.** A change that returned is applied once, even if the leader falls just
+  afterwards. A change that was sent and gets no answer from a majority within `operationTimeout`, or whose
+  thread is interrupted, throws `UnknownOutcomeException`: it is applied once or not at all,
+  possibly shortly after the exception. Any other `LegioException` means that the value was not changed.
+- **Functions.** They run in the JVM of the caller and are never sent: the other members need
+  neither their class nor their determinism, and the log only holds numbers. The value read is replaced
+  if it has not changed, otherwise the function **runs again** on the fresh value after
+  a short random pause. It must therefore be short and have no side effect. After an `operationTimeout`
+  of conflicts, `CpConflictException` says that nothing was applied. Once a replacement was sent
+  without an answer, the function runs no more: the call throws `UnknownOutcomeException`.
+  For an addition, prefer `addAndGet`, which never conflicts.
+- **Asynchronous calls.** `getAsync`, `setAsync`, `alterAndGetAsync` and the others return a
+  `CompletableFuture` at once. No thread of the calling member waits for the answer, except one virtual
+  thread per call that takes a function. At most 1,024 calls are in progress on one member
+  (`CpAtomicLong.MAX_ASYNC`), over all its counters: one more fails at once, with nothing
+  sent. Two calls in progress may apply in either order: chain them if the order matters. Cancelling
+  the future does not withdraw the command.
+- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+  reaches `get`, `set`, `addAndGet`, `getAndAdd` and `compareAndSet` over HTTP. An increment is
+  written `addAndGet(name, 1)`. `getAndSet`, the functions and the asynchronous
+  variants need a member of the cluster.
 
 ### CP maps and transactions
 
