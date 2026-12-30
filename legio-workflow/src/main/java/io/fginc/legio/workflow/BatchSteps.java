@@ -33,6 +33,8 @@ record BatchSteps(
     private static final int KEY_CHARACTERS = 16;
     private static final Duration FIRST_PAUSE = Duration.ofMillis(50);
     private static final Duration LAST_PAUSE = Duration.ofSeconds(1);
+    /// Time a batch waits, queued or without a job, before this member checks that it has one.
+    private static final Duration WAITING = Duration.ofSeconds(20);
     /// Publications refused before the step fails: the rows then changed after the batch.
     private static final int PUBLICATIONS = 5;
 
@@ -63,17 +65,15 @@ record BatchSteps(
     @Override
     public Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
         String id = child(step);
-        boolean submitted = false;
+        long idle = member.clock().nanos();
         int refused = 0;
         long attempts = 0;
         for (int turn = 0; ; turn++) {
             requireConducting();
             try {
                 var child = batches.child(id);
-                if (child == null || !submitted && !child.state().terminal()) {
-                    // Also when it exists: its submitter may have stopped before giving it a job.
+                if (child == null) {
                     submit(step, id);
-                    submitted = true;
                     continue;
                 }
                 attempts = child.attempts();
@@ -90,7 +90,17 @@ record BatchSteps(
                         return failed(attempts, "Its batch " + id + " was cancelled");
                     }
                     case SUSPENDED -> waiting.accept(child.error() == null ? "Its batch is paused" : child.error());
-                    case WAITING, RUNNING -> waiting.accept(child.error());
+                    case WAITING -> {
+                        waiting.accept(child.error());
+                        if (member.clock().nanos() - idle < WAITING.toNanos()) break;
+                        // Its submitter may have stopped before giving it a job.
+                        idle = member.clock().nanos();
+                        batches.resume();
+                    }
+                    case RUNNING -> {
+                        waiting.accept(child.error());
+                        idle = member.clock().nanos();
+                    }
                 }
             } catch (LegioException unavailable) {
                 // Includes a missing copy, which can come back with its machine or from a backup.

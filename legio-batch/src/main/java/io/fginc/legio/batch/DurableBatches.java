@@ -229,7 +229,8 @@ public final class DurableBatches {
         var output = new ClusterJobs.MapOutput(batch.outputMap(), batch.toExclusive() - batch.fromInclusive());
         var maps = new ArrayList<>(ObjectStore.maps(objects));
         maps.add(output.name());
-        requireDurable(id, maps);
+        if (owner == null) requireDurable(id, maps);
+        else requireStillDurable(maps);
 
         byte[] function = MemberContext.encodeTask(batch.function());
         var loader = loader(batch.code(), packages);
@@ -313,6 +314,10 @@ public final class DurableBatches {
         return catalog;
     }
 
+    void resume() {
+        resume(node);
+    }
+
     /// The map kept for the rows of a batch of a parent.
     String output(String id) {
         return ObjectStore.outputs(objects) + id;
@@ -334,7 +339,7 @@ public final class DurableBatches {
             throw new IllegalArgumentException("'" + map + "' belongs to the frozen objects");
         }
         if (entries < 0) throw new IllegalArgumentException("Expected the number of entries of '" + map + "'");
-        requireDurable(null, ObjectStore.maps(objects));
+        requireStillDurable(ObjectStore.mapsOfParent(objects));
         return Blobs.soonConfirmed(() -> {
             keep.run();
             return store.publish(name, map, entries, values);
@@ -397,6 +402,12 @@ public final class DurableBatches {
             store.touch(Parent.DEFINITION, digest);
             return digest;
         });
+    }
+
+    /// For a parent, already accepted: it goes on without a voter or a machine that left, as a running batch
+    /// does. The members present must still keep what they acknowledge.
+    private void requireStillDurable(List<String> maps) throws InterruptedException {
+        new DiskProfile(node, maps).recheck();
     }
 
     /// Refuses a cluster where an acknowledged write could disappear with the processes.

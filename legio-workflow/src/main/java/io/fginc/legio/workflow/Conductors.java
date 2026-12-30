@@ -210,13 +210,7 @@ final class Conductors implements Conducting {
                 loaded.definition().keys(),
                 () -> holder[0].conducting());
         var conductor = new Conductor(
-                provider.mandates(),
-                host.scheduler(),
-                host.clock(),
-                loaded.definition(),
-                work,
-                entry,
-                this::available);
+                provider.mandates(), host.scheduler(), host.clock(), loaded.definition(), work, entry, this::available);
         holder[0] = conductor;
         var kept = running.compute(entry.id(), (id, former) -> {
             if (former != null && former.mandate() >= entry.mandate()) return former;

@@ -70,9 +70,8 @@ record Progress(boolean cancelled, List<Step> steps) {
     Progress advanced(Definition definition) {
         var states = new HashMap<String, StepState>();
         var next = new ArrayList<Step>();
-        long running = steps.stream()
-                .filter(step -> step.state() == StepState.RUNNING)
-                .count();
+        long running =
+                steps.stream().filter(step -> step.state() == StepState.RUNNING).count();
         for (var node : definition.nodes()) {
             if (!(node instanceof Definition.Task task)) {
                 states.put(node.name(), StepState.SUCCEEDED);

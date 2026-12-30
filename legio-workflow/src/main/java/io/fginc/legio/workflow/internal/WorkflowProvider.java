@@ -33,8 +33,7 @@ public final class WorkflowProvider implements EngineHost.Provider, MemberContex
 
     @Override
     public EngineHost.Engine bind(EngineHost host, List<EngineHost.Engine> dependencies) {
-        var registry =
-                host.registry().orElseThrow(() -> new IllegalStateException("Workflows need fixed CP voters"));
+        var registry = host.registry().orElseThrow(() -> new IllegalStateException("Workflows need fixed CP voters"));
         this.host = host;
         mandates = new Mandates(registry, host.membership().self().uuid());
         // Reading the field loads the class, which then serves the factory.

@@ -145,6 +145,11 @@ record Parent(DurableBatches batches, String owner, List<String> packages) imple
     }
 
     @Override
+    public void resume() {
+        batches.resume();
+    }
+
+    @Override
     public Child child(String id) {
         return batches.catalog().child(id, owner);
     }

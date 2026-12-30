@@ -129,6 +129,9 @@ public interface ParentBatches {
     /// As [DurableBatches#submit], for this parent. Members get no right from it, not even this one: grant
     /// some with [DurableBatch#readableBy] and [DurableBatch#controlledBy].
     ///
+    /// The absence of a voter does not refuse it, since the parent has to go on: call [#define] first, which
+    /// checks the whole cluster.
+    ///
     /// A batch [cancelled][#cancel] stays so, even if it was cancelled before this call: the receipt is
     /// given and [#child] says `CANCELLED`. [Forget][#forget] it to start it again.
     ///
@@ -148,6 +151,10 @@ public interface ParentBatches {
     ///
     /// @param id identifier of the batch
     String output(String id);
+
+    /// Gives a job back to the accepted batches of the cluster that lost theirs, as [DurableBatches#resume].
+    /// @throws io.fginc.legio.api.LegioException if the voters or the maps do not answer yet: call again
+    void resume();
 
     /// {@return the batch as the disk and its job show it, or null if it was never submitted} It stays
     /// readable after the stop of every member, until [#forget].
