@@ -89,7 +89,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     HttpResponse<String> reference(String operation, String body) throws IOException, InterruptedException {
         String capability = Capabilities.ATOMIC_REFERENCE;
         var response =
-                send("POST", "/portable/reference/" + operation, body, REFERENCE_TIMEOUT, null, null, capability);
+                send("POST", "/portable/reference/" + operation, body, REFERENCE_TIMEOUT, null, null, null, capability);
         checkCapability(response, capability);
         return response;
     }
