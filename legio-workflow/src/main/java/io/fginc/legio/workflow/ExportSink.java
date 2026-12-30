@@ -181,7 +181,8 @@ record ExportSink(
         }
 
         private <T> T computed(java.util.function.Supplier<T> action) {
-            rethrow(); // a destination that goes on after a failure would keep a part of the rows
+            // A destination that goes on after a failure would keep a part of the rows.
+            if (failure != null) throw new IllegalStateException("A row could not be computed", failure);
             var thread = Thread.currentThread();
             var destination = thread.getContextClassLoader();
             thread.setContextClassLoader(frozen);
@@ -189,7 +190,8 @@ record ExportSink(
                 return action.get();
             } catch (RuntimeException | Error thrown) {
                 failure = thrown;
-                throw thrown;
+                // A sink can forget to undo its work for an Error, and some drivers then commit it.
+                throw new IllegalStateException("A row could not be computed", thrown);
             } finally {
                 thread.setContextClassLoader(destination);
             }

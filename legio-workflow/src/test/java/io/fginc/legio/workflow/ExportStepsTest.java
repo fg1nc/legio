@@ -323,6 +323,7 @@ class ExportStepsTest extends WorkflowCluster {
         workflow.export("nothing", lines("nothing", input), "archive", "nothing");
         workflow.export("once", lines("once", input), "archive", "once");
         workflow.export("row", new Lines(calls, "row", -1, 50, input), "reporting", "daily_amounts");
+        workflow.export("error", new Lines(calls, "error", -2, 50, input), "reporting", "daily_amounts");
         workflow.export("deaf", new Lines(calls, "deaf", -1, 50, input), "archive", "deaf");
         workflow.export("plan", new Lines(calls, "plan", -1, -2, input), "reporting", "daily_amounts");
         workflows(node).submit(workflow.build());
@@ -345,6 +346,8 @@ class ExportStepsTest extends WorkflowCluster {
                         + " again could be written twice",
                 "row",
                 noLine,
+                "error",
+                "java.lang.AssertionError: No line for 50",
                 "deaf",
                 noLine,
                 "plan",
@@ -398,6 +401,23 @@ class ExportStepsTest extends WorkflowCluster {
         startAll();
         assertEquals(status, status(nodes.getFirst(), "close"));
         assertEquals(List.of(), inserted());
+    }
+
+    @Test
+    void aCancellationDuringTheWriteLeavesAllTheRowsOrNone() throws Exception {
+        var node = startAll();
+        var hold = Desk.hold(Moment.ROW, 2);
+        workflows(node).submit(both(node, "close"));
+        awaitReached(hold);
+        assertTrue(workflows(nodes.get(1)).cancel("close"));
+        awaitState(node, "close", State.CANCELLED);
+        hold.end(false);
+        await(
+                "the end of the jobs",
+                () -> Datasets.on(node).jobs().stream().noneMatch(job -> job.status() == DatasetJob.Status.RUNNING));
+        Thread.sleep(500); // for the transaction that nobody waits for
+        assertTrue(inserted().isEmpty() || inserted().equals(ROWS), "a part of the rows");
+        assertTrue(shown(files).isEmpty() || shown(files).equals(ROWS), "a part of the rows");
     }
 
     // --- members without the destination
