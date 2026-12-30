@@ -12,6 +12,7 @@ import app.flow.Sum;
 import io.fginc.legio.JobRefusedException;
 import io.fginc.legio.JobRefusedException.Reason;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestCrash;
 import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatches;
@@ -21,6 +22,7 @@ import io.fginc.legio.batch.Snapshot;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
+import io.fginc.legio.workflow.internal.WorkflowProvider;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -180,6 +182,26 @@ class WorkflowsTest extends WorkflowCluster {
         assertCalledOnce("base", 300);
         assertCalledOnce("join", 10);
         assertTrue(status.step("left").attempts() <= 2, status.toString());
+    }
+
+    @Test
+    void aMemberThatConductsNoMoreIsReplacedWhileItStays() throws Exception {
+        var node = startAll();
+        load(node);
+        workflows(node).submit(diamond("close", code(node, "1"), positions(node, "today"), true, 0));
+        awaitCall("left", 0);
+        awaitCall("right", 0);
+        MemberContext.of(node).engine(WorkflowProvider.class).conducting().close();
+        open("left");
+        open("right");
+        var status = awaitState(node, "close", State.SUCCEEDED);
+        for (String step : List.of("left", "right", "join")) {
+            assertCalledOnce(step, 10);
+            assertEquals(1, status.step(step).attempts());
+        }
+        var registry = MemberContext.of(node).engine(WorkflowProvider.class).mandates();
+        assertNotEquals("A", registry.read("close").owner());
+        assertEquals(2, registry.read("close").mandate(), "one takeover for two candidates");
     }
 
     @Test

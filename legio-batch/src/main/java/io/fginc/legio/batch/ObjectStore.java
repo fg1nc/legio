@@ -37,6 +37,8 @@ import java.util.function.UnaryOperator;
 final class ObjectStore {
     private static final int PAGE = 1024 * 1024;
     private static final int TRIES = 20;
+    /// Tries of a question asked to every member.
+    private static final int ABSENCES = 50;
     private static final String SNAPSHOT = "snapshot/";
     /// Dates each copy of a map until a snapshot names it.
     private static final String COPY = "copy/";
@@ -401,11 +403,13 @@ final class ObjectStore {
                         return null;
                     });
                 } catch (ExecutionException failure) {
+                    // A member that just joined does not compute yet, and one that leaves no longer does.
+                    if (attempt < ABSENCES) break;
                     throw new LegioException("Cannot read the versions of map '" + map + "' on " + member, failure);
                 }
             }
             if (seen.cardinality() == host.partitions().partitionCount()) return total;
-            if (attempt == TRIES) throw new LegioException("Partitions keep moving: try again");
+            if (attempt >= ABSENCES) throw new LegioException("Partitions keep moving: try again");
             Thread.sleep(100);
         }
     }

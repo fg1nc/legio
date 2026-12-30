@@ -14,6 +14,7 @@ import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.ClusterJobs.MapOutput;
 import io.fginc.legio.ClusterJobs.State;
 import io.fginc.legio.JobRefusedException;
+import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestCrash;
@@ -479,6 +480,40 @@ class ParentBatchesTest extends DurableCluster {
         var deleted = new Catalog(node, "objects", batches.store()).clean(future);
         // The refused request left its plan. The batch still reads the snapshots.
         assertTrue(deleted.stream().allMatch(object -> object.startsWith("plan ")), deleted.toString());
+    }
+
+    @Test
+    void aParentGoesOnWithoutAVoterThatLeft() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(node, "close");
+        parent.define(new byte[] {1});
+        TestCrash.crash(nodes.removeLast());
+        awaitMembers();
+        var batch = new DurableBatch<>(0, 300, new Scenario(1), code, CREDITS, "results").reading(positions);
+        refused(JobRefusedException.Reason.UNAVAILABLE, () -> batches.submit("ordinary", batch));
+        refused(
+                JobRefusedException.Reason.UNAVAILABLE,
+                () -> parent(node, "next").define(new byte[] {2}));
+        await("another leader of the voters", () -> {
+            try {
+                return parent.submit("job", batch) != null;
+            } catch (LegioException electing) {
+                return false;
+            }
+        });
+        awaitState(parent, "job", State.SUCCEEDED);
+        assertEquals(300, parent.publishValues("job", "job").entries());
+
+        // Not with a member that would lose what it confirms.
+        start("C", config -> config.persistenceSync(PersistenceSync.INTERVAL));
+        awaitCopies();
+        var weak = assertThrows(LegioException.class, () -> parent.submit("weak", batch));
+        assertTrue(weak.getMessage().contains("persistenceSync is not ALWAYS"), weak.getMessage());
+        assertNull(parent.child("weak"));
     }
 
     @Test
