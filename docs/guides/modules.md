@@ -76,7 +76,7 @@ Three rules avoid most mistakes.
 | Indexed batches, bound to the session or detached | [`legio-batch`](../../legio-batch/README.md) and `service(ClusterExecutor.SERVICE)` | Caller and executors |
 | Batches resumed by another member | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` and `cpVoters(…)` | All the possible coordinators |
 | Batches whose code and inputs are frozen on disk | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` and `cpVoters(…)` | All the data members and all the voters |
-| Batch and Dataset steps linked in a workflow (definition and checks only, nothing runs them yet) | [`legio-workflow`](../../legio-workflow/README.md) | The one that defines the workflow |
+| Batch steps linked in a durable workflow (Dataset steps do not run yet) | [`legio-workflow`](../../legio-workflow/README.md) | Every one that computes |
 | Dataset | [`legio-dataset`](../../legio-dataset/README.md) and `service(Datasets.SERVICE)` | Executors |
 | Streaming | [`legio-stream`](../../legio-stream/README.md) and `service(Streams.SERVICE)` | Participants in the streams |
 | Dataset or streaming, with nothing run locally | [`legio-dataset-client`](../../legio-dataset-client/README.md) or [`legio-stream-client`](../../legio-stream-client/README.md) | The one that submits |
