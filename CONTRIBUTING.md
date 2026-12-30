@@ -130,6 +130,18 @@ They run on GitHub’s machines.
 Once the PR is approved, it goes through the merge queue: GitHub rebuilds it on the latest version
 of `main`. If it leaves the queue, its history gives the reason.
 
+### Documentation
+
+A page written in two languages is two files side by side: `name.md` in English and `name.fr.md`
+in French. Change both in the same PR. `build` fails when a relative link or an anchor leads
+nowhere, or when the two files of a page no longer have the same headings, code blocks, table rows
+and links.
+
+```sh
+python3 scripts/ci/docs_links.py   # links, anchors, English and French in step
+python3 build_public_docs.py       # builds the site, needs mkdocs-material
+```
+
 ### Replay a simulation
 
 The simulations bring members down and cut the network in a reproducible way. [Nightly](.github/workflows/nightly.yml)

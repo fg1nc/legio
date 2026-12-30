@@ -130,6 +130,18 @@ Ils tournent sur les machines de GitHub.
 Une fois la PR approuvée, elle passe par la file de fusion : GitHub la recompile sur la dernière version
 de `main`. Si elle sort de la file, son historique en donne la raison.
 
+### Documentation
+
+Une page écrite en deux langues, ce sont deux fichiers côte à côte : `nom.md` en anglais et
+`nom.fr.md` en français. Modifiez les deux dans la même PR. `build` échoue quand un lien relatif ou
+une ancre ne mène nulle part, ou quand les deux fichiers d’une page n’ont plus les mêmes titres,
+blocs de code, lignes de tableau et liens.
+
+```sh
+python3 scripts/ci/docs_links.py   # liens, ancres, anglais et français alignés
+python3 build_public_docs.py       # construit le site, demande mkdocs-material
+```
+
 ### Rejouer une simulation
 
 Les simulations font tomber des membres et coupent le réseau de façon reproductible. [Nightly](.github/workflows/nightly.yml)
