@@ -105,6 +105,11 @@ les variantes asynchrones ne sont accessibles que depuis un membre. Un changemen
 `IOException`, une `HttpStatusException` 503 ou `Coordination.Lost` a pu être appliqué : relisez la
 valeur avant de recommencer.
 
+Elle change aussi les [permis d’un sémaphore](../docs/reference/cluster.fr.md#permis-des-sémaphores) par `drainPermits`,
+`increasePermits` et `reducePermits`. Un serveur sans la capacité `cp-semaphore-permits/1` fait lever
+`UnsupportedCapabilityException`, et rien ne change. Un changement hors bornes donne une `HttpStatusException` 409.
+Après une réponse perdue, relisez `availablePermits`, ou fermez la session s’il s’agissait de `drainPermits`.
+
 Pour interroger une map, utilisez `compute().query(plan, curseur, limite)`.
 Pour compter ses entrées ou ses valeurs distinctes, appelez `compute().count(nom, action)`
 avec `Compute.Action.COUNT` ou `Compute.Action.DISTINCT`.

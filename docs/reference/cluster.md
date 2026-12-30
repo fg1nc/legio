@@ -441,6 +441,48 @@ holder is killed (`kill -9`), the other one gets the lock after the TTL with a h
 resource refuses the delayed write that carries the old token. The new holder then inspects its lock while a
 cancelled task leaves the queue.
 
+### Semaphore permits
+
+`init` gives a semaphore its permits once. Three operations then change them while it is in use:
+
+```java
+CpSemaphore connexions = legio.cp().semaphore("connexions");
+connexions.init(10);
+connexions.reducePermits(6);             // 4 at once, as soon as enough come back
+connexions.increasePermits(6);           // the members that wait go on at once
+int pris = connexions.drainPermits();    // takes what is free: nothing new starts
+connexions.release(pris);
+```
+
+`acquire()`, `tryAcquire()`, `tryAcquire(Duration)` and `release()` take or give back a single permit.
+
+| Operation | Effect | Refused, with no change |
+|---|---|---|
+| `increasePermits(n)` | Adds `n` permits, which belong to nobody. The queue of the waiting members is served at once, in arrival order | Before `init`, or when the total would exceed `Integer.MAX_VALUE` |
+| `reducePermits(n)` | Removes `n` permits, without waiting and without taking any back from its holders | Before `init`, or when the semaphore has fewer than `n` permits |
+| `drainPermits()` | Takes every free permit for the calling member and returns their number, 0 or more | Never: returns 0 when nothing is free, before `init`, or while an earlier `acquire` waits |
+
+- **Total.** The total counts the free permits and those the members hold. It stays between 0 and
+  `Integer.MAX_VALUE`. Only `init`, `increasePermits` and `reducePermits` change it. A change by 0 does nothing,
+  a negative argument throws `IllegalArgumentException`, and a refused change throws `IllegalStateException`.
+- **Reduction below the permits in use.** The holders keep theirs. `availablePermits()` falls below 0, and the
+  permits given back fill that gap before anyone acquires again.
+- **Members that wait.** An `acquire` keeps its place in the queue, even when it asks for more permits than the
+  semaphore now has. It ends when permits are added, or at its timeout. Those behind it wait too.
+- **Session.** Drained permits are held like the others: they come back when the session of the member
+  expires, into the total of that moment. Added permits stay when the member that added them leaves.
+- **Failures.** A command sent again after a leader change is applied once. When the answer of `increasePermits`
+  or `reducePermits` is lost for good, `UnknownOutcomeException` says that the change is applied once or not at
+  all: read `availablePermits()` before you try again. A failed `drainPermits` keeps nothing: the member gives
+  back in the background what it may have taken.
+- **Through HTTP.** A session of [Nuntius](services.md) offers the same three operations, with the capability
+  `cp-semaphore-permits/1`.
+- **Data of version 0.9.0.** The CP log and snapshots of version 0.9.0 open without conversion. The three
+  operations need version 0.10.0 or later on every CP member: a member of version 0.9.0 cannot apply them.
+
+`./gradlew demo -Pdemo=cp-semaphore`: jobs on three members share a limit that is raised, lowered below the
+number in use, then suspended.
+
 ### Atomic counters
 
 A `CpAtomicLong` starts at 0 and offers the operations of `java.util.concurrent.atomic.AtomicLong`,

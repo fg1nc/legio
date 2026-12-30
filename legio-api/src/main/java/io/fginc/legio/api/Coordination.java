@@ -44,7 +44,54 @@ public interface Coordination extends AutoCloseable {
 
     void release(String name, int permits) throws IOException, InterruptedException;
 
+    /** Permits free now. Below 0 after {@link #reducePermits} removed more than were free. */
     int availablePermits(String name) throws IOException, InterruptedException;
+
+    /** {@link #tryAcquire(String, int, Duration)} for one permit. */
+    default boolean tryAcquire(String name, Duration timeout) throws IOException, InterruptedException {
+        return tryAcquire(name, 1, timeout);
+    }
+
+    /** {@link #release(String, int)} for one permit. */
+    default void release(String name) throws IOException, InterruptedException {
+        release(name, 1);
+    }
+
+    /**
+     * Takes every free permit for this session, without waiting. Takes none while an earlier demand
+     * waits: the free permits are kept for its turn. If the answer is lost, close the session to give
+     * back what it may have taken.
+     *
+     * @return the number of permits taken, 0 or more
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_SEMAPHORE_PERMITS}
+     */
+    default int drainPermits(String name) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_SEMAPHORE_PERMITS, null);
+    }
+
+    /**
+     * Adds permits to an initialized semaphore, for any session. The demands that wait and can now go
+     * are served at once, in their turn. The total, free and held permits together, cannot exceed
+     * {@link Integer#MAX_VALUE}: beyond, or before {@link #initSemaphore}, the change is refused.
+     *
+     * @param permits 0 or more
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_SEMAPHORE_PERMITS}
+     */
+    default void increasePermits(String name, int permits) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_SEMAPHORE_PERMITS, null);
+    }
+
+    /**
+     * Removes permits from an initialized semaphore, without waiting and without taking any back from
+     * its holders: when fewer are free, {@link #availablePermits} falls below 0 and the next releases fill
+     * the gap first. Refused, with no change, when the semaphore has fewer permits, free and held together.
+     *
+     * @param permits 0 or more
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_SEMAPHORE_PERMITS}
+     */
+    default void reducePermits(String name, int permits) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_SEMAPHORE_PERMITS, null);
+    }
 
     long get(String name) throws IOException, InterruptedException;
 

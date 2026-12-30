@@ -193,6 +193,10 @@ public final class Demos {
                     "cp-transactions",
                     "CP map transactions: concurrent transfers keep an exact total while the Raft leader is killed",
                     io.fginc.legio.examples.cp.CpTransactionsDemo::run),
+            new Demo(
+                    "cp-semaphore",
+                    "CP semaphore: a shared limit raised, lowered and suspended while jobs use it",
+                    io.fginc.legio.examples.cp.SemaphorePermitsDemo::run),
             new Demo("metrics", "JMX, Prometheus and OpenTelemetry traces", MetricsDemo::run),
             new Demo("files", "Shared files: streams, Files.copy to legio:/, move, list", FilesDemo::run),
             new Demo(

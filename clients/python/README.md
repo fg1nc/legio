@@ -193,6 +193,9 @@ typés. Le déploiement du JAR reste une opération privilégiée distincte. Les
 leurs limites sont [communs avec Java](../../legio-api/README.md#calcul-et-coordination).
 
 Chaque session possède ses propres verrous et permis. Les durées sont en millisecondes.
+`increase_permits(nom, n)` et `reduce_permits(nom, n)` changent les permis d’un sémaphore, `drain_permits(nom)` prend ceux qui
+sont libres. Un changement hors bornes lève `LegioError` avec le statut 409. Un serveur sans `CP_SEMAPHORE_PERMITS` lève
+`UnsupportedCapability`. Voir [les bornes et les échecs](../../docs/reference/cluster.fr.md#permis-des-sémaphores).
 `session.map(nom, INTEGER, LONG)` donne une vue typée d’une map CP, dont `update` prépare une étape de `transact`.
 `try_lock` renvoie zéro en cas de délai dépassé. Fournir tout jeton positif à la
 ressource protégée, qui doit rejeter les jetons périmés. Appeler `renew()` avant la fin

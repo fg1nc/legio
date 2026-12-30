@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Generic, Literal, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
-from ._http import LegioError, _text, _Unavailable
+from ._http import LegioError, UnsupportedCapability, _text, _Unavailable
 from ._maps import Codec, K, V
 from .services import _boolean, _fields, _name, _required, _strings
 
@@ -21,12 +21,20 @@ if TYPE_CHECKING:
 
     from .nuntius import Nuntius
 
+CP_SEMAPHORE_PERMITS = "cp-semaphore-permits/1"
+
 
 def _record(*values: object) -> str:
     return ".".join(
         "~" if v is None else "+" + base64.urlsafe_b64encode(str(v).encode()).decode().rstrip("=")
         for v in values
     )
+
+
+def _not_negative(permits: int) -> int:
+    if permits < 0:
+        raise ValueError("Expected 0 or more permits")
+    return permits
 
 
 def _read(line: str, size: int) -> list[str | None]:
@@ -759,16 +767,28 @@ class Coordination:
         client._sessions.add(self)
 
     def _call(self, operation: str, body: str) -> str:
+        return self._send("cp/" + operation, body, 5 if operation == "close" else None)
+
+    def _permits(self, operation: str, body: str) -> str:
+        """An optional operation has a route of its own: a server that ignores it did nothing."""
+        try:
+            return self._send("cp-semaphore/" + operation, body)
+        except LegioError as error:
+            if error.status in (404, 405):
+                raise UnsupportedCapability(CP_SEMAPHORE_PERMITS) from error
+            raise
+
+    def _send(self, path: str, body: str, timeout: float | None = None) -> str:
         if not self._ticket:
             raise SessionLost("Closed session")
         try:
             with self._client._open(
                 "POST",
-                "/portable/cp/" + operation,
+                "/portable/" + path,
                 body.encode(),
                 owner=self._owner,
                 headers={"X-Legio-Session": self._ticket},
-                timeout=5 if operation == "close" else self._client._timeout + 300,
+                timeout=timeout or self._client._timeout + 300,
             ) as response:
                 return _text(response)
         except LegioError as error:
@@ -816,18 +836,44 @@ class Coordination:
         value = _read(raw, 1)[0]
         return _boolean(_required(value))
 
-    def try_acquire(self, name: str, permits: int, timeout_millis: int = 0) -> bool:
+    def try_acquire(self, name: str, permits: int = 1, timeout_millis: int = 0) -> bool:
         raw = self._call("try-acquire", _record(name, permits, timeout_millis))
         value = _read(raw, 1)[0]
         return _boolean(_required(value))
 
-    def release(self, name: str, permits: int) -> None:
+    def release(self, name: str, permits: int = 1) -> None:
         self._call("release", _record(name, permits))
 
     def available_permits(self, name: str) -> int:
+        """Permits free now. Below 0 after reduce_permits removed more than were free."""
         raw = self._call("available-permits", _record(name))
         value = _read(raw, 1)[0]
         return int(_required(value))
+
+    def drain_permits(self, name: str) -> int:
+        """Take every free permit for this session, without waiting, and return how many.
+
+        Takes none while an earlier demand waits. If the answer is lost, close the session to give
+        back what it may have taken. Raises UnsupportedCapability without CP_SEMAPHORE_PERMITS.
+        """
+        return int(_required(_read(self._permits("drain", _record(name)), 1)[0]))
+
+    def increase_permits(self, name: str, permits: int) -> None:
+        """Add permits, for any session. The demands that wait and can now go are served at once.
+
+        Error 409 when the total would exceed 2**31 - 1, or before init_semaphore: nothing changed.
+        Raises UnsupportedCapability without CP_SEMAPHORE_PERMITS.
+        """
+        self._permits("increase", _record(name, _not_negative(permits)))
+
+    def reduce_permits(self, name: str, permits: int) -> None:
+        """Remove permits, without waiting and without taking any back from their holders.
+
+        When fewer are free, available_permits falls below 0 and the next releases fill the gap.
+        Error 409 when the semaphore has fewer permits, free and held together: nothing changed.
+        Raises UnsupportedCapability without CP_SEMAPHORE_PERMITS.
+        """
+        self._permits("reduce", _record(name, _not_negative(permits)))
 
     def get(self, name: str) -> int:
         raw = self._call("get", _record(name))

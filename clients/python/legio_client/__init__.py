@@ -4,6 +4,7 @@ from ._http import LegioError, StaleReplica, UnsupportedCapability
 from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
 from ._v1 import Legio
 from .compute import (
+    CP_SEMAPHORE_PERMITS,
     BatchRow,
     BatchView,
     Destination,
@@ -47,6 +48,7 @@ from .services import (
 
 __all__ = [
     "COUNTER_SESSION",
+    "CP_SEMAPHORE_PERMITS",
     "INTEGER",
     "LONG",
     "MAP_ENTRY_LISTENER",

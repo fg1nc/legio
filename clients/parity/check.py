@@ -155,8 +155,11 @@ def portable_reply(path):
         "add-and-get",
         "get-and-add",
         "available-permits",
+        "drain",
     ):
         return fields(42)
+    if op in ("increase", "reduce"):
+        return b""
     return fields("true")
 
 
@@ -500,6 +503,11 @@ def cases(local):
         yield "cp." + op, name
     for op in ("initSemaphore", "release", "set", "addAndGet", "getAndAdd"):
         yield "cp." + op, name, 4
+    yield "cp.tryAcquire", name, 500
+    yield "cp.release", name
+    yield "cp.drainPermits", name
+    yield "cp.increasePermits", name, 4
+    yield "cp.reducePermits", name, 4
     yield "cp.compareAndSet", name, 3, 7
     yield "cp.mapGet", name, "key"
     yield "cp.mapPut", name, "key", ""
@@ -695,6 +703,8 @@ def run(server, local):
                     result = function(*args[:-1], codec=INTEGER)
                 elif method == "addEntryListener":
                     result = function(events.append, include_value=include, **selected)
+                elif method == "tryAcquire" and len(args) == 2:
+                    result = function(args[0], timeout_millis=args[1])
                 else:
                     result = function(*(events.append if a is print else a for a in args), **named)
                 # Client shutdown is best effort. A close failure must fail the parity check.

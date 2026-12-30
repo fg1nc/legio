@@ -221,6 +221,19 @@ session libère les verrous et les permis dès que le groupe Raft le permet. Apr
 `Coordination.Lost`, abandonner les jetons détenus et ouvrir une autre session.
 Un délai réseau dépassé laisse l’issue d’une écriture incertaine. Éviter les répétitions automatiques.
 
+`initSemaphore` fixe les permis d’un sémaphore une fois. `increasePermits` et `reducePermits` les changent ensuite,
+`drainPermits` prend tous ceux qui sont libres. Ce sont des
+[opérations facultatives](../docs/reference/services.fr.md#capacités-et-erreurs). La
+[référence](../docs/reference/cluster.fr.md#permis-des-sémaphores) donne leurs bornes et leurs effets.
+
+```java
+session.initSemaphore("connexions", 10);
+if (session.tryAcquire("connexions", Duration.ofSeconds(2))) {
+    try { interroger(); } finally { session.release("connexions"); }
+}
+session.reducePermits("connexions", 6); // au plus 4 à la fois
+```
+
 `transact` vérifie ensemble les anciennes valeurs de 1 à 64 clés distinctes de maps CP
 avant de les modifier. Dans `Coordination.Update`, `null` en valeur attendue signifie
 une clé absente et `null` en nouvelle valeur demande une suppression.

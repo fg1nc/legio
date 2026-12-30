@@ -29,10 +29,10 @@ final class CpStructuresProtocol {
 
     static final byte UNLOCK = 11;
     /**
-     * Gives up an earlier {@link #LOCK} or {@link #SEMAPHORE_ACQUIRE} of the session whose answer the
-     * client will not use: target sequence, target type, then the target's own fields. Undoes what
-     * the target took if it was applied, and makes it refused if it comes later; answers whether it
-     * undid a grant.
+     * Gives up an earlier {@link #LOCK}, {@link #SEMAPHORE_ACQUIRE} or {@link #SEMAPHORE_DRAIN} of the
+     * session whose answer the client will not use: target sequence, target type, then the target's own
+     * fields. Undoes what the target took if it was applied, and makes it refused if it comes later;
+     * answers whether it undid a grant.
      */
     static final byte CANCEL = 12;
 
@@ -41,6 +41,13 @@ final class CpStructuresProtocol {
     static final byte SEMAPHORE_ACQUIRE = 21;
 
     static final byte SEMAPHORE_RELEASE = 22;
+    /** name; takes every free permit, answers how many (int). None while a waiter has its turn first. */
+    static final byte SEMAPHORE_DRAIN = 23;
+    /** name, permits to add, 0 or more; refused if the total would exceed {@link Integer#MAX_VALUE}. */
+    static final byte SEMAPHORE_INCREASE = 24;
+    /** name, permits to remove, 0 or more; refused if the total would fall below 0. */
+    static final byte SEMAPHORE_REDUCE = 25;
+
     /** name, value; answers the value replaced. */
     static final byte LONG_SET = 30;
     /** name, delta; answers the new value. */
@@ -69,8 +76,9 @@ final class CpStructuresProtocol {
     /** A sequence the client already gave up on (below its floor); nothing was applied. */
     static final byte STALE = 3;
     /**
-     * Refused by the state (not the owner of the lock, fewer permits held than released), or a
-     * command whose secret is not its session's.
+     * Refused by the state (not the owner of the lock, fewer permits held than released, a total of
+     * permits out of bounds, permits changed before the init), or a command whose secret is not its
+     * session's.
      */
     static final byte REFUSED = 4;
     /**
@@ -242,6 +250,17 @@ final class CpStructuresProtocol {
     /** An answer with a status and nothing else. */
     static byte[] status(byte status) {
         return new byte[] {status};
+    }
+
+    /** The {@link #OK} answer of a {@link #SEMAPHORE_DRAIN} that took {@code permits}. */
+    static byte[] drained(int permits) {
+        return new Out(OK).writeInt(permits).toBytes();
+    }
+
+    /** The permits taken by the {@link #SEMAPHORE_DRAIN} answered {@code answer}, 0 if it took none. */
+    static int drained(byte[] answer) {
+        In in = new In(answer);
+        return in.readByte() == OK && in.available() == Integer.BYTES ? in.readInt() : 0;
     }
 
     /** An {@link #OK} answer carrying {@code value}. */

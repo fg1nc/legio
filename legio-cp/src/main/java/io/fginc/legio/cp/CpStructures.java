@@ -15,11 +15,15 @@ import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INCREASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INIT;
+import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_REDUCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
+import static io.fginc.legio.cp.CpStructuresProtocol.drained;
 import static io.fginc.legio.cp.CpStructuresProtocol.sessionCommand;
 
 import io.fginc.legio.CpAtomicLong;
@@ -346,7 +350,42 @@ public final class CpStructures {
                 + (answer[0] == EXPIRED ? ": its CP session expired, which gave them back" : ""));
     }
 
-    /** Permits of semaphore {@code name} free now (linearizable read). */
+    /** Takes every free permit of semaphore {@code name} for this member, without waiting; how many. */
+    public int drainPermits(String name) {
+        return drained(await(call(SEMAPHORE_DRAIN, out -> out.writeString(name), 1, Renew.ALWAYS, opDeadline())));
+    }
+
+    /**
+     * Adds {@code permits} to semaphore {@code name}, and serves the waiters that can now go.
+     *
+     * @throws IllegalStateException when it was never initialized, or its total would exceed {@link
+     *     Integer#MAX_VALUE}
+     */
+    public void increasePermits(String name, int permits) {
+        byte[] answer = awaitChange(
+                change(SEMAPHORE_INCREASE, out -> out.writeString(name).writeInt(permits)));
+        if (answer[0] != OK) {
+            throw new IllegalStateException("Cannot add " + permits + " permits to " + name
+                    + ": it was never initialized, or it would have more than " + Integer.MAX_VALUE);
+        }
+    }
+
+    /**
+     * Removes {@code permits} from semaphore {@code name}, taking none back from its holders.
+     *
+     * @throws IllegalStateException when it was never initialized or has fewer, the free and the held
+     *     ones together
+     */
+    public void reducePermits(String name, int permits) {
+        byte[] answer = awaitChange(
+                change(SEMAPHORE_REDUCE, out -> out.writeString(name).writeInt(permits)));
+        if (answer[0] != OK) {
+            throw new IllegalStateException("Cannot remove " + permits + " permits from " + name
+                    + ": it was never initialized, or it has fewer, free and held together");
+        }
+    }
+
+    /** Permits of semaphore {@code name} free now, below 0 after a reduction (linearizable read). */
     public int availablePermits(String name) {
         return new In(skipStatus(
                         await(query(new Out(QUERY_SEMAPHORE).writeString(name).toBytes()))))
@@ -545,8 +584,9 @@ public final class CpStructures {
     /**
      * Submits a command of the session, again on failure until {@code deadline}. On a session that
      * expired, does as {@code renew} says. A command that takes a lock or permits counts {@code
-     * grants} as held when the group grants it; if the outcome stays unknown (no answer before the
-     * deadline), the command is cancelled.
+     * grants} as held when the group grants it, or as many as its answer says for a {@code
+     * SEMAPHORE_DRAIN}; if the outcome stays unknown (no answer before the deadline), the command is
+     * cancelled. {@code grants} is 0 for a command that takes nothing.
      */
     private CompletableFuture<byte[]> call(byte type, Consumer<Out> fields, int grants, Renew renew, long deadline) {
         CompletableFuture<byte[]> result = new CompletableFuture<>();
@@ -604,14 +644,16 @@ public final class CpStructures {
             fields.accept(out);
             AtomicBoolean uncertain = new AtomicBoolean();
             submit(out.toBytes(), deadline, uncertain).whenComplete((answer, error) -> {
-                boolean granted = error == null && grants > 0 && answer[0] == OK;
+                int taken = error != null || grants == 0 || answer[0] != OK
+                        ? 0
+                        : type == SEMAPHORE_DRAIN ? drained(answer) : grants;
                 boolean queued = error == null && answer[0] == QUEUED && onQueued != null;
                 synchronized (this) {
-                    if ((error == null && !queued && !granted) || grants == 0) {
+                    if ((error == null && !queued && taken == 0) || grants == 0) {
                         outstanding.remove(sequence);
                     }
-                    if (granted && session == open.id()) {
-                        held += grants;
+                    if (taken > 0 && session == open.id()) {
+                        held += taken;
                         lastUse = clock.millis();
                     }
                 }
@@ -650,9 +692,9 @@ public final class CpStructures {
                     onQueued.waiting(open, sequence);
                 } else if (result.complete(answer)) {
                     settled(sequence);
-                } else if (granted) {
+                } else if (taken > 0) {
                     // the caller stopped waiting (interrupted) before the grant arrived
-                    cancel(open, sequence, type, fields, grants, true);
+                    cancel(open, sequence, type, fields, taken, true);
                 }
             });
         });

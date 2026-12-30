@@ -3095,6 +3095,11 @@ et fait attendre les threads par le `ServiceScheduler`.
   réseau ; une variante à fonction en garde un, où tourne la fonction. Le groupe garde les réponses
   d'une session depuis sa plus ancienne commande en cours : le nombre d'appels asynchrones est borné
   par membre (`CpAtomicLong.MAX_ASYNC`), et l'appel de trop est refusé sans rien envoyer.
+- **Permis.** Un sémaphore garde ses permis libres et ceux de chaque session. Son total en est la somme, jamais
+  écrite dans l'instantané, dont le format ne change donc pas. `SEMAPHORE_INCREASE` et `SEMAPHORE_REDUCE` ne touchent
+  que les permis libres, qui passent sous 0 après une réduction plus grande qu'eux, et refusent (`REFUSED`) un total
+  hors de 0 à `Integer.MAX_VALUE`. Une réponse perdue lève `UnknownOutcomeException`, comme pour un compteur.
+  `SEMAPHORE_DRAIN` est une prise : sa réponse porte le nombre de permis, que `CANCEL` relit pour les rendre.
 - **Prises abandonnées.** Une prise dont l'appelant est parti (`lock()`/`acquire()` en échec sur
   `operationTimeout` alors que la commande a pu s'appliquer, thread interrompu pendant l'attente)
   est rendue par `CANCEL(séquence)`, renvoyée par le client jusqu'à réponse ou fin de la session :
@@ -3104,7 +3109,7 @@ et fait attendre les threads par le `ServiceScheduler`.
   session qui tient encore quelque chose.
 - **Attente.** Un `LOCK` ou un `SEMAPHORE_ACQUIRE` qui ne peut pas être accordé entre dans la file
   du verrou ou du sémaphore, dans la machine à états, et répond `QUEUED` (réponse gardée sous sa
-  séquence). Ce qui libère (rendu, expiration ou fermeture de session, annulation, initialisation)
+  séquence). Ce qui libère (rendu, expiration ou fermeture de session, annulation, initialisation, ajout de permis)
   accorde dans la même entrée au premier de la file : le verrou, avec pour jeton l'index de cette
   entrée, ou les permis, dans l'ordre strict d'arrivée (un demandeur qui veut moins de permis ne
   passe pas devant). La réponse gardée devient alors celle de l'octroi. Le client garde la séquence
@@ -3140,6 +3145,8 @@ du leader sous des changements concurrents, majorité absente),
 `FencedLockTest` (inspection, interruptions, octroi et interruption forcés dans les deux ordres, session perdue à l'insu du
 membre), `CpLockStateTest` (journal et instantané de la version 0.9.0), `SimulatedCpLockTest` (vrai Raft : interruptions autour
 d'un changement de leader, sur un membre coupé et pendant l'octroi),
+`CpSemaphorePermitsTest` (machine pure : bornes, files, expiration, rejeu, modèle aléatoire, journal et instantané de
+la version 0.9.0), `CpSemaphoreTest` et `SimulatedCpSemaphoreTest` (réponses perdues, leader tué, détenteur mort),
 `SimulatedCpStructuresTest` (vrai Raft, détenteur tué, détenteur isolé et fencé,
 compteur exact pendant la chute du leader, attentes servies dans l'ordre sans entrée de journal) ; `SimulatedCpRejectTest` (vrai Raft : commandes et requêtes malformées
 refusées par les groupes des structures et des maps, aucune copie cassée).

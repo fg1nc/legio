@@ -441,6 +441,48 @@ détenteur est tué (`kill -9`), l'autre obtient le verrou après le TTL avec un
 ressource refuse l'écriture retardée qui porte l'ancien jeton. Le nouveau détenteur inspecte ensuite son verrou pendant
 qu'une tâche annulée quitte la file.
 
+### Permis des sémaphores
+
+`init` donne une fois ses permis à un sémaphore. Trois opérations les changent ensuite pendant qu'il sert :
+
+```java
+CpSemaphore connexions = legio.cp().semaphore("connexions");
+connexions.init(10);
+connexions.reducePermits(6);             // 4 at once, as soon as enough come back
+connexions.increasePermits(6);           // the members that wait go on at once
+int pris = connexions.drainPermits();    // takes what is free: nothing new starts
+connexions.release(pris);
+```
+
+`acquire()`, `tryAcquire()`, `tryAcquire(Duration)` et `release()` prennent ou rendent un seul permis.
+
+| Opération | Effet | Refusée, sans rien changer |
+|---|---|---|
+| `increasePermits(n)` | Ajoute `n` permis, qui n'appartiennent à personne. La file des membres en attente est servie tout de suite, dans l'ordre d'arrivée | Avant `init`, ou si le total dépassait `Integer.MAX_VALUE` |
+| `reducePermits(n)` | Retire `n` permis, sans attendre et sans en reprendre à ceux qui les tiennent | Avant `init`, ou si le sémaphore a moins de `n` permis |
+| `drainPermits()` | Prend tous les permis libres pour le membre appelant et rend leur nombre, 0 ou plus | Jamais : rend 0 si rien n'est libre, avant `init`, ou tant qu'un `acquire` antérieur attend |
+
+- **Total.** Le total compte les permis libres et ceux que tiennent les membres. Il reste entre 0 et
+  `Integer.MAX_VALUE`. Seuls `init`, `increasePermits` et `reducePermits` le changent. Un changement de 0 ne fait
+  rien, un argument négatif lève `IllegalArgumentException`, et un changement refusé lève `IllegalStateException`.
+- **Réduction sous les permis en usage.** Les détenteurs gardent les leurs. `availablePermits()` passe sous 0, et les
+  permis rendus comblent ce manque avant que quiconque en prenne de nouveau.
+- **Membres en attente.** Un `acquire` garde sa place dans la file, même s'il demande plus de permis que le
+  sémaphore n'en a désormais. Il finit quand des permis sont ajoutés, ou à son délai. Ceux de derrière attendent aussi.
+- **Session.** Les permis vidés sont tenus comme les autres : ils reviennent quand la session du membre
+  expire, dans le total de ce moment. Les permis ajoutés restent quand le membre qui les a ajoutés part.
+- **Échecs.** Une commande renvoyée après un changement de leader est appliquée une fois. Quand la réponse de
+  `increasePermits` ou `reducePermits` est définitivement perdue, `UnknownOutcomeException` dit que le changement est
+  appliqué une fois ou pas du tout : lisez `availablePermits()` avant de recommencer. Un `drainPermits` en échec ne
+  garde rien : le membre rend en arrière-plan ce qu'il a pu prendre.
+- **Par HTTP.** Une session de [Nuntius](services.fr.md) offre les trois mêmes opérations, avec la capacité
+  `cp-semaphore-permits/1`.
+- **Données de la version 0.9.0.** Le journal et les instantanés CP de la version 0.9.0 s'ouvrent sans conversion. Les
+  trois opérations demandent la version 0.10.0 ou plus sur chaque membre CP : un membre en 0.9.0 ne sait pas les appliquer.
+
+`./gradlew demo -Pdemo=cp-semaphore` : des travaux sur trois membres se partagent une limite relevée, abaissée sous
+le nombre en usage, puis suspendue.
+
 ### Compteurs atomiques
 
 Un `CpAtomicLong` part de 0 et offre les opérations de `java.util.concurrent.atomic.AtomicLong`,

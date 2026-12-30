@@ -87,6 +87,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     String portable(String path, String body, String ticket, URI owner) throws IOException, InterruptedException {
+        return portable(path, body, ticket, owner, null);
+    }
+
+    String portable(String path, String body, String ticket, URI owner, String capability)
+            throws IOException, InterruptedException {
         if (closed && !path.equals("cp/close")) throw new IllegalStateException("Client closed");
         var request = HttpRequest.newBuilder(owner.resolve("/portable/" + path))
                 .timeout(path.equals("cp/close") ? Duration.ofSeconds(5) : LONG_TIMEOUT)
@@ -94,6 +99,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         if (token != null) request.header("Authorization", "Bearer " + token);
         if (ticket != null) request.header("X-Legio-Session", ticket);
         var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        checkCapability(response, capability);
         checkStatus(response);
         return text(response);
     }

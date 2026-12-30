@@ -68,6 +68,21 @@ final class FakeStructuresGroup {
         final java.util.concurrent.ConcurrentHashMap<Byte, AtomicInteger> byType =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
+        /** The next command of this type waits, neither applied nor answered, for {@link #letGo}; 0: none. */
+        volatile byte hold;
+
+        private volatile Runnable held;
+
+        /** Whether a command waits for {@link #letGo}. */
+        boolean holding() {
+            return held != null;
+        }
+
+        /** Applies the command kept by {@link #hold}, and answers it. */
+        void letGo() {
+            held.run();
+        }
+
         /** No majority reachable: every call fails, nothing applies. */
         void down(boolean value) {
             down = value;
@@ -89,6 +104,12 @@ final class FakeStructuresGroup {
             byType.computeIfAbsent(command[0], t -> new AtomicInteger()).incrementAndGet();
             if (down) {
                 return CompletableFuture.failedFuture(new LegioException("no majority"));
+            }
+            if (hold != 0 && command[0] == hold) {
+                hold = 0;
+                CompletableFuture<byte[]> later = new CompletableFuture<>();
+                held = () -> later.complete(apply(command));
+                return later;
             }
             byte[] answer = apply(command);
             if (loseAnswers.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {

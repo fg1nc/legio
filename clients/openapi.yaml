@@ -1367,6 +1367,48 @@ paths:
         '413': {description: Corps dépassant 4 Mio}
         '410': {description: 'Session fermée, expirée ou inconnue sur ce serveur'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/cp-semaphore/{operation}:
+    post:
+      summary: Changer les permis d’un sémaphore dans une session CP
+      description: |
+        Capacité cp-semaphore-permits/1. Même format, même jeton opérateur et même
+        session que /portable/cp/{operation}. Une opération void donne un corps vide.
+
+        - drain(String name) → int
+        - increase(String name, int permits) → void
+        - reduce(String name, int permits) → void
+
+        drain prend tous les permis libres pour la session et renvoie leur nombre,
+        0 tant qu’une demande antérieure attend. increase sert aussitôt les demandes
+        en attente. reduce ne reprend rien aux détenteurs : available-permits passe
+        sous 0 et les permis rendus comblent ce manque.
+        Le total, libres et tenus, reste entre 0 et 2147483647.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema: {type: string, enum: [drain, increase, reduce]}
+        - name: X-Legio-Session
+          in: header
+          required: true
+          description: Identifiant renvoyé par /portable/cp/open.
+          schema: {type: string, format: uuid}
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '404': {description: 'Opération inconnue du serveur, rien n’a changé'}
+        '409': {description: 'Sémaphore non initialisé ou total hors bornes, rien n’a changé'}
+        '410': {description: 'Session fermée, expirée ou inconnue sur ce serveur'}
+        '413': {description: Corps dépassant 4 Mio}
+        default: {$ref: '#/components/responses/ServiceFailure'}
 components:
   parameters:
     ReportFormat:

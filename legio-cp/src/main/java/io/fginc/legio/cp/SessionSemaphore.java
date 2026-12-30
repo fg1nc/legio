@@ -14,10 +14,7 @@ final class SessionSemaphore extends CpSemaphore {
 
     @Override
     public boolean init(int permits) {
-        if (permits < 0) {
-            throw new IllegalArgumentException("permits must not be negative: " + permits);
-        }
-        return structures.initSemaphore(name(), permits);
+        return structures.initSemaphore(name(), notNegative(permits));
     }
 
     @Override
@@ -39,6 +36,28 @@ final class SessionSemaphore extends CpSemaphore {
     @Override
     public int availablePermits() {
         return structures.availablePermits(name());
+    }
+
+    @Override
+    public int drainPermits() {
+        return structures.drainPermits(name());
+    }
+
+    @Override
+    public void increasePermits(int permits) {
+        structures.increasePermits(name(), notNegative(permits));
+    }
+
+    @Override
+    public void reducePermits(int permits) {
+        structures.reducePermits(name(), notNegative(permits));
+    }
+
+    private static int notNegative(int permits) {
+        if (permits < 0) {
+            throw new IllegalArgumentException("permits must not be negative: " + permits);
+        }
+        return permits;
     }
 
     private static int checked(int permits) {

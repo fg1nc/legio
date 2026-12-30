@@ -40,6 +40,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | `watch`, `nextId` | yes | yes | yes |
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |
+| CP session: `drainPermits`, `increasePermits`, `reducePermits` | yes | yes | capability `cp-semaphore-permits/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
@@ -143,7 +144,8 @@ A wait holds one HTTP request on the server. Nuntius gives the network 30 more s
 
 The operations with a capability were added after the base protocol. As for the
 [maps](maps.md#capabilities-of-a-server), an older server refuses them without running anything, and a client
-with several servers picks one that offers them.
+with several servers picks one that offers them. A CP session stays with the server that opened it: if that server is
+older, the operations on [semaphore permits](cluster.md#semaphore-permits) are refused, whatever the others offer.
 
 ```java
 boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
@@ -156,7 +158,7 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Invalid name, value, capacity or queue wait | `IllegalArgumentException` or `NullPointerException` | the same, before anything is sent |
 | Operation unknown to the server | does not happen | `UnsupportedCapabilityException`, nothing has changed |
 | Counter session: no copy has seen as much | `StaleReplicaException`, from `read` and `add` only | `StaleReplicaException`, nothing has changed |
-| Refusal: rights, lock not held, element that is not text | `IllegalMonitorStateException`, `ClassCastException`… | `HttpStatusException` with a 4xx status, nothing has changed |
+| Refusal: rights, lock not held, permits out of bounds, element that is not text | `IllegalMonitorStateException`, `IllegalStateException`, `ClassCastException`… | `HttpStatusException` with a 4xx status, nothing has changed |
 | Cluster unavailable, lost answer | `LegioException`, `UnknownOutcomeException` | `IOException`, or `HttpStatusException` with a 5xx status: the outcome of a write is unknown |
 | Session expired | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrupted | `InterruptedException` or `LegioException` | `InterruptedException` |
@@ -176,6 +178,7 @@ or the client finds a server. No operation is replayed for you.
 | Counter, set | A client that changes server reads the copy of the new one, which can be a little behind. A [counter session](#counters-and-sessions) refuses to go back |
 | Topic | A feed reconnects to its own server and goes on after the last message received. If that server is gone, open another feed with `subscribe(cursor)` |
 | CP session | It belongs to the server that opened it. After a restart of that server or the end of the lease, open a new one: the locks and permits are free, the CP data remains |
+| CP session, `drainPermits` with a lost answer | The permits may be held by the session. Close it: they come back |
 | Task | `execute` returns its answer to the caller only. `submitDetached` keeps the result: ask for it again with the same identifier |
 
 A `Kind.LOST` message in a feed says that messages were overwritten before they were read.

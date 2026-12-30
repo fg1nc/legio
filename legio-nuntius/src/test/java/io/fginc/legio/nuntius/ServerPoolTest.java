@@ -443,6 +443,43 @@ class ServerPoolTest {
     }
 
     @Test
+    void anOlderServerRefusesToChangeThePermitsOfASession() throws Exception {
+        try (var older = new Node("Unknown operation");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), "secret");
+                var session = client.openSession(Duration.ofSeconds(30))) {
+            newer.capabilities = String.join(",", Capabilities.CURRENT);
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                var refused = List.of(
+                        assertThrows(UnsupportedCapabilityException.class, () -> session.drainPermits("seats")),
+                        assertThrows(UnsupportedCapabilityException.class, () -> session.increasePermits("seats", 1)),
+                        assertThrows(UnsupportedCapabilityException.class, () -> session.reducePermits("seats", 1)));
+                for (var failure : refused) assertEquals(Capabilities.CP_SEMAPHORE_PERMITS, failure.capability());
+                // Part of the base protocol: the refusal keeps its status.
+                assertThrows(HttpStatusException.class, () -> session.release("seats"));
+            }
+            // A session stays with the server that opened it.
+            assertTrue(newer.calls.isEmpty());
+            assertEquals(
+                    List.of(
+                            "/portable/cp/open",
+                            "/portable/cp-semaphore/drain",
+                            "/portable/cp-semaphore/increase",
+                            "/portable/cp-semaphore/reduce",
+                            "/portable/cp/release"),
+                    older.calls.subList(0, 5));
+            int sent = older.calls.size();
+            assertThrows(IllegalArgumentException.class, () -> session.increasePermits("seats", -1));
+            assertThrows(IllegalArgumentException.class, () -> session.reducePermits("seats", -1));
+            assertEquals(sent, older.calls.size());
+            older.status = 409;
+            assertThrows(HttpStatusException.class, () -> session.reducePermits("seats", 1));
+            older.status = 200;
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {

@@ -4,6 +4,7 @@ import static io.fginc.legio.api.protocol.ServiceWire.fields;
 import static io.fginc.legio.api.protocol.ServiceWire.parse;
 import static io.fginc.legio.operations.ComputeWire.lines;
 
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.Coordination.Update;
 import io.fginc.legio.api.protocol.ServiceWire;
@@ -25,9 +26,18 @@ final class RemoteSession implements Coordination {
     }
 
     private String call(String operation, String body) throws IOException, InterruptedException {
+        return call("cp/" + operation, body, null);
+    }
+
+    /** One operation of the semaphores that an older server does not have. */
+    private String permits(String operation, String body) throws IOException, InterruptedException {
+        return call("cp-semaphore/" + operation, body, Capabilities.CP_SEMAPHORE_PERMITS);
+    }
+
+    private String call(String path, String body, String capability) throws IOException, InterruptedException {
         if (closed) throw new Coordination.Lost();
         try {
-            return client.portable("cp/" + operation, body, ticket, owner);
+            return client.portable(path, body, ticket, owner, capability);
         } catch (HttpStatusException failure) {
             if (failure.statusCode() != 410) throw failure;
             closed = true;
@@ -95,6 +105,27 @@ final class RemoteSession implements Coordination {
     public int availablePermits(String name) throws IOException, InterruptedException {
         return Integer.parseInt(
                 ComputeWire.read(call("available-permits", fields(name)), 1).get(0));
+    }
+
+    @Override
+    public int drainPermits(String name) throws IOException, InterruptedException {
+        return Integer.parseInt(
+                ComputeWire.read(permits("drain", fields(name)), 1).get(0));
+    }
+
+    @Override
+    public void increasePermits(String name, int permits) throws IOException, InterruptedException {
+        permits("increase", fields(name, notNegative(permits)));
+    }
+
+    @Override
+    public void reducePermits(String name, int permits) throws IOException, InterruptedException {
+        permits("reduce", fields(name, notNegative(permits)));
+    }
+
+    private static int notNegative(int permits) {
+        if (permits < 0) throw new IllegalArgumentException("permits must not be negative: " + permits);
+        return permits;
     }
 
     @Override
