@@ -32,11 +32,14 @@ import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -78,9 +81,17 @@ import java.util.function.Supplier;
  * <p><b>Grants nobody uses.</b> A lock or acquire whose caller is gone (its operation timed out
  * while the command may have applied, or its thread was interrupted) is given up by a {@code
  * CANCEL} of its sequence, sent again until the group answers or the session ends: the group
- * undoes the grant if there was one, or refuses the command if it arrives later. The member counts
+ * undoes the grant if there was one, or refuses the command if it arrives later. An interruption and
+ * a grant that come together are settled once, by the future the caller waits on: the caller gets
+ * either the grant, with its interrupt flag set, or the interruption, and then the grant is given
+ * back. The member counts
  * what it holds when the grant arrives, before the caller wakes, and stops counting it only when
  * it is released or cancelled, so it never closes as idle a session that still holds something.
+ *
+ * <p><b>Who holds a lock here.</b> {@link #fence} and {@link #holdCount} answer for one thread. What
+ * the member remembers of its own grants decides alone when it says no: a grant on its way back
+ * belongs to nobody. When it says yes, the group confirms it, since the session may have expired
+ * without this member knowing.
  */
 public final class CpStructures {
 
@@ -124,6 +135,8 @@ public final class CpStructures {
     private final TreeSet<Long> outstanding = new TreeSet<>();
     /** Lock holds and permits granted in the current session and not given back or cancelled. */
     private long held;
+    /** The lock holds given to the callers of the current session and not released yet. */
+    private final Map<Holder, Hold> holds = new HashMap<>();
 
     private long lastUse;
     private ServiceScheduler.Cancellable heartbeat;
@@ -167,28 +180,69 @@ public final class CpStructures {
      * @return the fencing token, or {@link #NO_FENCE} when the lock stayed taken until the timeout
      */
     public long lock(String name, long thread, Duration timeout) {
-        long deadline = waitDeadline(timeout);
-        boolean queue = deadline > clock.millis();
-        byte[] answer =
-                await(wait(LOCK, out -> out.writeString(name).writeLong(thread).writeBoolean(queue), 1, deadline));
-        if (answer[0] != OK) {
-            return NO_FENCE;
-        }
-        return payloadLong(answer);
+        return taken(name, thread, await(waitForLock(name, thread, waitDeadline(timeout))));
     }
 
     /**
-     * Releases one hold of the lock {@code name} by {@code thread} of this member.
+     * Takes the lock {@code name} for {@code thread} of this member, waiting without limit unless the
+     * calling thread is interrupted. A grant that comes before the interruption is taken into account
+     * is returned, with the interrupt flag set; after an {@link InterruptedException} this call holds
+     * nothing.
+     *
+     * @return the fencing token
+     */
+    public long lockInterruptibly(String name, long thread) throws InterruptedException {
+        if (Thread.interrupted()) {
+            throw new InterruptedException();
+        }
+        return taken(name, thread, awaitInterruptibly(waitForLock(name, thread, Long.MAX_VALUE)));
+    }
+
+    private CompletableFuture<byte[]> waitForLock(String name, long thread, long deadline) {
+        boolean queue = deadline > clock.millis();
+        return wait(LOCK, out -> out.writeString(name).writeLong(thread).writeBoolean(queue), 1, deadline);
+    }
+
+    /** Remembers the hold given by {@code answer}, if any; its fencing token. */
+    private synchronized long taken(String name, long thread, byte[] answer) {
+        if (answer[0] != OK) {
+            return NO_FENCE;
+        }
+        long fence = payloadLong(answer);
+        holds.merge(
+                new Holder(name, thread),
+                new Hold(fence, 1),
+                (before, first) -> before.fence() == fence ? new Hold(fence, before.count() + 1) : first);
+        return fence;
+    }
+
+    /**
+     * Releases one hold of the lock {@code name} by {@code thread} of this member. An interrupted
+     * caller waits for the answer all the same and keeps its interrupt flag.
      *
      * @throws IllegalMonitorStateException when this thread does not hold it, for instance because
      *     the session of this member expired and the lock was freed
      */
     public void unlock(String name, long thread) {
-        byte[] answer =
-                await(call(UNLOCK, out -> out.writeString(name).writeLong(thread), 0, Renew.NEVER, opDeadline()));
+        Holder holder = new Holder(name, thread);
+        synchronized (this) {
+            if (!closed && !holds.containsKey(holder)) {
+                // the group may still count a grant on its way back: its cancel frees it, not this call
+                throw new IllegalMonitorStateException("The lock " + name + " is not held by this thread");
+            }
+        }
+        byte[] answer = awaitUninterruptibly(
+                call(UNLOCK, out -> out.writeString(name).writeLong(thread), 0, Renew.NEVER, opDeadline()));
         if (answer[0] == OK) {
             changeHeld(-1);
+            synchronized (this) {
+                holds.computeIfPresent(
+                        holder, (h, hold) -> hold.count() == 1 ? null : new Hold(hold.fence(), hold.count() - 1));
+            }
             return;
+        }
+        synchronized (this) {
+            holds.remove(holder);
         }
         throw new IllegalMonitorStateException("The lock " + name + " is not held by this thread"
                 + (answer[0] == EXPIRED ? ": the CP session of this member expired, which released it" : ""));
@@ -199,6 +253,57 @@ public final class CpStructures {
         return new In(skipStatus(
                         await(query(new Out(QUERY_LOCK).writeString(name).toBytes()))))
                 .readBoolean();
+    }
+
+    /**
+     * The fencing token of {@code thread} of this member on the lock {@code name}, {@link #NO_FENCE}
+     * when it does not hold it. See {@link #holdCount} for what is asked of the group.
+     */
+    public long fence(String name, long thread) {
+        Hold hold = confirmed(new Holder(name, thread));
+        return hold == null ? NO_FENCE : hold.fence();
+    }
+
+    /**
+     * How many times {@code thread} of this member holds the lock {@code name}, 0 when it does not.
+     * Sends nothing when this member knows of no hold, otherwise reads the group (linearizable); fails
+     * when no majority answers, since the hold can then be neither confirmed nor denied. An interrupted
+     * caller gets its answer and keeps its interrupt flag.
+     */
+    public int holdCount(String name, long thread) {
+        Hold hold = confirmed(new Holder(name, thread));
+        return hold == null ? 0 : hold.count();
+    }
+
+    /** A thread of this member, on one lock. */
+    private record Holder(String lock, long thread) {}
+
+    /** The fencing token identifies the grant: another owner, or a later grant, has another one. */
+    private record Hold(long fence, int count) {}
+
+    /** What {@code holder} holds according to both this member and the group, null for nothing. */
+    private Hold confirmed(Holder holder) {
+        Hold known;
+        synchronized (this) {
+            known = holds.get(holder);
+        }
+        if (known == null) {
+            return null;
+        }
+        In lock = new In(skipStatus(awaitUninterruptibly(
+                query(new Out(QUERY_LOCK).writeString(holder.lock()).toBytes()))));
+        boolean locked = lock.readBoolean();
+        long fence = lock.readLong();
+        long owner = lock.readLong();
+        int count = lock.readInt();
+        synchronized (this) {
+            if (locked && fence == known.fence() && owner == session) {
+                // the group may count a grant on its way back, this member an unlock whose answer was lost
+                return new Hold(fence, Math.min(count, known.count()));
+            }
+            holds.remove(holder, known);
+            return null;
+        }
     }
 
     // --- semaphores ---
@@ -231,7 +336,7 @@ public final class CpStructures {
      *     expired and its permits went back to the semaphore
      */
     public void release(String name, int permits) {
-        byte[] answer = await(
+        byte[] answer = awaitUninterruptibly(
                 call(SEMAPHORE_RELEASE, out -> out.writeString(name).writeInt(permits), 0, Renew.NEVER, opDeadline()));
         if (answer[0] == OK) {
             changeHeld(-permits);
@@ -390,6 +495,7 @@ public final class CpStructures {
             id = session;
             key = secret;
             session = 0;
+            holds.clear();
             if (heartbeat != null) {
                 heartbeat.cancel();
             }
@@ -409,7 +515,7 @@ public final class CpStructures {
             scheduler.await(sent, CLOSE_WAIT);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } catch (ExecutionException | java.util.concurrent.TimeoutException e) {
+        } catch (ExecutionException | TimeoutException e) {
             LOG.log(System.Logger.Level.DEBUG, "CP session {0} not closed, it expires after its TTL", id);
         }
     }
@@ -843,6 +949,7 @@ public final class CpStructures {
             }
             wasHolding = held > 0;
             held = 0;
+            holds.clear();
         }
         if (wasHolding) {
             LOG.log(
@@ -939,17 +1046,68 @@ public final class CpStructures {
 
     private <T> T await(CompletableFuture<T> future, boolean change) {
         try {
-            T value = scheduler.await(future);
-            if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
-            return value;
+            return awaitInterruptibly(future);
         } catch (InterruptedException e) {
-            future.completeExceptionally(new CancellationException("interrupted"));
             Thread.currentThread().interrupt();
             if (change) {
                 throw new UnknownOutcomeException(
                         "Interrupted while waiting for the answer to a CP command: it may be applied, once", e);
             }
             throw new LegioException("Interrupted while waiting for the CP subsystem", e);
+        }
+    }
+
+    /**
+     * Blocks through the scheduler until {@code future} is done or the caller is interrupted, whichever
+     * settles the future first. An answer already there wins: it is returned (or its failure thrown)
+     * with the interrupt flag set, since a grant it carries counts as taken. Otherwise the future is
+     * failed, which makes the command give back what it takes, and the interruption is thrown.
+     */
+    private <T> T awaitInterruptibly(CompletableFuture<T> future) throws InterruptedException {
+        try {
+            return result(future, null);
+        } catch (InterruptedException e) {
+            if (future.completeExceptionally(new CancellationException("interrupted"))) {
+                throw e;
+            }
+            Thread.currentThread().interrupt();
+            return awaitUninterruptibly(future);
+        }
+    }
+
+    /**
+     * Blocks until {@code future} is done, whatever the interruptions, and sets the interrupt flag again.
+     * Once interrupted, waits at most twice the operation timeout more: a member that shuts down may
+     * never answer.
+     */
+    private <T> T awaitUninterruptibly(CompletableFuture<T> future) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            while (true) {
+                try {
+                    return result(future, interrupted ? operationTimeout.multipliedBy(2) : null);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * Blocks through the scheduler, at most {@code limit} (null: no limit); the value, or the failure as
+     * the callers of this class see it.
+     */
+    private <T> T result(CompletableFuture<T> future, Duration limit) throws InterruptedException {
+        try {
+            T value = limit == null ? scheduler.await(future) : scheduler.await(future, limit);
+            if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
+            return value;
+        } catch (TimeoutException e) {
+            throw new LegioException("Interrupted, then no answer from the CP subsystem", e);
         } catch (ExecutionException e) {
             if (failOnLoss && isClosed()) throw new io.fginc.legio.api.Coordination.Lost();
             Throwable cause = e.getCause();

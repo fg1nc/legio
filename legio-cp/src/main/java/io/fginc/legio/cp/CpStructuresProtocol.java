@@ -49,7 +49,9 @@ final class CpStructuresProtocol {
     static final byte LONG_CAS = 32;
 
     // Queries.
+    /** name; answers whether it is held, then its fencing token, its session and its holds (int). */
     static final byte QUERY_LOCK = 50;
+
     static final byte QUERY_SEMAPHORE = 51;
     static final byte QUERY_LONG = 52;
 

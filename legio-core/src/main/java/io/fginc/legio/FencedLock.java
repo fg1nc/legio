@@ -30,6 +30,28 @@ import java.util.Objects;
  * must call {@link #unlock()} once per acquisition, and the same token is returned by each nested
  * acquisition. Another thread, or the same thread on another member, waits.
  *
+ * <p><b>Who holds it.</b> {@link #isLockedByCurrentThread()}, {@link #getLockCount()} and {@link
+ * #getFence()} answer for the calling thread only. A thread this member knows does not hold the lock gets its answer
+ * at once, without network. Otherwise the CP members confirm the hold with a linearizable read, so a hold that the
+ * cluster gave up is never reported, even when this member has not learned yet that its session
+ * expired; without a majority to confirm it, they throw {@link LegioException}. The answer may be out of date as
+ * soon as it returns: the fencing token, not these methods, protects the resource.
+ *
+ * <p><b>Interruption.</b> {@link #lockInterruptibly()} ends its wait when the thread is interrupted. The
+ * interruption and the grant never both happen: either the token is returned, the thread holds the
+ * lock and its interrupt flag stays set, or {@link InterruptedException} is thrown and the acquisition is given
+ * back, its place in the queue included. A member that is cut off gives it back once it reaches the
+ * CP members again, or when its session expires.
+ *
+ * <pre>{@code
+ * try {
+ *     long token = lock.lockInterruptibly();
+ *     try { storage.write(record, token); } finally { lock.unlock(); }
+ * } catch (InterruptedException e) {
+ *     // this call took nothing: do not unlock
+ * }
+ * }</pre>
+ *
  * <p><b>Holder failure.</b> The lock belongs to the CP session of the member, which the member keeps
  * alive in the background. When the member dies or stays cut from a majority of the CP members for
  * the session TTL ({@link LegioConfig.Builder#cpSessionTtl(Duration)}, default 30 seconds), the
@@ -59,11 +81,25 @@ public abstract class FencedLock {
     }
 
     /**
-     * Takes the lock, waiting as long as another owner holds it.
+     * Takes the lock, waiting as long as another owner holds it. An interruption ends the wait with a
+     * {@link LegioException}, the interrupt flag set, and gives the acquisition back as {@link
+     * #lockInterruptibly()} does.
      *
      * @return the fencing token of this acquisition, positive; pass it to the guarded resource
      */
     public abstract long lock();
+
+    /**
+     * Takes the lock, waiting as long as another owner holds it, unless the thread is interrupted. A
+     * thread already interrupted takes nothing and sends nothing. A thread that already held the lock
+     * keeps its earlier acquisitions when it gets the exception.
+     *
+     * @return the fencing token of this acquisition, positive. When the interruption came with the
+     *     grant, the interrupt flag is set too, and the lock is held: release it
+     * @throws InterruptedException when the thread was interrupted first; this call holds nothing, and
+     *     the interrupt flag is cleared
+     */
+    public abstract long lockInterruptibly() throws InterruptedException;
 
     /// Takes the lock if it becomes free within `timeout` ([Duration#ZERO]: only if free now).
     ///
@@ -73,7 +109,8 @@ public abstract class FencedLock {
 
     /**
      * Releases one acquisition by the current thread; the lock is free once every nested acquisition
-     * is released.
+     * is released. An interrupted thread releases it all the same and keeps its interrupt flag. After a
+     * {@link LegioException} the release may still apply: {@link #getLockCount()} tells what is left.
      *
      * @throws IllegalMonitorStateException when the current thread does not hold the lock, for
      *     instance after the session of this member expired
@@ -83,6 +120,28 @@ public abstract class FencedLock {
     /// {@return whether some owner, on any member, holds the lock now} A holder whose session ran out
     /// still counts until the next command of the group (a heartbeat, an attempt to take a lock) ends it.
     public abstract boolean isLocked();
+
+    /// {@return whether the current thread holds the lock now} `false` for a thread that never took it, that
+    /// released it, or whose hold ended with the session of this member.
+    ///
+    /// @throws LegioException when this member knows of a hold and no majority of the CP members can
+    ///     confirm it
+    public abstract boolean isLockedByCurrentThread();
+
+    /// {@return how many times the current thread holds the lock, the number of [#unlock()] calls it still
+    /// owes} 0 whenever [#isLockedByCurrentThread()] is false, also when another thread holds the lock.
+    ///
+    /// @throws LegioException when this member knows of a hold and no majority of the CP members can
+    ///     confirm it
+    public abstract int getLockCount();
+
+    /// {@return the fencing token of the current thread, the one its acquisitions returned}
+    ///
+    /// @throws IllegalMonitorStateException when the current thread does not hold the lock, or no longer
+    ///     does because the session of this member expired
+    /// @throws LegioException when this member knows of a hold and no majority of the CP members can
+    ///     confirm it
+    public abstract long getFence();
 
     @Override
     public String toString() {

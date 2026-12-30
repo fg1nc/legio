@@ -591,11 +591,13 @@ final class CpStructuresStateMachine implements StateMachine {
                                 .writeBoolean(false)
                                 .writeLong(0)
                                 .writeLong(0)
+                                .writeInt(0)
                                 .toBytes()
                         : new Out(OK)
                                 .writeBoolean(true)
                                 .writeLong(lock.fence)
                                 .writeLong(lock.session)
+                                .writeInt(lock.holds)
                                 .toBytes();
             }
             case QUERY_SEMAPHORE -> {
