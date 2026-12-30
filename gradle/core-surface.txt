@@ -358,7 +358,12 @@ io.fginc.legio.api.Legio.replicatedMap(java.lang.String, io.fginc.legio.api.Code
 io.fginc.legio.api.Legio.service(java.lang.Class<T>): java.util.Optional<T>
 io.fginc.legio.api.LegioEntries
 io.fginc.legio.api.LegioException
+io.fginc.legio.api.LegioFeed
+io.fginc.legio.api.LegioFeed$Message
 io.fginc.legio.api.LegioMap
+io.fginc.legio.api.LegioQueue
+io.fginc.legio.api.LegioSet
+io.fginc.legio.api.LegioTopic
 io.fginc.legio.api.MapPage
 io.fginc.legio.api.Observation
 io.fginc.legio.api.Observation$Catalog
@@ -391,13 +396,18 @@ io.fginc.legio.api.Services$Topic
 io.fginc.legio.api.Services.admin(): io.fginc.legio.api.Administration
 io.fginc.legio.api.Services.counter(java.lang.String): io.fginc.legio.api.Services$Counter
 io.fginc.legio.api.Services.crdtSet(java.lang.String): io.fginc.legio.api.Services$StringSet
+io.fginc.legio.api.Services.crdtSet(java.lang.String, io.fginc.legio.api.Codec<E>): io.fginc.legio.api.LegioSet<E>
 io.fginc.legio.api.Services.nextId(): java.lang.String
 io.fginc.legio.api.Services.observe(): io.fginc.legio.api.Observation
 io.fginc.legio.api.Services.queue(java.lang.String): io.fginc.legio.api.Services$Queue
 io.fginc.legio.api.Services.queue(java.lang.String, int): io.fginc.legio.api.Services$Queue
+io.fginc.legio.api.Services.queue(java.lang.String, int, io.fginc.legio.api.Codec<E>): io.fginc.legio.api.LegioQueue<E>
+io.fginc.legio.api.Services.queue(java.lang.String, io.fginc.legio.api.Codec<E>): io.fginc.legio.api.LegioQueue<E>
 io.fginc.legio.api.Services.topic(java.lang.String, int): io.fginc.legio.api.Services$Topic
+io.fginc.legio.api.Services.topic(java.lang.String, int, io.fginc.legio.api.Codec<E>): io.fginc.legio.api.LegioTopic<E>
 io.fginc.legio.api.Services.waitMillis(java.time.Duration): int
 io.fginc.legio.api.Services.watch(java.lang.String, java.lang.String): io.fginc.legio.api.Services$Feed
+io.fginc.legio.api.SessionMap
 io.fginc.legio.api.TextEntries
 io.fginc.legio.api.UnknownOutcomeException
 io.fginc.legio.api.UnsupportedCapabilityException

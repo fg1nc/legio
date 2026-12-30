@@ -8,12 +8,13 @@ from dataclasses import dataclass
 from dataclasses import field as field_factory
 from http.client import HTTPException
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Generic, Literal, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
 from ._http import LegioError, _text, _Unavailable
-from .services import _boolean, _fields, _required, _strings
+from ._maps import Codec, K, V
+from .services import _boolean, _fields, _name, _required, _strings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -684,6 +685,60 @@ class Compute:
         self._call("cancel-stream", _record(id))
 
 
+class SessionMap(Generic[K, V]):
+    """Typed view of a CP map in one session. The map_* operations read the same text entries."""
+
+    def __init__(self, session: Coordination, name: str, keys: Codec[K], values: Codec[V]):
+        _name(name)
+        self._session = session
+        self._map = name
+        self._keys = keys
+        self._values = values
+
+    def _value(self, value: V | None) -> str | None:
+        return None if value is None else self._values.encode(value)
+
+    def _decode(self, text: str | None) -> V | None:
+        return None if text is None else self._values.decode(text)
+
+    def get(self, key: K) -> V | None:
+        return self._decode(self._session.map_get(self._map, self._keys.encode(key)))
+
+    def put(self, key: K, value: V) -> V | None:
+        """Return the previous value, or None."""
+        return self._decode(
+            self._session.map_put(self._map, self._keys.encode(key), self._values.encode(value))
+        )
+
+    def remove(self, key: K) -> V | None:
+        return self._decode(self._session.map_remove(self._map, self._keys.encode(key)))
+
+    def compare_and_set(self, key: K, expected: V | None, update: V | None) -> bool:
+        """Compare the encoded text. None is an absent key, or its removal."""
+        return self._session.map_compare_and_set(
+            self._map, self._keys.encode(key), self._value(expected), self._value(update)
+        )
+
+    def size(self) -> int:
+        return self._session.map_size(self._map)
+
+    def keys(self) -> list[K]:
+        """Every key, sorted by its text."""
+        result = []
+        for text in self._session.map_keys(self._map):
+            key = self._keys.decode(text)
+            if self._keys.encode(key) != text:
+                raise ValueError("Non-canonical map key")
+            result.append(key)
+        return result
+
+    def update(self, key: K, expected: V | None, value: V | None) -> Update:
+        """One step of Coordination.transact, which can mix several maps."""
+        return Update(
+            self._map, self._keys.encode(key), self._value(expected), self._value(value)
+        )
+
+
 class SessionLost(RuntimeError):
     """The owner is gone. Discard its fencing tokens."""
 
@@ -826,6 +881,10 @@ class Coordination:
     def map_keys(self, name: str) -> list[str]:
         raw = self._call("map-keys", _record(name))
         return _strings(_required(raw))
+
+    def map(self, name: str, keys: Codec[K], values: Codec[V]) -> SessionMap[K, V]:
+        """Typed view of a CP map, valid as long as this session."""
+        return SessionMap(self, name, keys, values)
 
     def transact(self, updates: list[Update]) -> bool:
         raw = self._call("transact", _record("\n".join(change._wire() for change in updates)))

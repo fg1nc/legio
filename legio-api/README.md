@@ -214,19 +214,34 @@ Un délai réseau dépassé laisse l’issue d’une écriture incertaine. Évit
 `transact` vérifie ensemble les anciennes valeurs de 1 à 64 clés distinctes de maps CP
 avant de les modifier. Dans `Coordination.Update`, `null` en valeur attendue signifie
 une clé absente et `null` en nouvelle valeur demande une suppression.
+`session.map(nom, codecClé, codecValeur)` donne une vue typée d’une map CP. Sa méthode `update`
+prépare une étape de `transact` :
+
+```java
+static boolean virer(Coordination session, int de, int vers, long montant) throws Exception {
+    var comptes = session.map("comptes", Codec.INTEGER, Codec.LONG);
+    Long source = comptes.get(de);
+    Long cible = comptes.get(vers);
+    if (source == null || cible == null || source < montant) return false;
+    return session.transact(List.of(
+            comptes.update(de, source, source - montant),
+            comptes.update(vers, cible, cible + montant)));
+}
+```
 
 ## Services
 
 Une application qui reçoit un `Legio` peut utiliser les mêmes opérations sur un membre complet,
 un membre lite ou [Nuntius](../legio-nuntius/README.md#structures-distribuées).
-Les structures portables manipulent des chaînes UTF-8. Les compteurs et ensembles CRDT
+Les structures portables contiennent des chaînes UTF-8. Avec un [codec](#maps-typées) en dernier argument,
+`queue`, `crdtSet` et `topic` rendent une `LegioQueue`, un `LegioSet` ou un `LegioTopic` du type voulu. Les compteurs et ensembles CRDT
 lisent la copie locale du membre contacté, avec propagation asynchrone.
 
 | Vue | Opérations |
 | --- | --- |
 | `counter(nom)` | `get`, `addAndGet`, `incrementAndGet`, `decrementAndGet` |
-| `crdtSet(nom)` | `add`, `remove`, `values` triées |
-| `queue(nom, capacité)` | `offer`, `size`, `peek`, `poll` immédiat ou avec une `Duration` |
+| `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, `values` triées |
+| `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
 | `topic(nom, capacité)` | `publish`, `subscribe` avec curseur facultatif |
 | `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |
 | `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
@@ -236,7 +251,9 @@ lisent la copie locale du membre contacté, avec propagation asynchrone.
 `nextId()` crée un identifiant. `FileAccess.on(legio).fileTrees()` liste les arbres. Les chemins locaux de transfert
 sont ouverts par le processus appelant. Fermez chaque flux avec un bloc try-with-resources.
 Pour l’accès embarqué aux structures Java génériques, utilisez `memberSet`,
-`memberQueue` et `memberTopic` sur `LegioNode`.
+`memberQueue` et `memberTopic` sur `LegioNode`. La page
+[Collections et services](../docs/reference/services.fr.md) donne les opérations disponibles par mode, les attentes,
+les erreurs et le comportement après une déconnexion.
 
 ### Inspection des maps
 

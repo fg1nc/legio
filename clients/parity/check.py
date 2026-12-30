@@ -23,6 +23,7 @@ from legio_client import (
     Processor,
     Query,
     ReplicatedMap,
+    SessionMap,
     Target,
     Task,
     Update,
@@ -77,6 +78,8 @@ def service_reply(path):
         return fields("positions/v1", "positions", 3, "b" * 64)
     if path.startswith("/batches/submit?"):
         return fields("id", "a" * 64, stamp, "true")
+    if path.startswith("/structures/set/typed/list?"):
+        return fields("-7", "42")
     if "/stats?" in path:
         return fields(target, "true", *range(13))
     if "/route?" in path:
@@ -204,8 +207,10 @@ class Fixture(BaseHTTPRequestHandler):
             or self.path.startswith("/cluster/observe/")
         ):
             content = service_reply(self.path) + b"\n"
-        elif self.path.startswith("/structures/set/") or "/offer?" in self.path:
-            content = b"true\n"
+        elif self.path.startswith("/structures/set/") or any(
+            f"/{op}?" in self.path for op in ("offer", "offerWait")
+        ):
+            content = b"42\n" if self.path.endswith("/size") else b"true\n"
         elif self.path.startswith("/events/"):
             status, content = 403, b"Forbidden"
             if self.headers.get("Accept") != "text/event-stream":
@@ -298,7 +303,28 @@ def cases(local):
     yield "crdtSet.add", "é"
     yield "crdtSet.remove", "é"
     yield "queue.offer", "é"
+    yield "queue.offer", "é", 0
+    yield "queue.offer", "é", 650
     yield "queue.poll", 215
+    yield "crdtSet.contains", "é"
+    yield ("crdtSet.size",)
+    yield "crdtSet", name, "INTEGER"
+    yield "queue", name, "INTEGER"
+    yield "queue", name, 5, "INTEGER"
+    yield "topic", name, 5, "INTEGER"
+    for op in ("add", "remove", "contains"):
+        yield "typedSet." + op, -7
+    yield ("typedSet.size",)
+    yield ("typedSet.values",)
+    yield "typedQueue.offer", -7
+    yield "typedQueue.offer", -7, 650
+    yield ("typedQueue.poll",)
+    yield "typedQueue.poll", 215
+    yield ("typedQueue.peek",)
+    yield ("typedQueue.size",)
+    yield "typedTopic.publish", -7
+    yield ("typedTopic.subscribe",)
+    yield "typedTopic.subscribe", 6
     yield "topic.publish", "é"
     yield "topic.subscribe", 6
     yield "observe.jvmInfo", "uuid"
@@ -440,6 +466,16 @@ def cases(local):
     yield "cp.mapPut", name, "key", ""
     yield "cp.mapRemove", name, "key"
     yield "cp.mapCompareAndSet", name, "key", None, "after"
+    yield "cp.map", name, "INTEGER", "TEXT"
+    yield "typedSessionMap.get", "clé"
+    yield "typedSessionMap.put", "clé", -7
+    yield "typedSessionMap.remove", "clé"
+    for op in ("compareAndSet", "update"):
+        yield "typedSessionMap." + op, "clé", 42, -7
+        yield "typedSessionMap." + op, "clé", None, 42
+        yield "typedSessionMap." + op, "clé", 42, None
+    yield ("typedSessionMap.size",)
+    yield ("typedSessionMap.keys",)
     yield "cp.transact", [Update(name, "key", None, "v"), Update("other", "clé", "value", None)]
 
 
@@ -483,6 +519,7 @@ def run(server, local):
                         "addAndGet": "long",
                         "subscribe": "long",
                         "poll": "Duration",
+                        "offer": "Duration",
                         "put": "Duration",
                         "putIfAbsent": "Duration",
                     }.get(method, "int")
@@ -503,6 +540,12 @@ def run(server, local):
             types[-1] = "Duration"
         if kind == "cp" and method in ("set", "addAndGet", "getAndAdd", "compareAndSet"):
             types = ["String"] + ["long"] * (len(args) - 1)
+        if kind.startswith("typed") and args and method not in ("poll", "subscribe"):
+            types[0] = "Integer"
+        if kind == "typedSessionMap":
+            types = ["String", "Integer", "Integer"][: len(args)]
+        if method in ("crdtSet", "queue", "topic") and args[-1] == "INTEGER":
+            types[-1] = "Codec"
         if kind == "observe" and method == "page":
             types[1:3] = ["MapKind", "Columns"]
         if kind == "reports":
@@ -572,6 +615,14 @@ def run(server, local):
                 target = client.crdt_set("a /é")
             if kind == "cp":
                 target = client.open_session(30000)
+            if kind == "typedSet":
+                target = client.crdt_set("typed", INTEGER)
+            if kind == "typedQueue":
+                target = client.queue("typed", 5, codec=INTEGER)
+            if kind == "typedTopic":
+                target = client.topic("typed", 5, codec=INTEGER)
+            if kind == "typedSessionMap":
+                target = client.open_session(30000).map("typed", TEXT, INTEGER)
             if kind in ("observe", "admin", "compute", "reports"):
                 target = getattr(client, kind)()
             if types == ["Target"]:
@@ -582,6 +633,8 @@ def run(server, local):
             try:
                 if method in ("map", "replicatedMap") and len(args) >= 3:
                     result = function(args[0], *args[3:], keys=INTEGER, values=TEXT)
+                elif types and types[-1] == "Codec":
+                    result = function(*args[:-1], codec=INTEGER)
                 else:
                     result = function(*(events.append if a is print else a for a in args))
                 # Client shutdown is best effort. A close failure must fail the parity check.
@@ -601,6 +654,8 @@ def run(server, local):
                     "counter",
                     "crdtSet",
                 ):
+                    result = "ServiceView"
+                if isinstance(result, SessionMap):
                     result = "ServiceView"
                 if dataclasses.is_dataclass(result) and not isinstance(result, MapPage):
                     result = render(result)

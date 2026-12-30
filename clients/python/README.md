@@ -55,7 +55,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | --- | --- |
 | Maps | `map`, `replicated_map` |
 | Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear` |
-| Compteurs et ensembles | `counter(name).add_and_get(delta)`, `crdt_set(name).values()`, `next_id()` |
+| Compteurs et ensembles | `counter(name).add_and_get(delta)`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
@@ -72,6 +72,8 @@ Les écritures conditionnelles et la durée de vie (`ttl_millis`) concernent les
 `put_if_absent(key, value, ttl_millis)` insère avec une durée de vie. Une valeur présente garde la sienne.
 Un serveur antérieur à la 0.10.0 ne connaît pas cette opération : l’appel lève `UnsupportedCapability` et rien
 n’est écrit. Pour le savoir avant, cherchez `MAP_PUT_IF_ABSENT_TTL` dans `client.capabilities()`.
+De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
+demandent `SET_CONTAINS` et `SET_SIZE`. L’attente d’une file va de 0 à 300 000 ms.
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.
@@ -125,6 +127,9 @@ avec propagation asynchrone. Les opérations conditionnelles, les lots et les pa
 sont réservés aux maps partitionnées. La vue `ReplicatedMap` propose `name`, `get`, `put`,
 `remove`, `contains_key`, `size` et `clear`. Son interface exclut les méthodes de lot et le TTL.
 
+`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)` et `topic(nom, 128, codec=INTEGER)` utilisent les mêmes codecs.
+`poll()` retire l’élément même si le codec ne sait pas le lire.
+
 ### Calcul distant et coordination
 
 ```python
@@ -153,6 +158,7 @@ typés. Le déploiement du JAR reste une opération privilégiée distincte. Les
 leurs limites sont [communs avec Java](../../legio-api/README.md#calcul-et-coordination).
 
 Chaque session possède ses propres verrous et permis. Les durées sont en millisecondes.
+`session.map(nom, INTEGER, LONG)` donne une vue typée d’une map CP, dont `update` prépare une étape de `transact`.
 `try_lock` renvoie zéro en cas de délai dépassé. Fournir tout jeton positif à la
 ressource protégée, qui doit rejeter les jetons périmés. Appeler `renew()` avant la fin
 du bail pendant les pauses. Après `SessionLost`, abandonner les jetons et la session.

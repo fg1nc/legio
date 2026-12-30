@@ -204,14 +204,16 @@ renvoie HTTP 410. Voir [les règles de coordination](../legio-api/README.md#sess
 Les règles `read=nom` et `rw=nom` portent sur le nom exact de la structure. Ce nom donne
 les mêmes droits pour une map, une file, un compteur, un ensemble et un topic. Choisissez des
 noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, les requêtes
-`POST` exigent `rw`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
+`POST` exigent `rw`, sauf `contains`. Seul `id` fonctionne avec tout jeton valide sans droit par nom.
 
 | Méthode et route | Résultat |
 |---|---|
 | `GET /structures/counter/<nom>/get`, `POST /structures/counter/<nom>/add` | Compteur local, après ajout du nombre signé fourni en corps pour `add` |
 | `GET /structures/set/<nom>/list` | Éléments triés |
 | `POST /structures/set/<nom>/add`, `…/remove` | Booléen indiquant si l'élément en corps a modifié l'ensemble |
+| `POST /structures/set/<nom>/contains`, `GET …/size` | Présence de l'élément en corps, nombre d'éléments |
 | `POST /structures/queue/<nom>/offer` | Booléen indiquant si le texte en corps a été ajouté |
+| `POST /structures/queue/<nom>/offerWait?timeoutMillis=500` | Comme `offer`, en attendant une place de 0 à 300000 ms |
 | `GET /structures/queue/<nom>/size`, `…/peek` | Taille ou premier élément sans retrait |
 | `POST /structures/queue/<nom>/poll?wait=5` | Retrait du premier élément, avec attente optionnelle en secondes de 0 à 300 ou `waitMillis` de 0 à 300000 |
 | `POST /structures/topic/<nom>/publish` | Numéro de séquence du message en corps |

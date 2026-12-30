@@ -131,7 +131,7 @@ Each name in the table runs with `./gradlew demo -Pdemo=<name>`. The classes are
 | `python` | `compute.Python` | GraalPy returns 21 | varies |
 | `arrow` | `compute.Arrow` | Two CPython processes exchange an Arrow table and check the sum 21 | varies |
 | `client-v1` | `client.ProtocolDemo` | HTTP v1 write and read on two members | varies |
-| `nuntius` | `compute.Client` | Read and removal of Paris over HTTP with two members in the cluster, then the same reservation code on a client and on a member | varies |
+| `nuntius` | `compute.Client` | Read and removal of Paris over HTTP with two members in the cluster, then the same reservation code on a client and on a member, and a job queue that both share | varies |
 | `doctor` | `cluster.DoctorDemo` | HTTP diagnosis before and after the redundancy comes back | varies |
 | `replicated-map` | `structures.LocalPrices` | `memberReplicatedMap`: the second member reads the price 3 from its local copy | < 1 s |
 | `queue` | `structures.WorkQueue` | `memberQueue`: the queue refuses a second job, then gets its capacity back after consumption | < 1 s |

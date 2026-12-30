@@ -1,0 +1,125 @@
+[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](services.md)
+
+<!-- À garder synchronisé avec services.md. -->
+
+# Collections et services
+
+Files, ensembles, compteurs, topics, sessions CP et tâches : ce que le même code peut faire sur un membre et par le client HTTP.
+
+## Le même code sur un membre et sur un client
+
+`io.fginc.legio.api.Legio` est le contrat commun. Le code écrit avec lui tourne sans changement sur un membre
+de données, un membre lite et [Nuntius](../../legio-nuntius/README.md), le client HTTP. Les maps ont
+[leur propre page](maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client).
+
+```java
+static Integer next(Legio legio) throws Exception {
+    LegioQueue<Integer> jobs = legio.queue("jobs", 32, Codec.INTEGER);
+    LegioSet<Integer> done = legio.crdtSet("done", Codec.INTEGER);
+    Integer job = jobs.poll(Duration.ofSeconds(5));     // null after five seconds without a job
+    if (job != null) done.add(job);
+    return job;
+}
+
+try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, token)) {
+    client.queue("jobs", 32, Codec.INTEGER).offer(12, Duration.ofSeconds(5));   // waits for a free slot
+    next(node);     // 12
+}
+```
+
+| Opération | Membre | Membre lite | Nuntius |
+|---|---|---|---|
+| Compteur : `get`, `addAndGet`, `incrementAndGet`, `decrementAndGet` | oui | oui | oui |
+| Ensemble : `add`, `remove`, `values` | oui | oui | oui |
+| Ensemble : `contains` | oui | oui | capacité `set-contains/1` |
+| Ensemble : `size` | oui | oui | capacité `set-size/1` |
+| File : `offer`, `peek`, `poll`, `poll` avec attente, `size` | oui | oui | oui |
+| File : `offer` avec attente | oui | oui | capacité `queue-offer-wait/1` |
+| Topic : `publish`, `subscribe` à un curseur | oui | oui | oui |
+| `watch`, `nextId` | oui | oui | oui |
+| Vues typées des files, ensembles, topics et maps CP, par un `Codec` | oui | oui | oui |
+| Session CP : verrous, sémaphores, compteurs, maps, `transact` | oui | oui | oui, réservée à l'opérateur |
+| Tâches : `execute` sur un membre quelconque, sur tous, sur un membre ou sur une clé, `submit`, `submitDetached`, `schedule`, `service` | oui | oui | oui, réservées à l'opérateur |
+| `memberQueue` : `put` et `take` sans limite, `drainTo`, parcours, `remainingCapacity` | oui | oui | non |
+| `memberSet` : vue `Set`, objets Java | oui | oui | non |
+| `memberTopic` : position gardée sous un nom d'abonné, `publishAll`, `read` | oui | oui | non, gardez vous-même le curseur |
+| `cp()` : verrou tenu par un thread, état des groupes, transactions écrites comme une fonction | oui | oui | non, voir `openSession` et `transact` |
+| `executor()`, `executorService()`, `jobs()` : tâches et plans donnés comme objets Java | oui | oui | non, déployez la classe puis utilisez `compute()` |
+
+Ce qui reste sur les membres demande une chose qu'un client n'a pas : les classes Java, un thread qui tient
+un verrou, ou une attente sans limite qui occuperait pour toujours une requête du serveur.
+
+## Éléments typés
+
+Une structure contient du texte. Un `Codec` en donne une vue typée : une autre application, la console ou le client Python
+lit les mêmes éléments en texte.
+
+```java
+LegioTopic<UUID> orders = legio.topic("orders", 128, Codec.UUID_TEXT);
+orders.publish(id);
+try (LegioFeed<UUID> feed = orders.subscribe()) {
+    var message = feed.poll();      // null while the topic is idle
+}
+```
+
+- Les codecs sont ceux des [maps typées](../../legio-api/README.md#maps-typées). Ils s'exécutent dans la JVM appelante.
+- Dans un ensemble, des éléments égaux doivent toujours donner le même texte. `values()` lève une `IllegalArgumentException`
+  si l'ensemble contient un texte que le codec aurait écrit autrement.
+- `poll` retire l'élément avant que le codec le lise. Si le codec échoue, son exception parvient à l'appelant et
+  l'élément a quitté la file. Gardez un seul codec par file.
+- `memberQueue`, `memberSet` et `memberTopic` contiennent des objets Java. Avec des éléments `String`, ils partagent leur contenu
+  avec la vue texte. Un client ne peut pas lire les autres types.
+
+## Attentes et limites
+
+| Attente | Limite | Résultat à la fin |
+|---|---|---|
+| `queue.offer(value, timeout)` | 0 à 300 secondes | `false`, l'élément n'a pas été ajouté |
+| `queue.poll(timeout)` | 0 à 300 secondes | `null` |
+| `session.tryLock`, `session.tryAcquire` | plus courte que le bail de la session | `0` ou `false` |
+| Bail de `openSession` | 1 à 300 secondes, renouvelé par chaque opération | `Coordination.Lost` |
+| `feed.poll()` | un temps court, choisi par Legio | `null`, rappelez-la |
+
+Une attente hors limites lève une `IllegalArgumentException`, sur un membre comme sur un client. Pour les attentes d'une session,
+le serveur vérifie le bail : Nuntius rapporte son refus par une `HttpStatusException` 400.
+Une attente occupe une requête HTTP du serveur. Nuntius laisse au réseau 30 secondes de plus que l'attente d'une file.
+
+## Capacités et erreurs
+
+Les trois opérations qui ont une capacité ont été ajoutées après le protocole de base. Comme pour les
+[maps](maps.fr.md#capacités-dun-serveur), un serveur plus ancien les refuse sans rien exécuter, et un client
+avec plusieurs serveurs en choisit un qui les propose.
+
+```java
+boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
+        ? done.contains(12)
+        : done.values().contains(12);
+```
+
+| Cas | Membre | Nuntius |
+|---|---|---|
+| Nom, valeur, capacité ou attente de file invalide | `IllegalArgumentException` ou `NullPointerException` | les mêmes, avant tout envoi |
+| Opération inconnue du serveur | n'arrive pas | `UnsupportedCapabilityException`, rien n'a changé |
+| Refus : droits, verrou non tenu, élément qui n'est pas du texte | `IllegalMonitorStateException`, `ClassCastException`… | `HttpStatusException` avec un statut 4xx, rien n'a changé |
+| Cluster indisponible, réponse perdue | `LegioException`, `UnknownOutcomeException` | `IOException`, ou `HttpStatusException` avec un statut 5xx : l'issue d'une écriture est inconnue |
+| Session expirée | `Coordination.Lost` | `Coordination.Lost` |
+| Thread interrompu | `InterruptedException` ou `LegioException` | `InterruptedException` |
+
+Un serveur plus ancien vérifie le droit d'écriture avant de regarder l'opération. Un client qui n'a que le droit `read` reçoit alors
+un 403 sur `contains` au lieu d'une `UnsupportedCapabilityException`. Rien ne s'exécute dans les deux cas.
+
+## Après une déconnexion
+
+Les vues restent valables : le même objet `queue`, `set`, `counter` ou `topic` fonctionne de nouveau dès que le membre retrouve le cluster,
+ou que le client retrouve un serveur. Aucune opération n'est rejouée à votre place.
+
+| Structure | Ce qui se passe |
+|---|---|
+| File, `offer` | Le serveur termine une attente commencée, même si le client est parti : l'élément peut être ajouté |
+| File, `poll` | De même : un élément peut être retiré pour un client qui ne le recevra jamais. Utilisez `submitDetached` pour un travail à ne pas perdre |
+| Compteur, ensemble | Un client qui change de serveur lit la copie du nouveau, qui peut avoir un peu de retard |
+| Topic | Un flux se reconnecte à son propre serveur et continue après le dernier message reçu. Si ce serveur a disparu, ouvrez un autre flux avec `subscribe(curseur)` |
+| Session CP | Elle appartient au serveur qui l'a ouverte. Après un redémarrage de ce serveur ou la fin du bail, ouvrez-en une nouvelle : les verrous et les permis sont libres, les données CP restent |
+| Tâche | `execute` ne rend sa réponse qu'à l'appelant. `submitDetached` garde le résultat : redemandez-le avec le même identifiant |
+
+Un message `Kind.LOST` dans un flux dit que des messages ont été écrasés avant d'être lus.

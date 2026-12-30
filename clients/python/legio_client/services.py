@@ -8,13 +8,18 @@ import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Generic, Literal
 from urllib.parse import quote_plus
 
 from ._http import _encode, _option, _segment, _text
+from ._maps import Codec, V
 
 if TYPE_CHECKING:
     from .nuntius import Nuntius
+
+QUEUE_OFFER_WAIT = "queue-offer-wait/1"
+SET_CONTAINS = "set-contains/1"
+SET_SIZE = "set-size/1"
 
 
 def _fields(line: str) -> list[str | None]:
@@ -389,17 +394,17 @@ class Backup:
 
 
 @dataclass(frozen=True)
-class Event:
+class Event(Generic[V]):
     cursor: int
     kind: str
     key: str | None
     old_value: str | None
-    value: str | None
+    value: V | None
     partition: int
     count: int
 
     @staticmethod
-    def _read(line: str) -> Event:
+    def _read(line: str) -> Event[str]:
         f = _fields(line)
         if len(f) != 7:
             raise ValueError("Invalid Event")
@@ -447,16 +452,17 @@ class Item:
     info: FileInfo
 
 
-class Feed:
+class Feed(Generic[V]):
     """One bounded reader per subscription. Always close the feed or use a with block."""
 
-    def __init__(self, client: Nuntius, path: str, cursor: int = -1):
+    def __init__(self, client: Nuntius, path: str, codec: Codec[V], cursor: int = -1):
         if cursor < -1:
             raise ValueError("Invalid cursor")
         self.cursor = cursor
         self.stopped = threading.Event()
         self.ready = threading.Event()
-        self._events: queue.Queue[Event] = queue.Queue(64)
+        self._codec = codec
+        self._events: queue.Queue[Event[str]] = queue.Queue(64)
         self._failure: Exception | None = None
         self._client = client
         if client._closed:
@@ -495,20 +501,29 @@ class Feed:
         if self._failure and self._events.empty():
             raise self._failure
 
-    def poll(self) -> Event | None:
+    def poll(self) -> Event[V] | None:
         self._check()
         try:
-            return self._events.get(timeout=0.25)
+            event = self._events.get(timeout=0.25)
         except queue.Empty:
             self._check()
             return None
+        return Event(
+            event.cursor,
+            event.kind,
+            event.key,
+            event.old_value,
+            None if event.value is None else self._codec.decode(event.value),
+            event.partition,
+            event.count,
+        )
 
     def close(self) -> None:
         self.stopped.set()
         self.ready.set()
         self._client._feeds.discard(self)
 
-    def __enter__(self) -> Feed:  # noqa: PYI034 - Python 3.10
+    def __enter__(self) -> Feed[V]:  # noqa: PYI034 - Python 3.10
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -527,8 +542,27 @@ class _Structure(_View):
         super().__init__(client)
         self._path = f"/structures/{self._kind}/{_name(name)}/"
 
-    def _run(self, action: str, value: str | None = None) -> str:
-        return self._client._request("GET" if value is None else "POST", self._path + action, value)
+    def _run(
+        self,
+        action: str,
+        value: str | None = None,
+        *,
+        wait_millis: int = 0,
+        capability: str | None = None,
+    ) -> str:
+        return self._client._request(
+            "GET" if value is None else "POST",
+            self._path + action,
+            value,
+            timeout=self._client._timeout + wait_millis / 1000,
+            capability=capability,
+        )
+
+
+def _wait(millis: int) -> int:
+    if not 0 <= millis <= 300000:
+        raise ValueError("Invalid wait")
+    return millis
 
 
 class Counter(_Structure):
@@ -547,62 +581,95 @@ class Counter(_Structure):
         return self.add_and_get(-1)
 
 
-class StringSet(_Structure):
+class StringSet(_Structure, Generic[V]):
+    """The local copy of the contacted server. The codec translates the elements."""
+
     _kind = "set"
 
-    def add(self, value: str) -> bool:
-        return _boolean(self._run("add", value))
+    def __init__(self, client: Nuntius, name: str, codec: Codec[V]):
+        super().__init__(client, name)
+        self._codec = codec
 
-    def remove(self, value: str) -> bool:
-        return _boolean(self._run("remove", value))
+    def add(self, value: V) -> bool:
+        return _boolean(self._run("add", self._codec.encode(value)))
 
-    def values(self) -> list[str]:
-        return _strings(self._run("list?format=fields"))
+    def remove(self, value: V) -> bool:
+        return _boolean(self._run("remove", self._codec.encode(value)))
+
+    def contains(self, value: V) -> bool:
+        """Raise UnsupportedCapability if the server lacks SET_CONTAINS."""
+        text = self._codec.encode(value)
+        return _boolean(self._run("contains", text, capability=SET_CONTAINS))
+
+    def size(self) -> int:
+        """Raise UnsupportedCapability if the server lacks SET_SIZE."""
+        return int(self._run("size", capability=SET_SIZE))
+
+    def values(self) -> list[V]:
+        """Every element, sorted by its text."""
+        result = []
+        for text in _strings(self._run("list?format=fields")):
+            value = self._codec.decode(text)
+            if self._codec.encode(value) != text:
+                raise ValueError("Non-canonical set element")
+            result.append(value)
+        return result
 
 
-class _Bounded(_Structure):
-    def __init__(self, client: Nuntius, name: str, capacity: int):
+class _Bounded(_Structure, Generic[V]):
+    def __init__(self, client: Nuntius, name: str, capacity: int, codec: Codec[V]):
         super().__init__(client, name)
         if not 1 <= capacity <= 2147483647:
             raise ValueError("Invalid capacity")
         self._capacity = capacity
         self._name = name
         self._options = f"?capacity={capacity}"
+        self._codec = codec
 
 
-class Queue(_Bounded):
+class Queue(_Bounded[V]):
     _kind = "queue"
 
-    def offer(self, value: str) -> bool:
-        return _boolean(self._run("offer" + self._options, value))
+    def offer(self, value: V, wait_millis: int | None = None) -> bool:
+        """Add the element. False when the queue is still full after the wait, 300000 ms at most.
+
+        With `wait_millis`, raises UnsupportedCapability if the server lacks QUEUE_OFFER_WAIT.
+        """
+        text = self._codec.encode(value)
+        if wait_millis is None:
+            return _boolean(self._run("offer" + self._options, text))
+        path = f"offerWait{self._options}&timeoutMillis={_wait(wait_millis)}"
+        return _boolean(
+            self._run(path, text, wait_millis=wait_millis, capability=QUEUE_OFFER_WAIT)
+        )
 
     def size(self) -> int:
         return int(self._run("size" + self._options))
 
-    def peek(self) -> str | None:
+    def peek(self) -> V | None:
         with self._client._open("GET", self._path + "peek" + self._options) as response:
-            return None if response.status == 204 else _text(response)
+            return None if response.status == 204 else self._codec.decode(_text(response))
 
-    def poll(self, wait_millis: int = 0) -> str | None:
-        if not 0 <= wait_millis <= 300000:
-            raise ValueError("Invalid wait")
-        path = self._path + "poll" + self._options + f"&waitMillis={wait_millis}"
+    def poll(self, wait_millis: int = 0) -> V | None:
+        """Take the next element, even one that the codec then fails to decode."""
+        path = self._path + "poll" + self._options + f"&waitMillis={_wait(wait_millis)}"
         with self._client._open(
             "POST", path, b"", timeout=self._client._timeout + wait_millis / 1000
         ) as response:
-            return None if response.status == 204 else _text(response)
+            return None if response.status == 204 else self._codec.decode(_text(response))
 
 
-class Topic(_Bounded):
+class Topic(_Bounded[V]):
     _kind = "topic"
 
-    def publish(self, message: str) -> int:
-        return int(self._run("publish" + self._options, message))
+    def publish(self, message: V) -> int:
+        return int(self._run("publish" + self._options, self._codec.encode(message)))
 
-    def subscribe(self, cursor: int = -1) -> Feed:
+    def subscribe(self, cursor: int = -1) -> Feed[V]:
         return Feed(
             self._client,
             f"/events/topics/{_encode(self._name)}?format=fields&capacity={self._capacity}",
+            self._codec,
             cursor,
         )
 

@@ -17,17 +17,21 @@ from .compute import (
     Query,
     Receipt,
     SessionLost,
+    SessionMap,
     SubmissionUnknown,
     Task,
     Update,
 )
 from .nuntius import MAP_PUT_IF_ABSENT_TTL, MapView, Nuntius, ReplicatedMap
-from .services import Event, Target
+from .services import QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE, Event, Target
 
 __all__ = [
     "INTEGER",
     "LONG",
     "MAP_PUT_IF_ABSENT_TTL",
+    "QUEUE_OFFER_WAIT",
+    "SET_CONTAINS",
+    "SET_SIZE",
     "TEXT",
     "UUID_TEXT",
     "BatchRow",
@@ -51,6 +55,7 @@ __all__ = [
     "Receipt",
     "ReplicatedMap",
     "SessionLost",
+    "SessionMap",
     "SubmissionUnknown",
     "Target",
     "Task",

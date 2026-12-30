@@ -131,7 +131,7 @@ Chaque nom du tableau se lance avec `./gradlew demo -Pdemo=<nom>`. Les classes s
 | `python` | `compute.Python` | GraalPy renvoie 21 | variable |
 | `arrow` | `compute.Arrow` | Deux processus CPython échangent une table Arrow et vérifient la somme 21 | variable |
 | `client-v1` | `client.ProtocolDemo` | Écriture et lecture HTTP v1 sur deux membres | variable |
-| `nuntius` | `compute.Client` | Lecture et suppression de Paris via HTTP avec deux membres dans le cluster, puis le même code de réservation sur un client et sur un membre | variable |
+| `nuntius` | `compute.Client` | Lecture et suppression de Paris via HTTP avec deux membres dans le cluster, puis le même code de réservation sur un client et sur un membre, et une file de travaux partagée | variable |
 | `doctor` | `cluster.DoctorDemo` | Diagnostic HTTP avant et après le retour de la redondance | variable |
 | `replicated-map` | `structures.LocalPrices` | `memberReplicatedMap` : le deuxième membre lit le prix 3 sur sa copie locale | < 1 s |
 | `queue` | `structures.WorkQueue` | `memberQueue` : la file refuse un deuxième travail, puis retrouve sa capacité après consommation | < 1 s |

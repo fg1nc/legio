@@ -10,6 +10,9 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_PUT_IF_ABSENT_TTL,
+    QUEUE_OFFER_WAIT,
+    SET_CONTAINS,
+    SET_SIZE,
     UUID_TEXT,
     Codec,
     DurableRequest,
@@ -407,6 +410,57 @@ class ClientTest(unittest.TestCase):
             {("PUT", "/map-ops/cities/putIfAbsentTtl/FR")},
             {(method, path) for method, path, _, _ in self.server.requests},
         )
+
+    def test_an_older_server_refuses_the_optional_services(self):
+        with Nuntius(self.url) as client:
+            jobs, tags = client.queue("jobs", 2), client.crdt_set("tags")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for capability, call in (
+                    (QUEUE_OFFER_WAIT, lambda: jobs.offer("a", 0)),
+                    (SET_CONTAINS, lambda: tags.contains("a")),
+                    (SET_SIZE, tags.size),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(capability, refused.exception.capability)
+                with self.assertRaises(LegioError):
+                    jobs.offer("a")
+            for wait in (-1, 300001):
+                with self.assertRaises(ValueError):
+                    jobs.offer("a", wait)
+        self.assertEqual(
+            {
+                ("POST", "/structures/queue/jobs/offerWait?capacity=2&timeoutMillis=0"),
+                ("POST", "/structures/queue/jobs/offer?capacity=2"),
+                ("POST", "/structures/set/tags/contains"),
+                ("GET", "/structures/set/tags/size"),
+            },
+            {(method, path) for method, path, _, _ in self.server.requests},
+        )
+
+    def test_codecs_translate_the_elements_of_services(self):
+        with Nuntius(self.url) as client:
+            jobs = client.queue("jobs", 2, codec=INTEGER)
+            tags = client.crdt_set("tags", INTEGER)
+            self.server.reply = 200, b"-7\n", {}
+            self.assertEqual((-7, -7), (jobs.peek(), jobs.poll()))
+            self.server.reply = 204, b"", {}
+            self.assertIsNone(jobs.poll())
+            self.server.reply = 200, b"+7\n", {}
+            with self.assertRaises(ValueError):
+                jobs.poll()
+            # Two fields: "-7" and "+7", a text the codec would never write.
+            self.server.reply = 200, b"+LTc\n", {}
+            self.assertEqual([-7], tags.values())
+            self.server.reply = 200, b"+LTc.+Kzc\n", {}
+            with self.assertRaises(ValueError):
+                tags.values()
+            sent = len(self.server.requests)
+            for refused in ("7", 2**31):
+                with self.assertRaises(ValueError):
+                    jobs.offer(refused)
+            self.assertEqual(sent, len(self.server.requests))
 
     def test_pool_picks_a_server_that_offers_the_capability(self):
         older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
