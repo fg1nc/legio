@@ -12,7 +12,7 @@ plugins {
 val logbackConfiguration = "logback.configurationFile=legio-examples-logback.xml"
 
 // One short runnable demo per key feature of Legio, on the public API only. Each demo starts its own
-// nodes in this JVM, on free ports of 127.0.0.1, and stops them. See README.md of this module.
+// nodes in this JVM, on free ports of 127.0.0.1, and stops them. See docs/examples/demos.md.
 dependencies {
     implementation(project(":legio-query"))
     implementation(project(":legio-batch"))
@@ -117,7 +117,8 @@ dependencies {
     add(payload.implementationConfigurationName, project(":legio-batch"))
 }
 tasks.processResources {
-    from("README.md") { into("gallery") }
+    // The demo table the gallery shows: one row per demo of Demos.ALL.
+    from(rootProject.file("docs/examples/demos.fr.md")) { into("gallery") }
     from("src/main/java/io/fginc/legio/examples") {
         include("*/*.java")
         into("gallery/sources")

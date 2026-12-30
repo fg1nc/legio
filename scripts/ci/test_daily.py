@@ -33,13 +33,15 @@ class DailyTest(unittest.TestCase):
                      "CHANGELOG.md", "ROADMAP.md"):
             Path(name).write_text("doc")
         Path("docs/a b.md").write_text("guide")
+        Path("docs/examples").mkdir()
+        Path("docs/examples/demos.md").write_text("catalogue")
         self.commit()
         self.assertTrue(docs_only(self.base))
         self.assertFalse(docs_only(""))
 
     def test_changes_outside_docs(self):
-        for path in ("legio-examples/README.md", ".github/workflows/build.yml", "docs/run.sh", "tests/a\nb.md",
-                     "gradle/core-surface.txt"):
+        for path in ("legio-examples/README.md", "docs/examples/demos.fr.md", ".github/workflows/build.yml",
+                     "docs/run.sh", "tests/a\nb.md", "gradle/core-surface.txt"):
             with self.subTest(path=path):
                 Path(path).parent.mkdir(exist_ok=True, parents=True)
                 Path(path).write_text("changed")

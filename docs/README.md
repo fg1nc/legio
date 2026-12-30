@@ -4,7 +4,7 @@ Legio partage des données et exécute des calculs entre des processus Java. Pou
 
 Ces guides sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
 
-**[Lancer un premier cluster →](guides/getting-started.fr.md)** ([English](guides/getting-started.md)) · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Catalogue des démos](../legio-examples/README.md) · [Contribuer](../CONTRIBUTING.fr.md)
+**[Lancer un premier cluster →](guides/getting-started.fr.md)** ([English](guides/getting-started.md)) · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Exemples](examples/demos.fr.md) · [Contribuer](../CONTRIBUTING.fr.md)
 
 ## Choisir un parcours
 
@@ -23,6 +23,14 @@ Ces guides sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.d
 | suivre les métriques de tous les serveurs | [Métriques dans Grafana](guides/metriques-grafana.md) | Je vois dans Grafana le nombre d’entrées de chaque cluster |
 | suivre les logs de tous les serveurs | [Logs dans Grafana](guides/logs-grafana.md) | Je filtre dans Grafana les erreurs d’un cluster |
 | retirer un serveur | [Maintenance et redémarrage](guides/maintenance.md) | Je peux transférer ses données, vérifier les confirmations et le réintégrer |
+
+## Exemples
+
+| Je veux… | Page | Résultat à vérifier |
+| --- | --- | --- |
+| voir une fonction tourner | [Lancer les démos](examples/demos.fr.md) ([English](examples/demos.md)) | La galerie lance une démo et affiche sa sortie |
+| montrer Legio à plusieurs | [Rostra](examples/rostra.fr.md) ([English](examples/rostra.md)) | La discussion continue après l’arrêt d’un membre |
+| appeler Legio sans JVM | [Clients HTTP](examples/http-clients.fr.md) ([English](examples/http-clients.md)) | L’exemple affiche `Legio v1 OK` |
 
 ## Qui fait quoi dans le cluster ?
 

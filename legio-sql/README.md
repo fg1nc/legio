@@ -269,7 +269,7 @@ SqlDataset summary = LegioSql.on(Datasets.on(node))
 - **Interroger le fichier** pour une seule requête, ou si les données ne tiennent pas dans la mémoire du cluster.
 
 La lecture est répartie entre les nœuds, mais une tâche ne tourne pas forcément sur le nœud qui stocke le fichier.
-La démo [`sql-parquet`](../legio-examples/README.md#synthèse-sql-dun-fichier-parquet) montre les deux façons sur trois nœuds :
+La démo [`sql-parquet`](../docs/examples/demos.fr.md#synthèse-sql-dun-fichier-parquet) montre les deux façons sur trois nœuds :
 `./gradlew demo -Pdemo=sql-parquet`.
 
 ### Filtres appliqués par la source

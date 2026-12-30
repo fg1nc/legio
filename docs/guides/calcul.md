@@ -322,7 +322,7 @@ switch (publication.status()) {
 - **Droits et conservation.** Les contrôles portent sur l’UUID du membre dans un cluster de confiance. Fixez `nodeId` ou conservez le répertoire d’identité par défaut pour garder les droits après redémarrage. Avec `persistIdentity(false)` sans `nodeId`, l’UUID change à chaque démarrage. Ils ne cloisonnent ni les utilisateurs d’un même membre ni le code exécuté sur celui-ci. Un membre sans droit reçoit `SecurityException`. Le résultat est accessible de 1 ms à 1 h après la fin, selon `retention`. Il devient ensuite `EXPIRED` sans valeur durant environ une minute avant suppression. Un identifiant inconnu, non publié ou oublié renvoie `Optional.empty()`.
 - **Volume.** Au-delà de 256 Kio sérialisés, la publication échoue sans résultat tronqué. Utilisez `saveToMapTracked("classement")` pour une grande sortie. `outputMap()` donne son nom. Vérifiez `SUCCEEDED` avant de lire la map, qui peut contenir des écritures partielles. Les droits et la durée de conservation de la publication ne se propagent pas à cette map.
 
-Depuis la racine du dépôt, essayez ensuite les [démos distribuées](../../legio-examples/README.md).
+Depuis la racine du dépôt, essayez ensuite les [démos distribuées](../examples/demos.fr.md).
 
 ```bash
 ./gradlew demo -Pdemo=dataset

@@ -62,7 +62,7 @@ la console et ses commandes.
 ```
 
 `./gradlew console` s'exécute dans le dossier d'où Gradle est lancé. Le
-[catalogue des démos](legio-examples/README.md) décrit chacune d’elles.
+[catalogue des démos](docs/examples/demos.fr.md) décrit chacune d’elles.
 
 ### Sous Windows
 

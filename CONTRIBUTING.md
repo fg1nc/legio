@@ -62,7 +62,7 @@ describes the console and its commands.
 ```
 
 `./gradlew console` runs in the directory Gradle was started from. The
-[demo catalogue](legio-examples/README.md) describes each demo.
+[demo catalogue](docs/examples/demos.md) describes each demo.
 
 ### On Windows
 
