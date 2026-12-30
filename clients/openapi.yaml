@@ -334,6 +334,102 @@ paths:
           $ref: '#/components/responses/Changed'
         default:
           $ref: '#/components/responses/Failure'
+  /map-ops/{name}/evict/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    delete:
+      operationId: evict
+      summary: Retirer une entrée de la mémoire sans la supprimer du stockage externe (rw)
+      description: >-
+        Une écriture encore en attente est stockée. Proposée par un serveur qui annonce `map-evict/1` dans
+        l’en-tête `X-Legio-Capabilities` de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien faire.
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/evictAll:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+    delete:
+      operationId: evictAll
+      summary: Retirer toutes les entrées de la mémoire sans toucher au stockage externe (opérateur)
+      description: >-
+        Proposée par un serveur qui annonce `map-evict/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien faire.
+      responses:
+        '200':
+          description: Entrées évincées. Une entrée écrite pendant l’appel peut rester.
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/putTransient/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+      - $ref: '#/components/parameters/Threshold'
+    put:
+      operationId: putTransient
+      summary: Écrire une valeur en mémoire seulement, sans l’envoyer au stockage externe (rw)
+      description: >-
+        Proposée par un serveur qui annonce `map-put-transient/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien écrire.
+      parameters:
+        - name: X-Legio-Ttl-Millis
+          in: header
+          required: false
+          description: Durée de vie en millisecondes. 0 désactive l’expiration. Absent, celle de la map.
+          schema: {type: integer, format: int64, minimum: 0}
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200':
+          description: Valeur écrite en mémoire.
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/flush:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+    post:
+      operationId: flush
+      summary: Envoyer au stockage externe les écritures en attente (opérateur)
+      description: >-
+        Répond une fois que le stockage a accepté toute écriture confirmée avant l’appel, ou une valeur plus
+        récente de sa clé. Le délai dépend du stockage. Un 503 signale un envoi non confirmé : les écritures
+        restent en attente et l’appel peut être refait. Proposée par un serveur qui annonce `map-flush/1` dans
+        l’en-tête `X-Legio-Capabilities` de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien faire.
+      responses:
+        '200':
+          description: Écritures stockées, ou aucune en attente.
+        default:
+          $ref: '#/components/responses/Failure'
+  /map-ops/{name}/loadKeys:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+    post:
+      operationId: loadKeys
+      summary: Lire des clés dans le stockage externe (rw)
+      description: >-
+        Une valeur écrite pendant la lecture ou encore en attente de stockage est conservée. Proposée par un
+        serveur qui annonce `map-load-keys/1` dans l’en-tête `X-Legio-Capabilities` de `GET /health/ready`.
+        Un serveur plus ancien répond 405 sans rien charger.
+      parameters:
+        - name: replace
+          in: query
+          required: true
+          description: true relit aussi les clés que la map contient déjà.
+          schema: {type: boolean}
+      requestBody:
+        $ref: '#/components/requestBodies/Keys'
+      responses:
+        '200':
+          description: Nombre de clés de la requête présentes dans la map à la fin.
+          content:
+            text/plain:
+              schema: {type: string, example: "2\n"}
+        default:
+          $ref: '#/components/responses/Failure'
   /map-ops/{name}/replace/{key}:
     parameters:
       - $ref: '#/components/parameters/MapName'

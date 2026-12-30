@@ -58,6 +58,10 @@ MAP_MAX_IDLE = "map-max-idle/1"
 MAP_REMOVE_ALL_PREDICATE = "map-remove-all-predicate/1"
 MAP_EXECUTE_ON_ENTRIES = "map-execute-on-entries/1"
 REPLICATED_ENTRY_LISTENER = "replicated-entry-listener/1"
+MAP_EVICT = "map-evict/1"
+MAP_PUT_TRANSIENT = "map-put-transient/1"
+MAP_FLUSH = "map-flush/1"
+MAP_LOAD_KEYS = "map-load-keys/1"
 Output = Callable[[str], None]
 
 
@@ -688,6 +692,63 @@ class MapView(_Entries[K, V]):
         _ttl(ttl_millis)
         return self._flag("setTtl", key, None, ttl_millis, MAP_SET_TTL)
 
+    def evict(self, key: K) -> bool:
+        """Drop an entry from memory and leave the database behind the map as it is.
+
+        A write still waiting to be stored is stored, and the next read loads the key again. Without
+        a database, the value is gone. False if the entry was absent. Raises UnsupportedCapability if
+        the server lacks MAP_EVICT.
+        """
+        path = "evict/" + _encode(self._key(key))
+        result = self._operation("DELETE", path, None, capability=MAP_EVICT)
+        if result not in ("true", "false"):
+            raise ValueError("Expected a boolean for evict")
+        return result == "true"
+
+    def evict_all(self) -> None:
+        """Same for every entry, one EVICTED event each. Needs the operator token, as `clear` does."""
+        self._operation(
+            "DELETE", "evictAll", None, scoped=False, capability=MAP_EVICT, timeout=_LONG
+        )
+
+    def put_transient(self, key: K, value: V, ttl_millis: int | None = None) -> None:
+        """Write a value that the database behind the map never sees.
+
+        An earlier write still waiting to be stored is stored all the same. Without `ttl_millis`, the
+        map's lifetime applies; 0 disables expiry. Raises UnsupportedCapability if the server lacks
+        MAP_PUT_TRANSIENT.
+        """
+        self._operation(
+            "PUT",
+            "putTransient/" + _encode(self._key(key)),
+            self._value(value),
+            ttl_millis=ttl_millis,
+            capability=MAP_PUT_TRANSIENT,
+        )
+
+    def flush(self) -> None:
+        """Store in the database the writes that wait for it. Needs the operator token.
+
+        On return, the database accepted every write that succeeded before the call, or a later value
+        of its key. On a LegioError, the writes that were not stored still wait and are tried again.
+        Raises UnsupportedCapability if the server lacks MAP_FLUSH.
+        """
+        self._operation("POST", "flush", None, scoped=False, capability=MAP_FLUSH, timeout=_LONG)
+
+    def load_all(self, keys: Iterable[K], replace_existing: bool) -> int:
+        """Read at most 64 keys from the database: those absent, or all with `replace_existing`.
+
+        A value written meanwhile, or still waiting to be stored, is kept. Returns how many of these
+        keys the map holds in the end. Raises UnsupportedCapability if the server lacks MAP_LOAD_KEYS.
+        """
+        if type(replace_existing) is not bool:
+            raise TypeError("Expected a bool")
+        body = self._records(keys, None)[1]
+        path = "loadKeys?replace=" + ("true" if replace_existing else "false")
+        return int(
+            cast(str, self._operation("POST", path, body, scoped=False, capability=MAP_LOAD_KEYS))
+        )
+
     def replace(self, key: K, value: V, new_value: object = _UNSET) -> bool:
         if new_value is _UNSET:
             return self._flag("replace", key, self._value(value))
@@ -697,16 +758,21 @@ class MapView(_Entries[K, V]):
             field(self._value(value)) + ":" + field(self._value(cast(V, new_value))),
         )
 
-    def _batch(
-        self, action: str, keys: Iterable[K], values: Mapping[K, V] | None = None
-    ) -> dict[K, V]:
+    def _records(
+        self, keys: Iterable[K], values: Mapping[K, V] | None
+    ) -> tuple[dict[str, str], str]:
         entries: dict[str, str] = {}
         for key in keys:
             encoded = self._key(key)
             if encoded in entries or len(entries) >= MAX_ENTRIES:
                 raise ValueError("Duplicate or excess entry")
             entries[encoded] = self._value(values[key]) if values is not None else ""
-        body = "\n".join(field(k) + ":" + field(v) for k, v in entries.items())
+        return entries, "\n".join(field(k) + ":" + field(v) for k, v in entries.items())
+
+    def _batch(
+        self, action: str, keys: Iterable[K], values: Mapping[K, V] | None = None
+    ) -> dict[K, V]:
+        entries, body = self._records(keys, values)
         raw = records(cast(str, self._operation("POST", action, body)))
         if not raw.keys() <= entries.keys() or (values is not None and raw):
             raise ValueError("Unexpected batch reply")

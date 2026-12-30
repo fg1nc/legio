@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 record MapBatchApi(LegioMap<String, String> map, HttpKeyLimit keys) {
     static boolean accepts(String action) {
         return switch (action) {
-            case "getAll", "putAll", "removeAll", "page" -> true;
+            case "getAll", "putAll", "removeAll", "page", "loadKeys" -> true;
             default -> false;
         };
     }
@@ -24,6 +24,7 @@ record MapBatchApi(LegioMap<String, String> map, HttpKeyLimit keys) {
             Http.send(ex, 200, MapWire.page(page));
             return;
         }
+        boolean replace = action.equals("loadKeys") && replace(ex);
         var entries = MapWire.decode(body);
         for (var entry : entries.entrySet()) {
             if (!keys.allows(ex, entry.getKey()) || !allowed(ex, entry.getValue())) return;
@@ -36,8 +37,16 @@ record MapBatchApi(LegioMap<String, String> map, HttpKeyLimit keys) {
                 map.putAll(entries);
                 Http.send(ex, 200, "");
             }
+            case "loadKeys" -> Http.send(ex, 200, Integer.toString(map.loadAll(entries.keySet(), replace)));
             default -> throw new IllegalArgumentException();
         }
+    }
+
+    /** Mandatory: whether the values in memory are read again is never a default. */
+    private static boolean replace(HttpExchange ex) {
+        String replace = Http.queryParameter(ex, "replace");
+        if (!"true".equals(replace) && !"false".equals(replace)) throw new IllegalArgumentException();
+        return replace.equals("true");
     }
 
     void compare(HttpExchange ex, String key) throws IOException {

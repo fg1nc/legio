@@ -14,9 +14,13 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
+    MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
+    MAP_FLUSH,
+    MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_PUT_TRANSIENT,
     MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
@@ -403,6 +407,11 @@ class ClientTest(unittest.TestCase):
                 "execute_on_entries",
                 "put_if_absent",
                 "set_ttl",
+                "evict",
+                "evict_all",
+                "put_transient",
+                "flush",
+                "load_all",
                 "replace",
                 "page",
             ):
@@ -904,6 +913,55 @@ class ClientTest(unittest.TestCase):
             [("POST", "/map-ops/cities/removeAllWhere"), ("POST", "/map-ops/cities/executeOnEntries")], paths
         )
         self.assertEqual("this = 'é'".encode(), self.server.requests[0][3])
+
+    def test_an_older_server_refuses_what_concerns_the_database(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for capability, call in (
+                    (MAP_EVICT, lambda: cities.evict("FR")),
+                    (MAP_EVICT, cities.evict_all),
+                    (MAP_PUT_TRANSIENT, lambda: cities.put_transient("FR", "Paris")),
+                    (MAP_FLUSH, cities.flush),
+                    (MAP_LOAD_KEYS, lambda: cities.load_all(["FR"], False)),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(capability, refused.exception.capability)
+
+    def test_what_concerns_the_database_has_its_own_routes(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            self.server.reply = 200, b"true\n", {}
+            self.assertTrue(cities.evict("a/b"))
+            self.server.reply = 200, b"", {}
+            cities.evict_all()
+            cities.put_transient("FR", "Paris")
+            cities.put_transient("FR", "Paris", 0)
+            cities.flush()
+            self.server.reply = 200, b"2\n", {}
+            self.assertEqual(2, cities.load_all(["FR", "IT"], True))
+            sent = len(self.server.requests)
+            for refused in (["FR", "FR"], range(65)):
+                with self.assertRaises((ValueError, TypeError)):
+                    cities.load_all(refused, True)
+            with self.assertRaises(TypeError):
+                cities.load_all(["FR"], 1)
+            with self.assertRaises(ValueError):
+                cities.put_transient("FR", "Paris", -1)
+            self.assertEqual(sent, len(self.server.requests))
+        self.assertEqual(
+            [
+                ("DELETE", "/map-ops/cities/evict/a%2Fb", None),
+                ("DELETE", "/map-ops/cities/evictAll", None),
+                ("PUT", "/map-ops/cities/putTransient/FR", None),
+                ("PUT", "/map-ops/cities/putTransient/FR", "0"),
+                ("POST", "/map-ops/cities/flush", None),
+                ("POST", "/map-ops/cities/loadKeys?replace=true", None),
+            ],
+            [(m, path, h.get("X-Legio-Ttl-Millis")) for m, path, h, _ in self.server.requests],
+        )
 
     def test_an_idle_limit_keeps_absent_and_empty_apart(self):
         with Nuntius(self.url) as client:

@@ -91,7 +91,12 @@ final class OperationAudit {
             "putMaxIdle",
             "putIfAbsentMaxIdle",
             "removeAllWhere",
-            "executeOnEntries");
+            "executeOnEntries",
+            "evict",
+            "evictAll",
+            "putTransient",
+            "flush",
+            "loadKeys");
 
     private OperationAudit() {}
 
