@@ -248,6 +248,7 @@ class DatasetStepsTest extends WorkflowCluster {
 
     @Test
     void nothingIsComputedAgainAfterThePublication() throws Exception {
+        slots = 16; // the publication needs one on each member, besides those of the tasks held
         var node = startAll();
         var workflow = held("close", code(node, "1"), positions(node));
         workflows(node).submit(workflow);
