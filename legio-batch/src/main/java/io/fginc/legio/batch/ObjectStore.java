@@ -233,8 +233,9 @@ final class ObjectStore {
             byte[] known = objects.get(key(snapshot.name()));
             var header = known == null ? null : Snapshot.Header.decode(known);
             if (header == null || !header.snapshot().equals(snapshot)) throw missing(snapshot);
-            var next =
-                    new Snapshot.Header(snapshot, header.rows(), local.clock().millis());
+            // Never the same bytes, so that a deletion that read the header leaves the copy.
+            long used = Math.max(local.clock().millis(), header.used() + 1);
+            var next = new Snapshot.Header(snapshot, header.rows(), used);
             if (objects.replace(key(snapshot.name()), known, next.encode())) return;
         }
     }
@@ -256,13 +257,19 @@ final class ObjectStore {
     // --- objects kept by a parent
 
     /// @param name differs each time the parent registers again
-    /// @param ending whether the parent is being forgotten: nothing is added any more
+    /// @param turn even while the parent goes on, odd while someone asks to forget it, [#OVER] once it is decided
     /// @param keys objects it keeps
-    record Registration(String name, boolean ending, TreeSet<String> keys) {
+    record Registration(String name, long turn, TreeSet<String> keys) {
+        static final long OVER = -1;
+
+        private Registration at(long next) {
+            return new Registration(name, next, keys);
+        }
+
         private byte[] encode() {
             return Codec.encode(out -> {
                 out.writeUTF(name);
-                out.writeBoolean(ending);
+                out.writeLong(turn);
                 out.writeInt(keys.size());
                 for (String key : keys) out.writeUTF(key);
             });
@@ -271,10 +278,10 @@ final class ObjectStore {
         private static Registration decode(byte[] bytes) {
             return Codec.decodeExact(bytes, in -> {
                 String name = in.readUTF();
-                boolean ending = in.readBoolean();
+                long turn = in.readLong();
                 var keys = new TreeSet<String>();
                 for (int i = BoundedInput.count(in, 2); i > 0; i--) keys.add(in.readUTF());
-                return new Registration(name, ending, keys);
+                return new Registration(name, turn, keys);
             });
         }
     }
@@ -300,10 +307,12 @@ final class ObjectStore {
                     ? new Registration(
                             Blobs.digest(local.newId().getBytes(StandardCharsets.UTF_8))
                                     .substring(0, REGISTRATION),
-                            false,
+                            0,
                             new TreeSet<>())
                     : Registration.decode(known);
-            if (former.ending()) throw new IllegalStateException("'" + parent + "' is being forgotten");
+            if (former.turn() == Registration.OVER) {
+                throw new IllegalStateException("'" + parent + "' is being forgotten");
+            }
             former.keys().addAll(keys);
             if (known == null
                     ? objects.putIfAbsent(KEPT + parent, former.encode()) == null
@@ -311,26 +320,43 @@ final class ObjectStore {
         }
     }
 
-    /// Begins to forget a parent, or gives up doing so.
+    /// Asks to forget a parent, unless someone already does.
     /// @return its registration, or null if it has none
-    Registration ending(String parent, boolean ending) {
+    Registration ending(String parent) {
         while (true) {
             byte[] known = objects.get(KEPT + parent);
             if (known == null) return null;
             var former = Registration.decode(known);
-            if (former.ending() == ending) return former;
-            var next = new Registration(former.name(), ending, former.keys());
+            if ((former.turn() & 1) != 0) return former;
+            var next = former.at(former.turn() + 1);
             if (objects.replace(KEPT + parent, known, next.encode())) return next;
         }
     }
 
-    /// Removes a registration being forgotten. Another one, made since, stays.
+    /// Decides what [#ending] asked: to forget the parent, or to go on.
+    /// @return the registration, or null if someone decided to go on, or forgot it
+    Registration decide(String parent, Registration asked, boolean forget) {
+        while (true) {
+            byte[] known = objects.get(KEPT + parent);
+            if (known == null) return null;
+            var former = Registration.decode(known);
+            if (!former.name().equals(asked.name())) return null;
+            if (former.turn() == Registration.OVER) return former;
+            if (former.turn() != asked.turn()) return null;
+            var next = former.at(forget ? Registration.OVER : former.turn() + 1);
+            if (objects.replace(KEPT + parent, known, next.encode())) return next;
+        }
+    }
+
+    /// Removes a registration that is over. Another one, made since, stays.
     void forget(String parent, String registration) {
         byte[] known = objects.get(KEPT + parent);
         if (known == null) return;
         var last = Registration.decode(known);
         // Nothing is added to it any more: only the same call, from another member, can come first.
-        if (last.ending() && last.name().equals(registration)) objects.remove(KEPT + parent, known);
+        if (last.turn() == Registration.OVER && last.name().equals(registration)) {
+            objects.remove(KEPT + parent, known);
+        }
     }
 
     /// Leaves what a parent kept to the next cleaning.

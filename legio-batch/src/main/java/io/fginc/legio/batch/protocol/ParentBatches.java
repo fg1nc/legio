@@ -96,38 +96,57 @@ public interface ParentBatches {
     // --- registration
 
     /// @param name differs each time the parent registers again. A backup keeps it
-    /// @param ending whether [#end] was called
+    /// @param turn counts the calls to [#end] and [#reopen], or is negative once [#ended] decided
     /// @param definitions SHA-256 given by [#define], for all the definitions kept
-    record Registration(String name, boolean ending, List<String> definitions) {}
+    record Registration(String name, long turn, List<String> definitions) {
+        /// {@return whether someone asks to forget the parent, or is forgetting it}
+        public boolean ending() {
+            return (turn & 1) != 0;
+        }
+
+        /// {@return whether it is decided: every write for this registration is refused}
+        public boolean over() {
+            return turn < 0;
+        }
+    }
 
     /// {@return the registration of this parent, or null if it keeps nothing}
     Registration registration();
 
-    /// The same parent, for a member that may be late. Once this registration ends, each of its writes is
+    /// The same parent, for a member that may be late. Once this registration is over, each of its writes is
     /// undone and refused with an [IllegalStateException]. Give it to whatever computes for the parent, and use
     /// the name of the registration in the identifiers and the published names, so that two registrations never
     /// write in the same place.
     ParentBatches under(String registration);
 
-    /// Whether the registration goes on, the one given to [#under] if any. After writing somewhere else for this
-    /// parent, ask, and undo the write on false.
+    /// Whether the registration is not over, the one given to [#under] if any. After writing somewhere else for
+    /// this parent, ask, and undo the write on false.
     boolean lasts();
 
-    /// Begins to forget this parent: from here on, nothing is kept for it. Then [erase][#erase] each batch and
-    /// computation of its definitions, and call [#forgotten]. A stop in between leaves the registration as it
-    /// is: call the three again, from any member.
+    /// Asks to forget this parent, without effect yet. Check then that nobody needs it, and call [#ended] or
+    /// [#reopen]. Whoever starts to need it says so where you check, then calls [#reopen] if the registration
+    /// is [ending][Registration#ending], and gives up unless it still [lasts][#lasts]: one of the two sees the
+    /// other.
     ///
-    /// @return the registration, or null if there is none
+    /// @return the registration, already over if a former call stopped later, or null if there is none
     Registration end() throws InterruptedException;
 
-    /// Undoes [#end]. Only before anything was erased.
-    void reopen() throws InterruptedException;
+    /// Decides to forget this parent: nothing is kept for it any more. Then [erase][#erase] each batch and
+    /// computation of its definitions, and call [#forgotten]. After a stop, start again from [#end], on any
+    /// member.
+    ///
+    /// @param asked given by [#end] before the check
+    /// @return the registration, or null if someone called [#reopen] or [#forgotten] since: start again
+    Registration ended(Registration asked) throws InterruptedException;
+
+    /// Gives up what [#end] asked. Without effect once it is decided.
+    void reopen(Registration asked) throws InterruptedException;
 
     /// Deletes a batch or another computation of this parent, stopped first if it runs, with its rows and its
     /// output. Safe to repeat, and without effect on an unknown one.
     void erase(String id) throws InterruptedException;
 
-    /// Deletes the definitions and the published copies of a registration that [ended][#end], then the
+    /// Deletes the definitions and the published copies of a registration that is [over][#ended], then the
     /// registration. What a batch or another parent still uses stays until a cleaning. The parent can then
     /// register again.
     void forgotten(Registration ended) throws InterruptedException;

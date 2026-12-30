@@ -80,6 +80,8 @@ class ForgottenWorkflowTest extends ExportCluster {
         var amounts = List.of("0,49500", "1,49501", "2,49502");
         assertEquals(amounts, inserted());
 
+        assertFalse(Workflows.on(node, "objects2").forget("close"), "of other objects");
+        assertEquals(first, status(node, "close"));
         assertTrue(workflows(nodes.get(1)).forget("close"));
         assertNothingLeft(node);
         assertNull(status(node, "close"));
@@ -154,9 +156,10 @@ class ForgottenWorkflowTest extends ExportCluster {
         workflows(node).submit(workflow);
         var status = awaitState(node, "close", State.SUCCEEDED);
         var parent = ParentBatches.on(node, "objects", "close");
-        var ended = parent.end();
+        var asked = parent.end();
         if (cut != Cut.BEGUN) {
             assertTrue(registry(node).forget(registry(node).read("close")));
+            var ended = parent.ended(asked);
             if (cut != Cut.RECORD) parent.erase(status.step("sum").child());
             if (cut == Cut.DEFINITION) {
                 for (var step : List.of("sum", "tens", "base")) {
@@ -203,6 +206,47 @@ class ForgottenWorkflowTest extends ExportCluster {
         workflows(nodes.getFirst()).forget("close");
         assertEquals(List.of(), left(nodes.getFirst(), true));
         assertNull(status(nodes.getFirst(), "close"));
+    }
+
+    @Test
+    void submissionsAndForgettingAtOnceNeverMixTwoRuns() throws Exception {
+        var node = startAll();
+        var workflow = mixed(node, "close", 3);
+        try (var threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var calls = new ArrayList<java.util.concurrent.Future<?>>();
+            for (int thread = 0; thread < 6; thread++) {
+                var member = workflows(nodes.get(thread % 3));
+                boolean submits = thread < 3;
+                calls.add(threads.submit(() -> {
+                    for (int round = 0; round < 40; round++) {
+                        member.status("close");
+                        try {
+                            if (submits) member.submit(workflow);
+                            else {
+                                member.cancel("close");
+                                member.forget("close");
+                            }
+                        } catch (io.fginc.legio.JobRefusedException crossed) {
+                            assertTrue(crossed.getMessage().contains("send it again"), crossed.getMessage());
+                        } catch (IllegalStateException running) {
+                            assertTrue(running.getMessage().contains("cancel it first"), running.getMessage());
+                        }
+                        Thread.sleep(20);
+                    }
+                    return null;
+                }));
+            }
+            for (var call : calls) call.get();
+        }
+        workflows(node).submit(workflow);
+        await("an end", () -> status(node, "close").state() != State.RUNNING);
+        workflows(node).forget("close");
+        await("nothing left", () -> left(node).isEmpty());
+
+        workflows(node).submit(workflow);
+        var status = awaitState(node, "close", State.SUCCEEDED);
+        assertEquals(49_501L, value(node, status, "sum", 1));
+        assertEquals(3, inserted().size());
     }
 
     /// The former conductor, believed dead, still computes a Dataset step when the workflow is forgotten, then

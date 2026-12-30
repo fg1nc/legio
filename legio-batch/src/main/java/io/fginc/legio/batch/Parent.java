@@ -115,23 +115,35 @@ record Parent(DurableBatches batches, String owner, List<String> packages, Strin
                 .filter(key -> key.startsWith(DEFINITION + "/"))
                 .map(key -> key.substring(DEFINITION.length() + 1))
                 .toList();
-        return new Registration(known.name(), known.ending(), definitions);
+        return new Registration(known.name(), known.turn(), definitions);
     }
 
     @Override
     public boolean lasts() {
         var known = batches.store().registration(parent());
-        return known != null && !known.ending() && (only == null || known.name().equals(only));
+        return known != null
+                && known.turn() != ObjectStore.Registration.OVER
+                && (only == null || known.name().equals(only));
     }
 
     @Override
     public Registration end() throws InterruptedException {
-        return seen(Blobs.soonConfirmed(() -> batches.store().ending(parent(), true)));
+        return seen(Blobs.soonConfirmed(() -> batches.store().ending(parent())));
     }
 
     @Override
-    public void reopen() throws InterruptedException {
-        Blobs.soonConfirmed(() -> batches.store().ending(parent(), false));
+    public Registration ended(Registration asked) throws InterruptedException {
+        return decide(asked, true);
+    }
+
+    @Override
+    public void reopen(Registration asked) throws InterruptedException {
+        decide(asked, false);
+    }
+
+    private Registration decide(Registration asked, boolean forget) throws InterruptedException {
+        var known = new ObjectStore.Registration(asked.name(), asked.turn(), new TreeSet<>());
+        return seen(Blobs.soonConfirmed(() -> batches.store().decide(parent(), known, forget)));
     }
 
     @Override
@@ -165,7 +177,7 @@ record Parent(DurableBatches batches, String owner, List<String> packages, Strin
         });
     }
 
-    /// Call it after each write. Whoever ends the registration marks it before erasing: one of the two sees
+    /// Call it after each write. Whoever forgets the registration ends it before erasing: one of the two sees
     /// the other, so nothing written late stays.
     private void requireLasting(Undo undo) throws InterruptedException {
         if (only == null || Blobs.soonConfirmed(this::lasts)) return;

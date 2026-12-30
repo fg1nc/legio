@@ -646,11 +646,21 @@ class ParentBatchesTest extends DurableCluster {
                         0, 10, new Scenario(1, calls.toString(), 0), code, CREDITS, parent.output("late"))
                 .reading(positions);
 
-        assertTrue(parent.end().ending());
-        assertThrows(IllegalStateException.class, () -> parent.keep(List.of(), List.of()));
-        parent.reopen();
+        var asked = parent.end();
+        assertTrue(asked.ending() && !asked.over());
+        assertEquals(asked, parent(nodes.get(2), "close").end(), "both ask the same");
+        parent.reopen(asked);
+        assertNull(parent.ended(asked), "given up meanwhile");
+        assertNotEquals(asked, parent.end());
+        assertNull(parent.ended(asked), "this one was asked later");
         assertEquals(2, late.attempt("rows"), "nothing was lost");
-        var ended = parent.end();
+        var ended = parent.ended(parent.end());
+        assertTrue(ended.over() && !late.lasts());
+        assertEquals(ended, parent.end());
+        assertEquals(ended, parent.ended(asked));
+        parent.reopen(asked);
+        assertEquals(ended, parent.registration(), "too late to go on");
+        assertThrows(IllegalStateException.class, () -> parent.keep(List.of(), List.of()));
         for (int again = 0; again < 2; again++) {
             parent.erase("rows");
             parent.erase("unknown");
@@ -721,7 +731,7 @@ class ParentBatchesTest extends DurableCluster {
         var read = parent.publish("read", "positions", 10);
         var alone = parent.publish("alone", "positions", 10);
         parent(nodes.get(1), "other").keep(List.of(), List.of(read));
-        parent.forgotten(parent.end());
+        parent.forgotten(parent.ended(parent.end()));
         var store = new ObjectStore(node, "objects");
         assertNotNull(store.header(read.name()));
         store.check(read, (key, value) -> {});

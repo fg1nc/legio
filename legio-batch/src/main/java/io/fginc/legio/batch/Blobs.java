@@ -59,6 +59,11 @@ record Blobs(MemberContext local, LegioMap<String, byte[]> map) {
             }
         }
 
+        /// Never the same bytes, even in the same millisecond: a deletion that read this one leaves the object.
+        Header touched(long now) {
+            return new Header(length, write, Math.max(now, used + 1));
+        }
+
         List<String> chunks(String key) {
             return IntStream.range(0, Math.ceilDiv(length, CHUNK))
                     .mapToObj(i -> key + "/" + write + "/" + i)
@@ -92,7 +97,7 @@ record Blobs(MemberContext local, LegioMap<String, byte[]> map) {
             var former = Header.decode(known);
             boolean same = former != null && former.length == bytes.length;
             long now = local.clock().millis();
-            var header = new Header(bytes.length, same ? former.write : now + "-" + local.newId(), now);
+            var header = same ? former.touched(now) : new Header(bytes.length, now + "-" + local.newId(), now);
             var chunks = header.chunks(key);
             for (int i = 0; i < chunks.size(); i++) {
                 map.set(chunks.get(i), Arrays.copyOfRange(bytes, i * CHUNK, Math.min(bytes.length, (i + 1) * CHUNK)));
@@ -134,8 +139,7 @@ record Blobs(MemberContext local, LegioMap<String, byte[]> map) {
             byte[] known = map.get(key);
             var header = Header.decode(known);
             if (header == null) throw missing(key);
-            var next = new Header(header.length, header.write, local.clock().millis());
-            if (map.replace(key, known, next.encode())) return;
+            if (map.replace(key, known, header.touched(local.clock().millis()).encode())) return;
         }
     }
 

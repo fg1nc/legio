@@ -51,7 +51,8 @@ import java.util.stream.Collectors;
 /// rules of [DurableBatches], with one persistent family of maps: `risk-objects*`. A workflow starts and
 /// ends with the same Legio version and major Java version.
 ///
-/// Any member with the service can follow and cancel every workflow.
+/// Any member with the service can follow, cancel and forget every workflow. Everything a workflow wrote stays
+/// on disk until [#forget].
 public final class Workflows {
     /// Enable on every member that computes, with the same fixed CP voters. It brings
     /// [io.fginc.legio.batch.Batch#COORDINATION] and the compute service.
@@ -97,7 +98,10 @@ public final class Workflows {
     ///
     /// The same request gives the same receipt, from any member and even once the workflow is over: a failed
     /// or cancelled workflow does not start again. To run it again, or to change its code, its inputs or its
-    /// steps, choose another identifier.
+    /// steps, choose another identifier, or [forget][#forget] this one first.
+    ///
+    /// On blank machines where a backup of the maps was restored, submit again the workflows that were not over:
+    /// each step whose output is in the backup keeps it, and the others go on or start again.
     ///
     /// @throws IllegalArgumentException if a task needs a class missing from the frozen code or refused by the
     ///     serialization filter
@@ -120,21 +124,18 @@ public final class Workflows {
         }
         var batches = conductors.batches(id, objects);
         var former = batches.registration();
-        // A call to forget stopped before its end.
-        if (former != null && former.ending()) erase(id, batches, former);
+        if (former != null && former.ending()) {
+            // A call to forget goes on, or stopped before its end.
+            try {
+                forget(id);
+            } catch (IllegalStateException accepted) {
+                throw forgotten(id);
+            }
+        }
         var classes = conductors.verified(definition, batches);
-        batches.define(bytes);
-        batches.keep(
-                List.of(new FrozenCode(definition.code())),
-                definition.nodes().stream()
-                        .filter(Definition.Input.class::isInstance)
-                        .map(input -> ((Definition.Input) input).snapshot())
-                        .toList());
-        var registration = batches.registration();
-        if (registration == null) throw forgotten(id);
-        batches = batches.under(registration.name());
-        var acceptance = new Acceptance(
-                digest, local.clock().millis(), ParentBatches.environment(), registration.name(), objects);
+        String registration = register(definition, bytes, batches);
+        var acceptance =
+                new Acceptance(digest, local.clock().millis(), ParentBatches.environment(), registration, objects);
         Entry entry;
         try {
             entry = registry.create(
@@ -145,9 +146,8 @@ public final class Workflows {
                 if (known != null) return known(known, digest);
                 throw forgotten(id);
             }
-            // Whoever forgets ends the registration, then reads this record: one of the two sees the other.
-            if (!batches.lasts()) {
-                registry.forget(entry);
+            if (!stands(entry)) {
+                withdraw(entry);
                 throw forgotten(id);
             }
         } catch (JobRefusedException refused) {
@@ -156,8 +156,51 @@ public final class Workflows {
             throw new UnknownOutcomeException(
                     "Workflow " + id + " may have been accepted; send it again (" + lost.getMessage() + ")", lost);
         }
-        conductors.launch(entry, new Conductors.Loaded(definition, acceptance, batches, classes));
+        conductors.launch(entry, new Conductors.Loaded(definition, acceptance, batches.under(registration), classes));
         return acceptance.receipt(id, true);
+    }
+
+    /// Keeps the definition, the code and the inputs. A call to forget may delete them meanwhile.
+    /// @return name of the registration that keeps them, as long as it [stands][#stands]
+    private static String register(Definition definition, byte[] bytes, ParentBatches batches)
+            throws InterruptedException {
+        var inputs = definition.nodes().stream()
+                .filter(Definition.Input.class::isInstance)
+                .map(input -> ((Definition.Input) input).snapshot())
+                .toList();
+        String digest;
+        try {
+            digest = batches.define(bytes);
+        } catch (IllegalStateException | MissingArtifactException ending) {
+            throw forgotten(definition.id());
+        }
+        var registration = batches.registration();
+        if (registration == null || !registration.definitions().contains(digest)) throw forgotten(definition.id());
+        try {
+            batches.keep(List.of(new FrozenCode(definition.code())), inputs);
+        } catch (IllegalStateException ending) {
+            throw forgotten(definition.id());
+        }
+        return registration.name();
+    }
+
+    /// Whether the registration of a recorded workflow goes on. Whoever forgets asks for the end, reads the
+    /// record, then decides: after this answer, it finds the record.
+    private boolean stands(Entry entry) throws InterruptedException {
+        var batches = conductors
+                .batches(entry.id(), objects)
+                .under(Acceptance.of(entry).registration());
+        var asked = batches.registration();
+        if (asked != null && asked.ending()) batches.reopen(asked);
+        return batches.lasts();
+    }
+
+    /// Deletes the record of a submission that gave no receipt.
+    private void withdraw(Entry created) {
+        for (var entry = created; entry != null && entry.plan().equals(created.plan()); ) {
+            if (registry.forget(entry)) return;
+            entry = registry.read(created.id());
+        }
     }
 
     private static JobRefusedException forgotten(String id) {
@@ -172,9 +215,11 @@ public final class Workflows {
         }
     }
 
-    private WorkflowReceipt known(Entry entry, String digest) {
+    private WorkflowReceipt known(Entry entry, String digest) throws InterruptedException {
         var acceptance = Acceptance.of(entry);
         acceptance.requireSame(entry, digest, objects);
+        // Its submission is maybe about to withdraw it.
+        if (entry.active() && !stands(entry)) throw forgotten(entry.id());
         return acceptance.receipt(entry.id(), false);
     }
 
@@ -219,8 +264,9 @@ public final class Workflows {
         try {
             definition = Definition.decode(batches.definition(acceptance.digest()));
         } catch (MissingArtifactException missing) {
-            if (registry.read(id) == null) return null; // forgotten meanwhile
-            throw missing;
+            var next = registry.read(id);
+            if (next != null && next.plan().equals(entry.plan())) throw missing;
+            return status(id); // forgotten meanwhile
         }
         return new WorkflowStatus(
                 id,
@@ -335,39 +381,38 @@ public final class Workflows {
     public boolean forget(String id) throws InterruptedException {
         var batches = conductors.batches(id, objects);
         var entry = registry.read(id);
-        if (entry != null && !mine(entry)) return false;
-        if (entry != null && entry.active()) throw active(id, batches);
-        // On disk first: from here on, nothing late can stay.
-        var registration = batches.end();
-        while (true) {
+        if (mine(entry) && entry.active() && batches.lasts()) throw active(id);
+        for (boolean deleted = false; ; ) {
+            var asked = batches.end();
             entry = registry.read(id);
-            if (entry == null) break;
-            if (registration != null && acceptedAgain(entry, registration, batches)) return true;
-            if (entry.active()) throw active(id, batches); // accepted just before the end was recorded
-            if (registry.forget(entry)) {
-                if (registration == null) return true;
-                break;
+            if (!mine(entry)) {
+                if (asked == null) return deleted;
+                var ended = batches.ended(asked);
+                if (ended == null) continue; // a submission or another call came between
+                erase(id, batches, ended);
+                return true;
             }
+            String current = Acceptance.of(entry).registration();
+            boolean same = asked != null && current.equals(asked.name());
+            if (!same && asked != null) {
+                var known = batches.registration();
+                // Another call forgot this one, and the identifier serves again since.
+                if (known != null && known.name().equals(current)) return true;
+            }
+            // Active under a registration already over: this submission never gave a receipt.
+            if (entry.active() && !(same && asked.over())) {
+                if (asked != null) batches.reopen(asked);
+                throw active(id);
+            }
+            deleted |= registry.forget(entry);
         }
-        if (registration == null) return false;
-        erase(id, batches, registration);
-        return true;
     }
 
-    /// Whether another call forgot this registration, and the identifier serves again since.
-    private static boolean acceptedAgain(Entry entry, ParentBatches.Registration ended, ParentBatches batches) {
-        String current = Acceptance.of(entry).registration();
-        if (current.equals(ended.name())) return false;
-        var known = batches.registration();
-        return known != null && known.name().equals(current);
-    }
-
-    private static IllegalStateException active(String id, ParentBatches batches) throws InterruptedException {
-        batches.reopen();
+    private static IllegalStateException active(String id) {
         return new IllegalStateException("Workflow " + id + " is not over: cancel it first");
     }
 
-    /// @param registration ended, and without a record any more
+    /// @param registration over, and without a record any more
     private static void erase(String id, ParentBatches batches, ParentBatches.Registration registration)
             throws InterruptedException {
         for (String digest : registration.definitions()) {
