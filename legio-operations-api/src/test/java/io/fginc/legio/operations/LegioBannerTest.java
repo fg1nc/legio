@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class LegioBannerTest {
@@ -17,7 +18,10 @@ class LegioBannerTest {
         String colored = LegioBanner.render(Map.of(), true);
         assertTrue(plain.contains("|        _,|||||||,_      ^"));
         assertTrue(plain.contains("| |   S P Q R   | |  |        |_____||_____| \\____||___| \\___/"));
-        assertTrue(plain.contains("Divide et impera"));
+        String wordmark = plain.lines()
+                .map(line -> line.substring(27, 75).strip())
+                .collect(Collectors.joining("\n"));
+        assertTrue(wordmark.contains("==========\n\nDivide et impera"));
         assertTrue(plain.lines().allMatch(line -> line.length() == 76));
         assertTrue(colored.contains("\u001b[1;33m        _,|||||||,_      ^"));
         assertTrue(colored.contains("\u001b[1;36m                 Divide et impera"));
