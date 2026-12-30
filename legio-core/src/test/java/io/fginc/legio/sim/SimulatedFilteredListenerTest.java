@@ -357,6 +357,63 @@ class SimulatedFilteredListenerTest {
         });
     }
 
+    /**
+     * An entry whose lifetime gets shorter takes a place in the map's stream, for the near caches. Filtered
+     * listeners get no message for it, and neither they nor the next primary take it for a loss.
+     */
+    @Test
+    void aShorterLifetimeIsNeitherSentNorCounted() {
+        Seeds.check(withLite(c -> c), sim -> {
+            Cluster c = cluster(sim);
+            LegioMap<String, Integer> map = c.lite().map("m");
+            String key = keyOwnedBy(c.data().getLast());
+            String neighbour = neighbours(c.lite(), key, 1).getFirst();
+            Recorder<String, Integer> one = new Recorder<>();
+            Recorder<String, Integer> even = new Recorder<>();
+            map.addEntryListener(key, one, true);
+            map.addEntryListener(EVEN, even, true);
+            map.put(key, 2);
+            map.put(neighbour, 1);
+            sim.await("first events", () -> one.size() == 1 && even.size() == 1, Duration.ofSeconds(10));
+            sim.runFor(Duration.ofSeconds(1));
+
+            AtomicInteger sent = new AtomicInteger();
+            sim.network().observeRequests(bytes -> {
+                if (ByteBuffer.wrap(bytes).getShort() == EVENTS) sent.incrementAndGet();
+            });
+            for (int hours = 9; hours > 0; hours--) {
+                assertTrue(map.setTtl(key, Duration.ofHours(hours)));
+                assertTrue(map.setTtl(neighbour, Duration.ofHours(hours)));
+            }
+            sim.runFor(Duration.ofSeconds(3));
+            sim.network().observeRequests(bytes -> {});
+            assertEquals(0, sent.get(), "messages for changes of lifetime");
+
+            map.put(key, 4); // the same primary: a place given to a lifetime would leave a hole here
+            sim.await("next events", () -> one.size() == 2 && even.size() == 2, Duration.ofSeconds(10));
+            Recorder<String, Integer> all = new Recorder<>();
+            map.addEntryListener(all, true);
+            map.setTtl(key, Duration.ofHours(2));
+            map.setTtl(key, Duration.ofHours(1));
+            c.data().getLast().crash();
+            sim.awaitMembers(3, c.data().get(0), c.data().get(1), c.lite());
+            SimulatedClusterTest.awaitRedundancy(sim, c.lite(), Redundancy.SAFE);
+            assertTrue(map.setTtl(key, Duration.ofMillis(500)));
+            sim.await("expiry", () -> one.size() == 3 && even.size() == 3 && all.size() == 1, Duration.ofSeconds(30));
+            sim.runFor(Duration.ofSeconds(5));
+
+            assertEquals(
+                    List.of(
+                            event(Type.ADDED, key, null, 2),
+                            event(Type.UPDATED, key, 2, 4),
+                            event(Type.EXPIRED, key, 4, null)),
+                    one.events());
+            assertEquals(one.events(), even.events());
+            assertEquals(List.of(event(Type.EXPIRED, key, 4, null)), all.events());
+            for (var recorder : List.of(one, even, all)) assertEquals(List.of(), recorder.lost());
+        });
+    }
+
     /** The data members forgot a subscriber they thought gone: what it missed meanwhile is reported. */
     @Test
     void aSubscriberCutOffForLongHearsThatItMayHaveMissedChanges() {
