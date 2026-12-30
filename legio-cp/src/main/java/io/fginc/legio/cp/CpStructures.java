@@ -12,8 +12,11 @@ import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_CAS;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INCREASE;
@@ -35,6 +38,7 @@ import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -99,7 +103,7 @@ import java.util.function.Supplier;
  */
 public final class CpStructures {
 
-    /** Name of the Raft group of sessions, locks, semaphores and atomic longs. */
+    /** Name of the Raft group of sessions, locks, semaphores, atomic longs and references. */
     public static final String GROUP = "cp-structures";
 
     /** The fencing token of an acquisition that failed: real tokens are log indexes, from 1. */
@@ -461,6 +465,44 @@ public final class CpStructures {
 
     private CompletableFuture<byte[]> compareAndSetLong(String name, long expected, long update) {
         return change(LONG_CAS, out -> out.writeString(name).writeLong(expected).writeLong(update));
+    }
+
+    // --- atomic references ---
+
+    /** The value of reference {@code name}, null while it has none (linearizable read). */
+    byte[] getReference(String name) {
+        return payloadNullable(await(query(referenceQuery(name))));
+    }
+
+    /** Gives reference {@code name} a value, or none for null. */
+    void setReference(String name, byte[] value) {
+        awaitChange(changeReference(name, value, false));
+    }
+
+    /** Like {@link #setReference}; the value it replaced. */
+    byte[] getAndSetReference(String name, byte[] value) {
+        return payloadNullable(awaitChange(changeReference(name, value, true)));
+    }
+
+    /** Replaces the value of reference {@code name} if its bytes are {@code expected}; whether it did. */
+    boolean compareAndSetReference(String name, byte[] expected, byte[] update) {
+        return payloadBoolean(awaitChange(change(
+                REFERENCE_CAS,
+                out -> out.writeString(name).writeNullable(expected).writeNullable(update))));
+    }
+
+    private CompletableFuture<byte[]> changeReference(String name, byte[] value, boolean answerReplaced) {
+        return change(
+                REFERENCE_SET, out -> out.writeString(name).writeNullable(value).writeBoolean(answerReplaced));
+    }
+
+    /**
+     * The query that reads reference {@code name}.
+     *
+     * @throws UncheckedIOException if the name does not fit in a command
+     */
+    static byte[] referenceQuery(String name) {
+        return new Out(QUERY_REFERENCE).writeString(name).toBytes();
     }
 
     // --- functions and asynchronous calls ---
@@ -1194,6 +1236,10 @@ public final class CpStructures {
 
     private static long payloadLong(byte[] answer) {
         return new In(skipStatus(answer)).readLong();
+    }
+
+    private static byte[] payloadNullable(byte[] answer) {
+        return new In(skipStatus(answer)).readNullable();
     }
 
     private static boolean payloadBoolean(byte[] answer) {

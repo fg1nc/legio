@@ -62,6 +62,9 @@ public final class Capabilities {
      */
     public static final String CP_SEMAPHORE_PERMITS = "cp-semaphore-permits/1";
 
+    /** {@link Legio#atomicReference(String)} and every operation of {@link LegioReference}. */
+    public static final String ATOMIC_REFERENCE = "atomic-reference/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -75,5 +78,6 @@ public final class Capabilities {
             MULTIMAP,
             MAP_REMOVE_ALL_PREDICATE,
             MAP_EXECUTE_ON_ENTRIES,
-            CP_SEMAPHORE_PERMITS);
+            CP_SEMAPHORE_PERMITS,
+            ATOMIC_REFERENCE);
 }

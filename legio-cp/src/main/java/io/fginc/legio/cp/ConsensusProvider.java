@@ -9,6 +9,7 @@ import io.fginc.legio.FencedLock;
 import io.fginc.legio.MemberConsensus;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.Coordination;
+import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
@@ -79,6 +80,11 @@ public final class ConsensusProvider implements MemberConsensus {
     @Override
     public CpAtomicLong atomicLong(String name) {
         return new AtomicCounter(name, structures());
+    }
+
+    @Override
+    public LegioReference<String> atomicReference(String name) {
+        return new RaftReference(name, structures());
     }
 
     @Override

@@ -39,6 +39,14 @@ public final class TextEntries {
         return value;
     }
 
+    /** A value of {@link LegioReference}: null, or text of at most {@link LegioReference#MAX_BYTES}. */
+    public static String reference(String value) {
+        if (value != null && value(value).getBytes(StandardCharsets.UTF_8).length > LegioReference.MAX_BYTES)
+            throw new IllegalArgumentException(
+                    "A reference holds at most " + LegioReference.MAX_BYTES + " bytes of encoded text");
+        return value;
+    }
+
     public static long ttlMillis(Duration ttl) {
         if (ttl.isNegative()) throw new IllegalArgumentException("Negative TTL");
         return millis(ttl);

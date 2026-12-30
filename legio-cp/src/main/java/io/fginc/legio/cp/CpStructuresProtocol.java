@@ -1,5 +1,6 @@
 package io.fginc.legio.cp;
 
+import io.fginc.legio.api.LegioReference;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -55,12 +56,21 @@ final class CpStructuresProtocol {
     /** name, expected, update; answers whether the value was the one expected. */
     static final byte LONG_CAS = 32;
 
+    /** The longest value of a reference, in bytes; a command with a longer one is refused. */
+    static final int REFERENCE_MAX = LegioReference.MAX_BYTES;
+    /** name, nullable value, whether to answer the value replaced rather than nothing. */
+    static final byte REFERENCE_SET = 40;
+    /** name, nullable expected, nullable update; answers whether the value was the one expected. */
+    static final byte REFERENCE_CAS = 41;
+
     // Queries.
     /** name; answers whether it is held, then its fencing token, its session and its holds (int). */
     static final byte QUERY_LOCK = 50;
 
     static final byte QUERY_SEMAPHORE = 51;
     static final byte QUERY_LONG = 52;
+    /** Answers a nullable value. */
+    static final byte QUERY_REFERENCE = 53;
 
     // Watches (ConsensusGroup#watch).
     /** session, sequence: the answer of a command that waits in a queue, once it no longer does. */
@@ -148,6 +158,12 @@ final class CpStructuresProtocol {
             return this;
         }
 
+        /** Bytes, or their absence. */
+        Out writeNullable(byte[] v) {
+            writeBoolean(v != null);
+            return v == null ? this : writeBytes(v);
+        }
+
         byte[] toBytes() {
             return bytes.toByteArray();
         }
@@ -209,6 +225,11 @@ final class CpStructuresProtocol {
                 throw new UncheckedIOException(e);
             }
             return v;
+        }
+
+        /** Bytes, or null for their absence. */
+        byte[] readNullable() {
+            return readBoolean() ? readBytes() : null;
         }
 
         /**
@@ -286,6 +307,11 @@ final class CpStructuresProtocol {
             throw new IllegalArgumentException("A CP name takes at most 65535 bytes", tooLong);
         }
         return name;
+    }
+
+    /** An {@link #OK} answer carrying {@code value} or its absence. */
+    static byte[] okNullable(byte[] value) {
+        return new Out(OK).writeNullable(value).toBytes();
     }
 
     /** The header of a command of {@code session}. */

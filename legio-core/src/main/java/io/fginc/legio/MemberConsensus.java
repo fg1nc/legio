@@ -1,6 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.Coordination;
+import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
@@ -23,6 +24,8 @@ public interface MemberConsensus {
     CpAtomicLong atomicLong(String name);
 
     CpSemaphore semaphore(String name);
+
+    LegioReference<String> atomicReference(String name);
 
     <K, V> CpMap<K, V> map(String name);
 

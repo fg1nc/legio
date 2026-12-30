@@ -43,6 +43,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     }
 
     @Override
+    public io.fginc.legio.api.LegioReference<String> atomicReference(String name) {
+        return cp().atomicReference(name, io.fginc.legio.api.Codec.TEXT);
+    }
+
+    @Override
     public io.fginc.legio.api.Observation observe() {
         return new MemberServices(this);
     }
