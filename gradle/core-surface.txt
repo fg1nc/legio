@@ -429,6 +429,9 @@ io.fginc.legio.api.Services.watch(java.lang.String, java.lang.String): io.fginc.
 io.fginc.legio.api.SessionMap
 io.fginc.legio.api.StaleReplicaException
 io.fginc.legio.api.TextEntries
+io.fginc.legio.api.TopicListener
+io.fginc.legio.api.TopicMessage
+io.fginc.legio.api.TopicRegistration
 io.fginc.legio.api.UnknownOutcomeException
 io.fginc.legio.api.UnsupportedCapabilityException
 io.fginc.legio.api.protocol.MapWire
@@ -470,6 +473,10 @@ io.fginc.legio.api.protocol.ObservationWire.route(java.lang.String): io.fginc.le
 io.fginc.legio.api.protocol.ObservationWire.snapshot(java.lang.String): io.fginc.legio.api.Observation$Snapshot
 io.fginc.legio.api.protocol.ObservationWire.storage(java.lang.String): io.fginc.legio.api.Observation$Storage
 io.fginc.legio.api.protocol.ObservationWire.target(java.lang.String): io.fginc.legio.api.Observation$Target
+io.fginc.legio.api.protocol.OrderedCalls
+io.fginc.legio.api.protocol.OrderedCalls$Call
+io.fginc.legio.api.protocol.OrderedCalls$Call.run(): long
+io.fginc.legio.api.protocol.OrderedCalls.submit(int, io.fginc.legio.api.protocol.OrderedCalls$Call): java.util.concurrent.CompletableFuture<java.lang.Long>
 io.fginc.legio.api.protocol.ServiceWire
 io.fginc.legio.api.protocol.ServiceWire.capabilities(java.util.List<java.lang.String>): java.util.Set<java.lang.String>
 io.fginc.legio.api.protocol.ServiceWire.capabilities(java.util.Set<java.lang.String>): java.lang.String
