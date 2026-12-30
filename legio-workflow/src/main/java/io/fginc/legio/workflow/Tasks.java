@@ -206,12 +206,10 @@ final class Tasks {
     // --- serialization
 
     /// Parameters that would not give the same bytes in another JVM.
-    private static final class Unstable extends IllegalArgumentException {
-        Unstable(Object unordered) {
-            super("holds a " + unordered.getClass().getName() + ", whose order may change from one JVM to another, so"
-                    + " that the same request would look different: use a List, a TreeSet, a TreeMap or their"
-                    + " Linked variants");
-        }
+    private static IllegalArgumentException unstable(Object unordered) {
+        return new IllegalArgumentException("a " + unordered.getClass().getName()
+                + ", whose order may change from one JVM to another, so that the same request would look different."
+                + " Use a List, a TreeSet, a TreeMap or their Linked variants");
     }
 
     /// Java serialization of a task, the same in every JVM for equal parameters. Ordinary serialization is
@@ -248,7 +246,7 @@ final class Tasks {
             }
             started = true;
             if (object instanceof Output<?, ?> handle) handles.add(handle);
-            if (unordered(object)) throw new Unstable(object);
+            if (unordered(object)) throw unstable(object);
             boolean value = object instanceof String
                     || object instanceof Number
                             && object.getClass().getPackageName().equals("java.lang");
@@ -265,7 +263,7 @@ final class Tasks {
                         || value instanceof Map
                         || value instanceof Object[])
                 || !seen.add(value)) return;
-        if (unordered(value)) throw new Unstable(value);
+        if (unordered(value)) throw unstable(value);
         switch (value) {
             case Collection<?> elements -> elements.forEach(element -> requireOrdered(element, seen));
             case Object[] elements -> Arrays.asList(elements).forEach(element -> requireOrdered(element, seen));
