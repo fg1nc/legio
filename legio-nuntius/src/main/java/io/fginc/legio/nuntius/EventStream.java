@@ -15,9 +15,16 @@ final class EventStream {
         void accept(String line) throws InterruptedException;
     }
 
+    /** The request of each connection: the first, then one each time the stream is opened again. */
+    interface Requests {
+        HttpRequest.Builder next() throws IOException, InterruptedException;
+    }
+
     private final Receiver output;
     private String cursor;
     private volatile long lastLine;
+    /** The receiver is at work: no line is read meanwhile, which says nothing of the server. */
+    private volatile boolean delivering;
 
     EventStream(Receiver output) {
         this.output = output;
@@ -29,12 +36,18 @@ final class EventStream {
             java.util.function.BooleanSupplier closed,
             Runnable ready)
             throws IOException, InterruptedException {
+        follow(client, () -> request, closed, ready);
+    }
+
+    void follow(ClientTransport client, Requests requests, java.util.function.BooleanSupplier closed, Runnable ready)
+            throws IOException, InterruptedException {
         boolean connected = false;
         int delay = 250;
         while (!Thread.interrupted()) {
             if (closed.getAsBoolean()) return;
-            if (cursor != null) request.setHeader("Last-Event-ID", cursor);
             try {
+                var request = requests.next();
+                if (cursor != null) request.setHeader("Last-Event-ID", cursor);
                 var response = client.send(request.build(), client.stream());
                 try (var body = response.body()) {
                     if (response.statusCode() != 200) {
@@ -59,7 +72,8 @@ final class EventStream {
                     }
                 }
             } catch (HttpStatusException status) {
-                if (!connected || status.statusCode() / 100 != 5) throw status;
+                // 429: the server may not have noticed yet that the previous connection is gone.
+                if (!connected || (status.statusCode() / 100 != 5 && status.statusCode() != 429)) throw status;
             } catch (ProtocolException fatal) {
                 throw fatal;
             } catch (IOException failure) {
@@ -78,7 +92,7 @@ final class EventStream {
         try {
             long timeout = TimeUnit.SECONDS.toNanos(10);
             long remaining;
-            while ((remaining = timeout - (System.nanoTime() - lastLine)) > 0) {
+            while ((remaining = delivering ? timeout : timeout - (System.nanoTime() - lastLine)) > 0) {
                 TimeUnit.NANOSECONDS.sleep(remaining);
             }
             body.close();
@@ -96,7 +110,15 @@ final class EventStream {
             if (Thread.interrupted()) throw new InterruptedException();
             lastLine = System.nanoTime();
             if (line.isEmpty()) {
-                if (data != null) output.accept(data);
+                if (data != null) {
+                    delivering = true;
+                    try {
+                        output.accept(data);
+                    } finally {
+                        lastLine = System.nanoTime();
+                        delivering = false;
+                    }
+                }
                 if (id != null) cursor = id;
                 id = null;
                 data = null;
