@@ -14,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -151,5 +152,51 @@ class JdbcSinkContractTest extends DataSinkContract {
                 assertEquals(0, r.getInt(2), "not a count of rows");
             }
         }
+    }
+
+    @Test
+    void anErrorWhileComputingTheRowsKeepsNothing() throws Exception {
+        JdbcConnector db = JdbcConnector.url("jdbc:h2:mem:errors-" + UUID.randomUUID());
+        try (Connection keep = db.connect();
+                Statement s = keep.createStatement()) {
+            s.executeUpdate("CREATE TABLE visits (id BIGINT)");
+            // JDBC leaves to the driver what closing does with an open transaction: this one keeps it.
+            JdbcSink sink = JdbcSink.into(() -> committingOnClose(db.connect()), "visits")
+                    .batchSize(1);
+            sink.prepare("run-7", 1);
+            List<Row> rows = List.of(Row.of(List.of("id"), 1L), Row.of(List.of("id"), 2L));
+            Iterator<Row> failing = rows.stream()
+                    .peek(row -> {
+                        if (row.get("id").equals(2L)) {
+                            throw new NoClassDefFoundError("app/Missing");
+                        }
+                    })
+                    .iterator();
+            assertThrows(NoClassDefFoundError.class, () -> sink.write("run-7", 0, failing, task()));
+            assertEquals(0, visits(s), "after the error");
+            sink.write("run-7", 0, rows.iterator(), task());
+            assertEquals(2, visits(s), "after the next attempt");
+        }
+    }
+
+    private static int visits(Statement s) throws SQLException {
+        try (ResultSet r = s.executeQuery("SELECT COUNT(*) FROM visits")) {
+            r.next();
+            return r.getInt(1);
+        }
+    }
+
+    private static Connection committingOnClose(Connection real) {
+        return (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("close") && !real.isClosed() && !real.getAutoCommit()) {
+                        real.commit();
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
     }
 }

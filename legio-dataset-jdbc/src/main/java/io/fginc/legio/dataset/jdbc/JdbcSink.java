@@ -221,7 +221,7 @@ public record JdbcSink(JdbcConnector connector, String table, String commitTable
     }
 
     /** Rolls back after {@code failure}, which stays the error to report when the connection is lost too. */
-    private static void rollback(Connection connection, Exception failure) {
+    private static void rollback(Connection connection, Throwable failure) {
         try {
             if (!connection.getAutoCommit()) {
                 connection.rollback();
@@ -252,7 +252,8 @@ public record JdbcSink(JdbcConnector connector, String table, String commitTable
                 }
                 connection.commit();
                 LOG.debug("Inserted {} rows of partition {} on {}", count, partition, task.member());
-            } catch (SQLException | RuntimeException e) {
+            } catch (Throwable e) {
+                // An Error too: some drivers commit an open transaction when they close the connection.
                 rollback(connection, e);
                 throw e;
             }
