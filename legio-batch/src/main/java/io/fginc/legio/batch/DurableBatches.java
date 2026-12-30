@@ -6,6 +6,7 @@ import io.fginc.legio.JobRefusedException;
 import io.fginc.legio.JobRefusedException.Reason;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.batch.internal.BatchProvider;
@@ -22,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
@@ -52,6 +54,8 @@ public final class DurableBatches {
 
     private static final int MAX_BYTES = 64 * 1024 * 1024;
     private static final int MAX_FILES = 20_000;
+    /// Last segments searched for a failed index.
+    private static final int FAILURE_SEGMENTS = 100;
 
     private final LegioNode node;
     private final MemberContext local;
@@ -208,15 +212,18 @@ public final class DurableBatches {
     ///     identifier has another definition
     /// @throws UnknownOutcomeException if the batch may have been accepted: send the same request again
     public JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException {
-        return submit(id, batch, null, List.of());
+        return submit(id, batch, null, null, List.of());
     }
 
     /// @param owner parent that owns the batch, as [Parent#owner] gives it, or null for this member
+    /// @param sources snapshots by the name the parent gives them, or null to read those of the batch
     /// @param packages packages of Legio the code sees besides those of every batch
-    JobReceipt submit(String id, DurableBatch<?> batch, String owner, List<String> packages)
+    JobReceipt submit(
+            String id, DurableBatch<?> batch, String owner, Map<String, Snapshot> sources, List<String> packages)
             throws InterruptedException {
         if (id.isBlank() || id.length() > 200) throw new IllegalArgumentException("Expected 1 to 200 characters");
-        if (batch.outputMap().startsWith(objects)) {
+        boolean reserved = owner != null && batch.outputMap().equals(output(id));
+        if (batch.outputMap().startsWith(objects) && !reserved) {
             throw new IllegalArgumentException("The output map belongs to the frozen objects");
         }
         var output = new ClusterJobs.MapOutput(batch.outputMap(), batch.toExclusive() - batch.fromInclusive());
@@ -226,7 +233,7 @@ public final class DurableBatches {
 
         byte[] function = MemberContext.encodeTask(batch.function());
         var loader = loader(batch.code(), packages);
-        var plan = Plan.of(batch, function, formats(loader), packages);
+        var plan = Plan.of(batch, function, formats(loader), sources, packages);
         try {
             plan.open(node, store).readSources();
         } catch (RuntimeException | InterruptedException failure) {
@@ -237,7 +244,7 @@ public final class DurableBatches {
         String digest = store.put(Plan.KIND, plan.encode());
         // From here on, the next cleaning keeps them long enough for the decision to name them.
         store.touch(Plan.CODE, batch.code().digest());
-        for (var source : plan.sources()) store.touch(source);
+        for (var source : plan.sources().values()) store.touch(source);
         return catalog.accept(id, plan, digest, owner);
     }
 
@@ -306,23 +313,31 @@ public final class DurableBatches {
         return catalog;
     }
 
+    /// The map kept for the rows of a batch of a parent.
+    String output(String id) {
+        return ObjectStore.outputs(objects) + id;
+    }
+
     ObjectStore store() {
         return store;
     }
 
     /// As [#freeze], but the first copy published under this name wins: the others get its snapshot.
     ///
+    /// @param map map to copy
+    /// @param entries as in [ObjectStore#publish]
     /// @param keep what to do before the name can appear, repeated with the copy
     /// @param values as in [ObjectStore#publish]
-    Snapshot publish(String name, ClusterJobs.MapOutput rows, Runnable keep, UnaryOperator<byte[]> values)
+    Snapshot publish(String name, String map, long entries, Runnable keep, UnaryOperator<byte[]> values)
             throws InterruptedException {
-        if (rows.name().startsWith(objects)) {
-            throw new IllegalArgumentException("'" + rows.name() + "' belongs to the frozen objects");
+        if (map.startsWith(objects) && !map.startsWith(ObjectStore.outputs(objects))) {
+            throw new IllegalArgumentException("'" + map + "' belongs to the frozen objects");
         }
+        if (entries < 0) throw new IllegalArgumentException("Expected the number of entries of '" + map + "'");
         requireDurable(null, ObjectStore.maps(objects));
         return Blobs.soonConfirmed(() -> {
             keep.run();
-            return store.publish(name, rows.name(), rows.entries(), values);
+            return store.publish(name, map, entries, values);
         });
     }
 
@@ -344,6 +359,44 @@ public final class DurableBatches {
                 throw new IllegalStateException("Cannot read a row with the frozen code: " + failure, failure);
             }
         };
+    }
+
+    /// {@return one of the failures committed last, or null if the segments read hold none}
+    Batch.Failure<?> failure(String id, Plan plan, Manifest root) {
+        if (root == null || root.counts().failed() == 0) return null;
+        var segments = new Blobs(
+                local,
+                node.<String, byte[]>memberMap(ObjectStore.pages(objects, id)).withConsistency(Consistency.QUORUM));
+        var written = local.serializer();
+        try {
+            return plan.open(node, store).loader().run(() -> {
+                String head = root.head();
+                for (int i = 0; i < FAILURE_SEGMENTS && !head.isEmpty(); i++) {
+                    var segment = Segment.decode(segments.get(Segment.KIND, head));
+                    for (byte[] row : segment.rows()) {
+                        if (written.fromBytes(row) instanceof Batch.Failure<?> failure) return failure;
+                    }
+                    head = segment.previous();
+                }
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception | LinkageError failure) {
+            throw new IllegalStateException("Cannot read a row with the frozen code: " + failure, failure);
+        }
+    }
+
+    /// Writes the definition of a parent, which then keeps it.
+    /// @return its SHA-256
+    String define(String parent, byte[] definition) throws InterruptedException {
+        requireDurable(parent, ObjectStore.maps(objects));
+        return Blobs.soonConfirmed(() -> {
+            String digest = store.put(Parent.DEFINITION, definition);
+            store.keep(parent, Set.of(Parent.DEFINITION + "/" + digest), true);
+            store.touch(Parent.DEFINITION, digest);
+            return digest;
+        });
     }
 
     /// Refuses a cluster where an acknowledged write could disappear with the processes.

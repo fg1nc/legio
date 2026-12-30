@@ -4,6 +4,7 @@ import io.fginc.legio.ClusterJobs;
 import io.fginc.legio.ClusterJobs.MapOutput;
 import io.fginc.legio.JobReceipt;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatch;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
@@ -11,6 +12,7 @@ import io.fginc.legio.batch.Snapshot;
 import io.fginc.legio.batch.internal.ParentAccess;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /// The durable batches of one parent, for the module that chains them. Not an API for applications.
 ///
@@ -69,6 +71,18 @@ public interface ParentBatches {
     /// batch uses and nobody else keeps. A late [#publish] is then refused. Safe to repeat.
     void release();
 
+    /// Writes what defines this parent, which then keeps it as with [#keep]. The same bytes give the same
+    /// object.
+    ///
+    /// @return SHA-256 of the bytes, to read them with [#definition]
+    /// @throws io.fginc.legio.JobRefusedException `UNAVAILABLE` if a member would not keep them on disk
+    /// @throws io.fginc.legio.api.LegioException if the copies do not answer: call again
+    String define(byte[] definition) throws InterruptedException;
+
+    /// {@return the bytes given to [#define], checked}
+    /// @throws io.fginc.legio.batch.MissingArtifactException if they are absent or altered
+    byte[] definition(String digest);
+
     /// Copies a map under a name of this parent. The first call that names its copy wins: any other one,
     /// from any member and any map, gets the same snapshot. This parent then keeps it.
     ///
@@ -76,21 +90,27 @@ public interface ParentBatches {
     /// the attempt. Nobody may write to the map meanwhile.
     ///
     /// @param name name chosen by the parent, unique for it, that says which definition produced the data
-    /// @param rows map to copy, such as [Child#output()], and the exact number of its entries. An empty map
-    ///     cannot be published
+    /// @param map map to copy
+    /// @param entries exact number of its entries. Zero publishes a snapshot without entries, which functions
+    ///     read like another: check first that the map was meant to be empty, since an unknown one looks the same
     /// @throws IllegalStateException if the parent never called [#keep] or was released, or if nothing is
     ///     published yet and the map changed during the copy or has another number of entries
     /// @throws io.fginc.legio.api.LegioException if the cluster cannot keep the copy on disk
-    Snapshot publish(String name, MapOutput rows) throws InterruptedException;
+    Snapshot publish(String name, String map, long entries) throws InterruptedException;
+
+    /// As [#publish(String, String, long)], for rows such as [Child#output()].
+    default Snapshot publish(String name, MapOutput rows) throws InterruptedException {
+        return publish(name, rows.name(), rows.entries());
+    }
 
     /// As [#publish], for the values of a batch: each index that succeeded gives its value, read by functions
     /// as `sources.<Long, T>map(...)`, and each failed one has no entry. Compare [Child#failed()] with what the
-    /// parent tolerates first. An index that computed null has an entry: `forEach` shows it, `get` returns null.
+    /// parent tolerates first: when every index failed, the snapshot has no entry. An index that computed null
+    /// has one: `forEach` shows it, `get` returns null.
     ///
     /// @param batch identifier of a batch of this parent
     /// @throws IllegalArgumentException if nothing is published yet and the batch is unknown
-    /// @throws IllegalStateException also if nothing is published yet and the batch has not succeeded, or if
-    ///     every index failed
+    /// @throws IllegalStateException also if nothing is published yet and the batch has not succeeded
     /// @throws SecurityException if the batch does not belong to this parent
     Snapshot publishValues(String name, String batch) throws InterruptedException;
 
@@ -109,13 +129,32 @@ public interface ParentBatches {
     ///     to another parent, even with the same definition
     JobReceipt submit(String id, DurableBatch<?> batch) throws InterruptedException;
 
+    /// The same, reading these snapshots instead of [DurableBatch#sources]. The function opens each one as
+    /// `sources.map(name)`, under the name given here: two names can designate the same snapshot, or two
+    /// snapshots of one map.
+    ///
+    /// @param sources snapshots by the name the function uses
+    JobReceipt submit(String id, DurableBatch<?> batch, Map<String, Snapshot> sources) throws InterruptedException;
+
+    /// Name of a map for the rows of a batch of this parent, which nothing else uses. It starts with the
+    /// prefix of the frozen objects, so it is as persistent as they are. Give it as [DurableBatch#outputMap].
+    ///
+    /// @param id identifier of the batch
+    String output(String id);
+
     /// {@return the batch as the disk and its job show it, or null if it was never submitted} It stays
     /// readable after the stop of every member, until [#forget].
     /// @throws SecurityException if the batch does not belong to this parent
     Child child(String id);
 
+    /// {@return one of the indices whose computation threw, among the last ones committed, or null if there is
+    /// none or the batch is unknown} Call it while the batch runs or once it is over.
+    /// @throws SecurityException if the batch does not belong to this parent
+    Batch.Failure<?> failure(String id);
+
     /// Stops a batch for good. Works too while no job runs it, after the stop of every member or before it
-    /// is submitted: it will not start.
+    /// is submitted: it will not start. A batch that failed otherwise starts again after the stop of every
+    /// member: cancel it too, for it to stay as it is.
     ///
     /// @return false if the batch succeeded or failed first
     /// @throws SecurityException if the batch does not belong to this parent
@@ -136,6 +175,7 @@ public interface ParentBatches {
     /// @param failed exact number of those whose computation threw. An index computed again after an
     ///     interruption counts once. The count only grows, and is final once `state` is `SUCCEEDED`: compare
     ///     it with the number of failures the parent tolerates, during the batch to stop it early
+    /// @param attempts times a member started it, the first one included
     /// @param outputMap map receiving the rows
     record Child(
             String id,
@@ -145,6 +185,7 @@ public interface ParentBatches {
             long toExclusive,
             long saved,
             long failed,
+            long attempts,
             String outputMap) {
         /// The rows, one [io.fginc.legio.batch.Batch.Result] per index.
         /// @throws IllegalStateException if the batch has not succeeded

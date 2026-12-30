@@ -312,7 +312,7 @@ final class Catalog {
     /// The decision is on disk first. Whoever starts the job then reads it, and this call then reads whether
     /// a job started: one of the two sees the other.
     ///
-    /// @return false if the batch finished or failed first
+    /// @return false if the batch finished or failed first. A failed one does not start again either
     boolean cancel(String id, String owner) {
         while (true) {
             var acceptance = owned(id, owner);
@@ -321,7 +321,10 @@ final class Catalog {
                     throw new SecurityException("Another job uses the identifier " + id);
                 }
                 if (jobs.cancel(id, owner)) return true;
-                if (jobs.state(id) != null) return false;
+                var state = jobs.state(id);
+                // The stop of every member erases the failure: nothing would then hold the batch back.
+                if (state == State.FAILED) log.ask(id, Decision.CANCEL);
+                if (state != null) return false;
                 continue; // its copies were lost meanwhile
             }
             if (acceptance != null) {
@@ -347,12 +350,9 @@ final class Catalog {
         if (acceptance == null) return null;
         var status = jobs.status(id, owner);
         var progress = log.progress(id);
-        // Read last: what the job says is over, the registry has already counted.
-        var entry = registry.read(key(id));
         var plan = plan(acceptance);
-        var root = entry != null
-                ? Manifest.of(entry)
-                : progress != null ? Manifest.decode(progress.root()) : Manifest.first(plan);
+        // Read last: what the job says is over, the registry has already counted.
+        var root = root(id, plan, progress);
         return new ParentBatches.Child(
                 id,
                 status == null ? withoutJob(id, progress) : lasting(status.state()),
@@ -361,7 +361,21 @@ final class Catalog {
                 plan.end(),
                 root.next() - plan.start(),
                 root.counts().failed(),
+                root.counts().attempts(),
                 plan.output());
+    }
+
+    /// The committed prefix, from the registry or else from what the disk says of it.
+    private Manifest root(String id, Plan plan, BatchLog.Progress progress) {
+        var entry = registry.read(key(id));
+        if (entry != null) return Manifest.of(entry);
+        return progress != null ? Manifest.decode(progress.root()) : Manifest.first(plan);
+    }
+
+    /// {@return the last committed prefix of a batch of `owner`, or null if the batch is unknown}
+    Manifest root(String id, String owner) {
+        var acceptance = owned(id, owner);
+        return acceptance == null ? null : root(id, plan(acceptance), log.progress(id));
     }
 
     /// {@return the plan of a batch of `owner`, or null if the batch is unknown}
@@ -453,7 +467,7 @@ final class Catalog {
             var plan = Plan.decode(store.get(Plan.KIND, digest));
             used.add(Plan.KIND + "/" + digest);
             used.add(Plan.CODE + "/" + plan.code());
-            for (var source : plan.sources()) used.add(ObjectStore.key(source.name()));
+            for (var source : plan.sources().values()) used.add(ObjectStore.key(source.name()));
         }
         return used;
     }

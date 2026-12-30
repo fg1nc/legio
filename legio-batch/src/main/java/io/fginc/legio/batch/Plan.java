@@ -17,10 +17,10 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
@@ -29,13 +29,14 @@ import java.util.function.Supplier;
 /// Everything a durable batch depends on, by value or by digest. Two equal submissions encode to the
 /// same bytes, whose SHA-256 is the definition of the batch.
 ///
+/// @param sources snapshots by the name under which the function reads them
 /// @param packages packages of Legio the code sees besides those of every batch, see [CodeLoader]
 record Plan(
         long start,
         long end,
         byte[] function,
         String code,
-        List<Snapshot> sources,
+        SortedMap<String, Snapshot> sources,
         Formats formats,
         Batch.Credits credits,
         String output,
@@ -44,20 +45,25 @@ record Plan(
         long retentionMillis,
         List<String> packages) {
     private static final int FORMAT = 0x4c445001;
-    /// The same, followed by the packages. A batch without any keeps the former bytes, hence its digest.
-    private static final int WITH_PACKAGES = 0x4c445002;
+    /// The same, followed by the packages and the names of the sources, which an ordinary batch does not
+    /// choose.
+    private static final int OF_A_PARENT = 0x4c445002;
     static final String KIND = "plan";
     static final String CODE = "code";
 
-    static Plan of(DurableBatch<?> batch, byte[] function, Formats formats, Collection<String> packages) {
+    /// @param sources as in the plan, for a parent, or null to read each snapshot under the name of its map
+    static Plan of(
+            DurableBatch<?> batch,
+            byte[] function,
+            Formats formats,
+            Map<String, Snapshot> sources,
+            Collection<String> packages) {
         return new Plan(
                 batch.fromInclusive(),
                 batch.toExclusive(),
                 function,
                 batch.code().digest(),
-                batch.sources().stream()
-                        .sorted(Comparator.comparing(Snapshot::map))
-                        .toList(),
+                sources == null ? byMap(batch.sources()) : new TreeMap<>(sources),
                 formats,
                 batch.credits(),
                 batch.outputMap(),
@@ -67,19 +73,34 @@ record Plan(
                 List.copyOf(new TreeSet<>(packages)));
     }
 
+    private static SortedMap<String, Snapshot> byMap(Collection<Snapshot> sources) {
+        var byMap = new TreeMap<String, Snapshot>();
+        for (var source : sources) byMap.put(source.map(), source);
+        return byMap;
+    }
+
+    /// Whether the bytes of an ordinary batch say everything. Those bytes, hence its digest, never change.
+    private boolean ordinary() {
+        return packages.isEmpty()
+                && sources.entrySet().stream()
+                        .allMatch(source ->
+                                source.getKey().equals(source.getValue().map()));
+    }
+
     Duration retention() {
         return Duration.ofMillis(retentionMillis);
     }
 
     byte[] encode() {
+        boolean ordinary = ordinary();
         return Codec.encode(out -> {
-            out.writeInt(packages.isEmpty() ? FORMAT : WITH_PACKAGES);
+            out.writeInt(ordinary ? FORMAT : OF_A_PARENT);
             out.writeLong(start);
             out.writeLong(end);
             Fields.writeBytes(out, function);
             out.writeUTF(code);
             out.writeInt(sources.size());
-            for (var source : sources) source.write(out);
+            for (var source : sources.values()) source.write(out);
             out.writeInt(formats.types().size());
             for (var type : formats.types().entrySet()) {
                 out.writeUTF(type.getKey());
@@ -94,28 +115,49 @@ record Plan(
             write(out, readers);
             write(out, controllers);
             out.writeLong(retentionMillis);
-            if (!packages.isEmpty()) write(out, packages);
+            if (ordinary) return;
+            write(out, packages);
+            write(out, sources.keySet());
         });
     }
 
     static Plan decode(byte[] bytes) {
         return Codec.decodeExact(bytes, in -> {
             int format = in.readInt();
-            if (format != FORMAT && format != WITH_PACKAGES) throw new IOException("Unsupported durable batch format");
+            if (format != FORMAT && format != OF_A_PARENT) throw new IOException("Unsupported durable batch format");
+            long start = in.readLong();
+            long end = in.readLong();
+            byte[] function = Fields.readBytes(in);
+            String code = in.readUTF();
+            var snapshots = snapshots(in);
+            var formats = formats(in);
+            var credits = new Batch.Credits(in.readInt(), in.readLong(), in.readInt());
+            String output = in.readUTF();
+            var readers = names(in);
+            var controllers = names(in);
+            long retentionMillis = in.readLong();
+            var packages = format == FORMAT ? List.<String>of() : names(in);
             return new Plan(
-                    in.readLong(),
-                    in.readLong(),
-                    Fields.readBytes(in),
-                    in.readUTF(),
-                    snapshots(in),
-                    formats(in),
-                    new Batch.Credits(in.readInt(), in.readLong(), in.readInt()),
-                    in.readUTF(),
-                    names(in),
-                    names(in),
-                    in.readLong(),
-                    format == FORMAT ? List.of() : names(in));
+                    start,
+                    end,
+                    function,
+                    code,
+                    format == FORMAT ? byMap(snapshots) : named(names(in), snapshots),
+                    formats,
+                    credits,
+                    output,
+                    readers,
+                    controllers,
+                    retentionMillis,
+                    packages);
         });
+    }
+
+    private static SortedMap<String, Snapshot> named(List<String> names, List<Snapshot> snapshots) throws IOException {
+        if (names.size() != snapshots.size()) throw new IOException("A source has no name");
+        var named = new TreeMap<String, Snapshot>();
+        for (int i = 0; i < names.size(); i++) named.put(names.get(i), snapshots.get(i));
+        return named;
     }
 
     private static void write(DataOutput out, Collection<String> names) throws IOException {
@@ -154,7 +196,7 @@ record Plan(
         /// the copies it needs.
         void checkArtifacts() throws InterruptedException {
             Blobs.confirmed(() -> store.get(CODE, plan.code()));
-            for (var source : plan.sources()) {
+            for (var source : plan.sources().values()) {
                 Blobs.confirmed(() -> {
                     store.check(source, (key, value) -> {});
                     return null;
@@ -165,7 +207,7 @@ record Plan(
         /// Checks the snapshots, reading every key and value with the frozen classes.
         void readSources() throws Exception {
             loader.run(() -> {
-                for (var source : plan.sources()) {
+                for (var source : plan.sources().values()) {
                     BiConsumer<byte[], byte[]> read = (key, value) -> {
                         provided(source, format.fromBytes(key));
                         provided(source, format.fromBytes(value));
@@ -199,9 +241,7 @@ record Plan(
                 });
                 var format = local.serializer(formats, loader);
                 Map<String, DurableBatch.Source<?, ?>> opened = new HashMap<>();
-                for (var source : sources) {
-                    opened.put(source.map(), new Rows<>(source, store.copy(source), format));
-                }
+                sources.forEach((name, source) -> opened.put(name, new Rows<>(source, store.copy(source), format)));
                 var frozen = Map.copyOf(opened);
                 return new Opened<>(
                         this, store, loader, format, (DurableBatch.Function<T>) decoded, new DurableBatch.Sources() {

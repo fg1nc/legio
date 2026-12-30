@@ -43,6 +43,8 @@ final class ObjectStore {
     private static final String ROWS = "/rows/";
     /// Objects a parent keeps, by parent. The hyphen sets these keys apart from those of [Blobs].
     private static final String KEPT = "kept-by/";
+    /// Accepts any number of entries, except none.
+    private static final long SOME = -1;
 
     private final LegioNode node;
     private final MemberContext local;
@@ -69,6 +71,11 @@ final class ObjectStore {
 
     static String pages(String name, String job) {
         return name + "/pages/" + job;
+    }
+
+    /// Prefix of the maps receiving the rows of the batches of a parent.
+    static String outputs(String name) {
+        return name + "/outputs/";
     }
 
     /// Returns once two copies hold every byte.
@@ -104,7 +111,7 @@ final class ObjectStore {
     }
 
     Snapshot freeze(String snapshot, String source) throws InterruptedException {
-        var copy = copy(snapshot, source, source, 0, bytes -> bytes);
+        var copy = copy(snapshot, source, source, SOME, bytes -> bytes);
         if (copy.known() == null) return copy.offered();
         if (!copy.known().equals(copy.offered())) {
             throw new IllegalStateException("Snapshot '" + snapshot + "' already names other data");
@@ -117,7 +124,7 @@ final class ObjectStore {
     /// Names a copy of `source`, unless the name already designates one: the first to publish wins and the
     /// others get its snapshot. A function reads the copy under the name of the snapshot.
     ///
-    /// @param entries number of entries the source must have
+    /// @param entries number of entries the source must have, possibly none
     /// @param values gives the value to keep for each stored value, or null to leave the entry out
     /// @throws IllegalStateException if the source has another number of entries or changes meanwhile
     Snapshot publish(String snapshot, String source, long entries, UnaryOperator<byte[]> values)
@@ -138,7 +145,7 @@ final class ObjectStore {
     private record Copy(Snapshot offered, Snapshot known) {}
 
     /// @param map name under which functions read the copy
-    /// @param entries expected number of entries, or 0 to accept any
+    /// @param entries expected number of entries, or [#SOME]
     /// @param values as in [#publish]
     private Copy copy(String snapshot, String source, String map, long entries, UnaryOperator<byte[]> values)
             throws InterruptedException {
@@ -166,12 +173,13 @@ final class ObjectStore {
             };
             var copied = scan(source, write, key -> key, values);
             if (!page.isEmpty()) rows.putAll(page);
-            if (copied.read() == 0) throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
-            if (entries > 0 && copied.read() != entries) {
+            if (copied.read() == 0 && entries != 0) {
+                throw new IllegalArgumentException("Map '" + source + "' is empty or unknown");
+            }
+            if (entries != SOME && copied.read() != entries) {
                 throw new IllegalStateException(
                         "Map '" + source + "' holds " + copied.read() + " entries instead of " + entries);
             }
-            if (copied.count() == 0) throw new IllegalStateException("Map '" + source + "' has no row to keep");
             // Every version still there after the copy, and nothing else: the copy is what the map held.
             var after = versions(source);
             var stored = scanCopy(target, (key, value) -> {});
