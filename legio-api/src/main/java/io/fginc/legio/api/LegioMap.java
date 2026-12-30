@@ -114,6 +114,7 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
     default MapRegistration addEntryListener(MapPredicate predicate, MapListener<K, V> listener, boolean includeValue) {
         throw new UnsupportedCapabilityException(Capabilities.MAP_ENTRY_LISTENER, null);
     }
+
     /**
      * Removes the entries that match {@code predicate}, found by the members that hold them: no key comes
      * here. An index declared for the map is used when the predicate allows it.
