@@ -43,7 +43,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | `memberQueue` : `put` et `take` sans limite, `drainTo`, parcours, `remainingCapacity` | oui | oui | non |
 | `memberSet` : vue `Set`, objets Java | oui | oui | non |
 | `memberTopic` : position gardée sous un nom d'abonné, `publishAll`, `read` | oui | oui | non, gardez vous-même le curseur |
-| `cp()` : verrou tenu par un thread, état des groupes, transactions écrites comme une fonction | oui | oui | non, voir `openSession` et `transact` |
+| `cp()` : verrou tenu par un thread, état des groupes, compteurs changés par une fonction ou sans bloquer, transactions écrites comme une fonction | oui | oui | non, voir `openSession` et `transact` |
 | `executor()`, `executorService()`, `jobs()` : tâches et plans donnés comme objets Java, groupes de membres | oui | oui | non, déployez la classe puis utilisez `compute()` |
 
 Ce qui reste sur les membres demande une chose qu'un client n'a pas : les classes Java, un thread qui tient
