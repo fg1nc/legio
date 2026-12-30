@@ -71,6 +71,11 @@ import java.util.function.Supplier;
  * silently, except an event a primary gave out and never sent nor replicated before crashing,
  * whose write is lost with it.
  *
+ * <p>When every copy of a partition is lost, or on the side of a network split that has none, the next
+ * primary starts from an earlier place: a lower epoch, or the same one with lower numbers. {@link Events}
+ * says which process numbers its items ({@link Origin}), so that such a primary is told from a late item:
+ * the stream goes back to its place, and events are reported lost.
+ *
  * <p><b>Registration.</b> A subscription is sent to every data member, and sent again every second
  * ({@link #refresh}): a member that joins, restarts or dropped the subscription (it thought the
  * subscriber gone) registers it again. Registering takes each partition's lock in turn and queues a
@@ -1313,7 +1318,7 @@ public final class MapEvents implements MembershipListener, Handover {
                 stream.previous = last;
             }
             stream.last = item.mark();
-            stream.stands(origin);
+            stands(p, stream, origin);
             reset(p);
             release(p, stream);
         }
@@ -1324,7 +1329,7 @@ public final class MapEvents implements MembershipListener, Handover {
             EventMark last = stream.last;
             if (last == null) {
                 stream.last = mark;
-                stream.stands(origin);
+                stands(p, stream, origin);
                 reset(p); // values read before the stream started may come from an earlier primary
                 emit(item);
                 return;
@@ -1332,7 +1337,11 @@ public final class MapEvents implements MembershipListener, Handover {
             boolean followed = sink instanceof FollowingSink;
             if (stream.isAnother(mark, origin) || followed && mark.compareTo(last) < 0) {
                 behind(p, stream, item, origin);
-                if (followed || mark.epoch() == last.epoch() || stream.last != last) {
+                if (stream.last != last) {
+                    if (item.isNumbered()) emit(item);
+                    return;
+                }
+                if (followed || mark.epoch() == last.epoch()) {
                     return;
                 }
             }
@@ -1362,7 +1371,7 @@ public final class MapEvents implements MembershipListener, Handover {
                     lost(p, missing);
                 }
                 stream.last = mark;
-                stream.stands(origin);
+                stands(p, stream, origin);
                 emit(item);
                 release(p, stream);
                 return;
@@ -1414,6 +1423,24 @@ public final class MapEvents implements MembershipListener, Handover {
             }
         }
 
+        /**
+         * Caller holds {@code this}. The last place was given by {@code origin}: what another member said before
+         * is of no use any more, unless that one is the primary by now and this item only late.
+         */
+        private void stands(int p, Stream stream, Origin origin) {
+            if (stream.other != null) {
+                Member primary = partitions.table().primary(p);
+                if (origin == null
+                        || !origin.equals(stream.origin)
+                        || primary == null
+                        || !primary.uuid().equals(stream.otherOrigin.member())) {
+                    stream.other = null;
+                    stream.otherOrigin = null;
+                }
+            }
+            stream.origin = origin;
+        }
+
         /** Tries again for the partitions where another primary was heard, the table or the view having changed. */
         synchronized void turnAll() {
             for (int p = 0; p < streams.length; p++) {
@@ -1424,13 +1451,15 @@ public final class MapEvents implements MembershipListener, Handover {
         }
 
         /**
-         * Caller holds {@code this}. The stream goes on from an earlier place. What the lost copies held, and
-         * the events of the new primary up to there, are lost to this subscriber.
+         * Caller holds {@code this}. The stream goes on from an earlier place. The subscriber may have missed
+         * events of the primaries it leaves, and those of the new one before that place.
          */
         private void turn(int p, Stream stream, EventMark mark, Origin origin) {
             stream.last = mark;
             stream.previous = null;
-            stream.stands(origin);
+            stream.origin = origin;
+            stream.other = null;
+            stream.otherOrigin = null;
             stream.held.clear();
             stream.round++;
             lost(p, -1);
@@ -1445,7 +1474,7 @@ public final class MapEvents implements MembershipListener, Handover {
             }
             stream.previous = stream.last;
             stream.last = item.mark();
-            stream.stands(origin);
+            stands(p, stream, origin);
             // A new primary: it may not hold every change seen here (written by a primary that
             // crashed before replicating them), nor every value read from the earlier one.
             reset(p);
@@ -1727,18 +1756,11 @@ public final class MapEvents implements MembershipListener, Handover {
         Origin origin;
         /**
          * The latest place read from another member that does not come after {@link #last}, {@code null}
-         * when none was since the last event accepted.
+         * when none was, or when it is of no use any more.
          */
         EventMark other;
 
         Origin otherOrigin;
-
-        /** {@link #last} was given by {@code origin}. */
-        void stands(Origin origin) {
-            this.origin = origin;
-            other = null;
-            otherOrigin = null;
-        }
 
         /** Whether the place is of another member than {@link #last}, and not of a later epoch. */
         boolean isAnother(EventMark mark, Origin by) {

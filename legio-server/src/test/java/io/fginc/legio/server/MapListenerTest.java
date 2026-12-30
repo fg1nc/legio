@@ -41,6 +41,10 @@ class MapListenerTest {
     private static LegioNode far;
 
     private static LegioNode start(String cluster, int[] ports, int index) throws Exception {
+        return start(cluster, ports, index, false);
+    }
+
+    private static LegioNode start(String cluster, int[] ports, int index, boolean lite) throws Exception {
         return LegioNode.start(LegioConfig.builder()
                 .clusterName(cluster)
                 .port(ports[index])
@@ -50,6 +54,7 @@ class MapListenerTest {
                 .multicast(false)
                 .banner(false)
                 .persistIdentity(false)
+                .liteMember(lite)
                 .build());
     }
 
@@ -242,6 +247,47 @@ class MapListenerTest {
             assertEquals(List.of(), one.ends);
         } finally {
             api.close();
+        }
+    }
+
+    /** The server holds no data and stays; the member that takes over knows nothing of the changes made before. */
+    @Test
+    void listenersHearTheMemberThatReplacesTheOnlyOneThatHeldTheMap() throws Exception {
+        int[] ports = TestPorts.free(3);
+        String cluster = UUID.randomUUID().toString();
+        try (var server = start(cluster, ports, 0, true)) {
+            var data = start(cluster, ports, 1);
+            try (var api = HttpApi.local(server);
+                    var client = Nuntius.connect(uri(api))) {
+                await(() -> server.members().size() == 2 && data.members().size() == 2 && server.isReady());
+                var all = new Recorder();
+                var one = new Recorder();
+                client.<String, String>map("m").addEntryListener(all, true);
+                client.<String, String>map("m").addEntryListener("k", one, true);
+                for (int i = 0; i < 20; i++) data.map("m").put("k", "before-" + i);
+                await(() -> all.events.size() == 20 && one.events.size() == 20);
+                assertEquals(List.of(), all.lost);
+                assertEquals(List.of(), one.lost);
+
+                data.close();
+                await(() -> server.members().size() == 1);
+                try (var anew = start(cluster, ports, 2)) {
+                    await(() -> server.members().size() == 2 && anew.members().size() == 2 && anew.isReady());
+                    var map = anew.<String, String>map("m");
+                    for (var recorder : List.of(all, one)) {
+                        await(() -> {
+                            map.put("k", "after");
+                            return recorder.events.size() > 20;
+                        });
+                        assertFalse(recorder.lost.isEmpty(), "the changes that may be missing are reported");
+                    }
+                    map.put("k", "last");
+                    await(() -> List.of(all, one).stream()
+                            .allMatch(r -> "last".equals(r.events.getLast().newValue())));
+                }
+            } finally {
+                data.close();
+            }
         }
     }
 
