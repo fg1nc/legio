@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit;
 final class EventsApi {
     static final String PATH = "/events/";
 
-    private static final Set<String> KINDS = Set.of("maps", "entries", "topics", "replicated", "queues", "sets", "follow");
+    private static final Set<String> KINDS =
+            Set.of("maps", "entries", "topics", "replicated", "queues", "sets", "follow");
 
     /** Streams one identity may hold open at once. */
     static final int MAX_STREAMS_PER_CALLER = 8;
