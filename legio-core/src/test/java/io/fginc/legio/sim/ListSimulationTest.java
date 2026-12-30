@@ -132,6 +132,7 @@ class ListSimulationTest {
                 try {
                     do {
                         var page = steps(node).page(cursor, 3);
+                        assertTrue(page.elements().size() == 3 || !page.hasNext(), "no progress");
                         read.addAll(page.elements());
                         cursor = page.next();
                         if (cursor != null) node.sleep(Duration.ofMillis(3));

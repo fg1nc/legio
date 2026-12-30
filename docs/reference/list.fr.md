@@ -9,8 +9,8 @@ Une liste ordonnée partagée par le cluster. Elle garde les doublons, et chaque
 ## Essayer
 
 ```java
-static void prepare(Legio legio) {
-    LegioList<String> steps = legio.list("steps");
+static void prepare(Legio legio, String order) {
+    LegioList<String> steps = legio.list(order);
     steps.add("unload");                             // 0, its index
     steps.add("check");
     steps.add("unload");                             // a duplicate is kept
@@ -27,8 +27,8 @@ static void prepare(Legio legio) {
 }
 
 try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, token)) {
-    prepare(node);
-    prepare(client);
+    prepare(node, "order-1");
+    prepare(client, "order-2");
 }
 ```
 
