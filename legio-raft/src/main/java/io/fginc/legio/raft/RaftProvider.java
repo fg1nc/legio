@@ -31,6 +31,7 @@ public final class RaftProvider implements Consensus.Provider {
                 context.newId());
         service.registerHandlers();
         service.group(MetadataMachine.GROUP, MetadataMachine::new);
+        service.announce();
         return service;
     }
 }
