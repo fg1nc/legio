@@ -384,6 +384,16 @@ public final class EncryptedMaps implements Maps {
                 opening(encryption, includeValues, sink));
     }
 
+    /** The members test the predicate, and only hold sealed values. */
+    @Override
+    public Subscription follow(String map, EventFilter.Matching filter, FollowSink sink) {
+        if (encryption(map) != null) {
+            throw new LegioException("Map '" + map + "' is encrypted: the predicate runs on the members, which only"
+                    + " hold sealed values; it cannot be followed. Listen to the map and filter in this JVM.");
+        }
+        return maps.follow(map, filter, sink);
+    }
+
     /** The store's keys are already in their stored form (HMAC or serialized key) and its values sealed: nothing to protect. */
     @Override
     public long loadAll(String map) {

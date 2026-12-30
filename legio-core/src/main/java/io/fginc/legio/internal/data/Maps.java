@@ -393,6 +393,35 @@ public interface Maps {
         default void expiresSooner(byte[] key) {}
     }
 
+    /**
+     * Follows the entries of {@code map} that {@code filter} selects: their state, then each change of it,
+     * without a gap in between. The sink is told of every partition when it starts.
+     *
+     * @throws io.fginc.legio.api.LegioException as {@link #subscribe(String, EventFilter, boolean, EventSink)}
+     */
+    default Subscription follow(String map, EventFilter.Matching filter, FollowSink sink) {
+        throw new LegioException("Map '" + map + "' cannot be followed here");
+    }
+
+    /**
+     * Receives what a {@link #follow} tells, serialized, one call at a time; as
+     * {@link io.fginc.legio.api.MapFollower}, which says what each call means.
+     */
+    interface FollowSink {
+        void entry(int partition, byte[] key, byte[] value);
+
+        void removed(int partition, byte[] key);
+
+        /** The predicate failed on the entry, which is left out. */
+        void unreadable(int partition, byte[] key);
+
+        void stale(int partition);
+
+        void loaded(int partition, int remaining);
+
+        void end(LegioException cause);
+    }
+
     /** An active subscription; closing it stops the events. */
     interface Subscription extends AutoCloseable {
         @Override

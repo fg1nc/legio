@@ -2,6 +2,7 @@ package io.fginc.legio;
 
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -253,6 +254,12 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
     public int loadAll(Set<String> keys, boolean replaceExisting) {
         validate(keys);
         return (int) entries.loadAll(keys, replaceExisting);
+    }
+
+    @Override
+    public Registration follow(MapPredicate predicate, MapFollower<String, String> follower) {
+        EntryPredicate<String, String> condition = QuerySupport.require().where(predicate.where());
+        return entries.followText(condition, follower);
     }
 
     /** A change of an entry that is not text is reported lost: the map may also hold Java objects. */

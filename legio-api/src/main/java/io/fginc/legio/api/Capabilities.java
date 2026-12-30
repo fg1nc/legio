@@ -104,6 +104,9 @@ public final class Capabilities {
      */
     public static final String CP_MAP_WRITES = "cp-map-writes/1";
 
+    /** {@link LegioMap#follow}. */
+    public static final String MAP_FOLLOW = "map-follow/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -130,5 +133,6 @@ public final class Capabilities {
             MAP_PUT_TRANSIENT,
             MAP_FLUSH,
             MAP_LOAD_KEYS,
-            CP_MAP_WRITES);
+            CP_MAP_WRITES,
+            MAP_FOLLOW);
 }

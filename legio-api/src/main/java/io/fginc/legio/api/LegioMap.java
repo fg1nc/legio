@@ -287,4 +287,20 @@ public interface LegioMap<K, V> extends LegioEntries<K, V> {
     default int loadAll(Set<K> keys, boolean replaceExisting) {
         throw new UnsupportedCapabilityException(Capabilities.MAP_LOAD_KEYS, null);
     }
+
+    /**
+     * Gives {@code follower} the entries that match {@code predicate}, then every change of them, without a gap
+     * in between: the state of each partition, then its changes, in one ordered stream from the member that
+     * holds it. The members test the predicate: other entries are not sent.
+     *
+     * <p>Returns once every data member knows the follower; the entries come after, on another thread. To read
+     * the result as a local map, use a query cache (module {@code legio-query-cache}).
+     *
+     * @throws IllegalArgumentException if the predicate cannot be read
+     * @throws LegioException if the map is encrypted: the members cannot test its values
+     * @throws UnsupportedCapabilityException without {@link Capabilities#MAP_FOLLOW}
+     */
+    default Registration follow(MapPredicate predicate, MapFollower<K, V> follower) {
+        throw new UnsupportedCapabilityException(Capabilities.MAP_FOLLOW, null);
+    }
 }

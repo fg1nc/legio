@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -171,5 +172,61 @@ final class EncodedMap<K, V> extends EncodedEntries<K, V> implements LegioMap<K,
 
     public int loadAll(Set<K> keys, boolean replaceExisting) {
         return text.loadAll(encodeKeys(keys), replaceExisting);
+    }
+
+    public Registration follow(MapPredicate predicate, MapFollower<K, V> follower) {
+        Objects.requireNonNull(follower, "follower");
+        return text.follow(predicate, new MapFollower<>() {
+            @Override
+            public void onEntry(int partition, String key, String value) {
+                K decodedKey;
+                try {
+                    decodedKey = decodeKey(key);
+                } catch (RuntimeException unreadable) {
+                    follower.onUnreadable(partition);
+                    return;
+                }
+                V decoded;
+                try {
+                    decoded = decode(value);
+                } catch (RuntimeException unreadable) {
+                    follower.onRemoved(partition, decodedKey); // its earlier value is no longer true
+                    follower.onUnreadable(partition);
+                    return;
+                }
+                follower.onEntry(partition, decodedKey, decoded);
+            }
+
+            @Override
+            public void onRemoved(int partition, String key) {
+                K decoded;
+                try {
+                    decoded = decodeKey(key);
+                } catch (RuntimeException neverGiven) {
+                    return;
+                }
+                follower.onRemoved(partition, decoded);
+            }
+
+            @Override
+            public void onStale(int partition) {
+                follower.onStale(partition);
+            }
+
+            @Override
+            public void onLoaded(int partition, int remaining) {
+                follower.onLoaded(partition, remaining);
+            }
+
+            @Override
+            public void onUnreadable(int partition) {
+                follower.onUnreadable(partition);
+            }
+
+            @Override
+            public void onEnd(LegioException cause) {
+                follower.onEnd(cause);
+            }
+        });
     }
 }

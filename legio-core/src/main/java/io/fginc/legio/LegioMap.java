@@ -5,7 +5,9 @@ import static io.fginc.legio.api.TextEntries.ttlMillis;
 
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapPage;
+import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.internal.data.MapOperation;
 import io.fginc.legio.internal.data.Maps;
@@ -929,6 +931,40 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
             }
         });
         return subscription::close;
+    }
+
+    /// Gives `follower` the entries that match `predicate`, then every change of them, without a gap in
+    /// between: the state of each partition, then its changes, in one ordered stream from its primary. The
+    /// primaries test the predicate: other entries are not sent.
+    ///
+    /// ```java
+    /// Registration late = orders.follow((id, o) -> o.late(), follower);
+    /// ```
+    ///
+    /// The predicate travels and runs as for [#addEntryListener(EntryPredicate, EntryListener, boolean)]. An
+    /// entry it throws on is left out ([MapFollower#onUnreadable]). A lost event, a new primary, a cleared map
+    /// or a cut make the partition stale, then load it again; see [MapFollower].
+    ///
+    /// @param predicate serializable condition tested by the members, a pure and fast function of the entry
+    /// @param follower receives the entries, on another thread than the caller's
+    /// @return a registration to close when the entries are no longer needed
+    /// @throws LegioException when a data member did not register the follower within `operationTimeout`, or
+    ///     cannot run the predicate (its classes are missing there), or the map is encrypted
+    public Registration follow(EntryPredicate<? super K, ? super V> predicate, MapFollower<K, V> follower) {
+        return follow(predicate, follower, false);
+    }
+
+    /** {@link #follow} for text: an entry that is not text is left out. */
+    Registration followText(EntryPredicate<? super K, ? super V> predicate, MapFollower<K, V> follower) {
+        return follow(predicate, follower, true);
+    }
+
+    private Registration follow(
+            EntryPredicate<? super K, ? super V> predicate, MapFollower<K, V> follower, boolean text) {
+        Objects.requireNonNull(follower, "follower");
+        Maps.EventFilter.Matching filter =
+                new Maps.EventFilter.Matching(TaskCodec.encode(Objects.requireNonNull(predicate, "predicate")));
+        return maps.follow(name, filter, new DecodingFollower<>(serializer, follower, text))::close;
     }
 
     /// Runs `processor` on the entry of `key`, on its primary, atomically: no other write of the key comes

@@ -3,12 +3,14 @@ package io.fginc.legio.internal.data;
 import io.fginc.legio.Member;
 import io.fginc.legio.internal.net.Wire;
 import io.fginc.legio.internal.partition.EventMark;
+import io.fginc.legio.internal.partition.EventPosition;
 import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.spi.Message;
 import io.fginc.legio.spi.MessageType;
 import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,6 +31,8 @@ public final class EventMessages {
      * @param filter the changes wanted, {@code null} for all
      * @param established every data member had registered the subscription once: a member that does not
      *               know it may have made changes without applying the filter
+     * @param follows the subscriber keeps the entries that match ({@link Maps#follow}): it gets their value
+     *                after each change, never the one before, and {@link Item#STATED} items
      */
     public record Subscribe(
             String id,
@@ -37,7 +41,8 @@ public final class EventMessages {
             Member subscriber,
             boolean resets,
             Maps.EventFilter filter,
-            boolean established)
+            boolean established,
+            boolean follows)
             implements Message {
         public static final MessageType<Subscribe> TYPE = new MessageType<>(
                 90,
@@ -49,6 +54,7 @@ public final class EventMessages {
                         Wire.readMember(in),
                         Wire.appended(in, DataInput::readBoolean, false),
                         Wire.appended(in, Subscribe::readFilter, null),
+                        Wire.appended(in, DataInput::readBoolean, false),
                         Wire.appended(in, DataInput::readBoolean, false)));
 
         private static Maps.EventFilter readFilter(DataInput in) throws IOException {
@@ -80,6 +86,7 @@ public final class EventMessages {
                 }
             }
             out.writeBoolean(established);
+            out.writeBoolean(follows);
         }
     }
 
@@ -161,7 +168,8 @@ public final class EventMessages {
      * @param mark  the event's place in its partition's stream for the map
      * @param prior the latest event of earlier epochs its primary knew when it took the partition
      * @param kind  {@link Maps.EventType} ordinal, {@link #MARK}, {@link #CLEARED}, {@link #RESET},
-     *              {@link #START}, {@link #GAP} or {@link #SOONER}
+     *              {@link #START}, {@link #GAP}, {@link #SOONER}, {@link #STATED}, {@link #LOADED} or
+     *              {@link #UNREADABLE}
      */
     public record Item(
             int partition, EventMark mark, EventMark prior, byte kind, byte[] key, byte[] oldValue, byte[] newValue) {
@@ -205,6 +213,57 @@ public final class EventMessages {
          * announced {@link Subscribe#resets}.
          */
         public static final byte SOONER = -6;
+
+        /**
+         * Kind of an unnumbered item that says what the entry of {@link #key} is at this place of the
+         * stream: it matches with {@link #newValue}, or the predicate failed on it when that is
+         * {@code null}. Sent only to {@link Subscribe#follows} subscriptions.
+         */
+        public static final byte STATED = -7;
+
+        /**
+         * Kind of an unnumbered item that ends the answer to a {@link FollowMessages.Load}: the entries of
+         * the partition were stated up to {@link #key}, or to the end when that is {@code null}.
+         * {@link #newValue} is the {@link FollowMessages.Start#pass} of the request.
+         */
+        public static final byte LOADED = -8;
+
+        /**
+         * Kind of a numbered item that says the predicate failed on the new value of {@link #key}. Sent
+         * only to {@link Subscribe#follows} subscriptions.
+         */
+        public static final byte UNREADABLE = -9;
+
+        /** A {@link #LOADED} item. */
+        static Item loaded(int partition, EventPosition at, byte[] last, long pass) {
+            return new Item(
+                    partition,
+                    at.mark(),
+                    at.prior(),
+                    LOADED,
+                    last,
+                    null,
+                    ByteBuffer.allocate(Long.BYTES).putLong(pass).array());
+        }
+
+        /** The pass of a {@link #LOADED} item. */
+        long pass() {
+            return ByteBuffer.wrap(newValue).getLong();
+        }
+
+        boolean isStated() {
+            return kind == STATED || kind == LOADED;
+        }
+
+        /** Whether the item takes a place in the stream; the others only say where it stands. */
+        boolean isNumbered() {
+            return !isMark() && !isStated();
+        }
+
+        /** What replaces a {@link #STATED} or {@link #LOADED} item that cannot be sent: the load starts again. */
+        Item asReset() {
+            return new Item(partition, mark, prior, RESET, null, null, null);
+        }
 
         boolean isStart() {
             return kind == START || kind == GAP;

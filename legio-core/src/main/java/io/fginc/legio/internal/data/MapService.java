@@ -163,6 +163,7 @@ public final class MapService implements Maps, LocalPartitions {
     private final MapEvents events;
     private final MapQueries queries;
     private final MatchingEntries matching;
+    private final MapFollows follows;
     private final Quorums quorums;
     private final Ownership[] ownership;
     private final ConcurrentHashMap<String, MapConfig> settings = new ConcurrentHashMap<>();
@@ -289,6 +290,7 @@ public final class MapService implements Maps, LocalPartitions {
                 () -> membership.self().uuid());
         this.queries = new MapQueries(config, clock, scheduler, membership, partitions, indexes, messenger, this);
         this.matching = new MatchingEntries(config, clock, hybridClock, membership, partitions, messenger, this);
+        this.follows = new MapFollows(config, clock, scheduler, membership, partitions, messenger, events, this);
         this.ownership = new Ownership[config.partitionCount()];
         // Past this, no caller sends an attempt again: it gave up.
         long retention = config.operationTimeout()
@@ -350,6 +352,7 @@ public final class MapService implements Maps, LocalPartitions {
         messenger.register(StatsRequest.TYPE, r -> new StatsResult(localStats(r.map())));
         queries.registerHandlers();
         matching.registerHandlers();
+        follows.registerHandlers();
     }
 
     /** The split-brain protection of the maps, as this member sees it. */
@@ -919,6 +922,16 @@ public final class MapService implements Maps, LocalPartitions {
     @Override
     public Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
         return events.subscribe(map, filter, includeValues, sink);
+    }
+
+    @Override
+    public Subscription follow(String map, EventFilter.Matching filter, FollowSink sink) {
+        return follows.follow(map, filter, sink);
+    }
+
+    /** Tells the followed maps which partitions nobody serves any more; meant to run every second. */
+    public void refreshFollows() {
+        follows.refresh();
     }
 
     /** Installs the runtime of the listeners' predicates; set once, before the node starts. */
@@ -2562,6 +2575,9 @@ public final class MapService implements Maps, LocalPartitions {
                     EventType type = operation instanceof MapOperation.Evict ? EventType.EVICTED : EventType.REMOVED;
                     event = publish(count, p, map, type, key, before, null);
                 }
+            }
+            if (fetched != null && (written == null || !operation.changesValue())) {
+                events.fetched(p, map, key, fetched.value());
             }
             Versioned queued = null;
             if (written != null && queues && operation.reachesStore()) {

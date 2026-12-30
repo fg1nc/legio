@@ -2,6 +2,7 @@ package io.fginc.legio;
 
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Compute;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -263,5 +264,10 @@ record TypedMemberMap<K, V>(
     @Override
     public int loadAll(Set<K> keys, boolean replaceExisting) {
         return common.loadAll(keys, replaceExisting);
+    }
+
+    @Override
+    public Registration follow(MapPredicate predicate, MapFollower<K, V> follower) {
+        return common.follow(predicate, follower);
     }
 }
