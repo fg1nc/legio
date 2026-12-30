@@ -135,7 +135,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-offheap`](legio-offheap/README.md) | Entrées des maps hors du tas Java (API FFM) : gros volumes sans pauses du ramasse-miettes (voir [Stockage hors tas](#stockage-hors-tas)) |
 | [`legio-server`](legio-server/README.md) | Nœud autonome pour Docker/Kubernetes, avec une petite API HTTP et une console web |
 | [`legio-console`](legio-console/README.md) | Console interactive pour essayer à deux machines : clé-valeur, fichiers et calcul distribué |
-| [`legio-examples`](legio-examples/README.md) | Une démo courte et exécutable par fonction clé (voir [Exemples](#exemples)) |
+| [`legio-examples`](legio-examples/README.md) | Une démo courte et exécutable par fonction clé (voir le [catalogue](docs/examples/demos.fr.md#catalogue)) |
 | [`legio-python`](legio-python/README.md) | Scripts GraalPy et processus CPython avec Arrow |
 | [`legio-nuntius`](legio-nuntius/README.md) | Client HTTP Java 17, API et JDK uniquement |
 | [`legio-nuntius-spring-boot-starter`](legio-nuntius/README.md#injection-dans-une-application-java-21) | Client distant Java 21 injecté par Spring Boot |
@@ -457,35 +457,13 @@ Pour construire ces archives vous-même, voir [Archives avec Java inclus](CONTRI
 
 ## Exemples
 
-Pour utiliser Legio depuis une autre application, essayez la [bibliothèque Python](clients/python/README.md)
-ou les [exemples HTTP en Python, Go, JavaScript, C#, Ruby et Swift](clients/README.md#essayer-en-local).
+Les exemples ont leurs pages dans [`docs/examples`](docs/examples/demos.fr.md) :
 
-Le [catalogue des démos](legio-examples/README.md#démos) associe chaque commande à sa classe Java,
-au comportement attendu et à sa durée indicative. Depuis la racine du dépôt, essayez par exemple
-
-```bash
-./gradlew demoWeb                      # explorer et lancer les démos dans le navigateur
-./gradlew demo                         # lister les démos disponibles dans cette révision
-./gradlew demo -Pdemo=rostra           # discuter et voter dans le navigateur sur trois nœuds
-./gradlew demo -Pdemo=map              # écrire depuis un membre, lire depuis un autre
-./gradlew demo -Pdemo=redundancy       # perdre puis rétablir une copie
-./gradlew demo -Pdemo=payments         # additionner les paiements après l’arrêt du client
-./gradlew demo -Pdemo=batch-monte-carlo # lire un million de résultats par pages
-./gradlew demo -Pdemo=var-detached     # relire la VaR dans une nouvelle JVM
-./gradlew demo -Pdemo=dataset-actions  # explorer un Dataset et reproduire un échantillon
-./gradlew demo -Pdemo=sql-parquet      # charger un fichier Parquet sur trois nœuds et le résumer en SQL
-./gradlew demo -Pdemo=doctor           # diagnostiquer un défaut de réplication
-./gradlew demo -Pdemo=spring-cache     # partager @Cacheable entre deux instances Spring
-```
-
-[Rostra](legio-examples/README.md#rostra) ouvre le navigateur sur une discussion hébergée par
-trois membres locaux. Ajoutez `--no-browser` pour ouvrir le lien vous-même. Pour une
-[démo sur trois postes](legio-examples/README.md#sur-trois-postes-du-réseau-local), définissez
-le même `LEGIO_CLUSTER_SECRET` sur chacun et lancez `./gradlew demo -Pdemo=rostra --lan`.
-Chaque poste démarre alors un membre et découvre les autres par multicast.
-
-Avec `-Pdemo=all`, Rostra vérifie la reprise d’une discussion et se termine. Pour cette suite,
-préparez aussi l’environnement Python indiqué dans le catalogue pour Arrow.
+| Pour | Lire |
+| --- | --- |
+| lancer une démo par fonction, depuis la galerie web ou le terminal | [Lancer les démos](docs/examples/demos.fr.md) |
+| discuter en temps réel sur trois nœuds, puis sur trois postes | [Rostra](docs/examples/rostra.fr.md) |
+| appeler Legio en HTTP depuis Python, Go, JavaScript, C#, Ruby ou Swift | [Clients HTTP](docs/examples/http-clients.fr.md) |
 
 ## Configuration
 
@@ -3204,7 +3182,7 @@ Le cycle de vie complet est dans le [guide du calcul](docs/guides/calcul.md#dét
   pour les [maps typées](legio-api/README.md#maps-typées), la réplication et les [services](legio-api/README.md#services), sans rejoindre le cluster.
   Fermez le client avec un bloc try-with-resources.
 
-La [démo Arrow](legio-examples/README.md#cpython-et-arrow) requiert un environnement CPython.
+La [démo Arrow](docs/examples/demos.fr.md#cpython-et-arrow) requiert un environnement CPython.
 
 ## Ligne de commande
 

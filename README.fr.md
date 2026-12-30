@@ -11,7 +11,7 @@
 entre plusieurs serveurs, en conserve des copies sur d’autres membres et exécute vos calculs au plus
 près des données. Le cœur fonctionne avec un JDK 25, sans dépendance externe.
 
-**[Lire la documentation →](https://docs.getlegio.dev/)** · [English](README.md) · [Exemples](legio-examples/README.md) · [Feuille de route](ROADMAP.md)
+**[Lire la documentation →](https://docs.getlegio.dev/)** · [English](README.md) · [Exemples](docs/examples/demos.fr.md) · [Feuille de route](ROADMAP.md)
 
 ![Legio Observatory, la console web servie par chaque serveur](docs/images/observatory-clair.jpg)
 
@@ -169,7 +169,7 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | --- | --- |
 | détailler chaque étape du premier cluster | [Premier cluster](docs/guides/getting-started.fr.md) |
 | suivre les guides | [docs.getlegio.dev](https://docs.getlegio.dev/) ou l’[index des guides](docs/README.md) |
-| lancer les démos | [Exemples](legio-examples/README.md) |
+| lancer les démos | [Exemples](docs/examples/demos.fr.md) |
 | choisir les modules de mon application | [Modules](docs/guides/modules.md) |
 | distribuer un calcul | [Calcul et streaming](docs/guides/calcul.md) |
 | déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.md) et le [chart Helm](charts/legio/README.md) |

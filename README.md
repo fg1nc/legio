@@ -11,7 +11,7 @@
 several servers, keeps backup copies on other members and runs your computations next to the data.
 The core runs on a JDK 25 with no external dependency.
 
-**[Read the documentation →](https://docs.getlegio.dev/)** · [Français](README.fr.md) · [Examples](legio-examples/README.md) · [Roadmap](ROADMAP.md)
+**[Read the documentation →](https://docs.getlegio.dev/)** · [Français](README.fr.md) · [Examples](docs/examples/demos.md) · [Roadmap](ROADMAP.md)
 
 ![Legio Observatory, the web console served by every server](docs/images/observatory-clair.jpg)
 
@@ -167,7 +167,7 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 | --- | --- |
 | go through the first cluster step by step | [Getting started](docs/guides/getting-started.md) |
 | follow the guides | [docs.getlegio.dev](https://docs.getlegio.dev/) or the [guide index](docs/README.md) |
-| run the demos | [Examples](legio-examples/README.md) |
+| run the demos | [Examples](docs/examples/demos.md) |
 | pick the modules my application needs | [Modules](docs/guides/modules.md) |
 | distribute a computation | [Compute and streaming](docs/guides/calcul.md) |
 | deploy on Kubernetes | [Kubernetes](docs/guides/kubernetes.md) and the [Helm chart](charts/legio/README.md) |

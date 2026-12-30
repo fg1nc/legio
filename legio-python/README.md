@@ -58,7 +58,7 @@ aucun réglage `LEGIO_*` ni aucun secret du nœud ne lui parvient. Installez les
 l'interpréteur lui-même (système ou environnement virtuel), pas avec `pip install --user`.
 
 Exemple d'environnement avec uv, depuis la racine du dépôt (le même que pour la démo, voir
-[CPython et Arrow](../legio-examples/README.md#cpython-et-arrow)) :
+[CPython et Arrow](../docs/examples/demos.fr.md#cpython-et-arrow)) :
 
 ```sh
 uv venv --python 3.13 build/python

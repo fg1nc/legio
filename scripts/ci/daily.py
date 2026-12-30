@@ -24,7 +24,8 @@ def docs_only(base):
     return bool(diff) and all(
         path in (b"README.md", b"README.fr.md", b"CONTRIBUTING.md", b"CONTRIBUTING.fr.md", b"ARCHITECTURE.md",
                  b"CHANGELOG.md", b"ROADMAP.md")
-        or (path.startswith(b"docs/") and path.endswith(b".md"))
+        # The demo catalogue is packaged with legio-examples and checked by its tests.
+        or (path.startswith(b"docs/") and path.endswith(b".md") and path != b"docs/examples/demos.fr.md")
         for path in diff.rstrip(b"\0").split(b"\0")
     )
 

@@ -94,6 +94,6 @@ dans le terminal client.
 
 ## Et ensuite
 
-Le [contrat HTTP v1](../../clients/README.md) décrit l’encodage des clés, les statuts, les erreurs,
+Le [contrat HTTP v1](https://github.com/fg1nc/legio/blob/main/clients/README.md) décrit l’encodage des clés, les statuts, les erreurs,
 les jetons et la cohérence par requête. Le [contrat OpenAPI](https://github.com/fg1nc/legio/blob/main/clients/openapi.yaml)
 en donne la forme lisible par un outil.
