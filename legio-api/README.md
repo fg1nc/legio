@@ -96,11 +96,13 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 - `addEntryListener` écoute la map, une clé ou les entrées d’un `MapPredicate`, filtrées par les membres
   qui les détiennent. C’est une opération facultative. Voir
   [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
+  Une [map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) a les mêmes méthodes. Une file et un ensemble ont
+  [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
 - `Consistency.ONE`, `QUORUM`, `ALL` et `AVAILABLE` concernent les opérations sur clé
   et les lots. `size`, `clear` et `page` gardent leur portée globale. Le serveur réserve `clear` à l’opérateur.
 - `replicatedMap("tarifs", Codec.INTEGER, Codec.LONG)` renvoie une `LegioEntries`
   sur la copie du membre contacté. Elle propose `name`, `get`, `put`, `remove`, `containsKey`,
-  `size` et `clear`. Les modifications se propagent de façon asynchrone, y compris vers les membres lite.
+  `size`, `clear` et `addEntryListener`. Les modifications se propagent de façon asynchrone, y compris vers les membres lite.
 
 Sur un membre, `map(...)` renvoie une `MemberMap` : le même contrat, plus les clés et les écouteurs
 locaux. La page [Maps](../docs/reference/maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client) donne les

@@ -220,7 +220,8 @@ dernière trame complète.
 
 `client.map("cities").addEntryListener(...)` appelle un écouteur pour toute la map, pour une clé ou pour un
 `MapPredicate`, avec les codecs de la vue. C’est la même méthode que sur un membre. Voir
-[Écouter depuis un client](../docs/reference/maps.fr.md#écouter-depuis-un-client). Chaque écouteur occupe
+[Écouter depuis un client](../docs/reference/maps.fr.md#écouter-depuis-un-client). `replicatedMap(...)` a les mêmes méthodes,
+`queue(...)` et `crdtSet(...)` ont [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble). Chaque écouteur occupe
 un flux et un thread jusqu’à `close()`, ou jusqu’à la fermeture du client. Voir aussi [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
 
 Pour être appelé à chaque message, inscrivez un écouteur :

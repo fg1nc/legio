@@ -36,6 +36,8 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Set: `size` | yes | yes | capability `set-size/1` |
 | Queue: `offer`, `peek`, `poll`, `poll` with a wait, `size` | yes | yes | yes |
 | Queue: `offer` with a wait | yes | yes | capability `queue-offer-wait/1` |
+| Queue: `addItemListener` | yes | yes | capability `queue-item-listener/1` |
+| Set: `addItemListener` | yes | yes | capability `set-item-listener/1` |
 | Topic: `publish`, `publishAsync`, `subscribe` and `addMessageListener` at a cursor | yes | yes | yes |
 | Topic: `publishAll`, `publishAllAsync` | yes | yes | capability `topic-publish-all/1` |
 | [Ring buffer](ring-buffer.md): `add`, `read`, `readOne`, `bounds` | yes | yes | capability `ringbuffer/1` |
@@ -192,6 +194,51 @@ message can reach both.
 
 With Nuntius, a listener holds one event stream of the server, which accepts eight per identity. The registration waits
 up to six seconds for a place, then throws an `HttpStatusException` 429.
+
+## Listen to a queue or a set
+
+A listener is called for each element that enters or leaves, whoever makes the change. It takes nothing from the queue.
+
+```java
+LegioQueue<Integer> jobs = legio.queue("jobs", 32, Codec.INTEGER);
+MapRegistration registration = jobs.addItemListener(new ItemListener<>() {
+    @Override
+    public void onEvent(ItemEvent<Integer> e) {
+        show(e.type(), e.value());                  // ADDED 12, then REMOVED 12
+    }
+
+    @Override
+    public void onLost(long count) {                // -1: unknown, also after a reconnection
+        reload();
+    }
+}, true);                                           // false: without the elements
+registration.close();
+
+node.<Order>addQueueListener("orders", e -> show(e.value()), true);     // Java objects, on a member
+node.<String>addSetListener("tags", e -> show(e.value()), true);
+```
+
+| Subject | Queue | Set |
+|---|---|---|
+| What is told | The changes made by the member that holds the queue: the same for every listener | What the copy of this member shows, or of the server that holds the stream |
+| `ADDED` | One per element added, in the order of the queue | The element was absent from this copy. Adding it again gives nothing |
+| `REMOVED` | One per element taken, whoever takes it | The element is gone from this copy. A concurrent addition that keeps it gives nothing |
+| Order | The order of the changes of the queue | The order in which this copy applied the changes |
+| Traffic | The elements concerned travel to each member that listens, even without `includeValue` | None of its own |
+
+- **It is not a way to consume.** `ADDED` says that an element was there, not that `poll` will return it. For work, use `poll`.
+- **Slow listener.** It delays neither the writers nor the other listeners. With 10,000 changes or 64 MiB waiting, some
+  are dropped and `onLost` gives their number. One change can hold several elements when `addAll` is used.
+- **Failure of the member that holds a queue.** The next one goes on, and `onLost` reports a gap. A change that no copy had received
+  is lost with the member: an element told as taken can come back and be told again, an element told as added can be gone.
+- **Network cut.** If both sides changed a queue, one version wins when the cut heals. What the merge changes in a queue is not told:
+  read it again after a cut. A set tells the difference.
+- **`includeValue` at `false`.** The value is `null`. On a client, it does not travel from the server.
+- **Unreadable element.** If the codec cannot read it, or if it is not text for a text view, `onLost(1)` reports it.
+- **Client.** Each listener is one open stream, under the same [limits and reconnections](maps.md#listen-from-a-client) as
+  a map listener.
+
+To keep the messages for a reader that comes later, use a topic.
 
 ## Waits and limits
 

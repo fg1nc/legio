@@ -66,6 +66,20 @@ La purge regarde chaque seconde les seules entrées échues. Sans aucune durée 
 Les règles de conflit, la mémoire et les limites sont dans la
 [référence](../docs/reference/maps.fr.md#durée-de-vie-dans-une-map-répliquée).
 
+## Écouter les changements
+
+```java
+sessions.addEntryListener(e -> afficher(e.type(), e.key()), true);                      // cette copie de la map
+node.<String>addSetListener("tags", e -> afficher(e.type(), e.value()), true);         // cette copie de l'ensemble
+node.<String>addQueueListener("travail", e -> afficher(e.type(), e.value()), true);    // la file, sans rien retirer
+```
+
+Chaque méthode renvoie une inscription à fermer. Une map répliquée et un ensemble annoncent ce que montre la copie du
+membre. Une fusion qui ne change rien de visible n'annonce rien. Les changements d'une file viennent de son primaire. Un écouteur lent perd des
+événements et le sait par `onLost`. Voir les garanties pour
+[une map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) et pour
+[une file ou un ensemble](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+
 ## Files et topics
 
 ```java
@@ -91,4 +105,5 @@ vérifient la perte d’une réponse après retrait et mesurent le trafic entre 
 membre léger et les primaires. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
 couvrent pertes de messages, coupures et redémarrages. Les [tests des sessions](../legio-core/src/test/java/io/fginc/legio/sim/CounterSessionSimulationTest.java)
 déplacent une session de compteur entre des membres coupés les uns des autres. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
-couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente.
+couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente. Les [tests des écouteurs](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedCollectionListenerTest.java)
+couvrent écritures concurrentes, coupures, expirations, écouteur lent et panne du primaire d'une file.

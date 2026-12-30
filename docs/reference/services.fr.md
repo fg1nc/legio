@@ -36,6 +36,8 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Ensemble : `size` | oui | oui | capacité `set-size/1` |
 | File : `offer`, `peek`, `poll`, `poll` avec attente, `size` | oui | oui | oui |
 | File : `offer` avec attente | oui | oui | capacité `queue-offer-wait/1` |
+| File : `addItemListener` | oui | oui | capacité `queue-item-listener/1` |
+| Ensemble : `addItemListener` | oui | oui | capacité `set-item-listener/1` |
 | Topic : `publish`, `publishAsync`, `subscribe` et `addMessageListener` à un curseur | oui | oui | oui |
 | Topic : `publishAll`, `publishAllAsync` | oui | oui | capacité `topic-publish-all/1` |
 | [RingBuffer](ring-buffer.fr.md) : `add`, `read`, `readOne`, `bounds` | oui | oui | capacité `ringbuffer/1` |
@@ -192,6 +194,51 @@ message peut parvenir aux deux.
 
 Avec Nuntius, un écouteur occupe un flux d'événements du serveur, qui en accepte huit par identité. L'inscription attend une place
 jusqu'à six secondes, puis lève une `HttpStatusException` 429.
+
+## Écouter une file ou un ensemble
+
+Un écouteur est appelé pour chaque élément qui entre ou qui sort, quel que soit l'auteur du changement. Il ne retire rien de la file.
+
+```java
+LegioQueue<Integer> jobs = legio.queue("jobs", 32, Codec.INTEGER);
+MapRegistration registration = jobs.addItemListener(new ItemListener<>() {
+    @Override
+    public void onEvent(ItemEvent<Integer> e) {
+        show(e.type(), e.value());                  // ADDED 12, then REMOVED 12
+    }
+
+    @Override
+    public void onLost(long count) {                // -1: unknown, also after a reconnection
+        reload();
+    }
+}, true);                                           // false: without the elements
+registration.close();
+
+node.<Order>addQueueListener("orders", e -> show(e.value()), true);     // Java objects, on a member
+node.<String>addSetListener("tags", e -> show(e.value()), true);
+```
+
+| Sujet | File | Ensemble |
+|---|---|---|
+| Ce qui est annoncé | Les changements faits par le membre qui détient la file : les mêmes pour chaque écouteur | Ce que montre la copie de ce membre, ou du serveur qui tient le flux |
+| `ADDED` | Un par élément ajouté, dans l'ordre de la file | L'élément était absent de cette copie. L'ajouter encore ne donne rien |
+| `REMOVED` | Un par élément retiré, quel que soit le lecteur | L'élément a disparu de cette copie. Un ajout concurrent qui le garde ne donne rien |
+| Ordre | L'ordre des changements de la file | L'ordre dans lequel cette copie a appliqué les changements |
+| Trafic | Les éléments concernés vont vers chaque membre qui écoute, même sans `includeValue` | Aucun de plus |
+
+- **Ce n'est pas une façon de consommer.** `ADDED` dit qu'un élément a été présent, pas que `poll` le rendra. Pour un travail, utilisez `poll`.
+- **Écouteur lent.** Il ne retarde ni les auteurs ni les autres écouteurs. Avec 10 000 changements ou 64 Mio en attente, certains
+  sont écartés et `onLost` donne leur nombre. Un changement peut porter plusieurs éléments avec `addAll`.
+- **Panne du membre qui détient une file.** Le suivant continue, et `onLost` signale un écart. Un changement qu'aucune copie n'avait reçu
+  est perdu avec le membre : un élément annoncé comme retiré peut revenir et être annoncé encore, un élément annoncé comme ajouté peut avoir disparu.
+- **Coupure réseau.** Si les deux côtés ont changé une file, une version gagne au rétablissement. Ce que la fusion change dans une file n'est pas annoncé :
+  relisez-la après une coupure. Un ensemble annonce la différence.
+- **`includeValue` à `false`.** La valeur est `null`. Vers un client, elle ne quitte pas le serveur.
+- **Élément illisible.** Si le codec ne peut pas le lire, ou s'il n'est pas du texte pour une vue texte, `onLost(1)` le signale.
+- **Client.** Chaque écouteur est un flux ouvert, avec les mêmes [limites et reconnexions](maps.fr.md#écouter-depuis-un-client) qu'un
+  écouteur de map.
+
+Pour garder les messages d'un lecteur qui arrive plus tard, utilisez un topic.
 
 ## Attentes et limites
 

@@ -389,6 +389,7 @@ rates.putChecked("EUR/GBP", other, Rate.class, Duration.ofMinutes(5));
 - **Expiration et réécriture concurrente.** Une expiration n'est pas une écriture : elle n'efface jamais une écriture
   plus récente, de quelque côté d'une coupure qu'elle ait été faite. Une valeur expirée ne revient jamais, même depuis un
   membre coupé longtemps ou arrêté avec d'anciennes données.
+- **Notification.** Un [écouteur](#écouter-une-map-répliquée) reçoit `EXPIRED` sur chaque membre, une fois.
 - **Mémoire.** Une entrée expirée est invisible tout de suite pour toutes les lectures. En une seconde environ, une purge qui ne regarde
   que les entrées échues libère sa valeur. Une petite marque reste 11 minutes, puis plus rien ne subsiste de la clé. Si la
   clé a porté une valeur sans TTL, la marque reste, comme après une suppression : un membre encore coupé pourrait sinon ramener cette valeur.
@@ -1074,6 +1075,48 @@ paris.close();
   qui doit rattraper ce qu'il a manqué peut utiliser un topic, qui garde ses derniers messages.
 
 `watch(map, clé)` utilise le même filtre : seuls les changements de cette clé arrivent au serveur et au client.
+
+### Écouter une map répliquée
+
+Une [map répliquée](../../REFERENCE.fr.md#structures-distribuées) a les trois mêmes formes, sur un membre et dans le contrat
+commun. Le prédicat est une fonction Java sur un membre, un `MapPredicate` dans le contrat commun.
+
+```java
+ReplicatedMap<String, Rate> rates = legio.memberReplicatedMap("rates");
+ListenerRegistration all = rates.addEntryListener(e -> show(e.type(), e.key(), e.newValue()), true);
+rates.addEntryListener("EUR/USD", e -> recompute(), false);                      // one key, present or not
+rates.addEntryListener((pair, rate) -> rate.late(), e -> alert(e.key()), false); // the late rates
+all.close();
+```
+
+**Les événements sont ceux de la copie locale.** Ils disent ce que montrent les lectures de ce membre, pas ce que font les autres.
+Avec Nuntius, la copie est celle du serveur qui tient le flux.
+
+| Événement | Quand |
+|---|---|
+| `ADDED`, `UPDATED`, `REMOVED` | La copie montre une autre valeur qu'avant, après une écriture faite ici ou reçue d'un autre membre |
+| `EXPIRED` | L'[échéance](#durée-de-vie-dans-une-map-répliquée) est passée : en une seconde environ, ou juste avant l'événement d'une écriture qui arrive plus tôt |
+| Aucun | Un changement qui ne montre rien de nouveau : mêmes octets réécrits, écriture plus ancienne reçue en retard, message reçu deux fois, réparation entre copies |
+
+- **Ordre.** Un seul ordre pour toute la copie : celui dans lequel elle a appliqué les changements. Deux membres peuvent recevoir
+  des suites différentes. Elles finissent sur le même contenu une fois les copies convergées.
+- **Valeurs remplacées en chemin.** Si une clé change deux fois avant que le premier changement n'arrive sur ce membre, seul le second
+  est annoncé. Ce n'est pas une perte : la copie n'a jamais montré la première valeur.
+- **Fusion après une coupure.** Le membre annonce la différence entre ce qu'il montrait et ce qui a gagné. Une écriture faite pendant la
+  coupure peut donc être annoncée ici par `ADDED`, puis par `UPDATED` ou `REMOVED` si l'autre côté gagne.
+- **Expiration.** Chaque membre l'annonce une fois, sur sa propre horloge, même coupé des autres, avec la
+  dernière valeur qu'il montrait. Un membre qui arrive n'annonce rien des entrées expirées avant.
+- **Membre récent.** L'écouteur reçoit les changements qui suivent son inscription, y compris les entrées qu'un nouveau
+  membre est encore en train de recevoir. Pour suivre le contenu, inscrivez-vous d'abord, puis lisez la map.
+- **Écouteur lent.** Chacun a sa file et sa tâche. Il ne retarde ni les écritures ni les autres écouteurs.
+  Avec 10 000 événements ou 64 Mio en attente, les suivants sont écartés jusqu'à ce qu'il ait rattrapé son retard. Il reçoit alors `onLost`
+  avec leur nombre, puis la suite. La partition vaut toujours -1.
+- **Prédicat.** Il s'exécute dans la tâche de l'écouteur. S'il lève une exception, `onLost` signale le changement. Le nombre d'événements
+  écartés par une file pleine comprend ceux que le prédicat n'aurait pas choisis.
+- **`clear`.** Un `REMOVED` par entrée, contrairement à une map partitionnée.
+- **Depuis un client.** Capacité `replicated-entry-listener/1`. Les règles de [la section précédente](#écouter-depuis-un-client)
+  s'appliquent. Après une reconnexion à un autre serveur, les événements continuent depuis une autre copie, qui peut avoir un peu de retard :
+  relisez la map.
 
 ## Near cache
 
