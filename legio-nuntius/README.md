@@ -176,7 +176,7 @@ Un compteur rend le total de la copie du serveur contacté. `client.counter("lot
 changements et ne recule pas quand le client change de serveur. Sinon, elle lève `StaleReplicaException`. Voir
 [Compteurs et sessions](../docs/reference/services.fr.md#compteurs-et-sessions).
 
-`offer` accepte aussi une durée et attend alors une place. C’est, avec `contains` et `size` d’un ensemble, une
+`offer` accepte aussi une durée et attend alors une place. C’est, avec `contains` et `size` d’un ensemble et `publishAll` d’un topic, une
 [opération facultative](../docs/reference/services.fr.md#capacités-et-erreurs) du serveur. La page
 [Collections et services](../docs/reference/services.fr.md) dresse la liste de ce que Nuntius propose et de ce qui
 reste réservé aux membres.
@@ -219,6 +219,24 @@ dernière trame complète.
 `MapPredicate`, avec les codecs de la vue. C’est la même méthode que sur un membre. Voir
 [Écouter depuis un client](../docs/reference/maps.fr.md#écouter-depuis-un-client). Chaque écouteur occupe
 un flux et un thread jusqu’à `close()`, ou jusqu’à la fermeture du client. Voir aussi [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
+
+Pour être appelé à chaque message, inscrivez un écouteur :
+
+```java
+static void suivre(Legio client, long curseur) throws Exception {
+    var actu = client.topic("actu", 128);
+    try (var ecoute = actu.addMessageListener(curseur, message -> System.out.println(message.value()))) {
+        actu.publishAsync("bonjour").whenComplete((sequence, erreur) -> System.out.println(sequence));
+        attendre();
+    }
+}
+```
+
+L’écouteur reprend de lui-même après le dernier message traité, sur n’importe quel serveur prêt de la liste. Les rappels
+s’exécutent sur un thread du client, réservé à cet écouteur. L’inscription lève une `IllegalArgumentException` si la
+capacité diffère de celle du topic. Un refus définitif en cours de route parvient à `onEnd`. Gardez `message.cursor()`
+pour reprendre après un arrêt : les positions nommées restent réservées aux membres. Voir
+[Écouter un topic](../docs/reference/services.fr.md#écouter-un-topic).
 
 ## Configuration
 

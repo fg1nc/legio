@@ -1,8 +1,14 @@
 package io.fginc.legio.collections;
 
+import io.fginc.legio.MemberContext;
+import io.fginc.legio.api.TopicListener;
+import io.fginc.legio.api.TopicRegistration;
+import io.fginc.legio.api.protocol.OrderedCalls;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Replicated bounded log. Each subscriber name shares one cursor across the cluster. Polling
@@ -10,10 +16,18 @@ import java.util.Objects;
  * retained message. An overrun is explicit: call resumeAtOldest() to accept the gap.
  */
 final class Topic<E> extends io.fginc.legio.ReliableTopic<E> {
+    private final MemberContext node;
+    private final String name;
     private final ReplicatedBuffer<E> buffer;
+    private final OrderedCalls publications;
 
-    Topic(io.fginc.legio.MemberContext node, String name, int capacity) {
+    Topic(MemberContext node, String name, int capacity) {
+        this.node = node;
+        this.name = name;
         buffer = new ReplicatedBuffer<>(node, BufferCommands.TOPICS, name, capacity);
+        publications = new OrderedCalls(
+                task -> node.scheduler().execute("topic-publish", task),
+                task -> node.scheduler().execute("topic-published", task));
     }
 
     @Override
@@ -28,6 +42,35 @@ final class Topic<E> extends io.fginc.legio.ReliableTopic<E> {
             return read(Long.MAX_VALUE, 0).next();
         }
         return buffer.appendAll(messages, true).first();
+    }
+
+    @Override
+    public CompletableFuture<Long> publishAsync(E message) {
+        return publishAllAsync(Collections.singletonList(message));
+    }
+
+    @Override
+    public CompletableFuture<Long> publishAllAsync(List<? extends E> messages) {
+        List<byte[]> payloads = buffer.encode(messages);
+        return publications.submit(
+                Math.max(1, payloads.size()),
+                () -> payloads.isEmpty()
+                        ? buffer.slice(Long.MAX_VALUE, 0).next()
+                        : buffer.append(payloads, true).first());
+    }
+
+    @Override
+    public TopicRegistration addMessageListener(String subscriber, TopicListener<E> listener) {
+        Objects.requireNonNull(subscriber, "subscriber");
+        Objects.requireNonNull(listener, "listener");
+        return new TopicDelivery<>(node, buffer, name, subscriber, -1, listener).start();
+    }
+
+    @Override
+    public TopicRegistration addMessageListener(long next, TopicListener<E> listener) {
+        Objects.requireNonNull(listener, "listener");
+        if (next < -1) throw new IllegalArgumentException("Invalid cursor");
+        return new TopicDelivery<>(node, buffer, name, null, next, listener).start();
     }
 
     /**

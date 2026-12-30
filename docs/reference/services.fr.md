@@ -36,7 +36,8 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Ensemble : `size` | oui | oui | capacité `set-size/1` |
 | File : `offer`, `peek`, `poll`, `poll` avec attente, `size` | oui | oui | oui |
 | File : `offer` avec attente | oui | oui | capacité `queue-offer-wait/1` |
-| Topic : `publish`, `subscribe` à un curseur | oui | oui | oui |
+| Topic : `publish`, `publishAsync`, `subscribe` et `addMessageListener` à un curseur | oui | oui | oui |
+| Topic : `publishAll`, `publishAllAsync` | oui | oui | capacité `topic-publish-all/1` |
 | `watch`, `nextId` | oui | oui | oui |
 | Vues typées des files, ensembles, topics et maps CP, par un `Codec` | oui | oui | oui |
 | Session CP : verrous, sémaphores, compteurs, maps, `transact` | oui | oui | oui, réservée à l'opérateur |
@@ -46,7 +47,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
 | `memberQueue` : `put` et `take` sans limite, `drainTo`, parcours, `remainingCapacity` | oui | oui | non |
 | `memberSet` : vue `Set`, objets Java | oui | oui | non |
-| `memberTopic` : position gardée sous un nom d'abonné, `publishAll`, `read` | oui | oui | non, gardez vous-même le curseur |
+| `memberTopic` : position gardée sous un nom d'abonné, pour `subscribe` et `addMessageListener`, `read` par séquence, objets Java | oui | oui | non, gardez vous-même le curseur |
 | `cp()` : [verrou tenu par un thread](cluster.fr.md#possession-et-interruption-dun-verrou), son inspection et `lockInterruptibly`, état des groupes, compteurs changés par une fonction ou sans bloquer, transactions écrites comme une fonction | oui | oui | non, voir `openSession` et `transact` |
 | `executor()`, `executorService()`, `jobs()` : tâches et plans donnés comme objets Java, groupes de membres | oui | oui | non, déployez la classe puis utilisez `compute()` |
 
@@ -127,6 +128,68 @@ avant de changer quoi que ce soit, et un client qui a plusieurs serveurs demande
 arrive tout de suite. L'arithmétique ne demande aucune capacité, la session si. Une observation prend environ cent
 caractères pour chaque processus qui a un jour changé le compteur, redémarrages compris.
 
+## Écouter un topic
+
+`addMessageListener` appelle votre code pour chaque message, dans l'ordre des séquences, jusqu'à ce que vous fermiez l'inscription.
+`subscribe` reste là pour un code qui préfère demander avec `poll`.
+
+```java
+LegioTopic<String> news = legio.topic("news", 128);
+TopicRegistration listener = news.addMessageListener(new TopicListener<>() {
+    public void onMessage(TopicMessage<String> message) {
+        show(message.sequence(), message.value());
+    }
+
+    public void onLost(long cursor, long count) {
+        reload();       // count messages are missing before cursor, -1 when unknown
+    }
+});
+CompletableFuture<Long> sent = news.publishAsync("hello");
+news.publishAllAsync(List.of("one", "two"));
+listener.close();
+```
+
+| Question | Réponse |
+|---|---|
+| Où s'exécute le rappel ? | Sur un thread à lui, un message à la fois. Un rappel lent ne retarde ni le cluster, ni ceux qui publient, ni les autres écouteurs |
+| Quand la position avance-t-elle ? | Après le retour du rappel, et avant le message suivant |
+| Que se passe-t-il si le rappel lève une exception ? | L'exception va dans le journal et le message suivant arrive. Le message n'est pas livré de nouveau |
+| Et si l'écouteur est trop lent ? | Rien ne s'accumule sans limite : les messages suivants restent dans le topic. Ceux que le topic écrase avant leur tour sont annoncés à `onLost` avec leur nombre exact, puis l'écoute reprend au plus ancien message conservé |
+| Et si un message est illisible ? | Un message que le codec refuse, ou qui n'est pas du texte, compte pour un message perdu |
+| Et si le topic repart de zéro ? | Au premier nouveau message, `onLost` reçoit le nombre `-1`, puis l'écoute reprend au plus ancien message. Cela arrive quand toutes les copies du topic ont disparu |
+| Et si le membre est coupé du cluster ? | L'écouteur garde sa position et continue de là quand le cluster est de nouveau complet |
+| En combien de temps un message arrive-t-il ? | En 100 ms environ dans un flux régulier. Après une période calme, le topic est lu toutes les deux secondes au plus : un message peut alors attendre deux secondes |
+| Que fait la fermeture ? | Aucun nouvel appel ne commence. Un rappel en cours se termine normalement. L'arrêt du membre ou la fermeture du client ferme ses écouteurs |
+
+**Après un arrêt brutal.** La position de `addMessageListener(curseur, écouteur)` vit dans votre processus. Enregistrez `message.cursor()`
+après votre traitement et passez-le au démarrage suivant : seul le dernier message peut alors venir deux fois. Si vous l'enregistrez avant,
+un arrêt brutal peut sauter ce message. Sur un membre, un nom d'abonné garde cette position dans le cluster :
+
+```java
+ReliableTopic<Order> orders = node.memberTopic("orders", 1024);
+orders.addMessageListener("billing", message -> bill(message.value()));    // members only
+```
+
+Si le membre s'arrête pendant un rappel, l'écouteur suivant nommé `billing` reçoit de nouveau ce message, sur n'importe quel membre. Les
+précédents ne reviennent pas. Rendez le traitement répétable. `poll` sur le même nom partage cette position, mais l'avance
+avant le traitement. Donnez un seul écouteur à la fois à un nom : deux écouteurs partagent la position sans partager le travail, et un
+message peut parvenir aux deux.
+
+**Publier sans attendre.** `publishAsync` rend un `CompletableFuture` qui donne la séquence.
+
+- Les publications d'un même objet `LegioTopic` partent l'une après l'autre, dans l'ordre des appels. Aucun ordre n'est garanti
+  par rapport à `publish`, ni par rapport à un autre objet pour le même topic.
+- Le `CompletableFuture` échoue avec l'exception que `publish` aurait levée. Après une issue inconnue, le message peut être dans le topic
+  ou y arriver encore, et Legio ne le renvoie pas. Les publications suivantes continuent.
+- Au plus 1024 messages d'un même objet attendent en même temps, et ils restent en mémoire. Au-delà, le `CompletableFuture` échoue aussitôt avec une
+  `RejectedExecutionException` et rien n'est envoyé : attendez une publication précédente avant de réessayer.
+- Annuler un `CompletableFuture` n'empêche qu'une publication qui n'a pas commencé.
+- `publishAll` prend 64 messages au plus et 4 Mio par requête en HTTP. Tous sont publiés, avec des séquences qui se suivent,
+  ou aucun. Préférez-la à de nombreux appels de `publishAsync` quand les messages sont prêts ensemble.
+
+Avec Nuntius, un écouteur occupe un flux d'événements du serveur, qui en accepte huit par identité. L'inscription attend une place
+jusqu'à six secondes, puis lève une `HttpStatusException` 429.
+
 ## Attentes et limites
 
 | Attente | Limite | Résultat à la fin |
@@ -181,6 +244,8 @@ ou que le client retrouve un serveur. Aucune opération n'est rejouée à votre 
 | File, `poll` | De même : un élément peut être retiré pour un client qui ne le recevra jamais. Utilisez `submitDetached` pour un travail à ne pas perdre |
 | Compteur, ensemble | Un client qui change de serveur lit la copie du nouveau, qui peut avoir un peu de retard. Une [session de compteur](#compteurs-et-sessions) refuse de reculer |
 | Topic | Un flux se reconnecte à son propre serveur et continue après le dernier message reçu. Si ce serveur a disparu, ouvrez un autre flux avec `subscribe(curseur)` |
+| Topic, écouteur | Il continue de lui-même après le dernier message reçu, sur un membre dès que le topic se lit de nouveau, sur un client avec n'importe quel serveur prêt. Si le serveur le refuse pour de bon, par exemple parce que le jeton a été retiré, `onEnd` reçoit la raison et rien ne vient ensuite |
+| Topic, `publishAsync` | La publication en cours échoue avec une issue inconnue. Celles qui attendent sont envoyées, ou échouent à leur tour |
 | Session CP | Elle appartient au serveur qui l'a ouverte. Après un redémarrage de ce serveur ou la fin du bail, ouvrez-en une nouvelle : les verrous et les permis sont libres, les données CP restent |
 | Session CP, `drainPermits` à la réponse perdue | La session tient peut-être les permis. Fermez-la : ils reviennent |
 | Tâche | `execute` ne rend sa réponse qu'à l'appelant. `submitDetached` garde le résultat : redemandez-le avec le même identifiant |

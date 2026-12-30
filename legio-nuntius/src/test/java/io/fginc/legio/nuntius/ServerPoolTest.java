@@ -19,7 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
@@ -202,6 +205,7 @@ class ServerPoolTest {
             newer.capabilities = String.join(",", Capabilities.CURRENT);
             var queue = client.queue("jobs", 2);
             var set = client.crdtSet("tags");
+            var topic = client.topic("news", 2);
             assertTrue(queue.offer("a", Duration.ofSeconds(1)));
             assertTrue(set.contains("a"));
             assertTrue(older.calls.isEmpty());
@@ -212,9 +216,22 @@ class ServerPoolTest {
             var refused = List.of(
                     assertThrows(UnsupportedCapabilityException.class, () -> queue.offer("a", Duration.ZERO)),
                     assertThrows(UnsupportedCapabilityException.class, () -> set.contains("a")),
-                    assertThrows(UnsupportedCapabilityException.class, set::size));
+                    assertThrows(UnsupportedCapabilityException.class, set::size),
+                    assertThrows(UnsupportedCapabilityException.class, () -> topic.publishAll(List.of("a"))),
+                    assertInstanceOf(
+                            UnsupportedCapabilityException.class,
+                            assertThrows(
+                                            ExecutionException.class,
+                                            () -> topic.publishAllAsync(List.of("a"))
+                                                    .get(30, TimeUnit.SECONDS))
+                                    .getCause()));
             assertEquals(
-                    List.of(Capabilities.QUEUE_OFFER_WAIT, Capabilities.SET_CONTAINS, Capabilities.SET_SIZE),
+                    List.of(
+                            Capabilities.QUEUE_OFFER_WAIT,
+                            Capabilities.SET_CONTAINS,
+                            Capabilities.SET_SIZE,
+                            Capabilities.TOPIC_PUBLISH_ALL,
+                            Capabilities.TOPIC_PUBLISH_ALL),
                     refused.stream()
                             .map(UnsupportedCapabilityException::capability)
                             .toList());
@@ -233,6 +250,9 @@ class ServerPoolTest {
                 assertThrows(UnsupportedCapabilityException.class, () -> queue.offer("a", Duration.ZERO));
                 assertThrows(UnsupportedCapabilityException.class, () -> set.contains("a"));
                 assertThrows(UnsupportedCapabilityException.class, set::size);
+                assertThrows(
+                        UnsupportedCapabilityException.class,
+                        () -> client.topic("news", 2).publishAll(List.of("a")));
                 // Part of the base protocol: the refusal keeps its status.
                 assertThrows(HttpStatusException.class, () -> queue.offer("a"));
             }
@@ -557,6 +577,31 @@ class ServerPoolTest {
             assertFalse(node.probeHadCredentials);
             node.ready = 500;
             assertThrows(LegioException.class, client::capabilities);
+        }
+    }
+
+    private static Throwable failure(CompletableFuture<Long> publication) {
+        return assertThrows(ExecutionException.class, () -> publication.get(10, TimeUnit.SECONDS))
+                .getCause();
+    }
+
+    @Test
+    void aPublicationWithoutWaitingFailsAsTheOneThatWaitsAndIsNeverSentAgain() throws Exception {
+        try (var node = new Node("7")) {
+            var client = Nuntius.connect(node.uri);
+            var topic = client.topic("news", 2);
+            node.status = 0; // the request arrives, the answer does not
+            assertThrows(IOException.class, () -> topic.publish("a"));
+            assertInstanceOf(IOException.class, failure(topic.publishAsync("a")));
+            node.status = 503;
+            assertThrows(HttpStatusException.class, () -> topic.publish("a"));
+            assertInstanceOf(HttpStatusException.class, failure(topic.publishAsync("a")));
+            node.status = 200;
+            assertEquals(7L, topic.publishAsync("a").get(10, TimeUnit.SECONDS));
+            assertEquals(5, node.calls.size());
+            client.close();
+            assertInstanceOf(IllegalStateException.class, failure(topic.publishAsync("a")));
+            assertEquals(5, node.calls.size());
         }
     }
 }

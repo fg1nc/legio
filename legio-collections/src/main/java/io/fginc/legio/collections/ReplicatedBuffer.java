@@ -89,10 +89,19 @@ final class ReplicatedBuffer<E> {
      * elements if {@code overwrite}, else stops.
      */
     BufferEntry.Appended appendAll(List<? extends E> values, boolean overwrite) {
+        return append(encode(values), overwrite);
+    }
+
+    List<byte[]> encode(List<? extends E> values) {
         List<byte[]> payloads = new ArrayList<>(values.size());
         for (E value : values) {
             payloads.add(node.serializer().toBytes(Objects.requireNonNull(value)));
         }
+        return payloads;
+    }
+
+    /** {@link #appendAll} for elements already serialized. */
+    BufferEntry.Appended append(List<byte[]> payloads, boolean overwrite) {
         EntryCommand.Reply result =
                 maps.execute(map, key, new BufferCommands.BufferAppend(capacity, overwrite, payloads));
         if (!result.flag()) checkCapacity(ByteBuffer.wrap(result.value()).getInt());

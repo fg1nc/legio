@@ -591,6 +591,25 @@ paths:
         '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
         '414': {$ref: '#/components/responses/KeyTooLarge'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/topic/{name}/publishAll:
+    post:
+      summary: Publier jusqu’à 64 messages en une opération et retourner le premier numéro de séquence
+      description: >-
+        Proposée par un serveur qui annonce `topic-publish-all/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}]
+      requestBody:
+        required: true
+        description: >-
+          Une ligne de champs séparés par des points, chacun formé d’un `+` et du message en base64url sans
+          remplissage. 1 Mio par message, 4 Mio en tout. Un corps vide ne publie rien et donne la prochaine séquence.
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+            example: +Ym9uam91cg.+
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/maps/{name}:
     get:
       summary: Écouter les changements de la map

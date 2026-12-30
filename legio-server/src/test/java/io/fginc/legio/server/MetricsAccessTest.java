@@ -195,6 +195,7 @@ class MetricsAccessTest {
                 "POST /structures/multimap/prices/add/bread",
                 "POST /structures/queue/prices/poll",
                 "POST /structures/topic/prices/publish",
+                "POST /structures/topic/prices/publishAll",
                 "POST /file-ops/mkdir?tree=docs&path=/a",
                 "POST /batches/cancel?id=nightly&revision=1",
                 "POST /batches/submit",

@@ -223,12 +223,14 @@ noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, 
 | `GET /structures/queue/<nom>/size`, `…/peek` | Taille ou premier élément sans retrait |
 | `POST /structures/queue/<nom>/poll?wait=5` | Retrait du premier élément, avec attente optionnelle en secondes de 0 à 300 ou `waitMillis` de 0 à 300000 |
 | `POST /structures/topic/<nom>/publish` | Numéro de séquence du message en corps |
+| `POST /structures/topic/<nom>/publishAll` | Numéro de séquence du premier message. Corps au format `fields` : un `+` puis le message en base64url sans remplissage, séparés par des points |
 | `POST /structures/multimap/<nom>/add/<clé>`, `…/remove/<clé>` | Booléen indiquant si la valeur en corps a modifié la clé. HTTP 409 si la clé est pleine |
 | `GET /structures/multimap/<nom>/values/<clé>`, `…/count/<clé>` | Valeurs dans leur ordre d'ajout, ou leur nombre |
 | `POST /structures/multimap/<nom>/removeAll/<clé>` | Valeurs retirées avec leur clé |
 | `GET /structures/id` | Nouvel identifiant du membre |
 
 Encodez le nom et la clé comme segments UTF-8. Les valeurs sont du texte UTF-8 limité à 1 Mio par requête.
+`publishAll` accepte 64 messages de 1 Mio au plus, et 4 Mio de corps. Un message invalide fait refuser le lot entier.
 Les réponses texte se terminent par un saut de ligne sauf pour une chaîne vide. Avec `format=json`,
 la réponse est un scalaire JSON ou un tableau pour l'ensemble et la multimap. Les routes `session` gardent leur ligne de champs. Sur file vide, `peek` et `poll` donnent
 HTTP 204, même avec `format=json`. Une valeur vide donne HTTP 200.

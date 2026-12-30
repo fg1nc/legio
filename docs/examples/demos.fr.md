@@ -137,7 +137,7 @@ Chaque nom du tableau se lance avec `./gradlew demo -Pdemo=<nom>`. Les classes s
 | `doctor` | `cluster.DoctorDemo` | Diagnostic HTTP avant et après le retour de la redondance | variable |
 | `replicated-map` | `structures.LocalPrices` | `memberReplicatedMap` : le deuxième membre lit le prix 3 sur sa copie locale | < 1 s |
 | `queue` | `structures.WorkQueue` | `memberQueue` : la file refuse un deuxième travail, puis retrouve sa capacité après consommation | < 1 s |
-| `topic` | `structures.NewsFeed` | `memberTopic` : relecture de « first » par séquence, puis reprise de l’abonnement sur un autre membre à « second » | < 1 s |
+| `topic` | `structures.NewsFeed` | `memberTopic` : relecture de « first » par séquence, puis reprise de l’abonnement sur un autre membre à « second ». Un écouteur continue à « third », publié sans attendre | < 1 s |
 | `counter` | `structures.SalesCounter` | `counter` : les contributions +9 et −2 donnent 7 sur les deux membres, puis l’observation d’une écriture sur un membre protège la lecture sur l’autre | < 1 s |
 | `set` | `structures.SharedTags` | `memberSet` : chaque membre retrouve les deux couleurs ajoutées séparément | < 1 s |
 | `multimap` | `structures.CustomerOrders` | `multiMap` : deux membres ajoutent des commandes à un client, une commande répétée est refusée, puis la clé disparaît avec sa dernière valeur | < 1 s |

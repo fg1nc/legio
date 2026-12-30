@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 /** Typed views over the text services. Codecs run in the caller's JVM. */
 final class EncodedServices {
@@ -92,6 +93,31 @@ final class EncodedServices {
         public LegioFeed<E> subscribe(long next) throws IOException, InterruptedException {
             return new Feed<>(text.subscribe(next), codec);
         }
+
+        private List<String> encoded(List<? extends E> messages) {
+            return messages.stream().map(message -> encode(codec, (E) message)).toList();
+        }
+
+        @Override
+        public long publishAll(List<? extends E> messages) throws IOException, InterruptedException {
+            return text.publishAll(encoded(messages));
+        }
+
+        @Override
+        public CompletableFuture<Long> publishAsync(E message) {
+            return text.publishAsync(encode(codec, message));
+        }
+
+        @Override
+        public CompletableFuture<Long> publishAllAsync(List<? extends E> messages) {
+            return text.publishAllAsync(encoded(messages));
+        }
+
+        @Override
+        public TopicRegistration addMessageListener(long next, TopicListener<E> listener)
+                throws IOException, InterruptedException {
+            return text.addMessageListener(next, new Listener<>(listener, codec));
+        }
     }
 
     private record Feed<E>(LegioFeed<String> text, Codec<E> codec) implements LegioFeed<E> {
@@ -104,6 +130,34 @@ final class EncodedServices {
 
         public void close() {
             text.close();
+        }
+    }
+
+    private record Listener<E>(TopicListener<E> typed, Codec<E> codec) implements TopicListener<String> {
+        Listener {
+            Objects.requireNonNull(typed);
+        }
+
+        @Override
+        public void onMessage(TopicMessage<String> message) {
+            E value;
+            try {
+                value = decode(codec, message.value());
+            } catch (RuntimeException unreadable) {
+                typed.onLost(message.cursor(), 1);
+                return;
+            }
+            typed.onMessage(new TopicMessage<>(message.sequence(), value));
+        }
+
+        @Override
+        public void onLost(long cursor, long count) {
+            typed.onLost(cursor, count);
+        }
+
+        @Override
+        public void onEnd(LegioException cause) {
+            typed.onEnd(cause);
         }
     }
 

@@ -14,9 +14,12 @@ import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.StaleReplicaException;
 import io.fginc.legio.api.TextEntries;
+import io.fginc.legio.api.TopicListener;
+import io.fginc.legio.api.TopicRegistration;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
 import io.fginc.legio.api.protocol.MapWire;
+import io.fginc.legio.api.protocol.OrderedCalls;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.ComputeWire;
 import java.io.IOException;
@@ -29,6 +32,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * HTTP client without discovery, listening sockets or cluster membership.
@@ -418,13 +422,51 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     public Topic topic(String name, int capacity) {
         String base = base("topic", name), options = capacity(capacity);
+        String events = "/events/topics/" + segment(name) + "?format=fields&capacity=" + capacity;
+        var publications = new OrderedCalls(
+                task -> ClientTransport.thread(task).start(), task -> CompletableFuture.runAsync(task));
         return new Topic() {
             public long publish(String value) throws IOException, InterruptedException {
                 return Long.parseLong(structure(base + "publish" + options, TextEntries.value(value), 0));
             }
 
             public Feed subscribe(long cursor) throws IOException, InterruptedException {
-                return feed("/events/topics/" + segment(name) + "?format=fields&capacity=" + capacity, cursor);
+                return feed(events, cursor);
+            }
+
+            @Override
+            public long publishAll(List<? extends String> values) throws IOException, InterruptedException {
+                return send(encoded(values));
+            }
+
+            @Override
+            public CompletableFuture<Long> publishAsync(String value) {
+                TextEntries.value(value);
+                return publications.submit(1, () -> publish(value));
+            }
+
+            @Override
+            public CompletableFuture<Long> publishAllAsync(List<? extends String> values) {
+                String body = encoded(values);
+                return publications.submit(Math.max(1, values.size()), () -> send(body));
+            }
+
+            @Override
+            public TopicRegistration addMessageListener(long next, TopicListener<String> listener)
+                    throws IOException, InterruptedException {
+                if (next < -1) throw new IllegalArgumentException("Invalid cursor");
+                return listen(events, next, java.util.Objects.requireNonNull(listener, "listener"));
+            }
+
+            private long send(String body) throws IOException, InterruptedException {
+                return Long.parseLong(
+                        structure(base + "publishAll" + options, body, 0, Capabilities.TOPIC_PUBLISH_ALL));
+            }
+
+            private static String encoded(List<? extends String> values) {
+                TextEntries.batchSize(values.size());
+                values.forEach(TextEntries::value);
+                return ServiceWire.fields(values.toArray());
             }
         };
     }
@@ -433,6 +475,65 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     @Override
     public io.fginc.legio.api.LegioMultiMap<String, String> multiMap(String name) {
         return new RemoteMultiMap(this, TextEntries.mapName(name));
+    }
+
+    private final Set<RemoteTopicListener> topicListeners = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** A server counts a stream just closed until it writes to it again: waits this long for a place. */
+    private static final Duration TOPIC_STREAM_PATIENCE = Duration.ofSeconds(6);
+
+    private TopicRegistration listen(String path, long next, TopicListener<String> listener)
+            throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + TOPIC_STREAM_PATIENCE.toNanos();
+        while (true) {
+            if (closed) throw new IllegalStateException("Client is closed");
+            var remote = new RemoteTopicListener(http, new TopicRequests(path, next), listener, topicListeners);
+            try {
+                remote.start();
+                if (closed) {
+                    remote.close();
+                    throw new IllegalStateException("Client is closed");
+                }
+                return remote;
+            } catch (HttpStatusException refused) {
+                if (refused.statusCode() == 400)
+                    throw new IllegalArgumentException("Invalid cursor or capacity", refused);
+                if (refused.statusCode() != 429 || System.nanoTime() - deadline > 0) throw refused;
+            }
+            Thread.sleep(250);
+        }
+    }
+
+    /** Each connection of a topic listener goes to a ready server, the same or another. */
+    private final class TopicRequests implements EventStream.Requests {
+        private final String path;
+        private final long next;
+        private boolean first = true;
+
+        TopicRequests(String path, long next) {
+            this.path = path;
+            this.next = next;
+        }
+
+        @Override
+        public HttpRequest.Builder next() throws IOException, InterruptedException {
+            URI target;
+            try {
+                target = endpoint();
+            } catch (LegioException unavailable) {
+                boolean denied = unavailable.getCause() instanceof HttpStatusException status
+                        && (status.statusCode() == 401 || status.statusCode() == 403);
+                if (first || denied) throw unavailable;
+                throw new IOException(unavailable); // none is ready for now: ask again later
+            }
+            first = false;
+            var request = HttpRequest.newBuilder(target.resolve(path))
+                    .timeout(Duration.ofSeconds(30))
+                    .header("Accept", "text/event-stream");
+            if (token != null) request.header("Authorization", "Bearer " + token);
+            if (next >= 0) request.header("Last-Event-ID", Long.toString(next));
+            return request;
+        }
     }
 
     public String nextId() throws IOException, InterruptedException {
@@ -865,6 +966,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         closed = true;
         feeds.forEach(RemoteFeed::close);
         listeners.forEach(RemoteListener::close);
+        topicListeners.forEach(RemoteTopicListener::close);
         for (var session : List.copyOf(sessions)) {
             try {
                 session.close();

@@ -41,10 +41,13 @@ from .services import (
     QUEUE_OFFER_WAIT,
     SET_CONTAINS,
     SET_SIZE,
+    TOPIC_PUBLISH_ALL,
     Event,
     MapRegistration,
     MultiMap,
     Target,
+    TopicMessage,
+    TopicRegistration,
 )
 
 __all__ = [
@@ -64,6 +67,7 @@ __all__ = [
     "SET_CONTAINS",
     "SET_SIZE",
     "TEXT",
+    "TOPIC_PUBLISH_ALL",
     "UUID_TEXT",
     "AtomicReference",
     "BatchRow",
@@ -95,6 +99,8 @@ __all__ = [
     "SubmissionUnknown",
     "Target",
     "Task",
+    "TopicMessage",
+    "TopicRegistration",
     "UnsupportedCapability",
     "Update",
 ]

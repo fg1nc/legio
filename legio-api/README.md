@@ -275,7 +275,7 @@ Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec
 | `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, `values` triées |
 | `multiMap(nom)` | `add`, `values`, `count`, `remove`, `removeAll`, avec des codecs facultatifs. Voir [MultiMap](../docs/reference/multimap.fr.md) |
 | `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
-| `topic(nom, capacité)` | `publish`, `subscribe` avec curseur facultatif |
+| `topic(nom, capacité)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` et `addMessageListener` avec curseur facultatif |
 | `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |
 | `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
 | `observe()` | `info`, `clusterInfo`, `jvmInfo`, `persistence`, `maintenanceStatus`, `mapNames`, `maps`, `page`, `stats`, `route`, `indexes` |

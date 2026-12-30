@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from queue import Full
 from threading import Event, Thread
 
 from legio_client import (
@@ -22,6 +23,7 @@ from legio_client import (
     QUEUE_OFFER_WAIT,
     SET_CONTAINS,
     SET_SIZE,
+    TOPIC_PUBLISH_ALL,
     UUID_TEXT,
     Codec,
     DurableRequest,
@@ -34,6 +36,7 @@ from legio_client import (
     StaleReplica,
     SubmissionUnknown,
     Task,
+    TopicMessage,
     UnsupportedCapability,
 )
 
@@ -254,6 +257,102 @@ class ClientTest(unittest.TestCase):
             [None, "6", "7"], [r[2].get("Last-Event-ID") for r in self.server.requests]
         )
 
+    def test_a_topic_listener_resumes_after_the_last_message(self):
+        from legio_client.compute import _record
+
+        def frame(cursor, kind, value, count=0):
+            event = _record(cursor, kind, None, None, value, -1, count)
+            return f"id: {cursor}\ndata: {event}\n\n".encode()
+
+        stream = {"Content-Type": "text/event-stream"}
+        self.server.replies = [
+            (429, b"", {}),
+            (200, b"id: 4\n: ready\n\n", stream),
+            (200, frame(5, "MESSAGE", "7") + frame(6, "MESSAGE", "six"), stream),
+            (503, b"", {}),
+            (429, b"", {}),
+            (200, frame(9, "LOST", None, 3) + frame(10, "MESSAGE", "8"), stream),
+            (403, b"", {}),
+        ]
+        seen, ended = [], Event()
+
+        def on_message(message):
+            seen.append(message)
+            raise ValueError("A failing callback does not stop the messages")
+
+        with Nuntius(self.url) as client, self.assertLogs("legio_client", "ERROR"):
+            topic = client.topic("news", 4, codec=INTEGER)
+            with topic.add_message_listener(
+                on_message,
+                on_lost=lambda *loss: seen.append(loss),
+                on_end=lambda error: (seen.append(error.status), ended.set()),
+            ):
+                self.assertTrue(ended.wait(15))
+        first, last = TopicMessage(4, 7), TopicMessage(9, 8)
+        self.assertEqual([first, (6, 1), (9, 3), last, 403], seen)
+        self.assertEqual((5, 10), (first.cursor, last.cursor))
+        self.assertEqual(
+            [None, None, "4", "6", "6", "6", "10"],
+            [r[2].get("Last-Event-ID") for r in self.server.requests],
+        )
+
+    def test_a_topic_listener_moves_to_a_ready_server(self):
+        ready = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+        stream = 200, b"id: 3\n: ready\n\n", {"Content-Type": "text/event-stream"}
+        urls = [self.url, self.url.replace("127.0.0.1", "localhost")]
+        gone = 503, b"", {}
+        self.server.replies = [ready, stream, gone, gone, gone, ready, stream, ready, (401, b"", {})]
+        ended = Event()
+        with (
+            Nuntius(urls) as client,
+            client.topic("news", 4).add_message_listener(print, 3, on_end=lambda e: ended.set()),
+        ):
+            self.assertTrue(ended.wait(15))
+        self.assertEqual([], self.server.replies)
+        with Nuntius(self.url) as client:
+            for refused in (400, 401):
+                self.server.reply = refused, b"", {}
+                with self.assertRaises(LegioError) as error:
+                    client.topic("news", 4).add_message_listener(print)
+                self.assertEqual(refused, error.exception.status)
+            with self.assertRaises(ValueError):
+                client.topic("news", 4).add_message_listener(print, -2)
+
+    def test_publications_without_waiting_keep_their_order_and_are_bounded(self):
+        self.server.reply = 200, b"7\n", {}
+        gate = Event()
+        with Nuntius(self.url) as client:
+            topic = client.topic("news", 4, codec=INTEGER)
+            first = topic.publish_async(0)
+            first.add_done_callback(lambda _: gate.wait(10))
+            sent = [topic.publish_async(i) for i in range(1, 5)]
+            sent.append(topic.publish_all_async([5, 6]))
+            self.assertEqual(7, first.result(10))
+            # The callback above holds the worker: the rest waits, up to the bound.
+            waiting = [topic.publish_async(9) for _ in range(1018)]
+            with self.assertRaises(Full):
+                topic.publish_async(9).result(0)
+            for future in waiting:
+                future.cancel()
+            gate.set()
+            self.assertEqual([7] * 5, [future.result(10) for future in sent])
+            for refused in ("7", 2**31):
+                with self.assertRaises(ValueError):
+                    topic.publish_async(refused)
+                with self.assertRaises(ValueError):
+                    topic.publish_all_async([1, refused])
+            with self.assertRaises(ValueError):
+                topic.publish_all(range(65))
+            with self.assertRaises(ValueError):
+                client.topic("text", 4).publish_async("\ud800")
+            self.server.reply = 503, b"", {}
+            with self.assertRaises(LegioError):
+                topic.publish_async(1).result(10)
+        with self.assertRaises(RuntimeError):
+            topic.publish_async(1).result(10)
+        bodies = [r[3] for r in self.server.requests]
+        self.assertEqual([b"0", b"1", b"2", b"3", b"4", b"+NQ.+Ng"], bodies[:6])
+
     def test_stream_does_not_retry_invalid_fields_or_cursors(self):
         headers = {"Content-Type": "text/event-stream"}
         self.server.reply = 200, b"id: bad\ndata: event\n\n", headers
@@ -446,6 +545,7 @@ class ClientTest(unittest.TestCase):
                     (QUEUE_OFFER_WAIT, lambda: jobs.offer("a", 0)),
                     (SET_CONTAINS, lambda: tags.contains("a")),
                     (SET_SIZE, tags.size),
+                    (TOPIC_PUBLISH_ALL, lambda: client.topic("news", 2).publish_all(["a"])),
                 ):
                     with self.assertRaises(UnsupportedCapability) as refused:
                         call()
@@ -461,6 +561,7 @@ class ClientTest(unittest.TestCase):
                 ("POST", "/structures/queue/jobs/offer?capacity=2"),
                 ("POST", "/structures/set/tags/contains"),
                 ("GET", "/structures/set/tags/size"),
+                ("POST", "/structures/topic/news/publishAll?capacity=2"),
             },
             {(method, path) for method, path, _, _ in self.server.requests},
         )

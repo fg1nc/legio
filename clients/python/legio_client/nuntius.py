@@ -45,6 +45,7 @@ from .services import (
     Queue,
     StringSet,
     Topic,
+    TopicRegistration,
     _strings,
 )
 
@@ -82,7 +83,7 @@ class Nuntius(EntryTransport):
         timeout: float = 30,
     ):
         super().__init__(url, token=token, timeout=timeout)
-        self._feeds: set[Feed[Any] | MapRegistration] = set()
+        self._feeds: set[Feed[Any] | MapRegistration | TopicRegistration] = set()
         self._sessions: set[Coordination] = set()
 
     def close(self) -> None:
@@ -331,10 +332,11 @@ class Nuntius(EntryTransport):
         self,
         path: str,
         output: Output,
-        feed: Feed[Any] | MapRegistration,
+        feed: Feed[Any] | MapRegistration | TopicRegistration,
         capability: str | None = None,
     ) -> None:
-        """With a capability, each connection goes to a ready server that offers it."""
+        """A feed stays with its server. Each connection of a listener goes to a ready one, that
+        offers the capability if there is one."""
         headers = {"Accept": "text/event-stream"}
         if feed.cursor >= 0:
             headers["Last-Event-ID"] = str(feed.cursor)
@@ -343,7 +345,7 @@ class Nuntius(EntryTransport):
         delay = 0.25
         while not self._closed and not feed.stopped.is_set():
             try:
-                if connected and capability is not None:
+                if connected and (capability is not None or isinstance(feed, TopicRegistration)):
                     owner = self._select(capability)
                 with self._open("GET", path, owner=owner, headers=headers, timeout=10) as response:
                     _check(response, 200)

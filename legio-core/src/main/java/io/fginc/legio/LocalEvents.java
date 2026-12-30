@@ -78,6 +78,9 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
                 if (Thread.interrupted()) throw new InterruptedException();
                 if (!pending.isEmpty()) return pending.remove();
                 var batch = topic.read(Math.max(0, cursor), 32);
+                // An empty topic proves nothing: a member cut off from the copies sees one too. The
+                // cursor still holds when they come back.
+                if (cursor > 0 && batch.next() == 0) return idle();
                 if (cursor > batch.next()) {
                     // The topic has restarted at a lower sequence.
                     cursor = batch.oldest();
@@ -95,13 +98,15 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
                     }
                     pending.add(new Event(++cursor, Kind.MESSAGE, null, null, message, -1, 0));
                 }
-                if (pending.isEmpty()) {
-                    pause.sleep(idle);
-                    idle = Math.min(IDLE_MAX_MS, idle * 2);
-                } else {
-                    idle = IDLE_MIN_MS;
-                }
+                if (pending.isEmpty()) return idle();
+                idle = IDLE_MIN_MS;
                 return pending.poll();
+            }
+
+            private Event idle() throws InterruptedException {
+                pause.sleep(idle);
+                idle = Math.min(IDLE_MAX_MS, idle * 2);
+                return null;
             }
         };
     }

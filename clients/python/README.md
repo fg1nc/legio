@@ -58,7 +58,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
-| Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
+| Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
 | Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
@@ -83,7 +83,7 @@ les entrées qui vérifient un prédicat, trouvées par le serveur, et renvoient
 l’opérateur, ainsi que `MAP_REMOVE_ALL_PREDICATE` et `MAP_EXECUTE_ON_ENTRIES`. Chaque entrée change de façon atomique,
 pas l’ensemble : après une erreur 503 ou une coupure, une partie a pu être faite et rien n’est renvoyé.
 De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
-demandent `SET_CONTAINS` et `SET_SIZE`. L’attente d’une file va de 0 à 300 000 ms.
+demandent `SET_CONTAINS` et `SET_SIZE`, `publish_all` sur un topic demande `TOPIC_PUBLISH_ALL`. L’attente d’une file va de 0 à 300 000 ms.
 `counter(name).session()` relit toujours ses propres changements et ne recule pas quand le client change de serveur.
 Elle demande `COUNTER_SESSION`. Si aucun serveur joignable n’en a vu autant, elle lève `StaleReplica` sans rien changer.
 `restart()` repart de la copie trouvée, sans toucher au total. Un compteur rend toujours le
@@ -143,6 +143,32 @@ Les fonctions sont appelées une à la fois, sur un thread de l’inscription. `
 ou possible, aussi après une reconnexion (`-1` si le nombre est inconnu) : relisez les entrées suivies. `on_end` reçoit
 le refus définitif du serveur, par exemple un jeton retiré. Sans `MAP_ENTRY_LISTENER` dans `client.capabilities()`,
 l’appel lève `UnsupportedCapability`. Voir [les règles du prédicat](../../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
+
+`add_message_listener` appelle une fonction pour chaque message, dans l’ordre des séquences, sur un thread de
+l’inscription :
+
+```python
+def lire(message):
+    print(message.sequence, message.value)
+    client.map("lecture").put("actu", str(message.cursor))  # où reprendre après un arrêt du programme
+
+actu = client.topic("actu", 128)
+with actu.add_message_listener(lire, on_lost=lambda curseur, nombre: print("manquants :", nombre)):
+    envoi = actu.publish_async("bonjour")
+    actu.publish_all_async(["un", "deux"])
+    print(envoi.result(timeout=5))
+    attendre()
+```
+
+Sans curseur, l’écoute commence au plus ancien message conservé. Une exception de la fonction va dans le journal
+`legio_client` et le message suivant arrive. `on_lost` donne la position après la lacune et le nombre de messages écrasés
+ou illisibles, `-1` si ce nombre est inconnu. Après une coupure, l’écoute reprend sur un serveur prêt, à la suite du dernier
+message. `on_end` reçoit le refus définitif du serveur.
+
+`publish_async` et `publish_all_async` rendent un `Future`. Les publications d’un même objet `topic` partent une par une,
+dans l’ordre des appels. Au-delà de 1024 messages en attente, le `Future` lève `queue.Full` et rien n’est envoyé.
+Une fonction posée avec `add_done_callback` tourne sur le thread qui publie : gardez-la courte. Les règles communes
+sont dans [Collections et services](../../docs/reference/services.fr.md#écouter-un-topic).
 
 ### Maps typées et lots
 
@@ -352,5 +378,5 @@ Si tous sont indisponibles ou incompatibles, l’appel lève `ConnectionError`. 
 retente la sélection. Une URL passée comme chaîne conserve la connexion directe sans sonde.
 
 La bascule précède l’envoi. Une écriture interrompue peut avoir abouti et ne sera pas rejouée
-sur un autre serveur. Les sessions CP et les reconnexions SSE restent sur le serveur initial.
+sur un autre serveur. Les sessions CP et les flux de `subscribe` et `watch` restent sur le serveur initial.
 Ciblez une adresse unique pour les opérations locales et la maintenance d’un nœud précis.

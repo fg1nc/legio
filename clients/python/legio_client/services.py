@@ -7,14 +7,16 @@ import logging
 import queue
 import re
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Literal
 from urllib.parse import quote_plus
 
-from ._http import _encode, _option, _segment, _text
-from ._maps import Codec, K, V
+from ._http import LegioError, _encode, _option, _segment, _text
+from ._maps import MAX_ENTRIES, Codec, K, V, field
 
 if TYPE_CHECKING:
     from .nuntius import Nuntius
@@ -24,6 +26,7 @@ QUEUE_OFFER_WAIT = "queue-offer-wait/1"
 MULTIMAP = "multimap/1"
 SET_CONTAINS = "set-contains/1"
 SET_SIZE = "set-size/1"
+TOPIC_PUBLISH_ALL = "topic-publish-all/1"
 _LOG = logging.getLogger("legio_client")
 
 
@@ -600,6 +603,110 @@ class MapRegistration:
 
 
 @dataclass(frozen=True)
+class TopicMessage(Generic[V]):
+    """A message received by a topic listener. `sequence` is its place in the topic, from zero."""
+
+    sequence: int
+    value: V
+
+    @property
+    def cursor(self) -> int:
+        """The position after this message, to pass to `add_message_listener` or `subscribe`."""
+        return self.sequence + 1
+
+
+class TopicRegistration:
+    """A registered topic listener. Close it, or use a with block, to stop its messages."""
+
+    def __init__(
+        self,
+        client: Nuntius,
+        path: str,
+        cursor: int,
+        receive: Callable[[Event[str]], None],
+        on_end: Callable[[Exception], object] | None,
+    ):
+        self.cursor = cursor
+        self.stopped = threading.Event()
+        self.ready = threading.Event()
+        self._client = client
+        self._receive = receive
+        self._refusal: Exception | None = None
+        client._feeds.add(self)
+
+        def read() -> None:
+            try:
+                client._follow(path, self._line, self)
+            except Exception as exc:  # noqa: BLE001 - raised by the constructor or given to on_end
+                if not self.ready.is_set():
+                    self._refusal = exc
+                elif not (self.stopped.is_set() or client._closed or on_end is None):
+                    self._call(on_end, exc)
+            finally:
+                self.ready.set()
+                client._feeds.discard(self)
+
+        threading.Thread(target=read, daemon=True).start()
+        try:
+            self.ready.wait()
+            if self._refusal:
+                raise self._refusal
+        except BaseException:
+            self.close()
+            raise
+
+    def _line(self, line: str) -> None:
+        event = Event._read(line)
+        if not self.stopped.is_set():
+            self._call(self._receive, event)
+
+    @staticmethod
+    def _call(callback: Callable[[Any], object], argument: object) -> None:
+        try:
+            callback(argument)
+        except Exception:
+            _LOG.exception("A topic listener failed")
+
+    def close(self) -> None:
+        self.stopped.set()
+        self.ready.set()
+        self._client._feeds.discard(self)
+
+    def __enter__(self) -> TopicRegistration:  # noqa: PYI034 - Python 3.10
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class _Publications:
+    """One publication at a time, in the order of the calls. The number of messages is bounded."""
+
+    MAX_PENDING = 1024
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._worker = ThreadPoolExecutor(1, "legio-topic")
+        self._pending = 0
+
+    def submit(self, weight: int, call: Callable[[], int]) -> Future[int]:
+        with self._lock:
+            if self._pending and self._pending + weight > self.MAX_PENDING:
+                refused: Future[int] = Future()
+                refused.set_exception(queue.Full("Too many publications are waiting"))
+                return refused
+            self._pending += weight
+            future = self._worker.submit(call)
+
+        def leave(_: Future[int]) -> None:
+            with self._lock:
+                self._pending -= weight
+
+        future.add_done_callback(leave)
+        return future
+
+
+@dataclass(frozen=True)
 class _View:
     _client: Nuntius
 
@@ -859,16 +966,93 @@ class Queue(_Bounded[V]):
 class Topic(_Bounded[V]):
     _kind = "topic"
 
+    def __init__(self, client: Nuntius, name: str, capacity: int, codec: Codec[V]):
+        super().__init__(client, name, capacity, codec)
+        self._events = f"/events/topics/{_encode(name)}?format=fields&capacity={capacity}"
+        self._publications = _Publications()
+
+    def _send(self, text: str) -> int:
+        return int(self._run("publish" + self._options, text))
+
+    def _send_all(self, body: str) -> int:
+        path = "publishAll" + self._options
+        return int(self._run(path, body, capability=TOPIC_PUBLISH_ALL))
+
+    def _encoded(self, messages: Iterable[V]) -> list[str]:
+        texts = ["+" + field(self._codec.encode(message)) for message in messages]
+        if len(texts) > MAX_ENTRIES:
+            raise ValueError("Too many entries")
+        return texts
+
     def publish(self, message: V) -> int:
-        return int(self._run("publish" + self._options, self._codec.encode(message)))
+        return self._send(self._codec.encode(message))
+
+    def publish_all(self, messages: Iterable[V]) -> int:
+        """Publish at most 64 messages in order, all or none. Return the first sequence.
+
+        No message gives the next sequence. Raises UnsupportedCapability without TOPIC_PUBLISH_ALL.
+        """
+        return self._send_all(".".join(self._encoded(messages)))
+
+    def publish_async(self, message: V) -> Future[int]:
+        """`publish` without waiting. Publications of this object leave in the order of the calls.
+
+        The future gives the sequence or raises what `publish` would have raised. Beyond 1024
+        waiting messages it raises queue.Full, and nothing is sent. A done callback runs on the
+        thread that publishes: keep it short and never wait for another publication there.
+        """
+        text = self._codec.encode(message)
+        text.encode()  # an invalid text raises here
+        return self._publications.submit(1, lambda: self._send(text))
+
+    def publish_all_async(self, messages: Iterable[V]) -> Future[int]:
+        """`publish_all` without waiting, under the rules of `publish_async`."""
+        texts = self._encoded(messages)
+        body = ".".join(texts)
+        return self._publications.submit(max(1, len(texts)), lambda: self._send_all(body))
 
     def subscribe(self, cursor: int = -1) -> Feed[V]:
-        return Feed(
-            self._client,
-            f"/events/topics/{_encode(self._name)}?format=fields&capacity={self._capacity}",
-            self._codec,
-            cursor,
-        )
+        return Feed(self._client, self._events, self._codec, cursor)
+
+    def add_message_listener(
+        self,
+        on_message: Callable[[TopicMessage[V]], object],
+        cursor: int = -1,
+        *,
+        on_lost: Callable[[int, int], object] | None = None,
+        on_end: Callable[[Exception], object] | None = None,
+    ) -> TopicRegistration:
+        """Call `on_message` for each message from `cursor` on, -1 for the oldest retained one.
+
+        Callbacks run one at a time on a thread of the registration. An exception is logged and the
+        next message comes. `on_lost(cursor, count)` tells that messages were overwritten before
+        their turn, or unreadable (-1 when unknown). `on_end` receives a final refusal of the server.
+        """
+        if cursor < -1:
+            raise ValueError("Invalid cursor")
+
+        def receive(event: Event[str]) -> None:
+            count = event.count
+            if event.kind == "MESSAGE" and event.value is not None:
+                try:
+                    message = TopicMessage(event.cursor - 1, self._codec.decode(event.value))
+                except Exception:  # noqa: BLE001 - any failure of a codec
+                    count = 1
+                else:
+                    on_message(message)
+                    return
+            if on_lost is not None:
+                on_lost(event.cursor, count)
+
+        # A server counts a stream just closed until it writes to it again: wait for its place.
+        deadline = time.monotonic() + 6
+        while True:
+            try:
+                return TopicRegistration(self._client, self._events, cursor, receive, on_end)
+            except LegioError as error:
+                if error.status != 429 or time.monotonic() > deadline:
+                    raise
+            time.sleep(0.25)
 
 
 class Files(_View):

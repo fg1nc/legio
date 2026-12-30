@@ -23,6 +23,7 @@ from legio_client import (
     MAP_SET_TTL,
     MULTIMAP,
     TEXT,
+    TOPIC_PUBLISH_ALL,
     Legio,
     LegioError,
     Nuntius,
@@ -450,10 +451,10 @@ class ServerTest(unittest.TestCase):
             with self.assertRaises(LegioError) as invalid:
                 client._request("POST", "/structures/counter/total/sessionGet", "nonsense")
             self.assertEqual(400, invalid.exception.status)
-            queue = client.queue("tasks", 5)
-            self.assertTrue(queue.offer("Lyon"))
-            self.assertEqual("Lyon", queue.poll())
-            self.assertIsNone(queue.peek())
+            tasks = client.queue("tasks", 5)
+            self.assertTrue(tasks.offer("Lyon"))
+            self.assertEqual("Lyon", tasks.poll())
+            self.assertIsNone(tasks.peek())
             narrow = client.queue("narrow", 1, codec=INTEGER)
             self.assertTrue(narrow.offer(-7, 1000))
             self.assertFalse(narrow.offer(8, 50))
@@ -485,6 +486,18 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(2, event.cursor)
             with self.assertRaises(RuntimeError):
                 feed.poll()
+            self.assertIn(TOPIC_PUBLISH_ALL, client.capabilities())
+            readings, seen, lost = client.topic("readings", 4, codec=INTEGER), queue.Queue(), []
+            with readings.add_message_listener(seen.put, on_lost=lambda *loss: lost.append(loss)):
+                self.assertEqual(0, readings.publish_async(-7).result(10))
+                self.assertEqual(1, readings.publish_all_async([8, 9]).result(10))
+                received = [seen.get(timeout=10) for _ in range(3)]
+                self.assertEqual([(0, -7), (1, 8), (2, 9)], [(m.sequence, m.value) for m in received])
+                self.assertEqual(3, readings.publish_all(range(10)))
+                self.assertEqual((9, 6), (seen.get(timeout=10).sequence, lost[0][1]))
+            with readings.add_message_listener(seen.put, cursor=12):
+                while seen.get(timeout=10).cursor != 13:
+                    pass
             observation = client.observe()
             local = observation.cluster_info().local()
             self.assertEqual(local, observation.info().local())
