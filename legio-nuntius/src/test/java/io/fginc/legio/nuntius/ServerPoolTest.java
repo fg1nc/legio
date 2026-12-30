@@ -336,6 +336,36 @@ class ServerPoolTest {
     }
 
     @Test
+    void theLimitsOfAnEntryAskForTheirOwnCapabilities() throws Exception {
+        try (var older = new Node("true");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            var map = client.map("cities");
+            var minute = Duration.ofMinutes(1);
+            newer.capabilities = Capabilities.MAP_SET_TTL + "," + Capabilities.MAP_MAX_IDLE;
+            assertTrue(map.setTtl("FR", minute));
+            assertTrue(map.putIfAbsent("FR", "Paris", minute, minute));
+            assertEquals("true", map.put("FR", "Paris", minute, minute));
+            assertEquals(
+                    List.of(
+                            "/map-ops/cities/setTtl/FR",
+                            "/map-ops/cities/putIfAbsentMaxIdle/FR",
+                            "/map-ops/cities/putMaxIdle/FR"),
+                    newer.calls);
+            newer.ready = 503;
+            assertEquals(
+                    Capabilities.MAP_SET_TTL,
+                    assertThrows(UnsupportedCapabilityException.class, () -> map.setTtl("FR", minute))
+                            .capability());
+            assertEquals(
+                    Capabilities.MAP_MAX_IDLE,
+                    assertThrows(UnsupportedCapabilityException.class, () -> map.put("FR", "Paris", minute, minute))
+                            .capability());
+            assertTrue(older.calls.isEmpty());
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {

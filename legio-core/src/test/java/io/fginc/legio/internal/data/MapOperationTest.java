@@ -80,7 +80,8 @@ class MapOperationTest {
                 new MapOperation.ReplaceIf(V, V, 42),
                 new MapOperation.Remove(),
                 new MapOperation.RemoveIf(V),
-                new MapOperation.Delete());
+                new MapOperation.Delete(),
+                new MapOperation.SetTtl(1));
         assertEquals(all.size(), all.stream().map(MapOperation::code).distinct().count());
     }
 
@@ -105,6 +106,72 @@ class MapOperationTest {
                 assertNull(decoded.apply(null, STAMP).written());
             }
             assertEquals(-1, in.read());
+        }
+    }
+
+    @Test
+    void theLimitsOfAWriteWinOverThoseOfTheMap() {
+        for (MapOperation write : List.of(
+                new MapOperation.Put(V, 5_000, 2_000),
+                new MapOperation.PutIfAbsent(V, 5_000, 2_000),
+                new MapOperation.Set(V, 5_000, 2_000))) {
+            assertEquals(
+                    new Expiry(WRITE_MILLIS + 5_000, 2_000),
+                    write.apply(null, STAMP).written().expiry());
+        }
+        assertEquals(
+                Expiry.NONE,
+                new MapOperation.Put(V, 0, 0).apply(null, STAMP).written().expiry());
+        assertEquals(
+                new Expiry(WRITE_MILLIS + 60_000, 0),
+                new MapOperation.Put(V, MapOperation.DEFAULT_TTL, 0)
+                        .apply(null, STAMP)
+                        .written()
+                        .expiry());
+    }
+
+    @Test
+    void aNewLifetimeKeepsTheValueAndTheIdleLimitOfTheEntry() {
+        Versioned live =
+                new MapOperation.Set(V, 5_000, 2_000).apply(null, STAMP).written();
+        var later = new MapOperation.Stamp(HybridClock.of(WRITE_MILLIS + 1_000, 0), "other", 60_000, 10_000);
+        var changed = new MapOperation.SetTtl(9_000).apply(live, later);
+        assertTrue(changed.flag());
+        assertNull(changed.value());
+        assertArrayEquals(V, changed.written().value());
+        assertEquals(later.timestamp(), changed.written().timestamp());
+        assertEquals("other", changed.written().writer());
+        assertEquals(new Expiry(WRITE_MILLIS + 10_000, 2_000), changed.written().expiry());
+        // Zero is no lifetime at all, not the map's.
+        assertEquals(
+                new Expiry(0, 2_000),
+                new MapOperation.SetTtl(0).apply(live, later).written().expiry());
+        assertFalse(new MapOperation.SetTtl(0).changesValue());
+        for (Versioned absent : new Versioned[] {null, live.asRemoved()}) {
+            var refused = new MapOperation.SetTtl(9_000).apply(absent, later);
+            assertFalse(refused.flag());
+            assertNull(refused.written());
+        }
+    }
+
+    @Test
+    void theLimitsOfAWriteTravelWithIt() throws IOException {
+        for (MapOperation sent : List.of(
+                new MapOperation.Put(V, 42, 7),
+                new MapOperation.PutIfAbsent(V, 0, 7),
+                new MapOperation.Set(V, MapOperation.DEFAULT_TTL, 0),
+                new MapOperation.ReplaceIf(V, V, 42, 7),
+                new MapOperation.SetTtl(42))) {
+            var bytes = new ByteArrayOutputStream();
+            sent.writeArguments(new DataOutputStream(bytes));
+            var in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+            var read = MapOperation.read(sent.code(), in);
+            assertEquals(-1, in.read());
+            assertEquals(sent.getClass(), read.getClass());
+            var current = sent instanceof MapOperation.PutIfAbsent ? null : new Versioned(V, 1, "a", new Expiry(0, 3));
+            assertEquals(
+                    sent.apply(current, STAMP).written().expiry(),
+                    read.apply(current, STAMP).written().expiry());
         }
     }
 

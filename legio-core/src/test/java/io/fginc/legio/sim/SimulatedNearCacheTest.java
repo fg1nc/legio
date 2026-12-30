@@ -107,6 +107,27 @@ class SimulatedNearCacheTest {
             assertEquals(5, reader.get("short"));
             await(sim, "expiry", () -> reader.get("short") == null);
 
+            writer.put("shortened", 6);
+            assertEquals(6, reader.get("shortened"));
+            assertEquals(6, reader.get("shortened"));
+            assertTrue(writer.setTtl("shortened", Duration.ofSeconds(2)));
+            await(sim, "shorter lifetime", () -> reader.get("shortened") == null);
+            // A longer lifetime leaves the copies alone: they are read again when they run out.
+            writer.put("lengthened", 7, Duration.ofSeconds(5));
+            assertEquals(7, reader.get("lengthened"));
+            sim.runFor(Duration.ofSeconds(1));
+            assertEquals(7, reader.get("lengthened"));
+            long invalidations = reader.nearCacheStats().invalidations();
+            assertTrue(writer.setTtl("lengthened", Duration.ofMinutes(10)));
+            sim.runFor(Duration.ofSeconds(2));
+            assertEquals(invalidations, reader.nearCacheStats().invalidations());
+            sim.runFor(Duration.ofSeconds(10));
+            assertEquals(7, reader.get("lengthened"));
+            // Through its own JVM, the copy is dropped at once.
+            assertTrue(reader.setTtl("lengthened", Duration.ofMillis(1)));
+            sim.runFor(Duration.ofMillis(5));
+            assertNull(reader.get("lengthened"));
+
             assertTrue(reader.nearCacheStats().invalidations() >= 4, reader.nearCacheStats()::toString);
             assertEquals(NearCacheStats.EMPTY, a.map("plain").nearCacheStats(), "a map without near cache");
         }
