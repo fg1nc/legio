@@ -690,6 +690,27 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Events'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/replicated/{name}:
+    get:
+      summary: Écouter la copie locale d’une map répliquée, entière, une clé ou les entrées d’un prédicat
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Where'}, {$ref: '#/components/parameters/IncludeValues'}, {$ref: '#/components/parameters/CursorId'}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/queues/{name}:
+    get:
+      summary: Écouter les éléments ajoutés à une file (ADDED, dans value) et retirés (REMOVED, dans oldValue), sans clé
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/IncludeValues'}, {$ref: '#/components/parameters/CursorId'}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/sets/{name}:
+    get:
+      summary: Écouter les éléments qui entrent dans la copie locale d’un ensemble (ADDED, dans value) et en sortent (REMOVED, dans oldValue), sans clé
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/IncludeValues'}, {$ref: '#/components/parameters/CursorId'}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/topics/{name}:
     get:
       summary: Lire le journal du topic et ses futures publications

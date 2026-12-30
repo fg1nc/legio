@@ -23,6 +23,9 @@ from legio_client import (
     MAP_SET_TTL,
     MULTIMAP,
     RINGBUFFER,
+    QUEUE_ITEM_LISTENER,
+    REPLICATED_ENTRY_LISTENER,
+    SET_ITEM_LISTENER,
     TEXT,
     TOPIC_PUBLISH_ALL,
     Legio,
@@ -281,6 +284,51 @@ class ServerTest(unittest.TestCase):
             with self.assertRaises(LegioError) as denied:
                 client.multi_map("private").values(key)
             self.assertEqual(403, denied.exception.status)
+
+    def test_listeners_of_the_other_structures(self):
+        with Nuntius([self.url], token=self.writer) as client:
+            offered = {REPLICATED_ENTRY_LISTENER, QUEUE_ITEM_LISTENER, SET_ITEM_LISTENER}
+            self.assertLessEqual(offered, client.capabilities())
+            copy = client.replicated_map("ids", keys=INTEGER, values=LONG)
+            jobs = client.queue("ids", 4, codec=INTEGER)
+            tags = client.crdt_set("ids", INTEGER)
+            seen = queue.Queue()
+
+            def change():
+                event = seen.get(timeout=10)
+                return event.kind, event.value
+
+            with copy.add_entry_listener(seen.put, 7):
+                copy.put(8, 1)
+                copy.put(7, 5)
+                self.assertEqual(("ADDED", 5), change())
+                copy.put(7, 5)
+                copy.remove(7)
+                self.assertEqual(("REMOVED", None), change())
+            copy.remove(8)
+            with jobs.add_item_listener(seen.put):
+                jobs.offer(1)
+                jobs.offer(2)
+                jobs.poll()
+                jobs.poll()
+                self.assertEqual(
+                    [("ADDED", 1), ("ADDED", 2), ("REMOVED", 1), ("REMOVED", 2)],
+                    [change() for _ in range(4)],
+                )
+            with tags.add_item_listener(seen.put, include_value=False):
+                tags.add(1)
+                tags.add(1)
+                tags.remove(1)
+                self.assertEqual([("ADDED", None), ("REMOVED", None)], [change(), change()])
+            self.assertTrue(seen.empty())
+            for denied in (
+                client.replicated_map("private").add_entry_listener,
+                client.queue("private", 4).add_item_listener,
+                client.crdt_set("private").add_item_listener,
+            ):
+                with self.assertRaises(LegioError) as refused:
+                    denied(seen.put)
+                self.assertEqual(403, refused.exception.status)
 
     def test_portable_compute(self):
         with Nuntius(self.url, token=self.writer) as client:
