@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.MapConfig;
+import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Codec;
@@ -15,6 +17,7 @@ import io.fginc.legio.api.MapEvent;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.nuntius.Nuntius;
+import io.fginc.legio.spi.MapStore;
 import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
@@ -23,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -52,6 +56,33 @@ class CommonMapContractTest {
     private static Legio client;
     private static Legio failover;
 
+    /** The database behind the maps {@code through-*} and {@code behind-*}; refuses to read {@code refused-*}, to write {@code read-only-*}. */
+    private static final Map<String, String> DATABASE = new ConcurrentHashMap<>();
+
+    private static MapConfig stored(Duration delay) {
+        MapStore<String, String> store = new MapStore<>() {
+            @Override
+            public String load(String key) {
+                if (key.startsWith("refused-")) throw new IllegalStateException("database down");
+                return DATABASE.get(key);
+            }
+
+            @Override
+            public void store(String key, String value) {
+                if (key.startsWith("read-only-")) throw new IllegalStateException("database down");
+                DATABASE.put(key, value);
+            }
+
+            @Override
+            public void delete(String key) {
+                DATABASE.remove(key);
+            }
+        };
+        return MapConfig.builder()
+                .store(MapStoreConfig.builder(store).writeDelay(delay).build())
+                .build();
+    }
+
     private static LegioNode start(String cluster, int[] ports, int index, boolean liteMember) throws Exception {
         return LegioNode.start(LegioConfig.builder()
                 .clusterName(cluster)
@@ -63,6 +94,8 @@ class CommonMapContractTest {
                 .banner(false)
                 .persistIdentity(false)
                 .liteMember(liteMember)
+                .map("through-*", stored(Duration.ZERO))
+                .map("behind-*", stored(Duration.ofHours(1)))
                 .build());
     }
 
@@ -552,6 +585,118 @@ class CommonMapContractTest {
                 IllegalArgumentException.class,
                 () -> map.addEntryListener(new MapPredicate("this = "), listener, true));
         assertEquals(List.of(), listener.events);
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @SuppressWarnings("try") // the resource is only closed
+    void anEvictionLeavesTheDatabaseAlone(Mode mode) throws Exception {
+        String key = "été/" + UUID.randomUUID();
+        var map = legio(mode).map("through-" + UUID.randomUUID());
+        var events = new Recorder<String, String>();
+        try (var listening = second.map(map.name()).addEntryListener(events, true)) {
+            assertFalse(map.evict(key));
+            map.put(key, "1");
+            assertTrue(map.evict(key));
+            assertFalse(map.evict(key));
+            assertEquals(0, map.size());
+            assertEquals("1", DATABASE.get(key));
+            events.expect("ADDED " + key + " null>1", "EVICTED " + key + " 1>null");
+            assertEquals("1", map.get(key), "read from the database again");
+            map.evictAll();
+            assertEquals(0, second.map(map.name()).size());
+            events.expect("ADDED " + key + " null>1", "EVICTED " + key + " 1>null", "EVICTED " + key + " 1>null");
+            assertEquals("1", DATABASE.get(key));
+        }
+        var alone = legio(mode).map(name());
+        alone.put("k", "1");
+        assertTrue(alone.evict("k"));
+        assertNull(alone.get("k"), "no database: gone for good");
+        alone.put("k", "2");
+        alone.evictAll();
+        assertEquals(0, alone.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aTransientValueNeverReachesTheDatabase(Mode mode) throws Exception {
+        for (String kind : List.of("through-", "behind-")) {
+            String key = UUID.randomUUID().toString();
+            var map = legio(mode).map(kind + UUID.randomUUID());
+            DATABASE.put(key, "stored");
+            map.putTransient(key, "in memory");
+            assertEquals("in memory", second.map(map.name()).get(key));
+            map.flush();
+            assertEquals("stored", DATABASE.get(key));
+            map.putTransient(key, "for a moment", Duration.ofMillis(100));
+            await(() -> "stored".equals(map.get(key)));
+            map.putTransient(key, "", Duration.ZERO);
+            assertEquals("", map.get(key));
+            assertTrue(map.evict(key));
+            assertEquals("stored", map.get(key));
+            map.putTransient(key, "again");
+            map.put(key, "to store");
+            map.flush();
+            assertEquals("to store", DATABASE.get(key));
+        }
+        var alone = legio(mode).map(name());
+        alone.putTransient("k", "v");
+        assertEquals("v", alone.get("k"), "no database: an ordinary put");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aFlushStoresWhatWaits(Mode mode) {
+        String key = UUID.randomUUID().toString();
+        var map = legio(mode).map("behind-" + UUID.randomUUID());
+        for (int i = 0; i < 10; i++) map.put(key + i, Integer.toString(i));
+        assertTrue(map.evict(key + 3));
+        assertEquals("3", map.get(key + 3), "waits for the database, and is not lost");
+        assertTrue(map.evict(key + 3));
+        assertNull(DATABASE.get(key + 3));
+        map.flush();
+        for (int i = 0; i < 10; i++) assertEquals(Integer.toString(i), DATABASE.get(key + i));
+        map.remove(key + 1);
+        assertEquals("1", DATABASE.get(key + 1));
+        map.flush();
+        assertNull(DATABASE.get(key + 1));
+
+        map.put("read-only-" + key, "x");
+        var refused = assertThrows(LegioException.class, map::flush);
+        assertFalse(refused instanceof io.fginc.legio.api.UnsupportedCapabilityException);
+        assertEquals("x", map.get("read-only-" + key), "kept, and tried again");
+
+        legio(mode).map(name()).flush(); // nothing can wait
+        legio(mode).map("through-" + key).flush();
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void loadAllReadsTheKeysAskedFromTheDatabase(Mode mode) {
+        String key = UUID.randomUUID().toString();
+        var map = legio(mode).map("through-" + UUID.randomUUID());
+        map.put(key + "held", "1");
+        DATABASE.put(key + "held", "2");
+        DATABASE.put(key + "new", "2");
+        map.putTransient(key + "memory", "1");
+        var asked = Set.of(key + "held", key + "new", key + "memory", key + "nowhere");
+        assertEquals(3, map.loadAll(asked, false));
+        assertEquals(3, map.size());
+        assertEquals("1", map.get(key + "held"));
+        assertEquals("2", map.get(key + "new"));
+        assertEquals(3, map.loadAll(asked, true));
+        assertEquals("2", map.get(key + "held"));
+        assertEquals("1", map.get(key + "memory"), "the database lacks it");
+        assertEquals(0, map.loadAll(Set.of(), true));
+
+        var tooMany = new java.util.HashSet<String>();
+        for (int i = 0; i <= LegioMap.MAX_ENTRIES; i++) tooMany.add("k" + i);
+        assertThrows(IllegalArgumentException.class, () -> map.loadAll(tooMany, false));
+        assertThrows(LegioException.class, () -> map.loadAll(Set.of("refused-" + key), true));
+        var alone = legio(mode).map(name());
+        alone.put("k", "v");
+        assertThrows(LegioException.class, () -> alone.loadAll(Set.of("k"), false), "no database");
+        assertEquals("v", alone.get("k"));
     }
 
     @ParameterizedTest

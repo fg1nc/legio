@@ -280,6 +280,45 @@ class ClientApiTest {
                 405, put("/replicated/limits-of-entries/setTtl/k", ttl, "0").statusCode());
     }
 
+    @Test
+    void theRoutesOfTheStoreCheckTheirArguments() throws Exception {
+        String ttl = "X-Legio-Ttl-Millis", base = "/map-ops/evicted/";
+        var map = node.map("evicted");
+        map.put("k", "held");
+        for (String query : List.of("", "?replace=", "?replace=yes", "?replace=TRUE"))
+            assertEquals(400, request("POST", base + "loadKeys" + query, "aw:").statusCode(), query);
+        assertEquals(
+                503, request("POST", base + "loadKeys?replace=true", "aw:").statusCode(), "this map has no database");
+        for (String invalid : List.of("-1", "1.5", "soon", ""))
+            assertEquals(400, put(base + "putTransient/k", ttl, invalid).statusCode(), invalid);
+        assertEquals("held", map.get("k"));
+        assertEquals("", put(base + "putTransient/k").body());
+        assertEquals("value", map.get("k"));
+        assertEquals("true\n", request("DELETE", base + "evict/k", "").body());
+        assertEquals("false\n", request("DELETE", base + "evict/k", "").body());
+        assertEquals(200, put(base + "putTransient/k", ttl, "60000").statusCode());
+        assertEquals(405, request("PUT", base + "evict/k", "").statusCode());
+        assertEquals(405, request("PUT", base + "evictAll", "").statusCode());
+        assertEquals(405, request("DELETE", base + "flush", "").statusCode());
+        assertEquals(1, map.size());
+        assertEquals(200, request("POST", base + "flush", "").statusCode());
+        assertEquals(200, request("DELETE", base + "evictAll", "").statusCode());
+        assertEquals(0, map.size());
+        // The replicated maps have no such routes.
+        for (String route : List.of(
+                "DELETE evict/k",
+                "DELETE evictAll",
+                "PUT putTransient/k",
+                "POST flush",
+                "POST loadKeys?replace=true")) {
+            String[] parts = route.split(" ");
+            assertEquals(
+                    405,
+                    request(parts[0], "/replicated/evicted/" + parts[1], "").statusCode(),
+                    route);
+        }
+    }
+
     private HttpResponse<String> put(String path, String... headers) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + api.port() + path))
                 .PUT(HttpRequest.BodyPublishers.ofString("value"));

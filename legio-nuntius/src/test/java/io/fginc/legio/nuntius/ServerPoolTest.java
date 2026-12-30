@@ -653,6 +653,35 @@ class ServerPoolTest {
     }
 
     @Test
+    void theOperationsOfTheStoreGoToAServerThatHasThem() throws Exception {
+        try (var older = new Node("true");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            var map = client.map("cities");
+            newer.capabilities =
+                    String.join(",", Capabilities.MAP_EVICT, Capabilities.MAP_PUT_TRANSIENT, Capabilities.MAP_FLUSH);
+            assertTrue(map.evict("FR"));
+            map.evictAll();
+            map.putTransient("FR", "Paris");
+            map.putTransient("FR", "Paris", Duration.ofMinutes(1));
+            map.flush();
+            assertEquals(
+                    List.of(
+                            "/map-ops/cities/evict/FR",
+                            "/map-ops/cities/evictAll",
+                            "/map-ops/cities/putTransient/FR",
+                            "/map-ops/cities/putTransient/FR",
+                            "/map-ops/cities/flush"),
+                    newer.calls);
+            assertEquals(
+                    Capabilities.MAP_LOAD_KEYS,
+                    assertThrows(UnsupportedCapabilityException.class, () -> map.loadAll(Set.of("FR"), true))
+                            .capability());
+            assertTrue(older.calls.isEmpty());
+        }
+    }
+
+    @Test
     void capabilitiesAreReadWhileTheServerJoins() throws Exception {
         try (var node = new Node("a");
                 var client = Nuntius.connect(node.uri, "secret")) {

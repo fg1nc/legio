@@ -800,6 +800,9 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// store may then get a write twice, and a call that the former primary had under way may end last: the
     /// store holds an older value of its keys until the next primary has written them again.
     ///
+    /// The store must put a limit to the time of its own calls: for the partitions of the member that calls
+    /// `flush`, they run on the calling thread, which waits until they return.
+    ///
     /// @throws LegioException when the store refused a write, or when some partitions could not confirm theirs
     ///                        within `operationTimeout` without progress. Part of the writes may be stored;
     ///                        the others stay queued and are tried again as usual

@@ -468,6 +468,45 @@ class HttpApiSecurityTest {
     }
 
     @Test
+    void evictingOrFlushingAWholeMapRequiresAnOperator() throws Exception {
+        String editor = "editor-token-0123456789", viewer = "viewer-token-0123456789";
+        var map = legio.memberMap("prices");
+        for (String route : List.of("POST flush", "DELETE evictAll")) {
+            String method = route.split(" ")[0], path = "/map-ops/prices/" + route.split(" ")[1];
+            map.put("keep", "yes");
+            assertEquals(401, send(method, path, null).statusCode(), route);
+            assertEquals(403, send(method, path, viewer).statusCode(), route);
+            assertEquals(403, send(method, path, editor).statusCode(), route);
+            assertEquals(405, get(path, TOKEN).statusCode(), route);
+            assertEquals(405, send(method, path + "/x", TOKEN).statusCode(), route);
+            assertEquals(
+                    400,
+                    send(method, path.replace("prices", "%5F_legio.files"), TOKEN)
+                            .statusCode(),
+                    route);
+            assertEquals("yes", map.get("keep"), route);
+            assertEquals(200, send(method, path, TOKEN).statusCode(), route);
+        }
+        assertTrue(map.isEmpty());
+
+        // One entry at a time, writing to the map is enough.
+        map.put("one", "1");
+        assertEquals(401, send("DELETE", "/map-ops/prices/evict/one", null).statusCode());
+        assertEquals(403, send("DELETE", "/map-ops/prices/evict/one", viewer).statusCode());
+        assertEquals(
+                403, send("PUT", "/map-ops/prices/putTransient/one", viewer).statusCode());
+        assertEquals(
+                403,
+                send("POST", "/map-ops/prices/loadKeys?replace=true", viewer).statusCode());
+        assertEquals("1", map.get("one"));
+        assertEquals(
+                "true\n", send("DELETE", "/map-ops/prices/evict/one", editor).body());
+        assertEquals(
+                200, send("PUT", "/map-ops/prices/putTransient/one", editor).statusCode());
+        assertTrue(map.containsKey("one"));
+    }
+
+    @Test
     void onlyTheOperatorListsAndUndeploysApplications() throws Exception {
         assertTrue(legio.applications().deploy("http-tools-v1", Map.of("tools.Marker", new byte[] {1, 2, 3})));
         try {

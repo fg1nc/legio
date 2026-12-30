@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.internal.net.Wire;
@@ -81,7 +82,10 @@ class MapOperationTest {
                 new MapOperation.Remove(),
                 new MapOperation.RemoveIf(V),
                 new MapOperation.Delete(),
-                new MapOperation.SetTtl(1));
+                new MapOperation.SetTtl(1),
+                new MapOperation.Evict(),
+                new MapOperation.Transient(new MapOperation.Set(V, 0)),
+                new MapOperation.Load(true));
         assertEquals(all.size(), all.stream().map(MapOperation::code).distinct().count());
     }
 
@@ -197,5 +201,79 @@ class MapOperationTest {
         MapOperation read =
                 MapOperation.read(put.code(), new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
         assertEquals(42, ((MapOperation.Put) read).ttl());
+    }
+
+    @Test
+    void anEvictionKeepsTheVersionOfTheEntry() {
+        Versioned live = new MapOperation.Set(V, 5_000).apply(null, STAMP).written();
+        MapOperation.Outcome evicted = new MapOperation.Evict().apply(live, new MapOperation.Stamp(9, "other"));
+        assertTrue(evicted.flag());
+        assertNull(evicted.value());
+        assertTrue(evicted.written().removed());
+        assertEquals(live.timestamp(), evicted.written().timestamp());
+        assertEquals(live.writer(), evicted.written().writer());
+        for (Versioned absent : new Versioned[] {null, live.asRemoved()}) {
+            var nothing = new MapOperation.Evict().apply(absent, STAMP);
+            assertFalse(nothing.flag());
+            assertNull(nothing.written());
+        }
+    }
+
+    @Test
+    void theOperationsOnMemoryLeaveTheStoreOut() throws IOException {
+        for (MapOperation sent : List.of(
+                new MapOperation.Evict(),
+                new MapOperation.Transient(new MapOperation.Set(V, 42, 7)),
+                new MapOperation.Transient(new MapOperation.PutIfAbsent(V, 42)),
+                new MapOperation.Transient(new MapOperation.ReplaceIf(V, V)),
+                new MapOperation.Transient(new MapOperation.ReplaceIf(V, V, 42)),
+                new MapOperation.Load(true),
+                new MapOperation.Load(false))) {
+            assertFalse(sent.reachesStore(), sent.toString());
+            assertEquals(sent instanceof MapOperation.Load, sent.readsStore(), sent.toString());
+            var bytes = new ByteArrayOutputStream();
+            sent.writeArguments(new DataOutputStream(bytes));
+            var in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+            var read = MapOperation.read(sent.code(), in);
+            assertEquals(-1, in.read());
+            assertEquals(sent.getClass(), read.getClass());
+            var again = new ByteArrayOutputStream();
+            read.writeArguments(new DataOutputStream(again));
+            assertArrayEquals(bytes.toByteArray(), again.toByteArray());
+        }
+        assertTrue(new MapOperation.Set(V, 0).reachesStore());
+        assertTrue(new MapOperation.Remove().reachesStore());
+        assertFalse(new MapOperation.SetTtl(1).reachesStore());
+        assertThrows(IllegalArgumentException.class, () -> new MapOperation.Transient(new MapOperation.Remove()));
+        var remove = new DataInputStream(new ByteArrayInputStream(new byte[] {new MapOperation.Remove().code()}));
+        byte code = new MapOperation.Transient(new MapOperation.Set(V, 0)).code();
+        assertThrows(IOException.class, () -> MapOperation.read(code, remove));
+    }
+
+    @Test
+    void aVersionSaysWhatItOwesTheStore() {
+        MapOperation set = new MapOperation.Set(V, 0);
+        MapOperation inMemory = new MapOperation.Transient(set);
+        Versioned stored = mark(set, null);
+        assertEquals("w", stored.writer());
+        assertFalse(StoreMarks.isTransient(stored));
+        Versioned kept = mark(inMemory, stored);
+        assertTrue(StoreMarks.isTransient(kept));
+        assertEquals("w", StoreMarks.member(kept));
+        assertTrue(StoreMarks.isTransient(mark(new MapOperation.SetTtl(5), kept)), "still out of the store");
+        assertFalse(StoreMarks.isTransient(mark(new MapOperation.SetTtl(5), stored)));
+        assertFalse(StoreMarks.isTransient(mark(set, kept)), "an ordinary write is stored");
+        Versioned removed = mark(new MapOperation.Remove(), kept);
+        assertTrue(StoreMarks.isDeletion(removed));
+        assertEquals("w", StoreMarks.member(removed));
+        for (Versioned live : List.of(stored, kept)) {
+            assertFalse(StoreMarks.isDeletion(mark(new MapOperation.Evict(), live)), "the store keeps its row");
+            assertFalse(StoreMarks.isDeletion(live.asRemoved()), "expired");
+        }
+    }
+
+    private static Versioned mark(MapOperation operation, Versioned current) {
+        return StoreMarks.mark(
+                operation, current, operation.apply(current, STAMP).written());
     }
 }
