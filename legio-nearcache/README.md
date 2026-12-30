@@ -1,6 +1,6 @@
 # legio-nearcache
 
-Moteur du [cache local des maps](../REFERENCE.md#near-cache). Ajoutez à la JVM qui
+Moteur du [cache local des maps](../docs/reference/maps.md#near-cache). Ajoutez à la JVM qui
 active `NearCacheConfig` le JAR de la même version que `io.fginc.legio:legio`.
 
 ```kotlin

@@ -22,7 +22,7 @@ pour déterminer la taille et lire les données.
 de `LegioNode.keyActivity` pour afficher le suivi d’une clé dans ces deux interfaces.
 
 `Setting` et `LauncherOptions` définissent les options de `legio-server` et `legio-console` et leur aide
-(voir [Configuration](../REFERENCE.md#configuration)). Une nouvelle variable du membre doit entrer dans
+(voir [Configuration](../docs/reference/configuration.md#configuration)). Une nouvelle variable du membre doit entrer dans
 `Setting.MEMBER` : un test le vérifie.
 
 Ce module interne dépend de [`legio-core`](../legio-core/README.md), de

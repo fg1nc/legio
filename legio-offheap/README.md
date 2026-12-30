@@ -35,12 +35,12 @@ sur disque, la copie en mémoire est native). **Sans `offHeapMaxBytes`, rien ne 
 hors de la machine ou du conteneur : réglez-la. Passé 7/8 de la limite, une map qui a un `maxSize`
 évince ; à la limite, une map sans `maxSize` refuse l’écriture, un retrait passe toujours. Le nœud
 ferme le store à son arrêt et rend toute sa mémoire. Voir la section
-[Stockage hors tas](../REFERENCE.md#stockage-hors-tas) de la référence.
+[Stockage hors tas](../docs/reference/maps.md#stockage-hors-tas) de la référence.
 
 Pour les maps persistantes, utilisez des versions assorties de `legio-core` et de `legio-offheap`.
 Le store réserve la mémoire avant l’ajout au journal. Un store personnalisé susceptible de lever
 `StoreFullException` doit implémenter `PartitionStore.putAfter` et refuser avant d’appeler
-`beforePublish`. Voir aussi la [reprise d’un ancien journal](../REFERENCE.md#stockage-hors-tas).
+`beforePublish`. Voir aussi la [reprise d’un ancien journal](../docs/reference/maps.md#stockage-hors-tas).
 
 Pour mettre toutes les maps d’un nœud hors tas, `OffHeapPartitionStore` sert aussi de
 `partitionStore` :

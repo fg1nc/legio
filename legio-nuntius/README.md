@@ -176,7 +176,7 @@ Passez l’URL du serveur et le jeton à `Nuntius.connect(uri, token)`.
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#code-et-langages) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Clients HTTP v1) ·
+[Référence](../docs/reference/compute.md#code-et-langages) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Clients HTTP v1) ·
 démos de [`legio-examples`](../legio-examples/README.md) : `nuntius` (ce client), `client-v1` (le protocole v1) ·
 la commande [`legio`](../legio-cli/README.md), bâtie sur ce client.
 

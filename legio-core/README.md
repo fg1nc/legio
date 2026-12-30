@@ -35,10 +35,10 @@ Chaque nœud qui démarre avec le même nom de cluster le rejoint (multicast sur
 | `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../REFERENCE.md#fonctionnalités) |
 | `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../REFERENCE.md#structures-distribuées) |
 | `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../REFERENCE.md#structures-distribuées) |
-| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../REFERENCE.md#requêtes) |
-| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../REFERENCE.md#calcul-distribué) |
+| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../docs/reference/maps.md#requêtes) |
+| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../docs/reference/compute.md#calcul-distribué) |
 | `keyActivity(nom, clé)` | Placement et compteurs temporaires des copies, sans lecture de la valeur | [Flux](../docs/guides/observatory-flux.md) |
-| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../REFERENCE.md#état-du-cluster) |
+| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../docs/reference/cluster.md#état-du-cluster) |
 
 Les extensions se branchent par `LegioConfig.Builder` : `Serializer` et `TypeSerializer`, `Transport`,
 `Discovery`, `PartitionStore`, `BlockStore`, `KeyProvider` (chiffrement), `MapTracer`, `Clock`
@@ -112,7 +112,7 @@ règle la même chose par code (le cœur ne lit aucune propriété système). Le
 | `LEGIO_BIND_ADDRESS` | `127.0.0.1` sans secret ni TLS, sinon `0.0.0.0` | Adresse d'écoute du transport TCP ; sans secret ni TLS, hors boucle locale, le nœud refuse de démarrer sauf `LEGIO_INSECURE=true` |
 | `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Groupe et port de la découverte multicast |
 
-Le [tableau complet](../REFERENCE.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
+Le [tableau complet](../docs/reference/configuration.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
 secret de cluster, versions du protocole…) est dans REFERENCE.md. Les réglages par map
 (`MapConfig`, expiration, taille maximale) et par arborescence (`FileTreeConfig`) se font par code.
 

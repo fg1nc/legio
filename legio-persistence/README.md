@@ -1,7 +1,7 @@
 # legio-persistence
 
-Ajoutez ce module aux membres de données qui conservent des [maps persistantes](../REFERENCE.md#maps-persistantes)
-ou des [blocs de fichiers sur disque](../REFERENCE.md#blocs-sur-disque). Le serveur, la console et les exemples
+Ajoutez ce module aux membres de données qui conservent des [maps persistantes](../docs/reference/maps.md#maps-persistantes)
+ou des [blocs de fichiers sur disque](../docs/reference/files.md#blocs-sur-disque). Le serveur, la console et les exemples
 l’incluent déjà. Pour un membre embarqué, utilisez la même version que le cœur.
 
 ```kotlin

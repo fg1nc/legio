@@ -2,7 +2,7 @@
 
 Requêtes SQL sur les datasets de Legio (module JPMS `io.fginc.legio.sql`). [Apache Calcite](https://calcite.apache.org/)
 analyse la requête, vérifie les noms et les types, puis en tire un plan relationnel. Legio traduit ce plan en
-opérations [Dataset](../REFERENCE.md#datasets), qui s’exécutent sur le cluster.
+opérations [Dataset](../docs/reference/datasets.md#datasets), qui s’exécutent sur le cluster.
 
 Pour préparer une requête à distance, installez `legio-sql` et
 [`legio-dataset-client`](../legio-dataset-client/README.md) sur le demandeur.

@@ -55,7 +55,7 @@ dans JConsole) et n'ouvre aucun port JMX distant. `Registration.close()` est ide
 | `legio_placement_degraded_partitions` | partitions dont deux copies partagent un hôte, un rack ou une zone : pas assez de zones ou d'hôtes |
 | `legio_placement_undeclared_members` | membres de données sans topologie alors que d'autres en déclarent une : la topologie est ignorée |
 | `legio_topology_zones`, `legio_topology_hosts` | zones et hôtes distincts des membres de données |
-| `legio_batch_…`, `legio_voters_absent` | [lots et votants](../REFERENCE.md#métriques-et-traces), sur les nœuds qui ont le service des lots |
+| `legio_batch_…`, `legio_voters_absent` | [lots et votants](../docs/reference/observability.md#métriques-et-traces), sur les nœuds qui ont le service des lots |
 
 Un module facultatif ajoute ses mesures en fournissant un `MeasureSource`, trouvé par `ServiceLoader`.
 
@@ -102,7 +102,7 @@ Présentes seulement si le membre utilise TLS, pour ses liaisons ou pour l'API H
 
 Deux alertes utiles : `legio_tls_reload_failing == 1`, et
 `legio_tls_certificate_expiry_timestamp_seconds - time() < 14 * 86400`.
-[Renouveler les certificats](../REFERENCE.md#renouveler-les-certificats) décrit la marche à suivre.
+[Renouveler les certificats](../docs/reference/security.md#renouveler-les-certificats) décrit la marche à suivre.
 
 ## Configuration
 
@@ -110,6 +110,6 @@ Aucune : le module n'a ni variable ni propriété. Seul `legio-server` lit `LEGI
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
+[Référence](../docs/reference/observability.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
 démo `metrics` de [`legio-examples`](../legio-examples/README.md) : `./gradlew demo -Pdemo=metrics`.
 Traces des opérations : [`legio-otel`](../legio-otel/README.md).

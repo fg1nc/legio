@@ -38,6 +38,6 @@ Aucune : tout passe par le `OpenTelemetry` fourni au constructeur.
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
+[Référence](../docs/reference/observability.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
 démo `metrics` de [`legio-examples`](../legio-examples/README.md) (exporteur en mémoire, sans
 collecteur) : `./gradlew demo -Pdemo=metrics`. Mesures locales : [`legio-metrics`](../legio-metrics/README.md).

@@ -146,7 +146,7 @@ Without a secret or TLS, a member listens on the loopback interface only by defa
 
 ### Between two sites or over the Internet
 
-Connect the machines with a private VPN and restrict the cluster port to the authorised members. The secret authenticates the members. To encrypt the traffic in Legio itself, also set up [mTLS between nodes](../../REFERENCE.md#sécurité). Do not expose the compute port to the whole Internet.
+Connect the machines with a private VPN and restrict the cluster port to the authorised members. The secret authenticates the members. To encrypt the traffic in Legio itself, also set up [mTLS between nodes](../reference/security.md#sécurité). Do not expose the compute port to the whole Internet.
 
 Machines A, B and C have the VPN addresses `10.8.0.11`, `10.8.0.12` and `10.8.0.13`. Adapt the first line on each machine. Port `5701` must be free, otherwise Legio may pick the next one.
 

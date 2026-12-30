@@ -45,6 +45,25 @@ flowchart LR
 
 Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A détenir la copie de secours. Un membre de données peut aussi exécuter des tâches. Un membre léger (*lite*) peut soumettre un calcul sans héberger de partitions. Un serveur est un membre de données. La console démarre aussi un membre. Le client HTTP se connecte à un serveur existant.
 
+## Référence par sujet
+
+Les réglages, les garanties et les limites de chaque fonction, sans parcours guidé.
+
+| Sujet | Page |
+| --- | --- |
+| options des lanceurs, variables `LEGIO_*`, logs | [Configuration](reference/configuration.md) |
+| cohérence, expiration, persistance, requêtes, near cache | [Maps](reference/maps.md) |
+| formats des clés et des valeurs | [Sérialiseurs](reference/serialization.md) |
+| secret du cluster, TLS, jetons HTTP, chiffrement des valeurs | [Sécurité et chiffrement](reference/security.md) |
+| réparation, coupure réseau, états, topologie, mode CP | [Cluster](reference/cluster.md) |
+| ce qu’un membre expose pour être observé | [Métriques, traces et console web](reference/observability.md) |
+| tâches, jobs répliqués, calcul détaché | [Calcul](reference/compute.md) |
+| lire, transformer et écrire des données en parallèle | [Datasets](reference/datasets.md) |
+| fenêtres, sources, destinations, checkpoints | [Streaming](reference/streaming.md) |
+| fichiers répartis en blocs | [Fichiers](reference/files.md) |
+
+La [référence du projet](../REFERENCE.md) garde la vue d’ensemble : fonctionnalités, modules, installation et limites connues.
+
 ## Références par composant
 
 - **Accéder au cluster** avec la [console embarquée](../legio-console/README.md), le [client en ligne de commande](../legio-cli/README.md) ou le [serveur HTTP](../legio-server/README.md).

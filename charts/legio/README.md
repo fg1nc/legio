@@ -164,7 +164,7 @@ helm install grille charts/legio --set files.store=disk \
   redevienne prêt) pour qu'ils prennent leur volume. Agrandir un volume existant passe par ses
   PersistentVolumeClaims (`kubectl edit pvc`, si la StorageClass le permet).
 - Réglages avancés (`LEGIO_FILES_SYNC`, `LEGIO_FILES_SCRUB_RATE`) : par `extraEnv`, voir le
-  [guide de référence](../../REFERENCE.md#blocs-sur-disque).
+  [guide de référence](../../docs/reference/files.md#blocs-sur-disque).
 
 ## Reprendre un lot sur un autre pod
 
@@ -297,7 +297,7 @@ valeurs `security.*` activent, à partir de Secrets existants :
 | `legio.httpAllowedHosts` | `[]` | Sans jeton HTTP : noms d'hôte acceptés en plus des adresses IP, de `localhost`, des noms du pod et du Service client (`LEGIO_HTTP_ALLOWED_HOSTS`), par exemple celui d'un ingress |
 
 Pour limiter chaque client aux maps autorisées, préparez un fichier local au format
-[`LEGIO_HTTP_CLIENTS`](../../REFERENCE.md#sécurité), une ligne par client. Stockez-le dans
+[`LEGIO_HTTP_CLIENTS`](../../docs/reference/security.md#sécurité), une ligne par client. Stockez-le dans
 un Secret distinct. Utilisez HTTPS pour protéger les jetons en transit.
 
 ```bash
@@ -326,7 +326,7 @@ kubectl create secret generic legio-tls --from-file=keystore.p12 --from-file=tru
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Pour changer d'autorité ou retirer une clé compromise, suivez [les étapes de la référence](../../REFERENCE.md#renouveler-les-certificats).
+Pour changer d'autorité ou retirer une clé compromise, suivez [les étapes de la référence](../../docs/reference/security.md#renouveler-les-certificats).
 
 #### Certificats de cert-manager
 
@@ -386,7 +386,7 @@ helm install grid charts/legio --set security.tls.enabled=true --set security.tl
 
 Un seul magasin de clés sert à tous les pods en mode `ca` (même certificat) ; en mode `hostname`,
 un certificat générique `*.<service headless>.<namespace>.svc.<domaine>` convient. Voir la section
-« Sécurité » du [guide de référence](../../REFERENCE.md#sécurité). Avec ou sans ces options, n'exposez pas le
+« Sécurité » du [guide de référence](../../docs/reference/security.md#sécurité). Avec ou sans ces options, n'exposez pas le
 port 5701 hors du réseau des pods et limitez l'accès avec `networkPolicy.enabled` si le namespace est partagé.
 
 ## Collecter les métriques

@@ -38,4 +38,4 @@ La première démo compare `QUORUM` et `ALL` pendant une indisponibilité. La se
 
 Un délai dépassé peut survenir **après** l’application de l’écriture. Si vous recevez `UnknownOutcomeException`, conservez l’identifiant de l’opération et vérifiez l’état métier avant de décider de réessayer. Par exemple, après un débit, recherchez son identifiant dans le journal des débits. Le seul solde courant ne permet pas de déduire si cette opération précise a réussi. Concevez les effets externes pour qu’un doublon reste sans conséquence.
 
-[Référence des niveaux](../../REFERENCE.md#cohérence-par-opération) · [Suite — calcul en Java](calcul.md)
+[Référence des niveaux](../reference/maps.md#cohérence-par-opération) · [Suite — calcul en Java](calcul.md)
