@@ -363,6 +363,7 @@ class MapExpiryTest {
         awaitMembers(1, b);
         LegioMap<Integer, String> survivor = b.memberMap("sessions");
         for (int i = 0; i < 100; i++) {
+            assertEquals("idle", survivor.get(i));
             assertEquals("ttl", survivor.get(100 + i));
             assertNull(survivor.get(200 + i), "expired before the crash");
             assertEquals("lengthened", survivor.get(300 + i));
@@ -370,7 +371,7 @@ class MapExpiryTest {
         clock.advance(Duration.ofSeconds(16));
         for (int i = 0; i < 100; i++) assertNull(survivor.get(100 + i), "31 s old");
         clock.advance(Duration.ofSeconds(5));
-        for (int i = 0; i < 100; i++) assertNull(survivor.get(i), "idle for 21 s since the takeover");
+        for (int i = 0; i < 100; i++) assertNull(survivor.get(i), "idle for 21 s since the read after the takeover");
         assertEquals(100, survivor.size());
     }
 
