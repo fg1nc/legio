@@ -154,9 +154,9 @@ class SimulatedTaskDeliveryTest {
     }
 
     /**
-     * The worker of a group accepts its task, but every answer it sends is lost, then it crashes. The
-     * caller never heard of the acceptance: it still says that the task may have run. The same cut
-     * before the task is sent leaves nothing uncertain.
+     * The worker of a group accepts its task, but its answer is lost, and it refuses the connections of
+     * the caller from then on. The caller never heard of the acceptance: it still says that the task may
+     * have run. A worker that refuses the connections from the start leaves nothing uncertain.
      */
     @Test
     void aGroupTellsALostAcceptanceFromATaskNeverSent() {
@@ -180,14 +180,14 @@ class SimulatedTaskDeliveryTest {
         s.network().dropAnswers(answer -> true);
         var lost = a.executor().submitToMembers(List.of(b.member()), task).get(b.member());
         s.await("the task runs", () -> accepted > 0, Duration.ofSeconds(5));
-        b.crash();
+        s.runFor(Duration.ofMillis(20)); // the answer leaves just after the task starts
         s.network().dropAnswers(null);
+        s.network().refuse("node-1", "node-2");
         s.await("task ended", lost::isDone, Duration.ofMinutes(1));
         assertInstanceOf(
                 UnknownOutcomeException.class,
                 assertThrows(CompletionException.class, lost::join).getCause());
 
-        s.awaitMembers(2, a, c);
         s.network().refuse("node-1", "node-3");
         int before = accepted;
         var refused = a.executor().submitToMembers(List.of(c.member()), task).get(c.member());
