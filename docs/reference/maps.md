@@ -42,6 +42,8 @@ Three types share the name “map”. Choose by what the code needs:
 | `put` and `putIfAbsent` with a lifetime and an idle time | yes | yes | capability `map-max-idle/1` |
 | `setTtl` | yes | yes | capability `map-set-ttl/1` |
 | `getAll`, `putAll`, `removeAll`, `page` | yes | yes | yes |
+| `removeAll` with a `MapPredicate` | yes | yes | capability `map-remove-all-predicate/1`, for the operator only |
+| `executeOnEntries` with a `MapPredicate` | yes | yes | capability `map-execute-on-entries/1`, for the operator with a token only |
 | `addEntryListener` on the map, a key or a `MapPredicate` | yes | yes | capability `map-entry-listener/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | yes | yes, empty | no |
 | `partitionOf`, `ownerOf` | yes | yes | no, see `observe().route` |
@@ -788,6 +790,55 @@ Map<String, Integer> all = stock.executeOnEntries(processor);                   
 - **Encrypted map**: refused before anything is sent, the members do not have the key.
 - `MapStats.processorRuns()` counts the processors run by each primary (web console:
   “Traitements” (Processors) card).
+
+### Entries that match a predicate
+
+`removeAll(predicate)` and `executeOnEntries(processor, predicate)` act on the entries that match, found by
+the members that hold them. No key comes to the caller to choose them.
+
+```java
+// on a member: Java predicate and processor, results of the processor by key
+LegioMap<String, Order> orders = legio.memberMap("orders");
+long removed = orders.removeAll(Predicates.equal("status", "closed"));
+Map<String, Long> totals = orders.executeOnEntries(processor, Predicates.equal("status", "paid"));
+
+// everywhere, Nuntius included: text, and the number of entries
+io.fginc.legio.api.LegioMap<String, String> states = legio.map("states");
+long blocked = states.removeAll(new MapPredicate("this = 'blocked'"));
+long closed = states.executeOnEntries(new Compute.Processor(Compute.Mutation.SET, "closed"), new MapPredicate("this = 'paid'"));
+```
+
+- **Atomicity.** Per key, never for the whole call. The primary chooses an entry, then tests the
+  predicate again under the lock of the partition, right before the change: an entry that another write
+  changed in between is left alone if it no longer matches. The predicate therefore runs up to twice per entry
+  and must be a pure and fast function of the entry.
+- **Which entries.** An entry present during the whole call is examined once, even if its partition
+  changes member meanwhile. One that is added, or starts to match, during the call may or may not be handled.
+  Only the live entries in memory count: a key that only the [external store](#map-in-front-of-a-database)
+  holds is neither loaded nor removed.
+- **Index.** A condition of `Predicates`, or a `MapPredicate`, uses the [indexes](#queries) of the map as a
+  query does. Without a usable index, each member scans the entries it is primary for.
+- **Same effects as one key at a time.** Listeners, near caches, external store, backups, lifetimes,
+  statistics and consistency level: as `remove` and `executeOnKey`. Testing an entry does not renew its idle time.
+- **Failures.** An exception of the predicate or of the processor leaves its entry unchanged; the others
+  go on, then the call throws a `LegioException` with the number of entries and the first causes. If the call
+  stops after it changed something, or may have, it throws an `UnknownOutcomeException`: a member did not
+  answer, the store refused a write, not enough copies answered. Any other exception means that nothing changed.
+- **Never run twice.** A request that a member may have received is not sent again. After an
+  `UnknownOutcomeException`, calling `removeAll` again is safe. Calling `executeOnEntries` again runs the processor again
+  on the entries that still match: choose a predicate that the change makes false, such as `status = 'paid'` above.
+- **Memory and size.** A member holds at most 10,000 keys and about 1 MiB of values at a time per call.
+  It answers after a quarter of `callTimeout` or 1 MiB of results, one entry more at most, and the rest starts
+  again from there. The caller of the Java form holds every non-`null` result: return `null` when there is nothing
+  to know. The common form only returns a number.
+- **What a client may send.** Text, never code: a `MapPredicate` of 4,096 characters and 32 comparisons at
+  most, and the processors `SET`, `APPEND` and `REMOVE` of `Compute.Processor`. Java predicates and processors run from
+  a member, with their classes on the primaries. An entry that matches but is not text is left unchanged and the
+  call ends with a `ClassCastException`, once the others are handled.
+- **Rights over HTTP.** Both need the operator, as `clear` does, because they can reach the whole map;
+  `executeOnEntries` also needs a server with a token. A client with `rw` on the map gets 403: it can
+  read pages and use `removeAll(keys)`.
+- **Encrypted map**: refused before anything is sent, the members do not have the key.
 
 ## Affinity keys
 

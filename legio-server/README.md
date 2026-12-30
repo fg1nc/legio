@@ -110,6 +110,8 @@ après redémarrage jusqu’à la réintégration explicite.
 | `/map-ops/<map>/putMaxIdle/<clé>`, `…/putIfAbsentMaxIdle/<clé>` | `PUT` avec la valeur en corps, la durée de vie dans `X-Legio-Ttl-Millis` et l'inactivité admise dans `X-Legio-Max-Idle-Millis` (obligatoires, 0 : sans cette limite). Le premier renvoie la valeur précédente, ou 201 s'il n'y en avait pas ; le second `true` ou `false` | écriture |
 | `/map-ops/<map>/setTtl/<clé>` | `PUT` sans corps change la durée de vie d'après `X-Legio-Ttl-Millis` (obligatoire, 0 : sans expiration). `false` si l'entrée est absente ou expirée | écriture |
 | `/map-ops/<map>/clear` | `DELETE` vide la map | opérateur |
+| `/map-ops/<map>/removeAllWhere` | `POST` avec un prédicat en corps (`this = 'closed'`, `*` pour tout) supprime les entrées qui le vérifient et renvoie leur nombre. [Garanties et limites](../docs/reference/maps.fr.md#entrées-qui-vérifient-un-prédicat) | opérateur |
+| `/map-ops/<map>/executeOnEntries` | `POST` applique `SET`, `APPEND` ou `REMOVE` aux entrées qui vérifient un prédicat et renvoie leur nombre, pour les [clients Legio](../clients/openapi.yaml) | opérateur avec jeton |
 | `/replicated/<map>/entries/<clé>` | `GET`, `PUT`, `DELETE` sur la copie locale répliquée, avec propagation asynchrone | lecture ou écriture par nom |
 | `/replicated/<map>/…` | mêmes routes `keys`, `list`, `size`, `contains/<clé>`, `clear` que sous `/map-ops` | mêmes droits |
 

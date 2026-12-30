@@ -1044,6 +1044,21 @@ a pu les exécuter : l'appelant ne les renvoie que pour une opération idempoten
 verrou : il ne doit ni attendre ni appeler le cluster. Une map chiffrée le refuse avant tout envoi
 (`EncryptedMaps`), comme le calcul.
 
+**Entrées qui vérifient un prédicat.** `removeAll(prédicat)` et `executeOnEntries(traitement, prédicat)`
+ont leurs propres messages, `MatchRequest` (120) / `MatchResponse` (121), et leur classe,
+`MatchingEntries` : une requête par membre, avec pour chaque partition la dernière clé traitée
+(`PageStart`). Le prédicat voyage sérialisé ; le cœur installe `JavaSelections`, qui le décode une fois par
+requête sous le filtre de classes du nœud. Le primaire prend sous verrou les 10 000 plus petites clés
+après le curseur, parmi les candidates de l'index (`QueryStore.plan`) ou toutes, lit leurs valeurs par
+morceaux de 1 Mio, teste le prédicat **hors verrou**, puis exécute celles qui conviennent comme une
+opération mono-clé `liveOnly`. Le prédicat est **testé de nouveau sous le verrou**, après la réconciliation
+des copies pour `QUORUM` et `ALL` : c'est ce test qui décide. L'ordre des octets des clés ne dépend pas du
+membre : après une migration, le nouveau primaire reprend après la dernière clé traitée par l'ancien, donc
+une entrée n'est ni traitée deux fois ni oubliée. Le membre répond après un quart de `callTimeout` ou 1 Mio de
+résultats, sans jamais renvoyer les clés restantes. Contrairement à un lot, une requête sans réponse n'est pas
+renvoyée, même pour une suppression, dont le compte serait faux ; dès qu'une entrée a pu changer, tout arrêt
+devient une `UnknownOutcomeException`.
+
 ### Parcours par pages et écritures en lot
 
 **Pages.** `Maps.page(map, curseur, limite)` lit une map dans un ordre fixe : partition, puis octets
@@ -1333,7 +1348,7 @@ Une map sans `NearCacheConfig` et les maps réservées aux fichiers passent dire
   rien n'est gardé (nouvel essai après 10 s). Un événement retire sa clé et la réservation
   éventuelle. `lost` et `reset` retirent toute la partition et notent l’époque.
   Pour une écriture locale, l’adaptateur signale les clés touchées à `Cache.writing`,
-  ou appelle `writingAll` pour `executeOnEntries` et `clear`. Le fournisseur invalide
+  ou appelle `writingAll` pour `executeOnEntries`, `clear` et les opérations sur prédicat. Le fournisseur invalide
   les entrées à l’ouverture puis à la fermeture de `Write`. Une lecture concurrente
   peut en effet avoir rempli le cache avant la réponse du primaire. Le membre ferme
   toujours `Write`, même après une exception, et reste seul responsable de l’envoi.

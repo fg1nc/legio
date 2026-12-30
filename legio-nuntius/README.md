@@ -70,7 +70,8 @@ utilisent le même protocole.
 Les méthodes `map` et `replicatedMap` renvoient les interfaces de `legio-api`,
 `LegioMap` et `LegioEntries`. Utilisez ces types ou `var` pour vos déclarations.
 Les vues partitionnées et répliquées offrent `containsKey`, `size` et `clear` (opérateur).
-Les vues partitionnées proposent aussi `putIfAbsent`, `setTtl`, `replace` et `page(curseur, limite)`.
+Les vues partitionnées proposent aussi `putIfAbsent`, `setTtl`, `replace` et `page(curseur, limite)`,
+ainsi que `removeAll` et `executeOnEntries` avec un prédicat (opérateur).
 Pour la pagination filtrée avec décalage, voir [l’inspection des maps](../legio-api/README.md#inspection-des-maps).
 
 Utilisez `observe().info()` pour lire l’état du membre et `observe().persistence()` pour

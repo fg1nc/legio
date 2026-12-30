@@ -571,7 +571,7 @@ donne la commande, les scénarios et ce que le rapport compte.
   la boucle locale, activez le secret de cluster et le mTLS ([Sécurité](docs/reference/security.fr.md#sécurité)). Configurez aussi
   les droits HTTP sur chaque serveur.
 - Une écriture dont le résultat reste incertain lève `UnknownOutcomeException`. Relisez
-  avant de réessayer. C'est aussi le cas d'un lot (`executeOnKeys`, `executeOnEntries`) dont un
+  avant de réessayer. C'est aussi le cas d'un lot (`executeOnKeys`, `executeOnEntries`, `removeAll` avec un prédicat) dont un
   membre ne répond plus : les autres membres ont pu appliquer leur part.
 - « Dernière écriture gagne » s'appuie sur une horloge logique hybride : une écriture faite après en
   avoir vu une autre gagne toujours, même si l'horloge de sa machine retarde. Entre deux écritures
