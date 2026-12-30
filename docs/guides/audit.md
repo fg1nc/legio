@@ -1,15 +1,17 @@
-[Guide de Legio](../README.md) / Exploitation
+[Legio guides](../README.md) / Operations · [Français](audit.fr.md)
 
-# Retrouver une intervention
+<!-- Keep in sync with audit.fr.md. -->
 
-Chaque serveur conserve les 256 dernières demandes de modification du cluster dans sa
-JVM. Un redémarrage vide cette liste. Chaque entrée est aussi envoyée au journal
-`io.fginc.legio.server.AdminAudit` au niveau INFO. Collectez la sortie du serveur pour
-retrouver une intervention après un arrêt. La rétention de cette copie dépend de
-votre outil de journalisation.
+# Find an intervention
 
-Pour consulter le serveur cible depuis un poste autorisé, utilisez son URL HTTPS
-et son jeton opérateur. Cet exemple lit le jeton depuis un fichier.
+Each server keeps the last 256 requests to change the cluster in its
+JVM. A restart empties this list. Each entry is also sent to the logger
+`io.fginc.legio.server.AdminAudit` at INFO level. Collect the server output to
+find an intervention after a shutdown. The retention of this copy depends on
+your logging tool.
+
+To query the target server from an authorized machine, use its HTTPS URL
+and its operator token. This example reads the token from a file.
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$(cat "$LEGIO_TOKEN_FILE")" |
@@ -17,28 +19,28 @@ printf 'Authorization: Bearer %s\n' "$(cat "$LEGIO_TOKEN_FILE")" |
   jq '.[] | select(.action == "maintenance.restart")'
 ```
 
-Le tableau JSON va du plus ancien au plus récent, par ordre de fin des requêtes.
-Chaque ligne indique l’heure de début UTC, l’UUID du serveur, sa génération,
-l’adresse du pair TCP, l’identité HTTP disponible, l’action, le résultat et le statut HTTP.
-Une réponse 2xx signifie que le serveur a accepté la commande. Après un redémarrage,
-vérifiez la nouvelle génération et l’état du nœud. Les réponses 4xx sont des refus.
-Le statut -1 indique qu’aucune réponse HTTP n’a été observée.
+The JSON array goes from the oldest to the most recent, in the order in which the requests ended.
+Each line gives the UTC start time, the UUID of the server, its generation,
+the address of the TCP peer, the available HTTP identity, the action, the result and the HTTP status.
+A 2xx response means that the server accepted the command. After a restart,
+check the new generation and the state of the node. 4xx responses are refusals.
+Status -1 means that no HTTP response was observed.
 
-- `local-owner` identifie une commande locale authentifiée avec le secret privé
-  de la JVM. `trusted:<id>` identifie le profil de maintenance vérifié par l’autorité.
-- `operator` représente le jeton commun. Avec la console web, l’adresse est celle de
-  la console. Derrière un proxy, elle peut être celle du proxy. Pour attribuer une
-  action à une personne, rapprochez l’événement des logs d’accès individuels.
-- Un client authentifié par un jeton de map apparaît sous son nom si son action est
-  refusée. `unauthenticated` désigne une authentification absente ou invalide,
-  `anonymous` un serveur sans authentification. La lecture du journal nécessite
-  toujours un jeton opérateur.
-- Les changements d’état, les modifications d’attributs, la relecture des certificats TLS, la maintenance, la sauvegarde,
-  la restauration et l’acceptation d’une perte sont tracés. Les lectures, les opérations
-  métier, les appels Java directs et les échecs de connexion avant HTTP ne le sont pas.
-  Les arguments libres et les secrets sont exclus. Protégez les logs qui contiennent
-  les adresses et identifiants.
-- La console embarquée écrit ses changements locaux d’état et d’attributs, sauvegardes
-  et restaurations dans `LEGIO_CONSOLE_LOG` (par défaut `legio-console.log`), sous
-  `io.fginc.legio.console.AdminAudit` avec l’identité `local-console`. Les demandes de
-  maintenance reçues par un serveur sont consignées sur ce serveur.
+- `local-owner` identifies a local command authenticated with the private secret
+  of the JVM. `trusted:<id>` identifies the maintenance profile verified by the authority.
+- `operator` stands for the shared token. With the web console, the address is that of
+  the console. Behind a proxy, it can be that of the proxy. To attribute an
+  action to a person, match the event against the individual access logs.
+- A client authenticated by a map token appears under its name if its action is
+  refused. `unauthenticated` means missing or invalid authentication,
+  `anonymous` a server without authentication. Reading the journal always
+  requires an operator token.
+- State changes, attribute changes, the reload of TLS certificates, maintenance, backup,
+  restore and the acceptance of a loss are recorded. Reads, business
+  operations, direct Java calls and connection failures before HTTP are not.
+  Free-form arguments and secrets are excluded. Protect the logs that contain
+  the addresses and identifiers.
+- The embedded console writes its local state and attribute changes, backups
+  and restores to `LEGIO_CONSOLE_LOG` (`legio-console.log` by default), under
+  `io.fginc.legio.console.AdminAudit` with the identity `local-console`. Maintenance
+  requests received by a server are recorded on that server.

@@ -1,37 +1,39 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](datasets.fr.md)
+
+<!-- Keep in sync with datasets.fr.md. -->
 
 # Datasets
 
-Pour soumettre un plan depuis un membre du cluster, ajoutez
-[`legio-dataset-client`](../../legio-dataset-client/README.md) et utilisez
-`DatasetClient.connect(node)`. Le client prépare le plan et contacte
-un coordinateur Dataset. Il peut aussi servir de point d’entrée pour SQL.
+To submit a plan from a cluster member, add
+[`legio-dataset-client`](../../legio-dataset-client/README.md) and use
+`DatasetClient.connect(node)`. The client prepares the plan and contacts
+a Dataset coordinator. It can also serve as the entry point for SQL.
 
-Sur chaque exécuteur, ajoutez [`legio-dataset`](../../legio-dataset/README.md) et activez-le avec
-`LegioConfig.builder().service(Datasets.SERVICE).build()`. Les membres de stockage
-peuvent conserver les maps sans moteur. Le [premier comptage à trois JVM](../../legio-dataset/README.md#compter-une-map-sans-stocker-de-partition)
-fonctionne avec un seul exécuteur sans partition. Pour la reprise des jobs suivis,
-activez encore Dataset sur tous les membres de données.
+On each executor, add [`legio-dataset`](../../legio-dataset/README.md) and enable it with
+`LegioConfig.builder().service(Datasets.SERVICE).build()`. Storage members
+can keep the maps without an engine. The [first count with three JVMs](../../legio-dataset/README.md#compter-une-map-sans-stocker-de-partition)
+works with a single executor that holds no partition. For the recovery of tracked jobs,
+still enable Dataset on all data members.
 
-Chaque étape utilise les exécuteurs qui réunissent ses [capacités requises](member-capabilities.md#capacités-fournies-par-les-connecteurs).
-Par exemple, une lecture Parquet sur `legio:` nécessite Parquet et Fichiers sur
-le même exécuteur. Les autres membres Dataset restent disponibles pour le calcul
-sur les maps. Voir [l’essai à cinq JVM](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm).
+Each stage uses the executors that have all its [required capabilities](member-capabilities.md#capabilities-provided-by-connectors).
+For example, a Parquet read on `legio:` needs Parquet and Files on
+the same executor. The other Dataset members stay available for computation
+on maps. See [the five-JVM trial](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm).
 
-`Datasets.on(legio)` décrit un traitement de données à la manière de Spark, sans driver : des
-transformations **paresseuses** sur une map ou une collection, calculées par les membres quand une
-action demande un résultat.
+`Datasets.on(legio)` describes data processing in the style of Spark, without a driver:
+**lazy** transformations on a map or a collection, computed by the members when an
+action asks for a result.
 
 ```java
 record Order(String customer, double amount) {}
 
 KeyedDataset<String, Double> totals = Datasets.on(legio)
-        .<String, Order>fromMap("orders")             // une partition par partition du cluster
+        .<String, Order>fromMap("orders")             // one partition per cluster partition
         .values()
         .toKeyed(Order::customer, Order::amount)
-        .reduceByKey(Double::sum);                    // shuffle : somme de chaque côté
-totals.explain();                                     // les étages, rien ne tourne encore
-totals.saveToMap("totals");                           // action : lance le job et attend
+        .reduceByKey(Double::sum);                    // shuffle: sum on each side
+totals.explain();                                     // the stages, nothing runs yet
+totals.saveToMap("totals");                           // action: starts the job and waits
 
 Map<String, Integer> words = Datasets.on(legio)
         .fromCollection(lines, 4)
@@ -43,100 +45,100 @@ Map<String, Integer> words = Datasets.on(legio)
 long evens = Datasets.on(legio).range(0, 1_000_000, 8).filter(n -> n % 2 == 0).count();
 ```
 
-- **Sources.** `fromMap(name)` lit une map là où elle vit (chaque partition sur son primaire),
-  `fromCollection(elements, slices)` découpe une collection, `range(start, end, slices)` des nombres.
+- **Sources.** `fromMap(name)` reads a map where it lives (each partition on its primary),
+  `fromCollection(elements, slices)` splits a collection, `range(start, end, slices)` numbers.
 - **Transformations.** `map`, `filter`, `flatMap`, `mapPartitions`, `keyBy`, `toKeyed`, `distinct`,
-  `repartition` ; sur un `KeyedDataset` : `mapValues`, `filter`, `keys`, `values`, `entries`,
-  `reduceByKey`, `groupByKey`, `partitionBy`, `join`. Le partitionnement d'un shuffle se choisit avec
-  `Partitioning.likeMaps()` (celui des maps, le défaut pour une map) ou `Partitioning.hash(n)`.
-- **Actions.** `collect`, `count`, `reduce`, `foreach`, `collectAsMap`, `saveToMap`, chacune avec sa
-  variante `…Async` qui rend un `CompletableFuture`.
-- **Agrégations.** `commandes.statistics(Commande::centimes)` calcule en une passe
-  `count()`, `sum()`, `min()`, `max()` et `avg()`. La moyenne divise la somme globale par
-  l’effectif total. Les actions synchrones `sum`, `min`, `max` et `avg` acceptent aussi
-  une projection vers un `long`. À vide, seule la somme vaut zéro, les autres actions
-  et `statistics` rendent un optionnel vide. Un dépassement de capacité d’une somme ou
-  d’un effectif intermédiaire fait échouer le calcul. Les extrema seuls ne somment rien.
-  `countBy(Commande::client)`, puis, sur des données déjà indexées, `countByKey()`,
-  `statisticsByKey(Commande::centimes)` et `aggregateByKey(Etat::depuis, Etat::fusionner)`
-  restent distribués et paresseux. Chaque ligne produit un état sérialisable et la fusion
-  associative s’effectue avant et après redistribution. Une clé absente ne produit aucune ligne.
-- **Étages.** Le plan est coupé à chaque shuffle ; les transformations entre deux shuffles tournent
-  en une passe sur chaque partition. `explain()` montre ce découpage.
-- **Ensembles.** `a.union(b)` conserve toutes les occurrences. Deux collections brutes
-  partagent un étage sans redistribution. Pour les autres plans, chaque côté est redistribué
-  en tourniquet, sans garantie d’ordre. `a.intersection(b)` garde une occurrence de chaque
-  valeur commune selon sa forme sérialisée, comme `distinct()`. Chaque côté élimine les
-  doublons par clé avec le même partitionnement, puis la jointure se fait sur place.
-  Les deux opérations restent paresseuses et exigent deux sources du même nœud.
-- **Localité.** Chaque tâche tourne là où est son entrée : une partition lue dans une map sur son
-  primaire, une partition de shuffle sur le membre qui garde le plus d'octets de ses blocs (au plus
-  deux fois sa part des tâches d'un étage, pour ne pas surcharger un membre). Un shuffle
-  `likeMaps()` dont les clés restent dans leur partition est donc lu sans passer par le réseau.
-  `Datasets.on(node).localStats()` compte, par membre, les octets de shuffle écrits, lus en local et lus à
-  distance.
-- **Co-partitionnement.** Deux maps de même clé ont chaque clé dans la même partition :
-  `fromMap("clients").join(fromMap("soldes"))` ne fait aucun shuffle, chaque tâche joint sa partition
-  des deux maps sur son primaire. Un côté déjà réparti comme la jointure (une map, le résultat d'un
-  `reduceByKey`, `groupByKey`, `partitionBy` ou `join` au même partitionnement, puis `mapValues` ou
-  `filter`) est lu sur place ; seul l'autre côté est mélangé. `toKeyed` ou `keyBy` peuvent changer les
-  clés et imposent un shuffle. `explain()` montre ce qui bouge.
-- **Joindre une petite table sans déplacer la grande.** `grande.broadcastJoin(petite)` copie `petite` une fois
-  sur chaque membre qui calcule la jointure, et lit `grande` là où elle est. Le résultat est celui de `join`.
-  `broadcastLeftJoin` garde aussi les entrées de `grande` sans correspondance, comme `leftJoin`. Aucune variante ne garde
-  celles de `petite` : utilisez `leftJoin` ou `fullJoin`.
+  `repartition`; on a `KeyedDataset`: `mapValues`, `filter`, `keys`, `values`, `entries`,
+  `reduceByKey`, `groupByKey`, `partitionBy`, `join`. You choose the partitioning of a shuffle with
+  `Partitioning.likeMaps()` (that of the maps, the default for a map) or `Partitioning.hash(n)`.
+- **Actions.** `collect`, `count`, `reduce`, `foreach`, `collectAsMap`, `saveToMap`, each with its
+  `…Async` variant, which returns a `CompletableFuture`.
+- **Aggregations.** `commandes.statistics(Commande::centimes)` computes in one pass
+  `count()`, `sum()`, `min()`, `max()` and `avg()`. The average divides the global sum by
+  the total count. The synchronous actions `sum`, `min`, `max` and `avg` also accept
+  a projection to a `long`. On an empty input, only the sum is zero; the other actions
+  and `statistics` return an empty optional. An overflow of an intermediate sum or
+  count makes the computation fail. Extrema alone sum nothing.
+  `countBy(Commande::client)`, then, on data that is already keyed, `countByKey()`,
+  `statisticsByKey(Commande::centimes)` and `aggregateByKey(Etat::depuis, Etat::fusionner)`
+  stay distributed and lazy. Each row produces a serializable state and the associative
+  merge runs before and after redistribution. An absent key produces no row.
+- **Stages.** The plan is cut at each shuffle; the transformations between two shuffles run
+  in one pass over each partition. `explain()` shows this split.
+- **Sets.** `a.union(b)` keeps every occurrence. Two raw collections
+  share a stage without redistribution. For the other plans, each side is redistributed
+  round-robin, with no ordering guarantee. `a.intersection(b)` keeps one occurrence of each
+  common value according to its serialized form, like `distinct()`. Each side removes
+  duplicates by key with the same partitioning, then the join happens in place.
+  Both operations stay lazy and require two sources from the same node.
+- **Locality.** Each task runs where its input is: a partition read from a map on its
+  primary, a shuffle partition on the member that keeps the most bytes of its blocks (at most
+  twice its share of a stage’s tasks, so as not to overload a member). A `likeMaps()`
+  shuffle whose keys stay in their partition is therefore read without going through the network.
+  `Datasets.on(node).localStats()` counts, per member, the shuffle bytes written, read locally and read
+  remotely.
+- **Co-partitioning.** Two maps with the same key have each key in the same partition:
+  `fromMap("clients").join(fromMap("soldes"))` does no shuffle, each task joins its partition
+  of the two maps on its primary. A side already distributed like the join (a map, the result of a
+  `reduceByKey`, `groupByKey`, `partitionBy` or `join` with the same partitioning, then `mapValues` or
+  `filter`) is read in place; only the other side is shuffled. `toKeyed` or `keyBy` can change the
+  keys and force a shuffle. `explain()` shows what moves.
+- **Join a small table without moving the large one.** `grande.broadcastJoin(petite)` copies `petite` once
+  to each member that computes the join, and reads `grande` where it is. The result is that of `join`.
+  `broadcastLeftJoin` also keeps the entries of `grande` with no match, like `leftJoin`. No variant keeps
+  those of `petite`: use `leftJoin` or `fullJoin`.
 
   ```java
-  commandes.keyBy(Commande::pays).broadcastJoin(pays);                                   // 16 Mio au plus
-  commandes.keyBy(Commande::produit).broadcastJoin(produits, BroadcastLimit.bytes(100L << 20)); // 100 Mio
+  commandes.keyBy(Commande::pays).broadcastJoin(pays);                                   // 16 MiB at most
+  commandes.keyBy(Commande::produit).broadcastJoin(produits, BroadcastLimit.bytes(100L << 20)); // 100 MiB
   ```
 
-  La limite porte sur les clés et les valeurs sérialisées, plus 8 octets par entrée. Elle est vérifiée avant toute
-  copie : au-delà, l’action échoue avec la taille trouvée, ou recommence en jointure ordinaire avec
-  `BroadcastLimit.withFallback(true)`. Prévoyez sur le tas de chaque membre cette taille, plus 20 octets par entrée au
-  plus, pour chaque jointure de chaque job en cours. La copie est libérée à la fin du job, même en cas d’échec ou
-  d’annulation.
-- **Pannes.** Le membre qui lance l'action coordonne le job, dont l'état vit dans le cluster : si ce
-  membre tombe, un autre reprend le job là où il en était. Les sorties de shuffle perdues avec un
-  membre, ou dont le fichier ne se relit plus, sont recalculées depuis le plan (lignage). Chaque partition du résultat compte une fois,
-  mais une fonction peut tourner plusieurs fois : rendez `foreach` et les écritures idempotentes.
-  `repartition` et `union` envoient chaque élément au seau de son rang dans sa partition : une
-  partition recalculée doit rendre ses éléments dans le même ordre. C'est le cas des maps (lues par
-  clé), des collections, des fichiers et des caches ; pour une requête JDBC, ajoutez un `ORDER BY`,
-  et gardez des fonctions déterministes avant ces opérations.
-- **Shuffle trié, débordement sur disque.** Chaque tâche de map trie sa sortie par clé. Elle la garde
-  en mémoire tant que le budget du nœud le permet (`DatasetOptions.SHUFFLE_MEMORY`, 64 Mio par défaut,
-  `LEGIO_SHUFFLE_MEMORY`) ; au-delà, elle écrit des lots triés dans des fichiers (`DatasetOptions.SHUFFLE_DIR`, par défaut
-  le répertoire temporaire, `LEGIO_SHUFFLE_DIR`) puis les fusionne en un fichier par sortie. Les tâches
-  de réduction fusionnent les blocs triés et combinent une clé à la fois : `reduceByKey`,
-  `groupByKey` et `join` ne gardent en mémoire que les valeurs d'une clé, plus une plage de chaque
-  bloc lu : les blocs sont lus par morceaux, à mesure de la fusion, dans la part de la tâche du même
-  budget (`shuffleMemory / taskConcurrency`, de 4 Kio à 1 Mio par bloc). Une partition de réduction
-  peut donc dépasser le tas. Les blocs sont fusionnés dans l'ordre des partitions de map, quel que soit le
-  membre qui les garde : `reduceByKey` plie les valeurs d'une clé dans l'ordre du dataset, comme
-  `reduce`, et une fonction associative suffit (une concaténation donne le même résultat partout). Les fichiers d'un job sont effacés à sa fin, le répertoire à l'arrêt du nœud.
-- **Limites.** Les fonctions sont copiées par sérialisation Java (mêmes règles que pour le calcul
-  distribué). Le résultat d'un `collect` est rendu en entier au soumetteur et doit tenir dans son tas.
-  Les tâches regroupent jusqu'à 256 Kio d'enregistrements par entrée dans une map réservée, hors
-  de l'état du job. Un enregistrement plus gros est écrit seul et doit tenir dans une entrée de map.
-  `groupByKey` garde toutes les valeurs d'une clé. Une map chiffrée ne peut pas être lue par les tâches.
-- **Suivi des jobs.** `datasets.jobs()` liste les jobs de tout le cluster, depuis n'importe quel
-  membre, les plus récents d'abord : ceux en cours et ceux finis depuis 10 min environ. Chaque
-  `DatasetJob` donne son soumetteur, son coordinateur (un autre membre s'il a repris le job), son
-  statut (`RUNNING`, `SUCCEEDED`, `FAILED`), ses dates, son erreur, et pour chaque étage ce qu'il lit
-  et écrit, ses tâches faites sur le total (une par partition, ou par groupe de petites partitions et
-  morceau de partition déséquilibrée quand l'exécution adaptative a corrigé l'étage) et combien
-  chaque membre en a exécuté. La progression
-  avance par vague de tâches (l'état du job est écrit à la fin de chaque vague) ; un job échoué
-  n'indique plus de tâches faites. Chaque appel relit les états de tous les membres : interrogez-le
-  toutes les quelques secondes au plus. La console web affiche la même liste (**Calculs**, onglet **Jobs**).
-- **Variables partagées.** `datasets.broadcast(valeur)` écrit une valeur une fois dans le cluster ;
-  les fonctions qui la capturent n'emportent que son identifiant et chaque membre la lit une fois,
-  puis la garde en mémoire (`Broadcast.value()`, `destroy()` ou `try` pour la retirer). Un
-  `Accumulator` (`datasets.counter()`, `datasets.accumulator(zéro, fusion)`) reçoit des `add` dans les
-  fonctions ; chaque tâche ajoute à sa copie, et le membre qui l'a créé fusionne les copies à la fin
-  de chaque action. Seule l'exécution retenue de chaque partition compte : une partition recalculée
-  après une panne n'est pas comptée deux fois, un job échoué n'ajoute rien.
+  The limit applies to the serialized keys and values, plus 8 bytes per entry. It is checked before any
+  copy: beyond it, the action fails with the size found, or starts again as an ordinary join with
+  `BroadcastLimit.withFallback(true)`. Plan for this size on the heap of each member, plus 20 bytes per entry at
+  most, for each join of each running job. The copy is freed at the end of the job, even after a failure or
+  a cancellation.
+- **Failures.** The member that starts the action coordinates the job, whose state lives in the cluster: if this
+  member goes down, another one resumes the job where it was. Shuffle outputs lost with a
+  member, or whose file can no longer be read, are recomputed from the plan (lineage). Each partition of the result counts once,
+  but a function can run several times: make `foreach` and the writes idempotent.
+  `repartition` and `union` send each element to the bucket of its rank in its partition: a
+  recomputed partition must return its elements in the same order. This is the case for maps (read by
+  key), collections, files and caches; for a JDBC query, add an `ORDER BY`,
+  and keep functions deterministic before these operations.
+- **Sorted shuffle, spilling to disk.** Each map task sorts its output by key. It keeps it
+  in memory as long as the node’s budget allows (`DatasetOptions.SHUFFLE_MEMORY`, 64 MiB by default,
+  `LEGIO_SHUFFLE_MEMORY`); beyond that, it writes sorted batches to files (`DatasetOptions.SHUFFLE_DIR`, by default
+  the temporary directory, `LEGIO_SHUFFLE_DIR`) then merges them into one file per output. The reduce
+  tasks merge the sorted blocks and combine one key at a time: `reduceByKey`,
+  `groupByKey` and `join` keep in memory only the values of one key, plus a range of each
+  block read: the blocks are read in chunks, as the merge progresses, within the task’s share of the same
+  budget (`shuffleMemory / taskConcurrency`, from 4 KiB to 1 MiB per block). A reduce partition
+  can therefore exceed the heap. The blocks are merged in the order of the map partitions, whichever
+  member keeps them: `reduceByKey` folds the values of a key in the order of the dataset, like
+  `reduce`, and an associative function is enough (a concatenation gives the same result everywhere). The files of a job are deleted when it ends, the directory when the node stops.
+- **Limits.** Functions are copied by Java serialization (same rules as for distributed
+  computation). The result of a `collect` is returned whole to the submitter and must fit in its heap.
+  Tasks group up to 256 KiB of records per entry in a reserved map, outside
+  the job state. A larger record is written alone and must fit in one map entry.
+  `groupByKey` keeps all the values of a key. An encrypted map cannot be read by tasks.
+- **Job tracking.** `datasets.jobs()` lists the jobs of the whole cluster, from any
+  member, most recent first: those that are running and those finished within about the last 10 min. Each
+  `DatasetJob` gives its submitter, its coordinator (another member if it took over the job), its
+  status (`RUNNING`, `SUCCEEDED`, `FAILED`), its dates, its error, and for each stage what it reads
+  and writes, its tasks done out of the total (one per partition, or per group of small partitions and
+  per chunk of a skewed partition when adaptive execution corrected the stage) and how many
+  each member ran. Progress
+  advances by wave of tasks (the job state is written at the end of each wave); a failed job
+  no longer shows tasks done. Each call reads the states of all members again: query it
+  every few seconds at most. The web console shows the same list (**Calculs** (Compute), **Jobs** tab).
+- **Shared variables.** `datasets.broadcast(valeur)` writes a value once into the cluster;
+  the functions that capture it carry only its identifier and each member reads it once,
+  then keeps it in memory (`Broadcast.value()`, `destroy()` or `try` to remove it). An
+  `Accumulator` (`datasets.counter()`, `datasets.accumulator(zéro, fusion)`) receives `add` calls in the
+  functions; each task adds to its copy, and the member that created it merges the copies at the end
+  of each action. Only the retained execution of each partition counts: a partition recomputed
+  after a failure is not counted twice, a failed job adds nothing.
 
 ```java
 try (Broadcast<Map<String, String>> pays = Datasets.on(legio).broadcast(paysParClient)) {
@@ -151,83 +153,83 @@ try (Broadcast<Map<String, String>> pays = Datasets.on(legio).broadcast(paysParC
             .toKeyed(o -> pays.value().get(o.customer()), Order::amount)
             .reduceByKey(Double::sum)
             .collectAsMap();
-    long ignorées = rejetées.value();                // lu ici, une fois l'action finie
+    long ignorées = rejetées.value();                // read here, once the action is done
 }
 ```
 
-- **Cache.** `cache()` (ou `persist()`) sur un `Dataset` ou un `KeyedDataset` rend le même
-  dataset, gardé dans le cluster une fois calculé : la première action le calcule et chaque tâche
-  range sa partition dans une map réservée (`__legio.service:dataset/cache.<id>`), placée dans la
-  partition `p` du cluster ; les actions suivantes la relisent sur le primaire de cette partition,
-  en mémoire, au lieu de refaire le lignage. Le rangement est fait par les tâches : il continue si le
-  membre qui a lancé l'action tombe. Une partition perdue (toutes ses copies parties) ou incomplète
-  est recalculée par lignage puis rangée à nouveau : jamais de résultat faux. `unpersist()` efface
-  les partitions rangées. **Coût** : la taille sérialisée du dataset, fois `1 + backupCount` (les
-  copies des maps), dans le tas des membres jusqu'à `unpersist()` ; une écriture par 256 Kio rangés
-  à la première action. Un dataset en cache a au plus autant de partitions que le cluster.
+- **Cache.** `cache()` (or `persist()`) on a `Dataset` or a `KeyedDataset` returns the same
+  dataset, kept in the cluster once computed: the first action computes it and each task
+  stores its partition in a reserved map (`__legio.service:dataset/cache.<id>`), placed in
+  partition `p` of the cluster; the following actions read it back on the primary of that partition,
+  in memory, instead of redoing the lineage. The storing is done by the tasks: it continues if the
+  member that started the action goes down. A partition that is lost (all its copies gone) or incomplete
+  is recomputed by lineage then stored again: never a wrong result. `unpersist()` deletes
+  the stored partitions. **Cost**: the serialized size of the dataset, times `1 + backupCount` (the
+  copies of the maps), in the heap of the members until `unpersist()`; one write per 256 KiB stored
+  at the first action. A cached dataset has at most as many partitions as the cluster.
 
 ```java
 Dataset<Order> grosses = Datasets.on(legio).<String, Order>fromMap("orders").values()
         .filter(o -> o.amount() > 900)
         .cache();
-long n = grosses.count();                                  // calcule et range
-Map<String, Double> parClient = grosses                    // relit les partitions rangées
+long n = grosses.count();                                  // computes and stores
+Map<String, Double> parClient = grosses                    // reads the stored partitions back
         .toKeyed(Order::customer, Order::amount).reduceByKey(Double::sum).collectAsMap();
 grosses.unpersist();
 ```
 
-- **Exécution spéculative.** Par défaut, un job ne lance aucune copie spéculative.
-  Utiliser `Datasets.on(legio).forPureFunctions()` uniquement si toutes les fonctions du job,
-  sources et branches de jointure comprises, sont déterministes et sans effet externe.
-  Cette déclaration vaut pour les jobs construits depuis cette vue. Les lectures de maps,
-  les actions d’écriture, `foreach` et le remplissage du cache restent exclus de la spéculation.
-  Un ancien plan reste sans déclaration. Mettre à niveau les coordinateurs avant d’envoyer
-  des plans déclarés purs. Les reprises après panne restent possibles dans les deux cas.
-  Quand 75 % des partitions d'un étage sont faites, une tâche qui tourne
-  depuis plus de 1,5 fois la durée médiane des autres (et au moins 1 s) est relancée sur un autre
-  membre. La première réponse d'une partition compte, l'autre copie est annulée et sa sortie n'est
-  jamais lue ; les accumulateurs comptent la partition une fois. Une tâche qui lit une map en mémoire
-  ne tourne que sur son primaire et n'est pas copiée.
-- **Exécution adaptative.** Avant de lancer un étage qui ne lit que des shuffles, le coordinateur
-  regarde la taille réelle de leurs blocs : les petites partitions gardées par le même membre sont
-  lues par une seule tâche (64 Mio au plus, en gardant au moins une tâche par membre et par cœur), et
-  une partition cinq fois plus grosse que la médiane (et d'au moins 64 Mio) est coupée par clé en
-  morceaux calculés sur plusieurs membres. Toutes les valeurs d'une clé restent dans le même morceau :
-  `reduceByKey`, `groupByKey` et `join` restent exacts ; chaque morceau relit toute la partition et
-  garde ses clés (plus de réseau, moins de calcul par tâche), et une seule clé très chaude ne se coupe
-  pas. La décision est écrite dans l'état du job : le membre qui reprend le job la suit. Après un
-  shuffle, `mapPartitions` peut donc voir des partitions regroupées ou coupées.
-  `Datasets.on(node).adaptiveStats()` compte, sur le membre coordinateur, les copies lancées et gagnantes,
-  les étages adaptés, les partitions regroupées et coupées.
+- **Speculative execution.** By default, a job starts no speculative copy.
+  Use `Datasets.on(legio).forPureFunctions()` only if all the functions of the job,
+  sources and join branches included, are deterministic and have no external effect.
+  This declaration applies to the jobs built from this view. Map reads,
+  write actions, `foreach` and the filling of the cache stay excluded from speculation.
+  An old plan stays without a declaration. Upgrade the coordinators before you send
+  plans declared pure. Recovery after a failure stays possible in both cases.
+  When 75% of the partitions of a stage are done, a task that has been running
+  for more than 1.5 times the median duration of the others (and at least 1 s) is started again on another
+  member. The first answer for a partition counts, the other copy is canceled and its output is
+  never read; the accumulators count the partition once. A task that reads an in-memory map
+  runs only on its primary and is not copied.
+- **Adaptive execution.** Before it starts a stage that reads only shuffles, the coordinator
+  looks at the real size of their blocks: the small partitions kept by the same member are
+  read by a single task (64 MiB at most, keeping at least one task per member and per core), and
+  a partition five times larger than the median (and of at least 64 MiB) is cut by key into
+  chunks computed on several members. All the values of a key stay in the same chunk:
+  `reduceByKey`, `groupByKey` and `join` stay exact; each chunk reads the whole partition again and
+  keeps its keys (more network, less computation per task), and a single very hot key is not
+  cut. The decision is written in the job state: the member that takes over the job follows it. After a
+  shuffle, `mapPartitions` can therefore see grouped or cut partitions.
+  `Datasets.on(node).adaptiveStats()` counts, on the coordinating member, the copies started and the winning ones,
+  the adapted stages, the grouped and cut partitions.
 
 ```java
 LegioConfig config = LegioConfig.builder()
-        .option(DatasetOptions.MAX_SPECULATIVE_COPIES, 4)            // quatre copies simultanées par tour
+        .option(DatasetOptions.MAX_SPECULATIVE_COPIES, 4)            // four simultaneous copies per round
         .option(DatasetOptions.ADAPTIVE, AdaptiveExecution.DEFAULT
-                .withSpeculation(1.5, 0.75, Duration.ofSeconds(1))   // multiple, part faite, délai minimal
-                .withTargetPartitionBytes(64L << 20)                 // taille visée d'une tâche regroupée
-                .withSkew(5, 64L << 20))                            // partition déséquilibrée : 5 × la médiane, 64 Mio
-        .build();                                                    // AdaptiveExecution.OFF : ni l'un ni l'autre
+                .withSpeculation(1.5, 0.75, Duration.ofSeconds(1))   // multiple, share done, minimum delay
+                .withTargetPartitionBytes(64L << 20)                 // target size of a grouped task
+                .withSkew(5, 64L << 20))                            // skewed partition: 5 × the median, 64 MiB
+        .build();                                                    // AdaptiveExecution.OFF: neither one
 ```
 
-Variables : `LEGIO_DATASET_SPECULATION`, `LEGIO_DATASET_SPECULATION_MULTIPLIER`,
+Variables: `LEGIO_DATASET_SPECULATION`, `LEGIO_DATASET_SPECULATION_MULTIPLIER`,
 `LEGIO_DATASET_SPECULATION_QUANTILE`, `LEGIO_DATASET_SPECULATION_MIN_DELAY_MS`,
 `LEGIO_DATASET_MAX_SPECULATIVE_COPIES`,
 `LEGIO_DATASET_ADAPTIVE`, `LEGIO_DATASET_TARGET_PARTITION_BYTES`, `LEGIO_DATASET_SKEW_FACTOR`,
-`LEGIO_DATASET_SKEW_MIN_BYTES`. Seul le membre qui coordonne un job lit ces réglages.
+`LEGIO_DATASET_SKEW_MIN_BYTES`. Only the member that coordinates a job reads these settings.
 
-- **Sources et destinations externes.** `datasets.read(source)` lit un `DataSource` (une partition
-  par *split* : un fichier, une plage d'id, un row group) et `dataset.write(sink)` écrit dans un
-  `DataSink`, une fois par partition même si une partition tourne deux fois, puis rend le nombre
-  d'éléments écrits. Les éléments sont des `Row` (colonnes nommées). `where(Filter)` décrit un filtre
-  déclaratif (colonne comparée à une constante, `isNull`, `isNotNull`, `and`, `or`, `not`) : la source applique ce qu'elle
-  sait faire, le reste devient un filtre ordinaire, et `explain()` montre ce qui est poussé.
-  Les fichiers doivent être visibles de tous les membres : disque partagé ou URI `legio:`.
-  Trois modules optionnels fournissent les connecteurs, chacun décrit dans son README :
+- **External sources and destinations.** `datasets.read(source)` reads a `DataSource` (one partition
+  per *split*: a file, an id range, a row group) and `dataset.write(sink)` writes to a
+  `DataSink`, once per partition even if a partition runs twice, then returns the number
+  of elements written. The elements are `Row` objects (named columns). `where(Filter)` describes a declarative
+  filter (a column compared to a constant, `isNull`, `isNotNull`, `and`, `or`, `not`): the source applies what it
+  can, the rest becomes an ordinary filter, and `explain()` shows what is pushed down.
+  The files must be visible to all members: a shared disk or a `legio:` URI.
+  Three optional modules provide the connectors, each described in its README:
   [`legio-dataset-csv`](../../legio-dataset-csv/README.md) (`CsvSource`, `CsvSink`),
-  [`legio-dataset-jdbc`](../../legio-dataset-jdbc/README.md) (`JdbcSource` découpé par plages, `JdbcSink`
-  transactionnel par partition) et [`legio-dataset-parquet`](../../legio-dataset-parquet/README.md)
-  (`ParquetSource`, `ParquetSink`, types acceptés, row groups écartés par leurs statistiques, plafonds de lecture).
+  [`legio-dataset-jdbc`](../../legio-dataset-jdbc/README.md) (`JdbcSource` split by ranges, `JdbcSink`
+  transactional per partition) and [`legio-dataset-parquet`](../../legio-dataset-parquet/README.md)
+  (`ParquetSource`, `ParquetSink`, accepted types, row groups skipped thanks to their statistics, read caps).
 
 ```java
 ParquetSchema schema = ParquetSchema.of(
@@ -238,23 +240,23 @@ sales.write(ParquetSink.to("/data/sales", schema));                    // part-0
 
 long lyon = Datasets.on(legio)
         .read(ParquetSource.of("/data/sales"))
-        .where(Filter.and(Filter.ge("id", 18_000L), Filter.eq("city", "Lyon")))  // row groups sautés
+        .where(Filter.and(Filter.ge("id", 18_000L), Filter.eq("city", "Lyon")))  // row groups skipped
         .count();
 List<Row> amounts = Datasets.on(legio)
-        .read(ParquetSource.of("/data/sales").columns("id", "amount"))     // city n'est pas lue
+        .read(ParquetSource.of("/data/sales").columns("id", "amount"))     // city is not read
         .collect();
 
 JdbcConnector db = JdbcConnector.url("jdbc:postgresql://db/ventes", "legio", "DB_PASSWORD");
 Datasets.on(legio)
         .read(JdbcSource.table(db, "orders").partitionedBy("id", 0, 1_000_000, 16))
-        .where(Filter.gt("amount", 500.0))                                // WHERE amount > ? en base
+        .where(Filter.gt("amount", 500.0))                                // WHERE amount > ? in the database
         .write(CsvSink.to("legio:/exports/grosses-commandes"));
 ```
 
-## Streams distribués sur Dataset
+## Distributed streams on Dataset
 
-Pour additionner les paiements positifs, partez de la source Legio. Ici, la map
-`payments` contient des montants en centimes écrits en texte.
+To add up the positive payments, start from the Legio source. Here, the map
+`payments` holds amounts in cents written as text.
 
 ```java
 Dataset<String> payments = Datasets.on(legio).<Integer, String>fromMap("payments").values();
@@ -267,34 +269,34 @@ long total = payments.stream()
 long equivalent = payments.map(Long::parseLong).filter(amount -> amount > 0).sum(Long::longValue);
 ```
 
-`Dataset<T>.stream()` rend un [`DistributedStream<T>`](../../legio-dataset-client/src/main/java/io/fginc/legio/dataset/api/DistributedStream.java)
-paresseux et réutilisable. Chaque opération terminale lance un calcul synchrone.
-Sur cette map, chaque primaire lit ses partitions au moment du calcul, convertit,
-filtre et additionne sur place. L’appelant combine un sous-total par partition
-ayant gardé au moins une valeur. Une nouvelle exécution peut voir des écritures récentes.
+`Dataset<T>.stream()` returns a lazy and reusable [`DistributedStream<T>`](../../legio-dataset-client/src/main/java/io/fginc/legio/dataset/api/DistributedStream.java).
+Each terminal operation starts a synchronous computation.
+On this map, each primary reads its partitions at the time of the computation, converts,
+filters and sums in place. The caller combines one subtotal per partition
+that kept at least one value. A new run can see recent writes.
 
-| Vue | Appel | Retour |
+| View | Call | Return |
 |---|---|---|
 | `DistributedStream<T>` | `filter(Dataset.Predicate<? super T>)` | `DistributedStream<T>` |
 | `DistributedStream<T>` | `map(Dataset.Function<? super T, ? extends R>)` | `DistributedStream<R>` |
 | `DistributedStream<T>` | `mapToLong(Dataset.ToLongFunction<? super T>)` | `DistributedStream.OfLong<T>` |
-| Les deux vues | `count()` | `long`, zéro sur une entrée vide |
-| `OfLong<T>` | `sum()` | `long`, zéro sur une entrée vide |
-| `OfLong<T>` | `average()` | `OptionalDouble`, vide sans valeur |
-| `OfLong<T>` | `min()`, `max()` | `OptionalLong`, vide sans valeur |
+| Both views | `count()` | `long`, zero on an empty input |
+| `OfLong<T>` | `sum()` | `long`, zero on an empty input |
+| `OfLong<T>` | `average()` | `OptionalDouble`, empty when there is no value |
+| `OfLong<T>` | `min()`, `max()` | `OptionalLong`, empty when there is no value |
 
-La moyenne divise la somme globale par l’effectif global. Un dépassement de capacité
-d’une somme intermédiaire ou finale fait échouer `sum()` et `average()`, comme sur
-Dataset. Les fonctions doivent tolérer une réexécution. Une capture non sérialisable
-échoue à la préparation du calcul. Les classes doivent être disponibles et autorisées
-sur les membres exécutants, y compris les classes englobantes des lambdas.
+The average divides the global sum by the global count. An overflow
+of an intermediate or final sum makes `sum()` and `average()` fail, as on
+Dataset. The functions must tolerate being run again. A capture that is not serializable
+fails when the computation is prepared. The classes must be available and allowed
+on the executing members, including the enclosing classes of the lambdas.
 
-- `parallelStream()` répartit le travail dans la JVM appelante. Sur les entrées
-  d’une map, les valeurs y transitent pour être traitées.
-- `Dataset.stream()` traite un ensemble fini. La vue ne reprend pas un Stream Java
-  déjà construit. Elle ne propose ni tri, ni `distinct`, ni `collect`. Aucun ordre
-  global n’est garanti, donc `limit` et `findFirst` restent absents.
-- [`Streams.on(legio)`](streaming.md#streaming) traite des événements en continu avec des fenêtres.
+- `parallelStream()` spreads the work inside the calling JVM. On the entries
+  of a map, the values travel to it to be processed.
+- `Dataset.stream()` processes a finite set. The view does not take over a Java Stream
+  that is already built. It offers no sort, no `distinct` and no `collect`. No global
+  order is guaranteed, so `limit` and `findFirst` stay absent.
+- [`Streams.on(legio)`](streaming.md#streaming) processes events continuously with windows.
 
-La [démo](../../legio-examples/src/main/java/io/fginc/legio/examples/dataset/DistributedStreamDemo.java)
-compare les trois sommes avec `./gradlew demo -Pdemo=distributed-stream`.
+The [demo](../../legio-examples/src/main/java/io/fginc/legio/examples/dataset/DistributedStreamDemo.java)
+compares the three sums with `./gradlew demo -Pdemo=distributed-stream`.

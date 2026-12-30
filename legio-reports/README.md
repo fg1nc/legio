@@ -18,11 +18,11 @@ pour déterminer la taille et lire les données.
 
 `network.js` affiche la vue locale et les placements. Sur demande, `NetworkProbe` appelle
 `LegioNode.probe` sur les membres sélectionnés et renvoie le même rapport aux deux consoles.
-[`flow.js`](../docs/guides/observatory-flux.md) utilise les compteurs TCP et les relevés
+[`flow.js`](../docs/guides/observatory-flux.fr.md) utilise les compteurs TCP et les relevés
 de `LegioNode.keyActivity` pour afficher le suivi d’une clé dans ces deux interfaces.
 
 `Setting` et `LauncherOptions` définissent les options de `legio-server` et `legio-console` et leur aide
-(voir [Configuration](../docs/reference/configuration.md#configuration)). Une nouvelle variable du membre doit entrer dans
+(voir [Configuration](../docs/reference/configuration.fr.md#configuration)). Une nouvelle variable du membre doit entrer dans
 `Setting.MEMBER` : un test le vérifie.
 
 Ce module interne dépend de [`legio-core`](../legio-core/README.md), de

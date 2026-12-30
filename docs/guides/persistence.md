@@ -1,12 +1,14 @@
-[Guide de Legio](../README.md) / Persistance
+[Legio guides](../README.md) / Persistence · [Français](persistence.fr.md)
 
-# Vérifier un redémarrage et une restauration
+<!-- Keep in sync with persistence.fr.md. -->
 
-La réplication conserve une autre copie pendant la vie du cluster. Pour relire une map après l’arrêt de **tous** ses membres, configurez sa persistance sur chaque membre de données. Une sauvegarde séparée permet de reconstruire les maps persistantes dans un autre cluster.
+# Check a restart and a restore
 
-## 1. Créer une commande et la sauvegarder
+Replication keeps another copy while the cluster lives. To read a map again after **all** its members have stopped, configure its persistence on every data member. A separate backup lets you rebuild the persistent maps in another cluster.
 
-Ouvrez un terminal à la racine du dépôt, sans réglages Legio préexistants. Cet exercice utilise des répertoires temporaires neufs. Gardez le même terminal pour les trois étapes.
+## 1. Create an order and back it up
+
+Open a terminal at the repository root, with no existing Legio settings. This exercise uses new temporary directories. Keep the same terminal for the three steps.
 
 ```bash
 ./gradlew :legio-console:installDist
@@ -28,11 +30,11 @@ backup essai
 quit
 ```
 
-Vérifiez `Paris`, l’état `SERVING` et une sauvegarde `essai` avec une entrée. Le dossier de sauvegarde doit être neuf ou vide. Pendant la copie, le cluster passe temporairement en `PASSIVE` et refuse les écritures. En exploitation, planifiez cette interruption et conservez une copie de la sauvegarde en dehors du volume du membre.
+Check `Paris`, the state `SERVING` and a backup `essai` with one entry. The backup folder must be new or empty. During the copy, the cluster switches to `PASSIVE` for a while and refuses writes. In operations, plan this interruption and keep a copy of the backup outside the member’s volume.
 
-## 2. Redémarrer avec le même dossier
+## 2. Restart with the same folder
 
-Relancez `"$console" --data` dans le shell, sans modifier les variables. Dans la console, exécutez les trois commandes suivantes.
+Run `"$console" --data` again in the shell, without changing the variables. In the console, run the following three commands.
 
 ```text
 persistence
@@ -40,11 +42,11 @@ get commandes A
 quit
 ```
 
-La ligne de récupération doit indiquer une entrée relue et la requête répondre `Paris`. Cette étape utilise le journal du membre. Elle n’a pas besoin de la sauvegarde `essai`.
+The recovery line must report one entry read back and the query must answer `Paris`. This step uses the member’s journal. It does not need the backup `essai`.
 
-## 3. Restaurer sur une cible vide
+## 3. Restore on an empty target
 
-Le processus suivant utilise une nouvelle identité et un répertoire vide. Il conserve le même nombre de partitions, la même déclaration de maps persistantes et l’accès à la sauvegarde.
+The next process uses a new identity and an empty directory. It keeps the same number of partitions, the same declaration of persistent maps and the access to the backup.
 
 ```bash
 LEGIO_CLUSTER_NAME=verification LEGIO_DATA_DIR="$atelier/cible" "$console" --data
@@ -56,12 +58,12 @@ get commandes A
 quit
 ```
 
-Vérifiez une entrée restaurée et `Paris`. Pour valider une sauvegarde réelle, comparez aussi les nombres d’entrées et des valeurs métier de référence. Sur une cible non vide, la restauration **fusionne** les versions. Des valeurs récentes peuvent donc rester et des suppressions anciennes dont les marqueurs ont expiré peuvent être annulées.
+Check one restored entry and `Paris`. To validate a real backup, also compare the numbers of entries and reference business values. On a target that is not empty, the restore **merges** the versions. Recent values can therefore remain, and old deletions whose tombstones have expired can be undone.
 
-## Choisir ce qui doit survivre
+## Choose what must survive
 
-- `always` attend la synchronisation disque. `interval`, par défaut, synchronise périodiquement avec un intervalle de 100 ms. Une coupure peut alors faire perdre des écritures récentes. `none` laisse le système décider de la synchronisation.
-- Conservez le dossier de données et son identité sur un volume durable propre à chaque membre. Le dossier temporaire de l’exercice convient uniquement à un essai.
-- `LEGIO_FILES_STORE=disk` stocke les blocs de fichiers. Après un arrêt complet, les blocs seuls ne permettent pas de retrouver les noms et l’arborescence. La sauvegarde des maps persistantes ne constitue pas une sauvegarde des fichiers.
+- `always` waits for the disk sync. `interval`, the default, syncs periodically with an interval of 100 ms. A power cut can then lose recent writes. `none` lets the system decide when to sync.
+- Keep the data folder and its identity on a durable volume of its own for each member. The temporary folder of the exercise is only suitable for a trial.
+- `LEGIO_FILES_STORE=disk` stores the file blocks. After a full stop, the blocks alone do not let you find the names and the tree again. The backup of the persistent maps is not a backup of the files.
 
-[Référence de reprise](../reference/maps.md#maps-persistantes) · [Fichiers](../reference/files.md#fichiers) · [Suite — exploitation](operations.md)
+[Recovery reference](../reference/maps.md#persistent-maps) · [Files](../reference/files.md#files) · [Next: operations](operations.md)

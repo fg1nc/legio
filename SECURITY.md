@@ -34,6 +34,6 @@ line, listed in the [changelog](CHANGELOG.md). Older versions receive no fix.
   API takes no token. Do not expose its ports to another machine as they are.
 - **HTTP clients** are limited by tokens and per-map rights when the server is configured with them.
 
-The [security reference](docs/reference/security.md) (in French) gives the settings for the cluster
+The [security reference](docs/reference/security.md) gives the settings for the cluster
 secret, TLS, HTTP tokens and value encryption. The [Trusted Nodes guide](docs/guides/trusted-nodes.md)
-(in French) shows how to approve and revoke members.
+shows how to approve and revoke members.

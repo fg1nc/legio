@@ -10,13 +10,13 @@ et slf4j avec Logback pour les logs. Avec `--ui`, il sert aussi une
 [page web locale](#interface-web) par le serveur HTTP du JDK.
 
 Avec `legio-console --trust-admin`, la console sert exclusivement l’autorité
-[Trusted Nodes](../docs/guides/trusted-nodes.md) et sa page d’administration locale.
+[Trusted Nodes](../docs/guides/trusted-nodes.fr.md) et sa page d’administration locale.
 Pour démarrer un membre approuvé, lancez `legio-console --trust-dir=/chemin/du/profil`.
-Avec `--ui`, **Membres → Accès** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.md#consulter-les-échéances-dans-observatory)
+Avec `--ui`, **Membres → Accès** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.fr.md#consulter-les-échéances-dans-observatory)
 si l’autorité a désigné ce profil avec `LEGIO_TRUST_OBSERVER`.
 
 Les modules courants sont inclus, sauf le streaming et le stockage hors tas.
-Voir [ce que contient la console](../docs/guides/modules.md#serveur-et-console).
+Voir [ce que contient la console](../docs/guides/modules.fr.md#serveur-et-console).
 
 ## Lancer
 
@@ -105,7 +105,7 @@ Utilisez la même capacité sur tous les membres et à chaque appel, y compris p
 
 Les commandes de calcul envoient des tâches aux membres de données, qui n'ont pas besoin des
 classes de la console. Avant chaque commande, la console range ses classes de calcul dans le
-cluster ([`applications()`](../docs/reference/compute.md#code-et-langages), identifiant
+cluster ([`applications()`](../docs/reference/compute.fr.md#code-et-langages), identifiant
 `legio-console-<empreinte>`, une fois par version) et y enveloppe ses tâches. Un `legio-server`, ou
 toute autre application, peut donc être membre de données. La console qui range une nouvelle version
 retire les anciennes avec `retain("legio-console-", 1)`. Deux
@@ -114,7 +114,7 @@ commande, et une commande de l'autre qui tourne à cet instant peut échouer («
 deployed »). Relancez alors la commande. `apps` liste les applications déployées (classes, octets, date),
 `undeploy <id>` en retire une. Un membre qui ne peut pas charger une
 classe (versions de Legio mélangées) donne une erreur d'une ligne,
-`total failed: a member cannot load class …`. Exemple complet dans [Essayer](../REFERENCE.md#essayer).
+`total failed: a member cannot load class …`. Exemple complet dans [Essayer](../REFERENCE.fr.md#essayer).
 
 ## Interface web
 
@@ -149,27 +149,27 @@ indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lance
 
 | Page | Onglet | Contenu |
 |---|---|---|
-| **Accueil** | | [Legio Observatory](../docs/reference/observability.md#console-web) : état du cluster, courbe, derniers événements, répartition des données, diagnostic |
-| **Membres** | Liste | États, stockage, copies ; le volet d’un membre donne ses ressources JVM, ses copies et sa [maintenance](../docs/guides/maintenance.md#depuis-la-console-web) |
+| **Accueil** | | [Legio Observatory](../docs/reference/observability.fr.md#console-web) : état du cluster, courbe, derniers événements, répartition des données, diagnostic |
+| **Membres** | Liste | États, stockage, copies ; le volet d’un membre donne ses ressources JVM, ses copies et sa [maintenance](../docs/guides/maintenance.fr.md#depuis-la-console-web) |
 | | Liaisons | Tests directs depuis le membre embarqué et échanges entre deux membres |
-| | Flux | [Suivi d’une clé, réplication et trafic TCP animé](../docs/guides/observatory-flux.md) |
-| | Consensus | [Groupes Raft, élections et verrous détenus](../docs/guides/observatory-cp.md) |
-| | Redémarrage | [Redémarrage progressif](../docs/guides/rolling-restart.md) de tous les serveurs |
-| | Accès | [Registre Trusted Nodes](../docs/guides/trusted-nodes.md) |
+| | Flux | [Suivi d’une clé, réplication et trafic TCP animé](../docs/guides/observatory-flux.fr.md) |
+| | Consensus | [Groupes Raft, élections et verrous détenus](../docs/guides/observatory-cp.fr.md) |
+| | Redémarrage | [Redémarrage progressif](../docs/guides/rolling-restart.fr.md) de tous les serveurs |
+| | Accès | [Registre Trusted Nodes](../docs/guides/trusted-nodes.fr.md) |
 | **Partitions** | Grille | Les 271 partitions colorées par primaire, détail d'une partition |
-| | Équilibre | [Primaires, volume et activité](../docs/guides/observatory-partitions.md) de chaque membre |
+| | Équilibre | [Primaires, volume et activité](../docs/guides/observatory-partitions.fr.md) de chaque membre |
 | | Transferts | Copies en cours |
-| **Données** | Maps | [Comparer les maps](../docs/guides/map-explorer.md), entrées paginées et filtrées ; **Écrire une entrée** ouvre `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, avec la cohérence par opération ; `clear`, maps répliquées |
+| **Données** | Maps | [Comparer les maps](../docs/guides/map-explorer.fr.md), entrées paginées et filtrées ; **Écrire une entrée** ouvre `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, avec la cohérence par opération ; `clear`, maps répliquées |
 | | Fichiers | `legio:/demo/…` : parcours, dépôt depuis le navigateur, téléchargement, `cat`, `mv`, `rm`, `mkdir` |
 | | Structures | Compteurs, ensembles, files (capacité, attente de `poll`), topics, identifiants |
-| **Calculs** | Jobs | [Historique et résultats](../docs/guides/compute-history.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
-| | Détachés | [Calculs détachés](../docs/guides/compute.md#détacher-un-calcul-de-son-client), planifiés et services : état, étapes, annulation, suppression |
-| | Tâches | [Tâches distribuées, CPU et allocations](../docs/guides/compute-history.md#suivre-les-tâches-et-mesurer-leurs-ressources) |
+| **Calculs** | Jobs | [Historique et résultats](../docs/guides/compute-history.fr.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
+| | Détachés | [Calculs détachés](../docs/guides/compute.fr.md#détacher-un-calcul-de-son-client), planifiés et services : état, étapes, annulation, suppression |
+| | Tâches | [Tâches distribuées, CPU et allocations](../docs/guides/compute-history.fr.md#suivre-les-tâches-et-mesurer-leurs-ressources) |
 | | Lots | [Lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) : résultats enregistrés, coût d’un arrêt, protection |
 | | SQL Studio | [Requêtes sur des fichiers Parquet](#sql-studio) |
 | | Lancer | `fill`, `total`, `top`, `where`, `nodes`, avec les tâches de la console |
 | | Applications | Applications déployées (retrait possible) |
-| **Journal** | | [Historique du service](../docs/guides/incidents.md) et changements observés par la page |
+| **Journal** | | [Historique du service](../docs/guides/incidents.fr.md) et changements observés par la page |
 
 Le bouton **Terminal**, en bas du menu, ouvre sur n’importe quelle page les commandes du shell avec la
 même sortie, guillemets compris, et l’historique avec ↑ et ↓.
@@ -186,10 +186,10 @@ standard, même après `--`, et n'est pas acceptée par la page.
 
 Les transferts de fichiers et le diagnostic réseau ont chacun leur route. Dans
 **Membres → Liaisons**, **Tester les liaisons** lance les pings depuis le membre embarqué, même s’il est lite.
-**Observer la liaison** montre les [flux TCP entre deux membres](../docs/guides/observatory-network.md)
+**Observer la liaison** montre les [flux TCP entre deux membres](../docs/guides/observatory-network.fr.md)
 au choix, même lorsque la console ne fait pas partie de cette paire.
 La page relève le CPU et le tas de la JVM locale toutes les deux secondes sur `GET /api/observatory`
-avec la session de la console. Le volet du membre interroge aussi les [ressources de sa JVM](../docs/guides/observatory-jvm.md)
+avec la session de la console. Le volet du membre interroge aussi les [ressources de sa JVM](../docs/guides/observatory-jvm.fr.md)
 par le transport du cluster. Le graphique de latence HTTP est réservé à `legio-server`.
 La vue du cluster arrive par Server-Sent Events. Le nœud lit `info --json` et `apps --json` chaque
 seconde tant qu'une page écoute, et n'envoie que ce qui a changé. Chaque page reçoit par sa propre
@@ -390,7 +390,7 @@ Dans l’onglet **Fichiers**, **Interroger en SQL** prépare une requête sur le
 - **Depuis un poste qui n’atteint pas les membres.** Lancez la console sur une machine du réseau des membres avec
   `--ui --ui-port 8090 --no-browser`. Ouvrez un tunnel (`ssh -L 8090:127.0.0.1:8090 machine`), puis l’adresse affichée.
 - **Depuis une application.** `LegioSql.on(DatasetClient.connect(node))`
-  [prépare la requête](../docs/guides/modules.md#exemple--du-sql-dans-une-application) chez elle et la fait exécuter par les serveurs.
+  [prépare la requête](../docs/guides/modules.fr.md#exemple--du-sql-dans-une-application) chez elle et la fait exécuter par les serveurs.
 - **Plusieurs consoles.** Chacune a sa session et sa requête : une autre console ne peut ni lire son résultat ni l’annuler. Elle
   voit le job dans la liste, sans le texte de la requête.
 - **Session expirée.** Une console redémarrée ne reconnaît plus la page ouverte. La page le dit et garde votre requête : copiez-la,
@@ -465,7 +465,7 @@ suffit. Node.js ne sert qu’au build ; à l’exécution, la console envoie des
 
 ## Configuration
 
-La console lit les [variables du cœur](../docs/reference/configuration.md#configuration), notamment
+La console lit les [variables du cœur](../docs/reference/configuration.fr.md#configuration), notamment
 `LEGIO_CLUSTER_NAME`, `LEGIO_SEEDS` si le multicast est bloqué, `LEGIO_LITE_MEMBER=false` pour un
 membre de données, `LEGIO_BANNER`…
 
@@ -480,7 +480,7 @@ JLine (sinon Java affiche un avertissement).
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#essayer) · [ARCHITECTURE.md](../ARCHITECTURE.md) · les démos de
+[Référence](../REFERENCE.fr.md#essayer) · [ARCHITECTURE.md](../ARCHITECTURE.md) · les démos de
 [`legio-examples`](../legio-examples/README.md) montrent les mêmes fonctions en code (`map`, `files`,
 `compute`, `lite`) ; la console n'a pas de démo propre.
 
@@ -504,7 +504,7 @@ Dans la fiche du serveur, **Mettre en maintenance** et **Réintégrer le nœud**
 fonctionnent directement entre processus locaux du même compte avec les réglages
 par défaut. Avec Trusted Nodes, l’autorité désigne le profil de maintenance via
 `LEGIO_MAINTENANCE_ADMIN`. Les déploiements par jeton conservent
-`LEGIO_MAINTENANCE_SERVERS` et `LEGIO_TOKEN_FILE` dans la console. Le [guide de maintenance](../docs/guides/maintenance.md)
+`LEGIO_MAINTENANCE_SERVERS` et `LEGIO_TOKEN_FILE` dans la console. Le [guide de maintenance](../docs/guides/maintenance.fr.md)
 décrit la configuration et le suivi. Quand le dernier contrôle indique `READY`,
 les boutons **Arrêter** et **Redémarrer** apparaissent. Chaque action demande
 confirmation. Le redémarrage nécessite `legio-server --supervise` et maintient
@@ -513,7 +513,7 @@ le serveur en maintenance jusqu’à sa réintégration.
 [`doctor [--json]`](../legio-cli/README.md#diagnostic-avec-doctor) vérifie le réseau, les copies,
 le stockage, la mémoire hors tas et la configuration en lecture seule. La collecte dure au plus
 cinq secondes sur le nœud déjà démarré. Le lanceur `legio-console` rejoint le cluster au démarrage.
-Dans Observatory, retrouvez ces contrôles avec [**Accueil → Diagnostic**](../docs/guides/doctor.md).
+Dans Observatory, retrouvez ces contrôles avec [**Accueil → Diagnostic**](../docs/guides/doctor.fr.md).
 Pour diagnostiquer sans ajouter de membre, utilisez `legio doctor` par HTTP.
 
 ### Vérifier les liaisons depuis ce membre
@@ -642,7 +642,7 @@ que la borne sont donc toutes exclues. Une rotation pendant la lecture peut lais
 
 ### Vues facultatives dans Observatory
 
-La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.
+La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.fr.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.
 
 ## Image Docker
 

@@ -15,7 +15,7 @@ The core runs on a JDK 25 with no external dependency.
 
 ![Legio Observatory, the web console served by every server](docs/images/observatory-clair.jpg)
 
-> **Public beta 0.9.0.** APIs and formats can still change. Most guides and Observatory are in French for now.
+> **Public beta 0.9.0.** APIs and formats can still change. The interface of Observatory, the web console, is in French for now.
 
 ## Get started
 
@@ -56,7 +56,7 @@ The value is still `world`: the other server held a copy. When you are done, run
 <summary>Without Docker</summary>
 
 Download and unpack [legio-server and legio-console 0.9.0](https://github.com/fg1nc/legio/releases/tag/v0.9.0).
-Java is included. Put the [launchers for your system](REFERENCE.md#paquets-avec-java-inclus)
+Java is included. Put the [launchers for your system](REFERENCE.md#packages-with-java-included)
 in your `PATH` or call them by their full path.
 
 Run each command in its own terminal. Wait until the first server is ready before you start the other two.
@@ -149,7 +149,7 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 
 <a id="dépendance-gradle-et-publication"></a>
 
-[Other Maven repositories and publishing](REFERENCE.md#dépendance-gradle-et-publication)
+[Other Maven repositories and publishing](REFERENCE.md#gradle-dependency-and-publishing)
 
 ## What you get
 

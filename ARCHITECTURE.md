@@ -83,7 +83,7 @@ legio-files, legio-dataset, legio-stream → legio-operations-api → legio-api
 - `io.fginc.legio` (l'API) ne voit que `internal.node` et, dans `internal.data`,
   l'interface `Maps` et les opérations `MapOperation` dont `LegioMap` a besoin.
   Le membre assemble les moteurs via `EngineHost`. Chaque service publie ses vues locales
-  avant l’adhésion. Les [contrats métier](docs/reference/member-capabilities.md#façades-et-contrats) résident dans les modules facultatifs.
+  avant l’adhésion. Les [contrats métier](docs/reference/member-capabilities.fr.md#façades-et-contrats) résident dans les modules facultatifs.
   `net` partage les primitives d’encodage `Fields` avec ces contrats.
   Les paquets internes ne
   voient de l'API que les types valeur (`Member`, `MapStats`, `MapTraffic`, `KeyActivity`, `TcpStats`, et les records de l'état
@@ -267,7 +267,7 @@ terminaux. Pour le client HTTP, `GET /api/maps?format=names` applique les droits
 **Options des lanceurs.** La table `Setting.MEMBER` de `legio-reports` associe chaque variable d'un membre à
 son option. `LauncherOptions` en tire l'analyse et l'aide avec Picocli, par son API de programmation, pour
 `legio-server` et `legio-console`. Les options forment un environnement complété, que `LegioConfig` lit comme
-les variables. Un test compare la table aux variables que la configuration demande et au [tableau de configuration](docs/reference/configuration.md#configuration).
+les variables. Un test compare la table aux variables que la configuration demande et au [tableau de configuration](docs/reference/configuration.fr.md#configuration).
 Le client natif `legio` n'embarque pas cette table. Il a la sienne, `Commands` : les arguments, les options
 et l'action de chaque commande. Picocli en tire l'analyse et l'aide, la complétion la lit aussi.
 
@@ -800,7 +800,7 @@ La sonde HTTP ouverte `/health/safe/{secondes}` exige un rapport `clusterInfo()`
 
 ### Observation d’une clé
 
-L’onglet [Flux](docs/guides/observatory-flux.md) sépare deux mesures. `LinkProbe`
+L’onglet [Flux](docs/guides/observatory-flux.fr.md) sépare deux mesures. `LinkProbe`
 lit les compteurs d’une connexion TCP. `KeyProbe` interroge le primaire et les secours
 désignés par la table locale (messages 28 et 29). Il envoie le nom de la map et la clé
 sérialisée, jamais la valeur. Chaque destinataire vérifie sa génération et son rôle
@@ -835,7 +835,7 @@ Le hello propose le minimum (1) avec le bit 2 annonçant la prise en charge de l
 Utiliser une seule version de Legio par cluster. La négociation du format TCP ne garantit
 ni le fonctionnement d’un cluster mixte ni la compatibilité des volumes sur disque.
 Pour les maps persistantes, un changement de format
-passe par une [sauvegarde](docs/guides/persistence.md) et une restauration sur une cible vide. Conserver les volumes originaux
+passe par une [sauvegarde](docs/guides/persistence.fr.md) et une restauration sur une cible vide. Conserver les volumes originaux
 pour un éventuel retour en arrière.
 
 `MessageFormatsTest` vérifie la relecture des messages et l’unicité des codes de type.
@@ -1820,7 +1820,7 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
 - **Observabilité.** Les métadonnées de corrélation sont ajoutées en fin de `TaskRequest`.
   Un ancien appel sans métadonnées reste exécutable. Les messages 82 et 83 de `TaskMonitor`
   consultent le journal borné de l’exécuteur sans soumettre de tâche. Voir le
-  [guide du suivi des tâches](docs/guides/compute-history.md#suivre-les-tâches-et-mesurer-leurs-ressources).
+  [guide du suivi des tâches](docs/guides/compute-history.fr.md#suivre-les-tâches-et-mesurer-leurs-ressources).
 - **Protocole** (`ComputeMessages`). `TaskRequest` est accepté ou refusé tout de suite
   (`TaskAnswer`) ; la tâche tourne ensuite et son membre renvoie `TaskResult` à l'appelant.
   `TaskCancel` l'interrompt. Une tâche longue n'occupe donc aucun appel réseau en attente, et le
@@ -2748,7 +2748,7 @@ et ignore la sécurité ; elle rejoue les mêmes scénarios qu'avant.
     par la nouvelle liaison, sans avoir été écrite. L'appelant ne sait pas quand son pair a rechargé : toute liaison TLS de plus d'une heure (`LINK_AGE`) est
     donc renouvelée, ce qui borne la durée d'un ancien certificat sans nouveau message entre membres. Une liaison que le
     pair refuse de renouveler reste ouverte : couper une liaison saine sur une rotation mal ordonnée isolerait des membres.
-- **[Trusted Nodes](docs/guides/trusted-nodes.md)** est un mode optionnel du transport TCP intégré.
+- **[Trusted Nodes](docs/guides/trusted-nodes.fr.md)** est un mode optionnel du transport TCP intégré.
   La CLI et le processus `legio-console --trust-admin` partagent un registre local verrouillé,
   remplacé atomiquement. Le certificat HTTPS de l’autorité, transmis par l’invitation, est distinct
   de la CA qui signe les certificats mTLS des membres. Le candidat crée sa propre clé. L’approbation

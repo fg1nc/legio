@@ -1,38 +1,42 @@
-# Diagnostiquer un membre avec Observatory
+[Legio guides](../README.md) · [Français](doctor.fr.md)
 
-Dans **Accueil**, cliquez sur **Diagnostic**. Notez le nom de l’observateur : les problèmes
-affichés sont ceux qu’il voit. Le rapport de `doctor` reste
-un instantané daté de la vue de l’observateur.
+<!-- Keep in sync with doctor.fr.md. -->
 
-- Avec `legio-console --ui`, cliquez sur **Lancer les contrôles**. La console exécute
-  `doctor --json` sur son propre membre avec un budget de collecte de cinq secondes.
-  Fermer la fenêtre ne provoque pas de nouvelle collecte.
-- Sur la page d’un serveur, copiez la commande affichée et exécutez-la dans un terminal
-  après avoir vérifié l’adresse HTTP. Cette page reste en lecture seule. Pour contrôler
-  un autre serveur, utilisez son adresse HTTP explicite. Le port affiché dans
-  **Membres** ne suffit pas pour le déterminer.
+# Diagnose a member with Observatory
+
+In **Accueil** (Home), click **Diagnostic** (Diagnosis). Note the name of the observer: the problems
+shown are the ones it sees. The `doctor` report remains
+a dated snapshot of the observer’s view.
+
+- With `legio-console --ui`, click **Lancer les contrôles** (Run the checks). The console runs
+  `doctor --json` on its own member with a collection budget of five seconds.
+  Closing the window does not trigger a new collection.
+- On the page of a server, copy the command shown and run it in a terminal
+  after you have checked the HTTP address. This page stays read-only. To check
+  another server, use its explicit HTTP address. The port shown in
+  **Membres** (Members) is not enough to determine it.
 
 ```sh
 legio --server https://noeud.example.org doctor --json
 ```
 
-Si le serveur est protégé, utilisez un jeton opérateur via `LEGIO_TOKEN_FILE`.
-Le navigateur ne transmet aucun jeton de console aux autres membres.
+If the server is protected, use an operator token through `LEGIO_TOKEN_FILE`.
+The browser passes no console token to the other members.
 
-| Contrôle | Périmètre | Où poursuivre |
+| Check | Scope | Where to go next |
 |---|---|---|
-| Réseau | Disponibilité et suspects vus par l’observateur | [Découverte et liaisons](operations.md) |
-| Copies | Partitions et blocs de fichiers du cluster | [Redondance](data.md) |
-| Stockage | Persistance et pertes vues localement | [Reprise des volumes](persistence.md) |
-| Mémoire hors tas | Membres du cluster avec limite atteinte à 90 % ou plus | Comparer les compteurs `storage.offHeap` dans `info --json` |
-| Configuration | Quorums et placement vus par l’observateur | [Quorums](../reference/cluster.md#protection-split-brain) et topologie des membres |
+| Réseau (Network) | Availability and suspects seen by the observer | [Discovery and links](operations.md) |
+| Copies | Partitions and file blocks of the cluster | [Redundancy](data.md) |
+| Stockage (Storage) | Persistence and losses seen locally | [Volume recovery](persistence.md) |
+| Mémoire hors tas (Off-heap memory) | Members of the cluster with a limit reached at 90% or more | Compare the `storage.offHeap` counters in `info --json` |
+| Configuration | Quorums and placement seen by the observer | [Quorums](../reference/cluster.md#split-brain-protection) and topology of the members |
 
-Un diagnostic **sain** porte uniquement sur ces contrôles au moment du relevé.
-Si le résultat est **dégradé**, suivez le lien du contrôle en défaut.
-Si le rapport est **incomplet**, traitez les contrôles indisponibles comme inconnus,
-vérifiez les droits, la version de l’API et les réponses des membres puis relancez
-la collecte. Les autres résultats restent consultables. Aucun contrôle ne lance
-de réparation ou de maintenance.
+A diagnosis shown as **Sain** (healthy) covers only these checks at the time of the sample.
+If the result is **Dégradé** (degraded), follow the link of the failing check.
+If the report is **Incomplet** (incomplete), treat the unavailable checks as unknown,
+check the rights, the API version and the responses of the members, then run
+the collection again. The other results can still be read. No check starts
+a repair or maintenance.
 
-Les liens de la fenêtre ouvrent le guide embarqué, disponible hors ligne.
-Voir aussi [la commande et ses codes de sortie](../../legio-cli/README.md#diagnostic-avec-doctor).
+The links of the window open the embedded guide, available offline.
+See also [the command and its exit codes](../../legio-cli/README.md#diagnostic-avec-doctor).

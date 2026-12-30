@@ -1,86 +1,88 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](compute.fr.md)
 
-# Calcul
+<!-- Keep in sync with compute.fr.md. -->
 
-Les tâches distribuées, les jobs répliqués, le calcul détaché et les langages acceptés.
+# Compute
 
-## Calcul distribué
+Distributed tasks, replicated jobs, detached computation and the accepted languages.
 
-Pour un membre embarqué, ajoutez [`legio-compute`](../../legio-compute/README.md) et
-activez le moteur avec `LegioConfig.builder().service(ClusterExecutor.SERVICE).build()`.
-Le serveur et la console activent Dataset, qui demande aussi le calcul.
-Pour utiliser seulement `legio.compute().query(...)` ou `legio.applications()`,
-la présence du module suffit. Elle ne rend pas le membre éligible à l’exécution des tâches.
-Pour les jobs nommés, activez le service sur tous les membres de données.
+## Distributed computation
 
-`legio.executor()` exécute des tâches sur les membres du cluster. Il n'y a pas de driver : n'importe
-quel membre, « lite » compris, soumet une tâche et suit son résultat. Une tâche est un `Mandatum<R>`,
-une lambda sérialisable qui reçoit un `TaskContext` (le nœud qui l'exécute, ses maps).
+For an embedded member, add [`legio-compute`](../../legio-compute/README.md) and
+enable the engine with `LegioConfig.builder().service(ClusterExecutor.SERVICE).build()`.
+The server and the console enable Dataset, which also requires compute.
+To use only `legio.compute().query(...)` or `legio.applications()`,
+the presence of the module is enough. It does not make the member eligible to run tasks.
+For named jobs, enable the service on all data members.
+
+`legio.executor()` runs tasks on the members of the cluster. There is no driver: any
+member, “lite” included, submits a task and follows its result. A task is a `Mandatum<R>`,
+a serializable lambda that receives a `TaskContext` (the node that runs it, its maps).
 
 ```java
 ClusterExecutor executor = legio.executor();
 
-CompletableFuture<Integer> n = executor.submit(ctx -> ctx.map("orders").size());   // un exécuteur disponible
-CompletableFuture<Member> m = executor.submitToMember(member, TaskContext::member); // ce membre-là
+CompletableFuture<Integer> n = executor.submit(ctx -> ctx.map("orders").size());   // an available executor
+CompletableFuture<Member> m = executor.submitToMember(member, TaskContext::member); // that member
 Map<Member, CompletableFuture<String>> all = executor.broadcast(ctx -> ctx.member().host());
 
-// Sur le primaire de la clé : la lecture et l'écriture de la clé ne passent pas par le réseau.
+// On the primary of the key: reading and writing the key do not go through the network.
 CompletableFuture<Order> o = executor.submitToKeyOwner("orders", "A-42",
         ctx -> ctx.<String, Order>map("orders").get("A-42"));
 
-// Les clés dont ce membre est primaire, lues dans sa mémoire : par exemple dans une tâche diffusée.
+// The keys this member is primary for, read from its memory: for example in a broadcast task.
 CompletableFuture<Integer> local = executor.submitToMember(member, ctx -> ctx.map("orders").localKeySet().size());
 
-// Map/reduce : la fonction tourne sur le primaire de chaque partition, sans transférer les entrées ;
-// les résultats par partition sont combinés ici.
+// Map/reduce: the function runs on the primary of each partition, without transferring the entries;
+// the per-partition results are combined here.
 PartitionMapper<String, Integer, Long> sum = entries -> entries.mapToLong(Map.Entry::getValue).sum();
 long total = executor.aggregate("scores", sum, Long::sum).join();
 ```
 
-- **Placement.** `submit` répartit les tâches entre les exécuteurs annoncés, y compris les
-  membres « lite » actifs. `submitToKeyOwner` exige que le primaire dispose du calcul.
-  Une agrégation préfère le primaire et peut lire ses entrées à distance.
-- **Exécution.** Chaque tâche tourne sur son propre thread virtuel, jamais sur un thread du transport ;
-  au plus `LEGIO_TASK_CONCURRENCY` tâches à la fois par nœud, les autres attendent leur tour. Quand
-  tous les créneaux sont pris, les files en attente passent à tour de rôle : une par dataset ou par
-  lot, et une pour l'ensemble des appels simples (`submit`, `aggregate`, `broadcast`) d'un même membre.
-  Une tâche qui attend une sous-tâche avec `get()` ou `join()` rend son créneau pendant l'attente. Ce
-  n'est pas le cas avec `CompletableFuture.allOf` : attendez alors chaque future séparément.
-- **Pannes.** Si le membre qui exécute une tâche quitte le cluster (crash ou arrêt), `submit` la
-  relance sur un autre membre et `submitToKeyOwner` sur le nouveau primaire de la clé : une tâche
-  s'exécute **au moins une fois**, et deux fois si son membre n'était que coupé du réseau ; rendez-la
-  idempotente. `submitToMember` et `broadcast` échouent pour ce membre au lieu de déplacer la tâche.
-- **Pas d'attente sans fin.** Le membre qui a fini une tâche renvoie son résultat jusqu'à ce que
-  l'appelant le reçoive, et l'appelant demande où en est la tâche quand il n'en a pas de nouvelles
-  depuis `callTimeout`. Si le membre ne connaît plus la tâche (il a redémarré), ou ne répond plus
-  depuis `operationTimeout` tout en restant dans le cluster (lien coupé), la tâche est relancée
-  ailleurs, ou, pour `submitToMember` et `broadcast`, le future échoue avec une
-  `UnknownOutcomeException` : la tâche a pu s'exécuter.
-- **Map/reduce exact.** `aggregate` envoie une sous-tâche par membre de données, pour les partitions
-  dont il est primaire. Un membre ne rend que les partitions dont il est resté primaire du début à la
-  fin du calcul ; les résultats sont rangés par numéro de partition, le premier gagne, et les
-  partitions manquantes sont recalculées sur leur nouveau primaire. Aucune partition n'est comptée
-  deux fois ni oubliée, même si un nœud tombe pendant le calcul.
-- **Agrégation détachée.** Pour que le cluster additionne aussi les sous-totaux après
-  l’arrêt du client, soumettre `JobDefinition.of(Mandatum.aggregate("scores", sum, Long::sum))`
-  avec [`submitDetached`](#calcul-détaché). Le réducteur et ses captures voyagent avec la tâche.
-  Voir [le guide de calcul](../guides/compute.md).
-- **Erreurs, délais, annulation.** Une exception levée par la tâche fait échouer le `CompletableFuture`
-  avec cette exception. Sans membre qui accepte la tâche avant `operationTimeout`, il échoue avec une
-  `LegioException`. Annuler le future (`cancel`) ou le terminer autrement (`orTimeout(30, SECONDS)`)
-  interrompt la tâche sur son membre, au mieux.
-- **Classes.** Les tâches sont copiées par sérialisation Java, même avec
-  `LEGIO_JAVA_SERIALIZATION=false` (ce réglage ne concerne que les valeurs) : tout ce qu'elles
-  capturent doit être `Serializable`, et leurs classes doivent être présentes sur chaque membre (c'est le cas en mode
-  embarqué, où chaque membre est l'application elle-même). Les résultats passent par le `Serializer`
-  configuré. Pour fournir des classes à la demande, voir `applications()` ci-dessous.
+- **Placement.** `submit` spreads the tasks across the announced executors, including the
+  active “lite” members. `submitToKeyOwner` requires the primary to have compute.
+  An aggregation prefers the primary and can read its entries remotely.
+- **Execution.** Each task runs on its own virtual thread, never on a transport thread;
+  at most `LEGIO_TASK_CONCURRENCY` tasks at a time per node, the others wait their turn. When
+  all the slots are taken, the waiting queues take turns: one per dataset or per
+  batch, and one for all the simple calls (`submit`, `aggregate`, `broadcast`) of the same member.
+  A task that waits for a subtask with `get()` or `join()` gives its slot back during the wait. This
+  is not the case with `CompletableFuture.allOf`: wait for each future separately then.
+- **Failures.** If the member that runs a task leaves the cluster (crash or shutdown), `submit`
+  restarts it on another member and `submitToKeyOwner` on the new primary of the key: a task
+  runs **at least once**, and twice if its member was only cut off from the network; make it
+  idempotent. `submitToMember` and `broadcast` fail for that member instead of moving the task.
+- **No endless wait.** The member that finished a task resends its result until
+  the caller receives it, and the caller asks where the task stands when it has had no news
+  for `callTimeout`. If the member no longer knows the task (it restarted), or has not answered
+  for `operationTimeout` while staying in the cluster (link cut), the task is restarted
+  elsewhere, or, for `submitToMember` and `broadcast`, the future fails with an
+  `UnknownOutcomeException`: the task may have run.
+- **Exact map/reduce.** `aggregate` sends one subtask per data member, for the partitions
+  it is primary for. A member returns only the partitions it stayed primary for from the start to the
+  end of the computation; the results are stored by partition number, the first one wins, and the
+  missing partitions are recomputed on their new primary. No partition is counted
+  twice or forgotten, even if a node goes down during the computation.
+- **Detached aggregation.** For the cluster to also add up the subtotals after
+  the client stops, submit `JobDefinition.of(Mandatum.aggregate("scores", sum, Long::sum))`
+  with [`submitDetached`](#detached-computation). The reducer and its captures travel with the task.
+  See [the compute guide](../guides/compute.md).
+- **Errors, timeouts, cancellation.** An exception thrown by the task makes the `CompletableFuture` fail
+  with that exception. Without a member that accepts the task before `operationTimeout`, it fails with a
+  `LegioException`. Canceling the future (`cancel`) or completing it another way (`orTimeout(30, SECONDS)`)
+  interrupts the task on its member, on a best-effort basis.
+- **Classes.** Tasks are copied by Java serialization, even with
+  `LEGIO_JAVA_SERIALIZATION=false` (this setting only concerns values): everything they
+  capture must be `Serializable`, and their classes must be present on each member (this is the case in embedded
+  mode, where each member is the application itself). The results go through the configured
+  `Serializer`. To provide classes on demand, see `applications()` below.
 
-### Exécuter des tâches Java avec ExecutorService
+### Run Java tasks with ExecutorService
 
-`legio.executorService()` crée un adaptateur indépendant qui répartit des `Callable` et
-des `Runnable` sur les membres de données. Le même code métier peut recevoir un exécuteur
-Java local ou celui de Legio. La [démo](../../legio-examples/src/main/java/io/fginc/legio/examples/compute/ExecutorServiceDemo.java)
-compare les prix calculés en local et dans deux autres JVM avec `./gradlew demo -Pdemo=executor-service`.
+`legio.executorService()` creates an independent adapter that spreads `Callable` and
+`Runnable` tasks across the data members. The same business code can receive a local Java
+executor or Legio’s. The [demo](../../legio-examples/src/main/java/io/fginc/legio/examples/compute/ExecutorServiceDemo.java)
+compares the prices computed locally and in two other JVMs with `./gradlew demo -Pdemo=executor-service`.
 
 ```java
 record Prix(int quantite, long centimes) implements Callable<Long>, Serializable {
@@ -95,37 +97,37 @@ try (ExecutorService service = legio.executorService()) {
 }
 ```
 
-- **Transport.** La tâche et les objets capturés doivent être sérialisables en Java.
-  Une lambda ordinaire typée `Callable` ou `Runnable` ne suffit pas. Pour une lambda,
-  utilisez par exemple `(Callable<Long> & Serializable) () -> 240L`. Installez les classes
-  sur tous les membres et autorisez les classes applicatives avec `javaSerializationAllow`.
-  Les résultats passent par le sérialiseur du membre. Dans `submit(runnable, résultat)`,
-  la valeur fournie par le client reste locale.
-- **Refus et erreurs.** Une capture non sérialisable provoque une `RejectedExecutionException`
-  avant tout envoi, y compris pour un lot. Le client ne lance jamais la tâche en secours.
-  Une classe absente ou refusée par le membre peut encore faire échouer le calcul à distance.
-  `submit` rend l’erreur accessible par `Future.get()` et `execute` la journalise.
-  Comme avec `ClusterExecutor.submit`, une panne peut entraîner plusieurs exécutions.
-- **Lots.** `invokeAll` rend les résultats dans l’ordre des tâches. `invokeAny` rend
-  le premier succès et demande l’arrêt des tâches restantes. Les variantes avec délai
-  incluent le temps de préparation du lot. Les tâches sont toutes sérialisées avant
-  le premier envoi, donc découpez les lots volumineux.
-- **Annulation.** Un délai dépassé sur `Future.get` termine seulement l’attente.
-  `cancel(false)` laisse une tâche démarrée poursuivre son travail. `cancel(true)` et
-  `shutdownNow()` demandent une interruption à distance, sans garantie d’arrêt immédiat.
-  Le code de la tâche doit coopérer et ses éventuels effets de bord peuvent subsister.
-- **Fermeture.** Chaque `Future` appartient à la JVM cliente. `shutdown()` refuse les
-  nouvelles tâches et laisse finir les appels acceptés. `awaitTermination` observe la fin
-  des attentes locales. `close()` attend leur fin en laissant le nœud et les autres
-  adaptateurs actifs. Les mécanismes qui fabriquent leurs propres tâches internes,
-  comme `CompletableFuture.supplyAsync`, doivent garder un exécuteur local.
+- **Transport.** The task and the captured objects must be serializable in Java.
+  An ordinary lambda typed `Callable` or `Runnable` is not enough. For a lambda,
+  use for example `(Callable<Long> & Serializable) () -> 240L`. Install the classes
+  on all members and allow the application classes with `javaSerializationAllow`.
+  The results go through the member’s serializer. In `submit(runnable, résultat)`,
+  the value supplied by the client stays local.
+- **Rejections and errors.** A non-serializable capture causes a `RejectedExecutionException`
+  before anything is sent, including for a batch. The client never runs the task as a fallback.
+  A class that is absent or refused by the member can still make the computation fail remotely.
+  `submit` makes the error available through `Future.get()` and `execute` logs it.
+  As with `ClusterExecutor.submit`, a failure can lead to several executions.
+- **Batches.** `invokeAll` returns the results in the order of the tasks. `invokeAny` returns
+  the first success and asks the remaining tasks to stop. The variants with a timeout
+  include the time to prepare the batch. The tasks are all serialized before
+  the first send, so split large batches.
+- **Cancellation.** A timeout exceeded on `Future.get` only ends the wait.
+  `cancel(false)` lets a started task continue its work. `cancel(true)` and
+  `shutdownNow()` request a remote interruption, with no guarantee of an immediate stop.
+  The code of the task must cooperate and its possible side effects may remain.
+- **Closing.** Each `Future` belongs to the client JVM. `shutdown()` refuses
+  new tasks and lets the accepted calls finish. `awaitTermination` observes the end
+  of the local waits. `close()` waits for their end and leaves the node and the other
+  adapters active. Mechanisms that create their own internal tasks,
+  such as `CompletableFuture.supplyAsync`, must keep a local executor.
 
-## Jobs répliqués et services
+## Replicated jobs and services
 
 ```java
 var jobs = legio.jobs();
 boolean created = jobs.submitPlan("invoice-42", ctx -> 40, (ctx, subtotal) -> (int) subtotal + 2);
-// Depuis tout membre, y compris après le départ de celui qui a soumis le job
+// From any member, including after the member that submitted the job has left
 var status = jobs.status("invoice-42");
 if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
     Object total = jobs.result("invoice-42");
@@ -133,110 +135,110 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
 }
 ```
 
-- `submit(id, task)` enregistre une tâche, `submitPlan(id, first, steps...)` enregistre aussi
-  les étapes suivantes. Chaque transition réplique le résultat intermédiaire avec le reste du plan.
-  Les identifiants sont communs aux jobs, services et tâches périodiques. Une nouvelle inscription
-  renvoie `false` tant que le nom est pris. Les résultats restent en mémoire jusqu'à `remove`.
-- Une étape en cours peut être rejouée si son primaire tombe. Rendez ses effets idempotents.
-  La reprise suppose une copie survivante. L'arrêt de tous les membres perd la file.
-  Les appels ordinaires à `executor()` restent liés à leur appelant.
-- `schedule("pulse", "*/5 * * * * *", task)` déclenche une tâche toutes les cinq secondes.
-  Cron numérique en UTC, secondes facultatives en tête, puis minute, heure, jour, mois,
-  jour de semaine (dimanche 0 ou 7). Listes, plages et pas sont acceptés.
-  Les échéances en retard passent l'une après l'autre. Le primaire réserve l'échéance
-  avant de lancer le code. S'il tombe ensuite, le successeur passe à la suivante,
-  même si le code n'a pas démarré.
-- `service(name, task)` fait tourner une tâche longue sur le primaire du nom, sur son propre
-  thread virtuel. Elle doit s'arrêter sur interruption. Une tâche qui revient est relancée.
-  `remove` demande l'arrêt et libère le nom. L'unicité suppose une vue commune du cluster.
-  Pendant une coupure réseau, chaque côté peut exécuter son propre service ou sa propre échéance.
+- `submit(id, task)` registers a task, `submitPlan(id, first, steps...)` also registers
+  the following steps. Each transition replicates the intermediate result with the rest of the plan.
+  The identifiers are shared by jobs, services and periodic tasks. A new registration
+  returns `false` as long as the name is taken. The results stay in memory until `remove`.
+- A step in progress can be replayed if its primary goes down. Make its effects idempotent.
+  Recovery assumes a surviving copy. Stopping all the members loses the queue.
+  Ordinary calls to `executor()` stay tied to their caller.
+- `schedule("pulse", "*/5 * * * * *", task)` triggers a task every five seconds.
+  Numeric cron in UTC, optional seconds first, then minute, hour, day, month,
+  day of week (Sunday 0 or 7). Lists, ranges and steps are accepted.
+  Late due times run one after the other. The primary reserves the due time
+  before it starts the code. If it then goes down, the successor moves on to the next one,
+  even if the code has not started.
+- `service(name, task)` runs a long task on the primary of the name, on its own
+  virtual thread. It must stop on interruption. A task that returns is restarted.
+  `remove` requests the stop and frees the name. Uniqueness assumes a common view of the cluster.
+  During a network partition, each side can run its own service or its own due time.
 
-## Calcul détaché
+## Detached computation
 
-`submitDetached` confie un job au cluster : dès le reçu, la JVM qui soumet peut s'arrêter.
+`submitDetached` hands a job over to the cluster: as soon as it has the receipt, the submitting JVM can stop.
 
 ```java
-// Le soir. L'identifiant est choisi avant l'appel : il retrouve le job même si le reçu se perd
+// In the evening. The identifier is chosen before the call: it finds the job again even if the receipt is lost
 var calcul = JobDefinition.of(ctx -> ctx.<String, Integer>map("orders").size(), (ctx, n) -> (int) n * 2)
         .retainResultFor(java.time.Duration.ofHours(16))
-        .readableBy("matin")            // nodeId des membres qui peuvent suivre et lire
-        .controlledBy("exploitation");  // ceux qui peuvent aussi annuler et retirer
+        .readableBy("matin")            // nodeId of the members that can follow and read
+        .controlledBy("exploitation");  // those that can also cancel and remove
 JobReceipt recu = legio.jobs().submitDetached("cloture-2026-12-24", calcul);
 
-// Le matin, sur le membre « matin »
+// In the morning, on the member “matin”
 var jobs = legio.jobs();
 if (jobs.status("cloture-2026-12-24").state() == ClusterJobs.State.SUCCEEDED) {
     Object rapport = jobs.result("cloture-2026-12-24");
 }
 ```
 
-- **Avant le reçu**, le cluster enregistre les étapes avec les objets qu'elles capturent, le soumetteur
-  et les droits. Un membre de données attend deux copies confirmées, pour qu'il en reste une après
-  son arrêt. Un membre *lite* attend toutes les copies possibles : une seule si le cluster n'a qu'un
-  membre de données. Les maps lues par les étapes n'en font pas partie : gardez-les stables.
-- **Rejouer la même demande** est toujours sûr et retrouve le même job, en cours ou terminé.
-- **Annuler** (`cancel`) est une demande explicite du soumetteur ou d'un contrôleur. Quitter le
-  cluster n'annule rien. L'état `CANCELLED` reste visible ; `remove` oublie le job et libère le nom.
+- **Before the receipt**, the cluster records the steps with the objects they capture, the submitter
+  and the rights. A data member waits for two confirmed copies, so that one remains after
+  it stops. A *lite* member waits for all the possible copies: only one if the cluster has a single
+  data member. The maps read by the steps are not part of it: keep them stable.
+- **Replaying the same request** is always safe and finds the same job, running or finished.
+- **Canceling** (`cancel`) is an explicit request from the submitter or from a controller. Leaving the
+  cluster cancels nothing. The `CANCELLED` state stays visible; `remove` forgets the job and frees the name.
 
-| Réponse à `submitDetached` | Ce qui est enregistré | Que faire |
+| Answer to `submitDetached` | What is recorded | What to do |
 |---|---|---|
-| Reçu, `created()` vrai ou faux | Le job, par cet appel ou par un précédent | S'arrêter, ou suivre `status(id)` |
-| `JobRefusedException`, `CONFLICT` | Rien : l'identifiant a une autre définition, ou désigne un job non détaché, un cron ou un service | Choisir un autre identifiant |
-| `JobRefusedException`, `UNAVAILABLE` | Rien : seul membre de données, copies manquantes après `operationTimeout`, `backupCount(0)`, maintenance, cluster en lecture seule, côté suspendu d'une coupure | Corriger ou attendre, puis rejouer |
-| `UnknownOutcomeException` | Peut-être le job : réponse perdue ou copies non confirmées | Rejouer la même demande |
-| `LegioException` « Cannot serialize » | Rien : une étape capture un objet non sérialisable | Corriger la définition |
+| Receipt, `created()` true or false | The job, by this call or by an earlier one | Stop, or follow `status(id)` |
+| `JobRefusedException`, `CONFLICT` | Nothing: the identifier has another definition, or designates a non-detached job, a cron or a service | Choose another identifier |
+| `JobRefusedException`, `UNAVAILABLE` | Nothing: only one data member, copies missing after `operationTimeout`, `backupCount(0)`, maintenance, read-only cluster, suspended side of a network partition | Fix or wait, then replay |
+| `UnknownOutcomeException` | Maybe the job: answer lost or copies not confirmed | Replay the same request |
+| `LegioException` “Cannot serialize” | Nothing: a step captures a non-serializable object | Fix the definition |
 
-Pendant une coupure réseau, seul le côté qui voit plus de la moitié des membres de données poursuit les
-calculs détachés. L'autre les montre `SUSPENDED` et les reprend au retour. Avec deux membres de données, une
-panne de l'un suspend donc aussi : [prévoyez-en trois](../guides/compute.md#pendant-une-coupure-réseau).
+During a network partition, only the side that sees more than half of the data members continues the
+detached computations. The other side shows them as `SUSPENDED` and resumes them when the network is back. With two data members, a
+failure of one therefore also suspends them: [plan for three](../guides/compute.md#during-a-network-partition).
 
-Le résultat final sérialisé tient dans **256 Kio**. Pour une sortie plus grande, renvoyez
-une référence `ClusterJobs.MapOutput` vers une map dédiée. Legio vérifie le nombre de lignes
-à la publication et à chaque lecture de la référence. La valeur ou la référence expire après
-24 h par défaut. `retainResultFor` accepte de 1 ms à 30 jours. L’état `EXPIRED` et les droits
-restent visibles des membres autorisés jusqu’à `remove`. Voir la démo `./gradlew demo -Pdemo=publication`.
+The serialized final result fits in **256 KiB**. For a larger output, return
+a `ClusterJobs.MapOutput` reference to a dedicated map. Legio checks the number of rows
+at publication and each time the reference is read. The value or the reference expires after
+24 h by default. `retainResultFor` accepts from 1 ms to 30 days. The `EXPIRED` state and the rights
+stay visible to the authorized members until `remove`. See the demo `./gradlew demo -Pdemo=publication`.
 
-Deux définitions sont identiques si leurs étapes se sérialisent en mêmes octets, nomment les mêmes
-membres et spécifient la même durée de conservation. `Set.of` et `Map.of` changent d'ordre d'une JVM à l'autre : capturez plutôt des listes, des
-records, un `TreeSet` ou un `TreeMap`, sinon un client redémarré reçoit `CONFLICT`. Les droits portent
-sur le `nodeId` : fixez-le, ou gardez l'identité sur disque, pour les conserver après un redémarrage.
-Le cycle de vie complet est dans le [guide du calcul](../guides/compute.md#détacher-un-calcul-de-son-client).
+Two definitions are identical if their steps serialize to the same bytes, name the same
+members and specify the same retention period. `Set.of` and `Map.of` change order from one JVM to another: capture lists,
+records, a `TreeSet` or a `TreeMap` instead, otherwise a restarted client receives `CONFLICT`. The rights apply
+to the `nodeId`: set it, or keep the identity on disk, to keep them after a restart.
+The full life cycle is in the [compute guide](../guides/compute.md#detach-a-computation-from-its-client).
 
-## Code et langages
+## Code and languages
 
-- `legio.applications().deploy("billing-v1", classes)` reçoit les octets de chaque fichier
-  `.class` par nom binaire, dépendances applicatives comprises. Déployez un identifiant
-  distinct par version. Passez `legio.applications().task("billing-v1", "billing.Total")`
-  à l'exécuteur pour lancer un `Mandatum` à constructeur public sans argument.
-  `legio.applications().processor("billing-v1", processor)` fait de même pour un
-  `EntryProcessor` : le primaire le résout dans les classes de l'application.
-  `legio.applications().mapper("billing-v1", mapper)` enveloppe un `PartitionMapper` pour
-  `executor().aggregate` : chaque primaire le résout dans l'application et y lit aussi les valeurs
-  de la map, dont la classe peut donc être livrée avec l'application. `deploy` refuse les classes de
-  `java.*` et des paquets du cœur (`io.fginc.legio`, `io.fginc.legio.api`, `io.fginc.legio.spi`, `io.fginc.legio.internal`).
-  Chaque membre qui exécute du code d'une application garde son chargeur jusqu'à son retrait.
-  Les résultats doivent être lisibles par le sérialiseur du destinataire. Le code a les droits du
-  processus.
-- `legio.applications().list()` donne les applications déployées (`Application` : identifiant,
-  nombre de classes, octets, date de déploiement), triées par identifiant ; elle lit tous les
-  bundles, c'est un outil d'exploitation. `undeploy("billing-v1")` retire une application
-  (`false` si l'identifiant est inconnu) : le membre qui retire lâche aussitôt son chargeur, les
-  autres dès que l'événement de map leur parvient (quelques millisecondes, sans attente ni
-  scrutation). Une tâche déjà lancée finit avec ses classes ; une tâche qui démarre ensuite échoue
-  avec `LegioException: Application not deployed: billing-v1`. L'identifiant redevient libre.
-  `retain("billing-", 2)` garde les deux versions les plus récentes du préfixe et retire les
-  autres : le plus récent est le dernier déployé selon l'horloge logique hybride du membre qui
-  déploie (une version déployée après une autre que ce membre connaissait passe toujours après),
-  pas le plus grand identifiant. Le préfixe ne doit couvrir qu'une famille d'applications :
-  `retain("app-", 1)` retire aussi `app-tools-v3`. Côté opérateur : commandes `apps` et
-  `undeploy <id>` de la console et de `legio`, routes `GET /applications` et
-  `DELETE /applications/<id>` de `legio-server` (jeton opérateur). La console ne garde que sa
-  version courante (voir [`legio-console`](../../legio-console/README.md#commandes)).
-- `Mandatum.script(runtime, source, input)` accepte un `io.fginc.legio.spi.TaskRuntime`.
-  [`legio-python`](../../legio-python/README.md), ajouté aux membres exécutants, fournit `GraalPython`
-  et `ArrowPython`. Réservez ces fonctions à du code de confiance.
-- `Nuntius.connect(URI.create("http://localhost:8080"))` ouvre un client de `legio-server`
-  pour les [maps typées](../../legio-api/README.md#maps-typées), la réplication et les [services](../../legio-api/README.md#services), sans rejoindre le cluster.
-  Fermez le client avec un bloc try-with-resources.
+- `legio.applications().deploy("billing-v1", classes)` receives the bytes of each `.class`
+  file by binary name, application dependencies included. Deploy a distinct
+  identifier per version. Pass `legio.applications().task("billing-v1", "billing.Total")`
+  to the executor to run a `Mandatum` with a public no-argument constructor.
+  `legio.applications().processor("billing-v1", processor)` does the same for an
+  `EntryProcessor`: the primary resolves it in the classes of the application.
+  `legio.applications().mapper("billing-v1", mapper)` wraps a `PartitionMapper` for
+  `executor().aggregate`: each primary resolves it in the application and also reads the values
+  of the map there, so their class can be shipped with the application. `deploy` refuses the classes of
+  `java.*` and of the core packages (`io.fginc.legio`, `io.fginc.legio.api`, `io.fginc.legio.spi`, `io.fginc.legio.internal`).
+  Each member that runs code of an application keeps its class loader until the application is removed.
+  The results must be readable by the recipient’s serializer. The code has the rights of the
+  process.
+- `legio.applications().list()` gives the deployed applications (`Application`: identifier,
+  number of classes, bytes, deployment date), sorted by identifier; it reads all the
+  bundles, it is an operations tool. `undeploy("billing-v1")` removes an application
+  (`false` if the identifier is unknown): the member that removes it drops its class loader right away, the
+  others as soon as the map event reaches them (a few milliseconds, without waiting or
+  polling). A task already started finishes with its classes; a task that starts afterwards fails
+  with `LegioException: Application not deployed: billing-v1`. The identifier becomes free again.
+  `retain("billing-", 2)` keeps the two most recent versions of the prefix and removes the
+  others: the most recent is the last one deployed according to the hybrid logical clock of the member that
+  deploys (a version deployed after another one that this member knew always comes after),
+  not the largest identifier. The prefix must cover only one family of applications:
+  `retain("app-", 1)` also removes `app-tools-v3`. On the operator side: commands `apps` and
+  `undeploy <id>` of the console and of `legio`, routes `GET /applications` and
+  `DELETE /applications/<id>` of `legio-server` (operator token). The console keeps only its
+  current version (see [`legio-console`](../../legio-console/README.md#commandes)).
+- `Mandatum.script(runtime, source, input)` accepts an `io.fginc.legio.spi.TaskRuntime`.
+  [`legio-python`](../../legio-python/README.md), added to the executing members, provides `GraalPython`
+  and `ArrowPython`. Reserve these functions for trusted code.
+- `Nuntius.connect(URI.create("http://localhost:8080"))` opens a `legio-server` client
+  for [typed maps](../../legio-api/README.md#maps-typées), replication and [services](../../legio-api/README.md#services), without joining the cluster.
+  Close the client with a try-with-resources block.
 
-La [démo Arrow](../examples/demos.fr.md#cpython-et-arrow) requiert un environnement CPython.
+The [Arrow demo](../examples/demos.md#cpython-and-arrow) requires a CPython environment.

@@ -206,10 +206,10 @@ Import the repository as a Gradle project in your IDE and open, for example,
 Ask for the quick documentation on `range`, `filter` or `take` to see the bounds, the moment the
 computation starts and the data returned. The Javadoc is in English.
 
-In an external project, import the [Gradle dependency](../../REFERENCE.md#dépendance-gradle-et-publication)
+In an external project, import the [Gradle dependency](../../REFERENCE.md#gradle-dependency-and-publishing)
 and download the sources or the Javadoc **of the same version** in the IDE. The module
 `io.fginc.legio:legio` provides both archives. To run your own lambdas, follow the
-[compute guide](../guides/compute.md) (in French) to allow their classes on the members.
+[compute guide](../guides/compute.md) to allow their classes on the members.
 
 To read the documentation of your local copy offline, run `./gradlew :legio-core:javadoc`
 then open `legio-core/build/docs/javadoc/index.html`.

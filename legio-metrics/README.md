@@ -11,7 +11,7 @@ sont disponibles en Java et dans Prometheus.
 
 ## Sonde JVM
 
-Pour répondre à [`LegioNode.jvmInfo`](../docs/guides/observatory-jvm.md), ajoutez
+Pour répondre à [`LegioNode.jvmInfo`](../docs/guides/observatory-jvm.fr.md), ajoutez
 `runtimeOnly("io.fginc.legio:legio-metrics:$legioVersion")` au membre interrogé.
 La sonde fonctionne sans serveur HTTP et sans enregistrement du MXBean.
 Le premier appel crée la sonde. Les appels suivants sur le même membre et la même
@@ -19,7 +19,7 @@ génération réutilisent son relevé pendant une seconde.
 
 ## Utilisation
 
-Utilisez la [version du cluster](../REFERENCE.md#dépendance-gradle-et-publication).
+Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).
 
 ```kotlin
 dependencies { implementation("io.fginc.legio:legio-metrics:$legioVersion") }
@@ -41,7 +41,7 @@ try (NodeMetrics.Registration jmx = metrics.register()) {   // MXBean io.fginc.l
 dans JConsole) et n'ouvre aucun port JMX distant. `Registration.close()` est idempotent et lève
 `JMException`.
 
-Le [catalogue des séries](../docs/reference/observability.md#métriques-et-traces) décrit chaque jauge de
+Le [catalogue des séries](../docs/reference/observability.fr.md#métriques-et-traces) décrit chaque jauge de
 `GET /metrics`. Les sections ci-dessous détaillent les séries des échanges TCP et des certificats.
 
 Un module facultatif ajoute ses mesures en fournissant un `MeasureSource`, trouvé par `ServiceLoader`.
@@ -87,7 +87,7 @@ Présentes seulement si le membre utilise TLS, pour ses liaisons ou pour l'API H
 
 Deux alertes utiles : `legio_tls_reload_failing == 1`, et
 `legio_tls_certificate_expiry_timestamp_seconds - time() < 14 * 86400`.
-[Renouveler les certificats](../docs/reference/security.md#renouveler-les-certificats) décrit la marche à suivre.
+[Renouveler les certificats](../docs/reference/security.fr.md#renouveler-les-certificats) décrit la marche à suivre.
 
 ## Configuration
 
@@ -95,6 +95,6 @@ Aucune : le module n'a ni variable ni propriété. Seul `legio-server` lit `LEGI
 
 ## Voir aussi
 
-[Référence](../docs/reference/observability.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
+[Référence](../docs/reference/observability.fr.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
 démo `metrics` de [`legio-examples`](../legio-examples/README.md) : `./gradlew demo -Pdemo=metrics`.
 Traces des opérations : [`legio-otel`](../legio-otel/README.md).

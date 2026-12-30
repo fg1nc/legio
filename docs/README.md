@@ -1,86 +1,88 @@
-# Guide de Legio
+<!-- Keep in sync with README.fr.md. -->
 
-Legio partage des données et exécute des calculs entre des processus Java. Pour votre premier essai, il vous faut Docker. Deux serveurs démarrent sur votre machine. Vous écrivez une valeur sur l’un, vous la lisez sur l’autre et vous observez ce qui se passe quand un serveur s’arrête.
+# Legio guides
 
-Ces guides et la référence par sujet sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
+Legio shares data and runs computations between Java processes. For your first trial, you need Docker. Two servers start on your machine. You write a value through one, read it through the other, and watch what happens when a server stops.
 
-**[Lancer un premier cluster →](guides/getting-started.fr.md)** ([English](guides/getting-started.md)) · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.md) · [Feuille de route](../ROADMAP.md) · [Exemples](examples/demos.fr.md) · [Contribuer](../CONTRIBUTING.fr.md)
+These guides and the reference by topic are also published on **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
 
-## Choisir un parcours
+[Français](README.fr.md) · **[Start your first cluster →](guides/getting-started.md)** · [Quick start](../README.md) · [Project reference](../REFERENCE.md) · [Roadmap](../ROADMAP.md) · [Examples](examples/demos.md) · [Contributing](../CONTRIBUTING.md)
 
-| Je veux… | Guide | Résultat à vérifier |
+## Choose a path
+
+| I want to… | Guide | Result to check |
 | --- | --- | --- |
-| lancer un cluster et voir où va une clé | [Premier cluster](guides/getting-started.fr.md) | Le second serveur lit `monde` après l’arrêt du premier |
-| savoir quels modules ajouter | [Choisir ses modules](guides/modules.md) | Mon application n’embarque que les fonctions qu’elle utilise |
-| savoir ce qui est gratuit et le vérifier | [Legio Community](COMMUNITY.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
-| décider quand accepter une écriture | [Données et cohérence](guides/data.md) | Je sais combien de copies doivent répondre pendant une coupure |
-| traiter des commandes en Java | [Calcul et streaming](guides/compute.md) | Un Dataset compte deux commandes pour Paris et une pour Lyon |
-| retrouver mes données après un arrêt complet | [Persistance et restauration](guides/persistence.md) | Une cible vide relit la commande sauvegardée |
-| tester la reprise avec des volumes | [Kubernetes](guides/kubernetes.md) | Je retrouve les 40 commandes sur une installation vide après restauration |
-| approuver ou retirer un membre | [Trusted Nodes](guides/trusted-nodes.md) | Je peux isoler un poste puis le rétablir sur des liaisons mTLS |
-| essayer un serveur HTTPS sur mon Mac | [Deux consoles et un serveur](guides/trusted-nodes.md#deux-consoles-et-un-serveur-https-sur-un-mac) | Je relis par HTTPS une valeur écrite dans la console |
-| comprendre une alerte | [Exploitation et diagnostic](guides/operations.md) | Je peux distinguer un défaut de réplication, une reprise en attente et un refus d’écriture |
-| suivre les métriques de tous les serveurs | [Métriques dans Grafana](guides/metrics-grafana.md) | Je vois dans Grafana le nombre d’entrées de chaque cluster |
-| suivre les logs de tous les serveurs | [Logs dans Grafana](guides/logs-grafana.md) | Je filtre dans Grafana les erreurs d’un cluster |
-| retirer un serveur | [Maintenance et redémarrage](guides/maintenance.md) | Je peux transférer ses données, vérifier les confirmations et le réintégrer |
+| start a cluster and see where a key goes | [First cluster](guides/getting-started.md) | The second server reads `world` after the first one stops |
+| know which modules to add | [Choose your modules](guides/modules.md) | My application ships only the features it uses |
+| know what is free and check it | [Legio Community](COMMUNITY.md) | The build passes from an empty folder, with no account and no key |
+| decide when to accept a write | [Data and consistency](guides/data.md) | I know how many copies must answer during a network partition |
+| process orders in Java | [Compute and streaming](guides/compute.md) | A Dataset counts two orders for Paris and one for Lyon |
+| get my data back after a full stop | [Persistence and restore](guides/persistence.md) | An empty target reads the saved order again |
+| test recovery with volumes | [Kubernetes](guides/kubernetes.md) | I find the 40 orders on an empty installation after the restore |
+| approve or remove a member | [Trusted Nodes](guides/trusted-nodes.md) | I can isolate a machine, then bring it back on mTLS links |
+| try an HTTPS server on my Mac | [Two consoles and a server](guides/trusted-nodes.md#two-consoles-and-an-https-server-on-a-mac) | I read over HTTPS a value written in the console |
+| understand an alert | [Operations and troubleshooting](guides/operations.md) | I can tell a replication fault, a pending recovery and a refused write apart |
+| follow the metrics of all the servers | [Metrics in Grafana](guides/metrics-grafana.md) | I see in Grafana the number of entries of each cluster |
+| follow the logs of all the servers | [Logs in Grafana](guides/logs-grafana.md) | I filter in Grafana the errors of one cluster |
+| remove a server | [Maintenance and restart](guides/maintenance.md) | I can transfer its data, check the acknowledgments and bring it back in |
 
-## Exemples
+## Examples
 
-| Je veux… | Page | Résultat à vérifier |
+| I want to… | Page | Result to check |
 | --- | --- | --- |
-| voir une fonction tourner | [Lancer les démos](examples/demos.fr.md) ([English](examples/demos.md)) | La galerie lance une démo et affiche sa sortie |
-| montrer Legio à plusieurs | [Rostra](examples/rostra.fr.md) ([English](examples/rostra.md)) | La discussion continue après l’arrêt d’un membre |
-| appeler Legio sans JVM | [Clients HTTP](examples/http-clients.fr.md) ([English](examples/http-clients.md)) | L’exemple affiche `Legio v1 OK` |
+| see a feature run | [Run the demos](examples/demos.md) ([Français](examples/demos.fr.md)) | The gallery runs a demo and shows its output |
+| show Legio to a group | [Rostra](examples/rostra.md) ([Français](examples/rostra.fr.md)) | The discussion goes on after a member stops |
+| call Legio without a JVM | [HTTP clients](examples/http-clients.md) ([Français](examples/http-clients.fr.md)) | The example prints `Legio v1 OK` |
 
-## Qui fait quoi dans le cluster ?
+## Who does what in the cluster?
 
 ```mermaid
 flowchart LR
-    C["Client HTTP"] --> S["Serveur Legio"]
-    S --> A["Membre A · primaire de la clé"]
-    J["Application Java embarquée"] --> A
-    A -->|réplication| B["Membre B · copie de secours"]
-    B -->|accusé| A
+    C["HTTP client"] --> S["Legio server"]
+    S --> A["Member A · primary of the key"]
+    J["Embedded Java application"] --> A
+    A -->|replication| B["Member B · backup copy"]
+    B -->|ack| A
 ```
 
-Ce schéma suit **une clé**. Pour une autre clé, B peut être primaire et A détenir la copie de secours. Un membre de données peut aussi exécuter des tâches. Un membre léger (*lite*) peut soumettre un calcul sans héberger de partitions. Un serveur est un membre de données. La console démarre aussi un membre. Le client HTTP se connecte à un serveur existant.
+This diagram follows **one key**. For another key, B can be the primary and A can hold the backup copy. A data member can also run tasks. A lite member can submit a computation without holding partitions. A server is a data member. The console starts a member too. The HTTP client connects to an existing server.
 
-## Référence par sujet
+## Reference by topic
 
-Les réglages, les garanties et les limites de chaque fonction, sans parcours guidé.
+The settings, the guarantees and the limits of each feature, with no guided path.
 
-| Sujet | Page |
+| Topic | Page |
 | --- | --- |
-| options des lanceurs, variables `LEGIO_*`, logs | [Configuration](reference/configuration.md) |
-| cohérence, expiration, persistance, requêtes, near cache | [Maps](reference/maps.md) |
-| formats des clés et des valeurs | [Sérialiseurs](reference/serialization.md) |
-| secret du cluster, TLS, jetons HTTP, chiffrement des valeurs | [Sécurité et chiffrement](reference/security.md) |
-| réparation, coupure réseau, états, topologie, mode CP | [Cluster](reference/cluster.md) |
-| ce qu’un membre expose pour être observé | [Métriques, traces et console web](reference/observability.md) |
-| tâches, jobs répliqués, calcul détaché | [Calcul](reference/compute.md) |
-| lire, transformer et écrire des données en parallèle | [Datasets](reference/datasets.md) |
-| fenêtres, sources, destinations, checkpoints | [Streaming](reference/streaming.md) |
-| fichiers répartis en blocs | [Fichiers](reference/files.md) |
-| services activés par membre, contrats et reprise d’un travail | [Services et capacités des membres](reference/member-capabilities.md) |
+| launcher options, `LEGIO_*` variables, logs | [Configuration](reference/configuration.md) |
+| consistency, expiry, persistence, queries, near cache | [Maps](reference/maps.md) |
+| formats of keys and values | [Serializers](reference/serialization.md) |
+| cluster secret, TLS, HTTP tokens, encryption of values | [Security and encryption](reference/security.md) |
+| repair, network partition, states, topology, CP mode | [Cluster](reference/cluster.md) |
+| what a member exposes so that it can be observed | [Metrics, traces and web console](reference/observability.md) |
+| tasks, replicated jobs, detached computation | [Compute](reference/compute.md) |
+| read, transform and write data in parallel | [Datasets](reference/datasets.md) |
+| windows, sources, sinks, checkpoints | [Streaming](reference/streaming.md) |
+| files split into blocks | [Files](reference/files.md) |
+| services enabled per member, contracts and resuming a piece of work | [Services and member capabilities](reference/member-capabilities.md) |
 
-La [référence du projet](../REFERENCE.md) garde la vue d’ensemble : fonctionnalités, modules, installation et limites connues.
+The [project reference](../REFERENCE.md) keeps the overview: features, modules, installation and known limits.
 
-## Références par composant
+## References by component
 
-- **Accéder au cluster** avec la [console embarquée](../legio-console/README.md), le [client en ligne de commande](../legio-cli/README.md) ou le [serveur HTTP](../legio-server/README.md).
-- **Intégrer Legio à une application** avec le [starter Spring Boot](../legio-spring-boot-starter/README.md).
-- **Lire et écrire des données externes** avec [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) et [Kafka](../legio-stream-kafka/README.md).
-- **Interroger des datasets en SQL** avec [`legio-sql`](../legio-sql/README.md).
-- **Exploiter** le [chart Helm](../charts/legio/README.md), les [métriques](../legio-metrics/README.md) et leur [envoi vers Grafana](guides/metrics-grafana.md), les [traces](guides/traces-grafana.md) et les [logs dans Grafana](guides/logs-grafana.md).
-- **Évaluer les garanties** avec les [limites connues](../REFERENCE.md#limites-connues) et le [banc de pannes](../legio-chaos/README.md).
+- **Access the cluster** with the [embedded console](../legio-console/README.md), the [command-line client](../legio-cli/README.md) or the [HTTP server](../legio-server/README.md).
+- **Integrate Legio into an application** with the [Spring Boot starter](../legio-spring-boot-starter/README.md).
+- **Read and write external data** with [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) and [Kafka](../legio-stream-kafka/README.md).
+- **Query datasets in SQL** with [`legio-sql`](../legio-sql/README.md).
+- **Operate** the [Helm chart](../charts/legio/README.md), the [metrics](../legio-metrics/README.md) and how to [send them to Grafana](guides/metrics-grafana.md), the [traces](guides/traces-grafana.md) and the [logs in Grafana](guides/logs-grafana.md).
+- **Assess the guarantees** with the [known limits](../REFERENCE.md#known-limits) and the [fault bench](../legio-chaos/README.md).
 
-## Versions et évolution du projet
+## Versions and evolution of the project
 
-Les guides suivent le code de la branche consultée. Pour une version publiée, consultez
-les guides du tag correspondant.
+The guides follow the code of the branch you are reading. For a published version, read
+the guides of the matching tag.
 
-- **Suivre les changements** dans le [journal des versions](../CHANGELOG.md).
-- **Transférer des données persistantes** avec la [sauvegarde et la restauration](guides/persistence.md).
-- **Comprendre les choix techniques** avec l’[architecture](../ARCHITECTURE.md) et les
-  [mesures de performances](../scripts/performance/README.md).
-- **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularity.md).
+- **Follow the changes** in the [changelog](../CHANGELOG.md).
+- **Transfer persistent data** with [backup and restore](guides/persistence.md).
+- **Understand the technical choices** with the [architecture](../ARCHITECTURE.md) and the
+  [performance measurements](../scripts/performance/README.md).
+- **Understand the modularity of the core** with the [modularity rules](guidelines/modularity.md).

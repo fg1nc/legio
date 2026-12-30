@@ -1,193 +1,195 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](observability.fr.md)
 
-# Métriques, traces et console web
+<!-- Keep in sync with observability.fr.md. -->
 
-Ce qu’un membre expose pour être observé.
+# Metrics, traces and web console
 
-## Métriques et traces
+What a member exposes to be observed.
 
-Chaque `legio-server` expose `GET /metrics` sur son port HTTP, au format texte Prometheus 0.0.4.
-Pour un serveur local sans authentification, essayez `curl http://localhost:8080/metrics`.
-Si les jetons sont activés, utilisez le jeton opérateur dans l’en-tête `Authorization: Bearer …`
-sur HTTPS. Les jetons limités à des maps ne permettent pas cette lecture. Un nœud peut aussi
-[envoyer ces mesures par OTLP](../guides/metrics-grafana.md).
+## Metrics and traces
 
-Configurez une cible par nœud. Ces mesures ne portent aucun nom de map ou de lot ni aucune clé.
-Pour obtenir le nombre total d’entrées primaires, utilisez `sum(legio_primary_entries)` sur les
-nœuds d’un même cluster. Les copies de secours sont comptées séparément.
+Each `legio-server` exposes `GET /metrics` on its HTTP port, in the Prometheus 0.0.4 text format.
+For a local server without authentication, try `curl http://localhost:8080/metrics`.
+If tokens are enabled, use the operator token in the `Authorization: Bearer …` header
+over HTTPS. Tokens limited to maps do not allow this read. A node can also
+[send these metrics over OTLP](../guides/metrics-grafana.md).
 
-| Jauges | Portée |
+Configure one target per node. These metrics carry no map or batch name and no key.
+To get the total number of primary entries, use `sum(legio_primary_entries)` over the
+nodes of the same cluster. Backup copies are counted separately.
+
+| Gauges | Scope |
 |---|---|
-| `legio_ready` | Nœud prêt (1) ou non (0) |
-| `legio_members_alive`, `legio_members_suspect` | Membres vus par ce nœud |
-| `legio_partitions_at_risk`, `legio_migrations` | Partitions à risque et migrations vues par ce nœud |
-| `legio_file_blocks_at_risk` | Blocs de fichiers sans toutes leurs copies, dans les partitions primaires de ce nœud : à additionner sur les nœuds ([détails](files.md#copies-dun-fichier)) |
-| `legio_primary_partitions`, `legio_backup_partitions` | Partitions détenues localement |
-| `legio_primary_entries`, `legio_backup_entries` | Entrées locales |
-| `legio_primary_bytes`, `legio_backup_bytes` | Octets des clés et valeurs sérialisées locales |
-| `legio_placement_topology_aware` | 1 quand le placement des copies suit la [topologie](cluster.md#topologie) (zone, hôte) de tous les membres de données |
-| `legio_placement_degraded_partitions` | Partitions dont deux copies partagent un hôte, un rack ou une zone : pas assez de zones ou d'hôtes |
-| `legio_placement_undeclared_members` | Membres de données sans topologie alors que d'autres en déclarent une : la topologie est ignorée |
-| `legio_topology_zones`, `legio_topology_hosts` | Zones et hôtes distincts des membres de données |
-| `legio_quorum_protected`, `legio_quorum_missing` | Réglages de map avec `minClusterSize`, et ceux dont ce nœud ne voit pas le minimum : leurs opérations protégées sont refusées ici ([protection split brain](cluster.md#protection-split-brain)) ; alerter sur `legio_quorum_missing > 0` |
-| `legio_offheap_used_bytes`, `legio_offheap_reserved_bytes`, `legio_offheap_max_bytes` | Mémoire native des [maps hors tas](maps.md#stockage-hors-tas) de ce nœud : occupée par les entrées, réservée (ce que le processus prend à côté du tas), limite ; absentes sans map hors tas, la limite aussi sans `LEGIO_OFFHEAP_MAX_BYTES` |
-| `legio_file_blocks`, `legio_file_block_bytes` | Blocs des fichiers gardés par ce nœud (copies primaires et de secours, déjà comptés ci-dessus) et leurs octets : sur disque avec `LEGIO_FILES_STORE=disk` ([statistiques](files.md#statistiques-des-blocs)) |
-| `legio_batch_running` | Lots coordonnés et durables que ce nœud calcule en ce moment |
-| `legio_batch_unsaved_indices` | Indices calculés pour ces lots et pas encore enregistrés |
-| `legio_batch_idle_seconds` | Temps depuis le dernier enregistrement du plus lent de ces lots, 0 sans lot |
-| `legio_batch_saved_indices_total`, `legio_batch_failed_indices_total`, `legio_batch_redone_indices_total` | Compteurs de ce nœud : indices enregistrés, enregistrés en échec, recalculés après une interruption (au plus) |
-| `legio_batch_spare_machines` | Machines qui peuvent encore s’arrêter sans bloquer les lots durables. 0 : plus de marge. Négatif : les lots attendent |
-| `legio_voters_absent` | Votants CP fixes que ce nœud ne voit pas |
+| `legio_ready` | Node ready (1) or not (0) |
+| `legio_members_alive`, `legio_members_suspect` | Members seen by this node |
+| `legio_partitions_at_risk`, `legio_migrations` | Partitions at risk and migrations seen by this node |
+| `legio_file_blocks_at_risk` | File blocks without all their copies, in the primary partitions of this node: to be summed over the nodes ([details](files.md#copies-of-a-file)) |
+| `legio_primary_partitions`, `legio_backup_partitions` | Partitions held locally |
+| `legio_primary_entries`, `legio_backup_entries` | Local entries |
+| `legio_primary_bytes`, `legio_backup_bytes` | Bytes of the local serialized keys and values |
+| `legio_placement_topology_aware` | 1 when the placement of the copies follows the [topology](cluster.md#topology) (zone, host) of all the data members |
+| `legio_placement_degraded_partitions` | Partitions where two copies share a host, a rack or a zone: not enough zones or hosts |
+| `legio_placement_undeclared_members` | Data members without a topology while others declare one: the topology is ignored |
+| `legio_topology_zones`, `legio_topology_hosts` | Distinct zones and hosts of the data members |
+| `legio_quorum_protected`, `legio_quorum_missing` | Map settings with `minClusterSize`, and those for which this node does not see the minimum: their protected operations are refused here ([split-brain protection](cluster.md#split-brain-protection)); alert on `legio_quorum_missing > 0` |
+| `legio_offheap_used_bytes`, `legio_offheap_reserved_bytes`, `legio_offheap_max_bytes` | Native memory of the [off-heap maps](maps.md#off-heap-storage) of this node: used by the entries, reserved (what the process takes besides the heap), limit; absent without an off-heap map, the limit also without `LEGIO_OFFHEAP_MAX_BYTES` |
+| `legio_file_blocks`, `legio_file_block_bytes` | Blocks of the files kept by this node (primary and backup copies, already counted above) and their bytes: on disk with `LEGIO_FILES_STORE=disk` ([statistics](files.md#block-statistics)) |
+| `legio_batch_running` | Coordinated and durable batches that this node is computing right now |
+| `legio_batch_unsaved_indices` | Indices computed for these batches and not yet saved |
+| `legio_batch_idle_seconds` | Time since the last save of the slowest of these batches, 0 without a batch |
+| `legio_batch_saved_indices_total`, `legio_batch_failed_indices_total`, `legio_batch_redone_indices_total` | Counters of this node: indices saved, saved as failed, recomputed after an interruption (at most) |
+| `legio_batch_spare_machines` | Machines that can still stop without blocking the durable batches. 0: no margin left. Negative: the batches wait |
+| `legio_voters_absent` | Fixed CP voters that this node does not see |
 
-Les lignes `legio_batch_…` et `legio_voters_absent` n’existent que sur les nœuds qui ont le service des lots : un
-`legio-server` avec `LEGIO_CP_VOTERS`, ou un membre avec `Batch.COORDINATION`. [Alertes prêtes à copier](../guides/metrics-grafana.md#surveiller-les-lots-durables).
+The `legio_batch_…` and `legio_voters_absent` lines exist only on the nodes that have the batch service: a
+`legio-server` with `LEGIO_CP_VOTERS`, or a member with `Batch.COORDINATION`. [Alerts ready to copy](../guides/metrics-grafana.md#monitor-durable-batches).
 
-S’y ajoutent les séries `legio_tcp_…` des [échanges TCP](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
-et, avec TLS, les séries `legio_tls_…` des [certificats](../../legio-metrics/README.md#suivre-les-certificats).
+Added to these are the `legio_tcp_…` series of the [TCP exchanges](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
+and, with TLS, the `legio_tls_…` series of the [certificates](../../legio-metrics/README.md#suivre-les-certificats).
 
-Avec `LEGIO_JMX=true`, `legio-server` enregistre aussi un MXBean local, lisible dans JConsole, sans ouvrir
-de port JMX distant. [`legio-metrics`](../../legio-metrics/README.md) décrit cet attribut et l’enregistrement
-dans une application embarquée.
+With `LEGIO_JMX=true`, `legio-server` also registers a local MXBean, readable in JConsole, without opening
+a remote JMX port. [`legio-metrics`](../../legio-metrics/README.md) describes this attribute and the registration
+in an embedded application.
 
-Pour tracer les opérations sur une clé dans une application embarquée, ajoutez
-[`legio-otel`](../../legio-otel/README.md) : chaque appel produit un span, sans clé ni valeur exportée.
-`legio-server` peut [envoyer ces traces par OTLP](../guides/traces-grafana.md) sans code, une opération sur cent par
-défaut, et les rattacher à la trace de l’appelant HTTP.
+To trace the operations on a key in an embedded application, add
+[`legio-otel`](../../legio-otel/README.md): each call produces a span, with no key or value exported.
+`legio-server` can [send these traces over OTLP](../guides/traces-grafana.md) without code, one operation in a hundred by
+default, and attach them to the trace of the HTTP caller.
 
-## Console web
+## Web console
 
-**Legio Observatory** s’ouvre sur `http://<nœud>:8080/` pour chaque serveur. La page est
-en lecture seule. Le jar contient aussi les styles, les scripts et les icônes. Avec
-`LEGIO_UI=false`, la page et ses mesures locales sont désactivées.
+**Legio Observatory** opens at `http://<nœud>:8080/` for each server. The page is
+read-only. The jar also contains the styles, the scripts and the icons. With
+`LEGIO_UI=false`, the page and its local measurements are disabled.
 
-![Legio Observatory sur trois serveurs et une console](../images/observatory-clair.jpg)
+![Legio Observatory on three servers and one console](../images/observatory-clair.jpg)
 
-Le menu de gauche a six entrées, identiques sur le serveur et sur la console.
+The left menu has six entries, identical on the server and on the console.
 
-| Menu | Onglets |
+| Menu | Tabs |
 |---|---|
-| **Accueil** | État du cluster en une phrase, courbe, derniers événements, répartition des données |
-| **Membres** | Liste, Liaisons, Flux, Consensus, et sur la console Redémarrage et Accès |
-| **Partitions** | Grille, Équilibre, Transferts |
-| **Données** | Maps, Fichiers, et sur la console Structures |
-| **Calculs** | Jobs, Tâches, Lots, et sur la console Lancer et Applications |
-| **Journal** | Événements observés, avec recherche et export |
+| **Accueil** (Home) | State of the cluster in one sentence, curve, latest events, distribution of the data |
+| **Membres** (Members) | Liste (List), Liaisons (Links), Flux (Flows), Consensus, and on the console Redémarrage (Restart) and Accès (Access) |
+| **Partitions** | Grille (Grid), Équilibre (Balance), Transferts (Transfers) |
+| **Données** (Data) | Maps, Fichiers (Files), and on the console Structures |
+| **Calculs** (Computations) | Jobs, Tâches (Tasks), Lots (Batches), and on the console Lancer (Launch) and Applications |
+| **Journal** | Observed events, with search and export |
 
-Dans **Membres**, cliquez sur un membre pour ouvrir son volet : **Résumé**, **Ressources**,
-**Copies** et, sur la console, **Maintenance**. **Copies** montre où sont ses copies de secours ;
-**Ses partitions** limite la grille à celles dont il héberge le primaire ou une copie.
-Fermez le volet avec la croix ou Échap. **Ctrl K** ou **⌘ K** permet de chercher une page,
-un membre, une map applicative ou une partition, par exemple `#270`.
+In **Membres**, click a member to open its panel: **Résumé** (Summary), **Ressources** (Resources),
+**Copies** and, on the console, **Maintenance**. **Copies** shows where its backup copies are;
+**Ses partitions** (Its partitions) limits the grid to those for which it hosts the primary or a copy.
+Close the panel with the cross or Esc. **Ctrl K** or **⌘ K** lets you search for a page,
+a member, an application map or a partition, for example `#270`.
 
-Le bouton **En direct** suspend ou reprend le rafraîchissement toutes les deux secondes.
-Le mode clair ou sombre suit celui du système jusqu’au premier choix en bas du menu.
-Le graphique affiche jusqu’à 10 minutes, 1 heure ou 24 heures de mesures recueillies
-dans cet onglet. À la réouverture, la page récupère aussi les 720 derniers relevés
-du service web (environ une heure) et jusqu’à 500 événements dans **Journal**.
-Le [guide de l’historique](../guides/incidents.md) précise le périmètre et les interruptions.
+The **En direct** (Live) button pauses or resumes the refresh every two seconds.
+The light or dark mode follows that of the system until the first choice at the bottom of the menu.
+The chart shows up to 10 minutes, 1 hour or 24 hours of measurements collected
+in this tab. On reopening, the page also retrieves the last 720 samples
+of the web service (about one hour) and up to 500 events in **Journal**.
+The [history guide](../guides/incidents.md) specifies the scope and the interruptions.
 
-- **Lectures et écritures** donnent le débit, les erreurs par seconde et les
-  latences p50, p95 et p99 des maps sur 30 secondes. Le lien au-dessus de la courbe choisit
-  **Java + HTTP**, **Java direct** ou **HTTP**, puis le cluster ou un membre appelant.
-  Le [guide de mesure](../guides/observatory-http.md) explique la couverture,
-  les estimations de latence et la série historique **HTTP du service**.
-- **Mémoire JVM** donne le tas utilisé. Le CPU du processus est rapporté au nombre de
-  processeurs disponibles. Le graphique reste local. Le volet du membre donne les
-  [mesures de la JVM sélectionnée](../guides/observatory-jvm.md), même distante.
-  Un tiret indique une valeur indisponible.
-- **Transferts en cours** compte les copies en cours de transfert vues par le nœud.
-  `SAFE` décrit la redondance des données, indépendamment de la latence des lectures.
+- **Lectures et écritures** (Reads and writes) gives the throughput, the errors per second and the
+  p50, p95 and p99 latencies of the maps over 30 seconds. The link above the curve chooses
+  **Java + HTTP**, **Java direct** (Direct Java) or **HTTP**, then the cluster or a calling member.
+  The [measurement guide](../guides/observatory-http.md) explains the coverage,
+  the latency estimates and the **HTTP du service** (Service HTTP) historical series.
+- **Mémoire JVM** (JVM memory) gives the heap used. The CPU of the process is expressed relative to the number of
+  available processors. The chart stays local. The panel of the member gives the
+  [measurements of the selected JVM](../guides/observatory-jvm.md), even a remote one.
+  A dash indicates an unavailable value.
+- **Transferts en cours** (Transfers in progress) counts the copies being transferred as seen by the node.
+  `SAFE` describes the redundancy of the data, independently of the latency of the reads.
 
-Dans **Membres**, le type suit l’adresse : c’est le lanceur annoncé par l’attribut `legio.type`
-(`Server` ou `Console`). La valeur par défaut `Embedded` désigne une application embarquée
-ou un ancien membre qui ne publie pas cet attribut. Le type est indicatif et ne confère
-aucun droit. Le rôle, à côté, indique si le membre héberge des données (`données` ou `lite`).
-Avec quatre serveurs et une console sans option, vous verrez quatre serveurs de données
-et une console lite. Ouvrir Observatory dans un navigateur ne crée aucun membre.
+In **Membres**, the type follows the address: it is the launcher announced by the `legio.type` attribute
+(`Server` or `Console`). The default value `Embedded` denotes an embedded application
+or an old member that does not publish this attribute. The type is indicative and confers
+no right. The role, next to it, indicates whether the member hosts data (`données` or `lite`).
+With four servers and one console without options, you see four data servers
+and one lite console. Opening Observatory in a browser creates no member.
 
-Dans **Membres**, **Ouvrir** affiche la même page sur un autre membre. Dans **Liaisons**,
-cliquez sur son adresse. Le serveur propose aussi un sélecteur en haut du menu.
-Le nœud courant porte la mention « ce nœud ». Les membres morts ou partis n’ont pas de lien.
+In **Membres**, **Ouvrir** (Open) displays the same page on another member. In **Liaisons**,
+click its address. The server also offers a selector at the top of the menu.
+The current node carries the mention “ce nœud” (this node). Dead or departed members have no link.
 
-- `legio-server` publie son adresse web dans l’attribut `http.url` une fois le port HTTP lié.
-  Il utilise son adresse annoncée (`LEGIO_PUBLIC_ADDRESS` ou détectée) et le port réellement pris,
-  ou `LEGIO_HTTP_ADVERTISE` derrière un proxy, un NAT ou dans Kubernetes.
-- [`legio-console --ui`](../../legio-console/README.md#interface-web) publie l’adresse de sa page
-  dans `legio.console.url`, sans jeton, même en mode lite. Ouvrez d’abord la session dans le
-  même navigateur avec le lien de lancement. Sans `--ui`, le membre n’a pas de page web.
+- `legio-server` publishes its web address in the `http.url` attribute once the HTTP port is bound.
+  It uses its announced address (`LEGIO_PUBLIC_ADDRESS` or detected) and the port actually taken,
+  or `LEGIO_HTTP_ADVERTISE` behind a proxy, a NAT or in Kubernetes.
+- [`legio-console --ui`](../../legio-console/README.md#interface-web) publishes the address of its page
+  in `legio.console.url`, without a token, even in lite mode. First open the session in the
+  same browser with the launch link. Without `--ui`, the member has no web page.
 
-- **Membres** : état, partitions primaires, copies, entrées et volume. **Toutes les colonnes** ajoute
-  le détail du stockage. Sous la liste : copies de secours, quorum (maps protégées par `minClusterSize`),
-  placement et membres réservés.
-- **Partitions** : grille des 271 partitions colorées par primaire, en transfert hachurées, copies
-  manquantes encadrées de rouge. Un clic donne le primaire et les copies. La case **Numéros** affiche
-  le numéro de chaque partition. L’onglet **Équilibre**
-  [compare le nombre de primaires, le volume et l’activité](../guides/observatory-partitions.md)
-  et donne accès aux partitions les plus chargées.
-- **Maps** : entrées, taille, statistiques (lectures, écritures, expirations, évictions), entrées
-  triées par clé avec filtre et pages de 50, lecture d'une clé (`string`, `long`, `int`, `uuid`).
-  Les valeurs sont rendues depuis leur forme stockée, sans les classes de l'application :
-  `Order[id=42, city="Lyon", lines=[Line[sku="A-1", quantity=2]]]`. Une map chiffrée côté client est
-  marquée « chiffré » : sans ses clés, le nœud ne montre ni les valeurs ni les clés (des HMAC).
-- **Fichiers** : arborescences de `LegioFiles.on(legio, nom)`, répertoires, téléchargement.
-- **Calculs** : les jobs en cours et ceux terminés depuis moins de 10 minutes. Sélectionnez
-  une étape dans le graphe pour consulter les relances et accéder aux partitions lentes.
-  L’onglet **Lots** montre, pour chaque lot durable, [ce qui est enregistré et ce qu’un arrêt coûterait](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
+- **Membres**: state, primary partitions, copies, entries and volume. **Toutes les colonnes** (All columns) adds
+  the detail of the storage. Under the list: backup copies, quorum (maps protected by `minClusterSize`),
+  placement and reserved members.
+- **Partitions**: grid of the 271 partitions colored by primary, hatched when in transfer, missing
+  copies framed in red. A click gives the primary and the copies. The **Numéros** (Numbers) checkbox displays
+  the number of each partition. The **Équilibre** tab
+  [compares the number of primaries, the volume and the activity](../guides/observatory-partitions.md)
+  and gives access to the most loaded partitions.
+- **Maps**: entries, size, statistics (reads, writes, expirations, evictions), entries
+  sorted by key with a filter and pages of 50, read of a key (`string`, `long`, `int`, `uuid`).
+  The values are rendered from their stored form, without the classes of the application:
+  `Order[id=42, city="Lyon", lines=[Line[sku="A-1", quantity=2]]]`. A map encrypted on the client side is
+  marked “chiffré” (encrypted): without its keys, the node shows neither the values nor the keys (HMACs).
+- **Fichiers**: trees of `LegioFiles.on(legio, nom)`, directories, download.
+- **Calculs**: the running jobs and those finished less than 10 minutes ago. Select
+  a stage in the graph to see the retries and reach the slow partitions.
+  The **Lots** tab shows, for each durable batch, [what is saved and what a stop would cost](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
 
-Dans **Membres → Flux**, saisissez le nom d’une map, le type et la clé, puis cliquez sur
-**Suivre**. Le schéma indique la partition, le primaire et les secours prévus. Lancez une
-lecture ou une écriture depuis une autre console pour voir les compteurs évoluer. En cas de
-changement de primaire, le diagramme TCP suit le nouveau membre. Ses débits incluent tout
-le trafic mesuré entre les membres. [Essayer le suivi et interpréter les mesures](../guides/observatory-flux.md).
+In **Membres → Flux** (Members → Flows), enter the name of a map, the type and the key, then click
+**Suivre** (Follow). The diagram shows the partition, the primary and the planned backups. Start a
+read or a write from another console to see the counters change. If the
+primary changes, the TCP diagram follows the new member. Its rates include all
+the traffic measured between the members. [Try the tracking and interpret the measurements](../guides/observatory-flux.md).
 
-Dans **Membres → Liaisons**, le nœud qui sert la page voit les autres membres par
-groupes de huit. Chaque fiche donne le rôle, l’état SWIM et, si déclarés, la zone, le rack et
-l’hôte. Pour chaque paire primaire/secours, « ici » compte les partitions dont le nœud local
-héberge le secours et « chez ce pair » celles dont il est primaire. Ce décompte décrit le
-placement prévu. L’onglet **Partitions** indique si une copie est encore en cours de synchronisation.
+In **Membres → Liaisons** (Members → Links), the node that serves the page sees the other members in
+groups of eight. Each card gives the role, the SWIM state and, if declared, the zone, the rack and
+the host. For each primary/backup pair, “ici” (here) counts the partitions for which the local node
+hosts the backup and “chez ce pair” (on this peer) those for which it is the primary. This count describes the
+planned placement. The **Partitions** tab indicates whether a copy is still being synchronized.
 
-Les pointillés gris indiquent que le nœud connaît le pair. **Tester les liaisons** lance un
-[ping direct par pair affiché](../../legio-server/README.md#diagnostic-réseau) en état `ALIVE` ou
-`SUSPECT`. Un trait vert indique une réponse, un trait rouge discontinu un échec du test.
-La durée mesure l’aller-retour depuis le nœud, traitement compris. L’heure de départ et les
-résultats restent visibles une minute. Le rafraîchissement ne relance aucun test. Pour tester
-le sens inverse, ouvrez la console du pair via son adresse et relancez le test depuis ce membre.
+The gray dotted lines indicate that the node knows the peer. **Tester les liaisons** (Test the links) starts a
+[direct ping per displayed peer](../../legio-server/README.md#diagnostic-réseau) in the `ALIVE` or
+`SUSPECT` state. A green line indicates a response, a broken red line a failure of the test.
+The duration measures the round trip from the node, processing included. The start time and the
+results stay visible for one minute. The refresh restarts no test. To test
+the opposite direction, open the console of the peer through its address and run the test again from that member.
 
-Ici, un des serveurs est figé : son ping échoue alors que les autres membres répondent.
+Here, one of the servers is frozen: its ping fails while the other members answer.
 
-![Des pings réussis et un échec depuis le même nœud](../images/console-network.png)
+![Successful pings and one failure from the same node](../images/console-network.png)
 
-![Primaire et copie de la partition sélectionnée](../images/observatory-partitions.jpg)
+![Primary and copy of the selected partition](../images/observatory-partitions.jpg)
 
-Démo : `./gradlew demo -Pdemo=web-console -Pserve=600` (trois membres, des commandes, une map
-chiffrée et des fichiers ; la console reste ouverte 600 s, son adresse est affichée). Pour un outil
-local ou une démo, `HttpApi.local(legio)` (module `legio-server`) sert la même API et la même console
-sur la boucle locale, sans authentification.
+Demo: `./gradlew demo -Pdemo=web-console -Pserve=600` (three members, orders, an encrypted
+map and files; the console stays open for 600 s, its address is displayed). For a local
+tool or a demo, `HttpApi.local(legio)` (module `legio-server`) serves the same API and the same console
+on the loopback interface, without authentication.
 
-Sur `legio-server`, utilisez `https://` lorsque TLS est actif. Si les droits HTTP sont actifs
-(`LEGIO_HTTP_TOKEN` ou `LEGIO_HTTP_CLIENTS`), la console (`/` et `/ui/`) et les routes globales
-(`/info`, `/members`, `/metrics`, `/cluster/state`, `/cluster/persistence`, `/api/files`, `/api/network`, `/api/observatory`, `/api/datasets`, `/applications`) exigent le jeton
-opérateur dans l’en-tête `Authorization: Bearer <jeton>` ; les sondes `/health/…` restent ouvertes.
-`/api/maps`, que la console appelle pour la page **Données**, suit les droits par map de l'identité : un
-client de `LEGIO_HTTP_CLIENTS` y voit ses maps, mais la console elle-même lui répond 403.
-La console ne propose pas de formulaire de connexion. Il faut donc fournir cet en-tête à chaque
-requête, par exemple via un proxy qui authentifie lui-même les utilisateurs.
+On `legio-server`, use `https://` when TLS is active. If the HTTP rights are active
+(`LEGIO_HTTP_TOKEN` or `LEGIO_HTTP_CLIENTS`), the console (`/` and `/ui/`) and the global routes
+(`/info`, `/members`, `/metrics`, `/cluster/state`, `/cluster/persistence`, `/api/files`, `/api/network`, `/api/observatory`, `/api/datasets`, `/applications`) require the operator
+token in the `Authorization: Bearer <jeton>` header; the `/health/…` probes stay open.
+`/api/maps`, which the console calls for the **Données** page, follows the per-map rights of the identity: a
+client of `LEGIO_HTTP_CLIENTS` sees its maps there, but the console itself answers it with 403.
+The console offers no login form. So you must supply this header with each
+request, for example through a proxy that authenticates the users itself.
 
-API JSON (en lecture seule, utilisable par des outils ; erreurs en `{"error":"..."}`) :
+JSON API (read-only, usable by tools; errors as `{"error":"..."}`):
 
-| Route | Réponse |
+| Route | Response |
 |---|---|
-| `GET /info` | État du cluster : membres, partitions, transferts, maps (voir [État du cluster](cluster.md#état-du-cluster)) |
-| `GET /api/maps` | `{"complete":true,"maps":[{"name":"orders","entries":1010,"bytes":96973,"system":false}]}` ; `system` pour les maps internes `__legio…` |
+| `GET /info` | State of the cluster: members, partitions, transfers, maps (see [Cluster state](cluster.md#cluster-state)) |
+| `GET /api/maps` | `{"complete":true,"maps":[{"name":"orders","entries":1010,"bytes":96973,"system":false}]}`; `system` for the internal `__legio…` maps |
 | `GET /api/maps/<map>` | `{"name":"orders","stats":{"entries":…,"backupEntries":…,"memoryBytes":…,"hits":…,"misses":…,"hitRatio":…,"puts":…,"removals":…,"expirations":…,"evictions":…}}` |
-| `GET /api/maps/<map>/entries?offset=0&limit=50&q=texte&cursor=…` | Page d'entrées prises dans l'ordre de lecture de la map (partition, puis clé stockée) et triées par clé dans la page, `q` filtre les clés qui le contiennent : `{"total":1010,"matched":1010,"offset":0,"limit":50,"encrypted":false,"next":"AAAAAwE…","entries":[{"key":"\"A-42\"","value":"Order[…]","keyBytes":6,"valueBytes":40,"encrypted":false,"error":null,"truncated":false}]}` ; `matched` vaut `null` avec `q` si la requête utilise un curseur ou si la lecture n’atteint pas la fin de la map ; `next`, à repasser en `cursor`, donne la page suivante (`null` à la fin) ; `limit` ≤ 500, texte coupé à 2 000 caractères |
-| `GET /api/maps/<map>/entry?key=A-42&type=string` | Une entrée, lue sur son primaire (compte comme une lecture), ou 404 ; `type` : `string`, `long`, `int`, `uuid` |
+| `GET /api/maps/<map>/entries?offset=0&limit=50&q=texte&cursor=…` | Page of entries taken in the read order of the map (partition, then stored key) and sorted by key within the page, `q` filters the keys that contain it: `{"total":1010,"matched":1010,"offset":0,"limit":50,"encrypted":false,"next":"AAAAAwE…","entries":[{"key":"\"A-42\"","value":"Order[…]","keyBytes":6,"valueBytes":40,"encrypted":false,"error":null,"truncated":false}]}`; `matched` is `null` with `q` if the request uses a cursor or if the read does not reach the end of the map; `next`, to pass back as `cursor`, gives the next page (`null` at the end); `limit` ≤ 500, text cut at 2,000 characters |
+| `GET /api/maps/<map>/entry?key=A-42&type=string` | One entry, read on its primary (counts as a read), or 404; `type`: `string`, `long`, `int`, `uuid` |
 | `GET /api/files` | `{"trees":["docs"]}` |
-| `GET /api/datasets/jobs` | `{"jobs":[{"id":"…","submitter":"<uuid>","coordinator":"<uuid>","status":"RUNNING","submitted":"2026-12-21T10:15:30.123Z","updated":"…","done":6,"tasks":10,"error":null,"stages":[{"id":0,"description":"6 slices → shuffle 0 (hash, 4 partitions)","partitions":6,"tasks":6,"done":6,"doneBy":[{"uuid":"…","host":"10.0.0.11","port":5701,"tasks":3}]}]}]}` ; `datasets.jobs()`, les plus récents d'abord |
+| `GET /api/datasets/jobs` | `{"jobs":[{"id":"…","submitter":"<uuid>","coordinator":"<uuid>","status":"RUNNING","submitted":"2026-12-21T10:15:30.123Z","updated":"…","done":6,"tasks":10,"error":null,"stages":[{"id":0,"description":"6 slices → shuffle 0 (hash, 4 partitions)","partitions":6,"tasks":6,"done":6,"doneBy":[{"uuid":"…","host":"10.0.0.11","port":5701,"tasks":3}]}]}]}`; `datasets.jobs()`, the most recent first |
 | `GET /api/files/<arbre>?path=rapports/2026` | `{"tree":"docs","path":"rapports/2026","entries":[{"name":"q4.pdf","path":"rapports/2026/q4.pdf","directory":false,"size":18342,"modified":"2026-12-20T10:15:30Z"}]}` |
-| `GET /api/files/<arbre>/download?path=rapports/2026/q4.pdf` | Le fichier, en flux |
-| `GET /api/files/<arbre>/stats` | `{"tree":"docs","stats":{"fileBlocks":9,"storedBlocks":4,"sharedBlocks":3,"pendingGenerations":0,"deduplicationRatio":2.25}}` ([statistiques des blocs](files.md#statistiques-des-blocs)) |
+| `GET /api/files/<arbre>/download?path=rapports/2026/q4.pdf` | The file, as a stream |
+| `GET /api/files/<arbre>/stats` | `{"tree":"docs","stats":{"fileBlocks":9,"storedBlocks":4,"sharedBlocks":3,"pendingGenerations":0,"deduplicationRatio":2.25}}` ([block statistics](files.md#block-statistics)) |
 
-Une page d'entrées lit la map page par page, jamais entière : elle lit les entrées qu'elle saute
-(`offset`) et celles qu'elle rend. Pour aller loin dans une grosse map, repassez `next` en
-`cursor` plutôt qu'un grand `offset` ; un filtre qui retient peu d'entrées peut lire loin.
+A page of entries reads the map page by page, never whole: it reads the entries it skips
+(`offset`) and those it returns. To go far into a large map, pass `next` back as
+`cursor` rather than a large `offset`; a filter that keeps few entries can read far.

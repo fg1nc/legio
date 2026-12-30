@@ -1,31 +1,35 @@
-# Examiner une liaison TCP
+[Legio guides](../README.md) · [Français](observatory-network.fr.md)
 
-Dans **Membres → Liaisons**, choisir deux membres actifs sous le schéma puis cliquer
-sur **Observer la liaison**. Une console lite peut ainsi examiner les échanges
-entre deux serveurs. Le test manuel **Tester les liaisons** reste indépendant.
-Il envoie des pings depuis le membre local et affiche leurs résultats pendant
-une minute.
+<!-- Keep in sync with observatory-network.fr.md. -->
 
-Le premier relevé donne les volumes depuis l'ouverture des connexions TCP.
-Les suivants donnent aussi le débit et le délai aller-retour moyen des
-échanges terminés entre deux relevés, traitement distant compris. La ligne
-A → B décrit les requêtes initiées par A et les réponses correspondantes de B.
-La carte de A cumule les requêtes émises par A et les réponses de A aux
-requêtes de B. Les cartes des membres distants sont visibles sur leur page
-de la topologie. Les compteurs incluent les messages internes au cluster,
-dont la collecte lorsqu'elle passe par la liaison. Ils excluent l'encapsulation
-TCP et TLS, les délais de connexion et les requêtes sans réponse.
+# Examine a TCP link
 
-Un tiret indique une mesure absente. Sans nouvel échange, le débit vaut zéro
-et la latence reste inconnue. Une reconnexion ou une interruption de plus
-de huit secondes impose un nouveau relevé de référence. **Suspendre** fige
-le dernier relevé horodaté. Après un changement de membre ou de génération,
-relancer explicitement l'observation.
+In **Membres → Liaisons** (Members → Links), choose two active members under the diagram, then click
+**Observer la liaison** (Observe the link). A lite console can examine the exchanges
+between two servers this way. The manual test **Tester les liaisons** (Test the links) stays independent.
+It sends pings from the local member and shows their results for
+one minute.
 
-Chaque relevé de `GET /api/observatory/link?from=A&fg=1&to=B&tg=2` utilise
-les identifiants et générations des deux membres. Le service vérifie son
-registre et demande les compteurs existants aux deux sources en parallèle,
-sans leur demander de se contacter. Une source indisponible donne `null`
-pour son sens de communication. La page observe une paire à la fois, au
-plus une fois toutes les deux secondes, et arrête la collecte en quittant
-la vue. Chaque service accepte quatre relevés par seconde au maximum.
+The first sample gives the volumes since the TCP connections were opened.
+The following ones also give the throughput and the average round-trip time of the
+exchanges completed between two samples, remote processing included. The line
+A → B describes the requests initiated by A and the matching responses of B.
+The card of A adds up the requests sent by A and the responses of A to the
+requests of B. The cards of the remote members are visible on their page
+of the topology. The counters include the messages internal to the cluster,
+including the collection when it goes through the link. They exclude the TCP and TLS
+encapsulation, the connection delays and the requests without a response.
+
+A dash marks a missing measurement. Without a new exchange, the throughput is zero
+and the latency stays unknown. A reconnection or an interruption of more
+than eight seconds requires a new reference sample. **Suspendre** (Pause) freezes
+the last timestamped sample. After a change of member or of generation,
+restart the observation explicitly.
+
+Each sample of `GET /api/observatory/link?from=A&fg=1&to=B&tg=2` uses
+the identifiers and generations of the two members. The service checks its
+registry and asks both sources for the existing counters in parallel,
+without asking them to contact each other. An unavailable source gives `null`
+for its direction of communication. The page observes one pair at a time, at
+most once every two seconds, and stops the collection when you leave
+the view. Each service accepts at most four samples per second.

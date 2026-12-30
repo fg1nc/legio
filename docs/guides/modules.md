@@ -1,118 +1,120 @@
-[Guide de Legio](../README.md) / Modules
+[Legio guides](../README.md) / Modules · [Français](modules.fr.md)
 
-# Choisir ses modules
+<!-- Keep in sync with modules.fr.md. -->
 
-| Vous utilisez… | Ce que vous avez à faire |
+# Choose your modules
+
+| You use… | What you have to do |
 | --- | --- |
-| [`legio-server`](../../legio-server/README.md) ou [`legio-console`](../../legio-console/README.md) | Rien. Les modules courants sont inclus et activés. Voir [ce que contient chaque binaire](#serveur-et-console) |
-| Un client HTTP ([Nuntius](../../legio-nuntius/README.md), [`legio`](../../legio-cli/README.md), Python) | Rien. Les modules se trouvent sur le serveur |
-| Un membre Legio dans votre application Java | Ajouter le cœur, puis [un module par fonction utilisée](#application-java) |
+| [`legio-server`](../../legio-server/README.md) or [`legio-console`](../../legio-console/README.md) | Nothing. The common modules are included and enabled. See [what each binary contains](#server-and-console) |
+| An HTTP client ([Nuntius](../../legio-nuntius/README.md), [`legio`](../../legio-cli/README.md), Python) | Nothing. The modules are on the server |
+| A Legio member in your Java application | Add the core, then [one module per feature you use](#java-application) |
 
-Vous n’avez jamais à recompiler Legio pour ajouter une fonction.
-Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez une [extension](../../legio-server/README.md#extensions).
+You never have to recompile Legio to add a feature.
+To plug your own sign-in or your own audit into `legio-server`, write an [extension](../../legio-server/README.md#extensions).
 
-## Serveur et console
+## Server and console
 
-| Fonction | `legio-server` | `legio-console` |
+| Feature | `legio-server` | `legio-console` |
 | --- | --- | --- |
-| Maps, requêtes, collections, structures CP, sauvegardes | Oui | Oui |
-| Maps persistantes et blocs sur disque | Oui, selon la configuration | Oui, selon la configuration |
-| Tâches, jobs, Dataset et fichiers `legio:` | Oui, activés | Oui, activés |
-| Chiffrement, cache local, certificats PEM, membres administrés | Oui, selon la configuration | Oui, selon la configuration |
-| Lecture Parquet et JDBC | Oui, [pilote JDBC à fournir](../../legio-console/README.md#tables-dune-base-de-données) | Oui, pilote JDBC à fournir |
-| SQL | Exécute les requêtes | Prépare et exécute les requêtes |
-| Streaming | Oui, activé | Non |
-| Stockage hors tas | Oui, selon la configuration | Non |
-| CSV, Kafka, JCache, OpenTelemetry | Non | Non |
+| Maps, queries, collections, CP structures, backups | Yes | Yes |
+| Persistent maps and blocks on disk | Yes, depending on the configuration | Yes, depending on the configuration |
+| Tasks, jobs, Dataset and `legio:` files | Yes, enabled | Yes, enabled |
+| Encryption, local cache, PEM certificates, managed members | Yes, depending on the configuration | Yes, depending on the configuration |
+| Parquet and JDBC reading | Yes, [JDBC driver to provide](../../legio-console/README.md#tables-dune-base-de-données) | Yes, JDBC driver to provide |
+| SQL | Runs the queries | Prepares and runs the queries |
+| Streaming | Yes, enabled | No |
+| Off-heap storage | Yes, depending on the configuration | No |
+| CSV, Kafka, JCache, OpenTelemetry | No | No |
 
-**Écrire du SQL.** Lancez vos `legio-server`, puis `legio-console --ui`, et ouvrez
-[**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio). Aucun paramètre n’est nécessaire sur le serveur.
-Pour essayer sur un seul poste, `legio-console --ui --data` suffit.
+**Write SQL.** Start your `legio-server` instances, then `legio-console --ui`, and open
+[**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio) (Compute → SQL Studio). No setting is needed on the server.
+To try it on a single machine, `legio-console --ui --data` is enough.
 
-La préparation d’une requête utilise Apache Calcite, que le serveur n’embarque pas pour rester léger. Il ne reçoit donc
-pas de texte SQL : passez par la console ou par une application Java. Voir [les accès possibles et leur limite](../../legio-console/README.md#sql-studio).
+Preparing a query uses Apache Calcite, which the server does not include, to stay light. It therefore does not
+receive SQL text: go through the console or a Java application. See [the possible access paths and their limit](../../legio-console/README.md#sql-studio).
 
-## Application Java
+## Java application
 
-Partez du cœur. Il suffit pour les maps partitionnées, leur réplication et les opérations atomiques sur une clé.
-Configurez [GitHub Packages et la version de Legio](../../REFERENCE.md#dépendance-gradle-et-publication) dans votre projet Gradle.
+Start from the core. It is enough for partitioned maps, their replication and atomic operations on a key.
+Configure [GitHub Packages and the Legio version](../../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project.
 
 ```kotlin
 dependencies {
     implementation("io.fginc.legio:legio:$legioVersion")
-    runtimeOnly("io.fginc.legio:legio-collections:$legioVersion")   // files, topics, compteurs, ensembles
+    runtimeOnly("io.fginc.legio:legio-collections:$legioVersion")   // queues, topics, counters, sets
 }
 ```
 
-Trois règles évitent la plupart des erreurs.
+Three rules avoid most mistakes.
 
-1. **Une seule version** pour le cœur et tous les modules, sur tous les membres.
-2. **Le bon membre.** Certains modules sont nécessaires partout, d’autres seulement là où la fonction s’exécute.
-3. **L’activation.** Le calcul, Dataset, le streaming et les fichiers demandent aussi un appel à `service(...)`.
-   Sans lui, le JAR est présent mais le moteur reste arrêté.
+1. **A single version** for the core and all the modules, on all the members.
+2. **The right member.** Some modules are needed everywhere, others only where the feature runs.
+3. **Activation.** Compute, Dataset, streaming and files also need a call to `service(...)`.
+   Without it, the JAR is present but the engine stays stopped.
 
-### Données
+### Data
 
-| Pour utiliser… | Ajoutez | Sur quels membres |
+| To use… | Add | On which members |
 | --- | --- | --- |
-| Maps partitionnées, `nextId()` | Rien de plus | |
-| Maps persistantes ou blocs de fichiers sur disque | [`legio-persistence`](../../legio-persistence/README.md) | Membres de données concernés |
-| Files, topics, compteurs, ensembles, maps répliquées | [`legio-collections`](../../legio-collections/README.md) | Tous |
-| Requêtes Java, agrégations et index sur les maps | [`legio-query`](../../legio-query/README.md) | Appelants et membres de données |
-| Verrous, sémaphores, compteurs et transactions CP | [`legio-cp`](../../legio-cp/README.md) | Appelants et votants, actuels ou futurs |
-| Sauvegarde et restauration des maps persistantes | [`legio-backup`](../../legio-backup/README.md) | Celui qui lance l’opération |
-| Fichiers `legio:` | [`legio-files`](../../legio-files/README.md) et `service(LegioFiles.SERVICE)` | Ceux qui ouvrent des fichiers |
-| Maps hors du tas Java | [`legio-offheap`](../../legio-offheap/README.md) | Membres de données |
-| Caches JSR-107 | [`legio-jcache`](../../legio-jcache/README.md) | Ceux qui utilisent l’API `javax.cache` |
+| Partitioned maps, `nextId()` | Nothing more | |
+| Persistent maps or file blocks on disk | [`legio-persistence`](../../legio-persistence/README.md) | Data members concerned |
+| Queues, topics, counters, sets, replicated maps | [`legio-collections`](../../legio-collections/README.md) | All |
+| Java queries, aggregations and indexes on maps | [`legio-query`](../../legio-query/README.md) | Callers and data members |
+| CP locks, semaphores, counters and transactions | [`legio-cp`](../../legio-cp/README.md) | Callers and voters, current or future |
+| Backup and restore of persistent maps | [`legio-backup`](../../legio-backup/README.md) | The one that starts the operation |
+| `legio:` files | [`legio-files`](../../legio-files/README.md) and `service(LegioFiles.SERVICE)` | Those that open files |
+| Maps outside the Java heap | [`legio-offheap`](../../legio-offheap/README.md) | Data members |
+| JSR-107 caches | [`legio-jcache`](../../legio-jcache/README.md) | Those that use the `javax.cache` API |
 
-### Calcul
+### Compute
 
-| Pour utiliser… | Ajoutez | Sur quels membres |
+| To use… | Add | On which members |
 | --- | --- | --- |
-| Tâches et jobs nommés | [`legio-compute`](../../legio-compute/README.md) et `service(ClusterExecutor.SERVICE)` | Exécuteurs. Pour les jobs nommés, tous les membres de données |
-| Lots indexés, liés à la session ou détachés | [`legio-batch`](../../legio-batch/README.md) et `service(ClusterExecutor.SERVICE)` | Appelant et exécuteurs |
-| Lots repris par un autre membre | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les coordinateurs possibles |
-| Lots dont le code et les entrées sont figés sur disque | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les membres de données et tous les votants |
-| Dataset | [`legio-dataset`](../../legio-dataset/README.md) et `service(Datasets.SERVICE)` | Exécuteurs |
-| Streaming | [`legio-stream`](../../legio-stream/README.md) et `service(Streams.SERVICE)` | Participants aux flux |
-| Dataset ou streaming, sans rien exécuter sur place | [`legio-dataset-client`](../../legio-dataset-client/README.md) ou [`legio-stream-client`](../../legio-stream-client/README.md) | Celui qui soumet |
-| SQL | [`legio-sql`](../../legio-sql/README.md), avec le moteur ou le client Dataset | Celui qui prépare la requête et les exécuteurs |
-| Fichiers CSV, Parquet ou bases JDBC | [`legio-dataset-csv`](../../legio-dataset-csv/README.md), [`-parquet`](../../legio-dataset-parquet/README.md) ou [`-jdbc`](../../legio-dataset-jdbc/README.md) | Celui qui prépare la lecture et les exécuteurs concernés |
-| Kafka | [`legio-stream-kafka`](../../legio-stream-kafka/README.md) | Celui qui soumet et les participants |
+| Named tasks and jobs | [`legio-compute`](../../legio-compute/README.md) and `service(ClusterExecutor.SERVICE)` | Executors. For named jobs, all the data members |
+| Indexed batches, bound to the session or detached | [`legio-batch`](../../legio-batch/README.md) and `service(ClusterExecutor.SERVICE)` | Caller and executors |
+| Batches resumed by another member | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` and `cpVoters(…)` | All the possible coordinators |
+| Batches whose code and inputs are frozen on disk | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` and `cpVoters(…)` | All the data members and all the voters |
+| Dataset | [`legio-dataset`](../../legio-dataset/README.md) and `service(Datasets.SERVICE)` | Executors |
+| Streaming | [`legio-stream`](../../legio-stream/README.md) and `service(Streams.SERVICE)` | Participants in the streams |
+| Dataset or streaming, with nothing run locally | [`legio-dataset-client`](../../legio-dataset-client/README.md) or [`legio-stream-client`](../../legio-stream-client/README.md) | The one that submits |
+| SQL | [`legio-sql`](../../legio-sql/README.md), with the Dataset engine or client | The one that prepares the query and the executors |
+| CSV files, Parquet files or JDBC databases | [`legio-dataset-csv`](../../legio-dataset-csv/README.md), [`-parquet`](../../legio-dataset-parquet/README.md) or [`-jdbc`](../../legio-dataset-jdbc/README.md) | The one that prepares the read and the executors concerned |
+| Kafka | [`legio-stream-kafka`](../../legio-stream-kafka/README.md) | The one that submits and the participants |
 
-### Sécurité, performances et suivi
+### Security, performance and monitoring
 
-| Pour utiliser… | Ajoutez | Sur quels membres |
+| To use… | Add | On which members |
 | --- | --- | --- |
-| Chiffrement des maps et des fichiers | [`legio-crypto`](../../legio-crypto/README.md) | Ceux qui possèdent les clés |
-| Certificats PEM (le transport TLS lit directement les magasins PKCS12) | [`legio-pem`](../../legio-pem/README.md) | Ceux qui lisent ces fichiers |
-| Membres administrés | [`legio-trust`](../../legio-trust/README.md) | Ceux qui ont un profil administré |
-| Cache local de lecture | [`legio-nearcache`](../../legio-nearcache/README.md) | Ceux qui activent le cache |
-| Mesures JVM et Prometheus | [`legio-metrics`](../../legio-metrics/README.md) | Ceux à mesurer |
-| Traces OpenTelemetry | [`legio-otel`](../../legio-otel/README.md) | Ceux à tracer |
-| Bannière et tableau du cluster | [`legio-reports`](../../legio-reports/README.md) | Ceux qui les affichent |
+| Encryption of maps and files | [`legio-crypto`](../../legio-crypto/README.md) | Those that own the keys |
+| PEM certificates (the TLS transport reads PKCS12 stores directly) | [`legio-pem`](../../legio-pem/README.md) | Those that read these files |
+| Managed members | [`legio-trust`](../../legio-trust/README.md) | Those that have a managed profile |
+| Local read cache | [`legio-nearcache`](../../legio-nearcache/README.md) | Those that enable the cache |
+| JVM and Prometheus metrics | [`legio-metrics`](../../legio-metrics/README.md) | Those to measure |
+| OpenTelemetry traces | [`legio-otel`](../../legio-otel/README.md) | Those to trace |
+| Cluster banner and table | [`legio-reports`](../../legio-reports/README.md) | Those that display them |
 
-Le [starter Spring Boot](../../legio-spring-boot-starter/README.md) apporte le cœur et `legio-nearcache`. Ajoutez-lui les
-autres modules de la même façon.
+The [Spring Boot starter](../../legio-spring-boot-starter/README.md) brings the core and `legio-nearcache`. Add the
+other modules to it in the same way.
 
-### Ce que chaque module apporte déjà
+### What each module already brings
 
-Gradle et Maven récupèrent ces dépendances sans que vous les déclariez.
+Gradle and Maven fetch these dependencies without you declaring them.
 
-| Module ajouté | Principaux modules obtenus en plus du cœur |
+| Module added | Main modules obtained on top of the core |
 | --- | --- |
 | `legio-compute` | `legio-query` |
 | `legio-batch` | `legio-compute`, `legio-query`, `legio-operations-api`, `legio-coordination`, `legio-raft` |
 | `legio-cp` | `legio-raft` |
 | `legio-dataset` | `legio-dataset-client`, `legio-compute`, `legio-query`, `legio-coordination`, `legio-raft` |
 | `legio-stream` | `legio-stream-client`, `legio-compute`, `legio-query`, `legio-coordination`, `legio-raft` |
-| `legio-sql` | `legio-dataset-client`, `legio-dataset-parquet`, `legio-dataset-jdbc` et Apache Calcite |
+| `legio-sql` | `legio-dataset-client`, `legio-dataset-parquet`, `legio-dataset-jdbc` and Apache Calcite |
 
-`legio-sql` et les connecteurs n’apportent pas le moteur. Sur un exécuteur, ajoutez `legio-dataset` ou `legio-stream`.
+`legio-sql` and the connectors do not bring the engine. On an executor, add `legio-dataset` or `legio-stream`.
 
-## Exemple : du SQL dans une application
+## Example: SQL in an application
 
-Cette application stocke des ventes, prépare la requête et l’exécute, sans `legio-server`.
+This application stores sales, prepares the query and runs it, without `legio-server`.
 
 ```kotlin
 dependencies {
@@ -158,26 +160,26 @@ public class Ventes {
 }
 ```
 
-- **Exécuter sur des `legio-server`.** Remplacez `legio-dataset` par `legio-dataset-client`, retirez
-  `service(Datasets.SERVICE)` et utilisez `LegioSql.on(DatasetClient.connect(node))`. L’application rejoint le cluster,
-  par exemple comme [membre léger](../reference/cluster.md#membre--lite-).
-- **Lire du Parquet dans `legio:/`.** Ajoutez `legio-files` et `service(LegioFiles.SERVICE)` sur le membre qui prépare la
-  requête et sur les exécuteurs.
+- **Run on `legio-server` instances.** Replace `legio-dataset` with `legio-dataset-client`, remove
+  `service(Datasets.SERVICE)` and use `LegioSql.on(DatasetClient.connect(node))`. The application joins the cluster,
+  for example as a [lite member](../reference/cluster.md#lite-member).
+- **Read Parquet in `legio:/`.** Add `legio-files` and `service(LegioFiles.SERVICE)` on the member that prepares the
+  query and on the executors.
 
-## Si un module manque
+## If a module is missing
 
-| Message | Correction |
+| Message | Fix |
 | --- | --- |
-| `Distributed structures require legio-collections on all members` | Ajouter `legio-collections` à tous les membres |
-| `Expected one provider of Capability[name=compute, version=1], found 0` | Le service est activé sans son JAR. Ajouter `legio-compute` |
-| `Service compute is disabled on this member` | Ajouter `legio-compute` si besoin, puis `service(ClusterExecutor.SERVICE)` |
-| `Service dataset is disabled on this member` | Le JAR est présent mais le service est inactif. Appeler `service(Datasets.SERVICE)` |
-| `Files unavailable on this member` | Ajouter `legio-files` si besoin, puis `service(LegioFiles.SERVICE)` |
-| `CP membership requires legio-raft on this member` | Ajouter `legio-cp` pour les structures CP, ou `legio-raft` pour un simple votant |
-| `Map indexes require legio-query on all data members` | Ajouter `legio-query` aux membres de données |
-| `class … is not allowed` | Le module est bien là. Autoriser vos classes sur chaque membre, par exemple `javaSerializationAllow("com.acme.**")`. Voir [Sécurité](../reference/security.md#sécurité) |
+| `Distributed structures require legio-collections on all members` | Add `legio-collections` to all the members |
+| `Expected one provider of Capability[name=compute, version=1], found 0` | The service is enabled without its JAR. Add `legio-compute` |
+| `Service compute is disabled on this member` | Add `legio-compute` if needed, then `service(ClusterExecutor.SERVICE)` |
+| `Service dataset is disabled on this member` | The JAR is present but the service is inactive. Call `service(Datasets.SERVICE)` |
+| `Files unavailable on this member` | Add `legio-files` if needed, then `service(LegioFiles.SERVICE)` |
+| `CP membership requires legio-raft on this member` | Add `legio-cp` for the CP structures, or `legio-raft` for a plain voter |
+| `Map indexes require legio-query on all data members` | Add `legio-query` to the data members |
+| `class … is not allowed` | The module is there. Allow your classes on each member, for example `javaSerializationAllow("com.acme.**")`. See [Security](../reference/security.md#security) |
 
-Les modules de chiffrement, de cache local, de certificats PEM, de membres administrés et de stockage hors tas bloquent
-le démarrage s’ils sont configurés mais absents. Legio ne continue pas silencieusement sans eux.
+The encryption, local cache, PEM certificate, managed member and off-heap storage modules block
+startup if they are configured but missing. Legio does not continue silently without them.
 
-[Référence des modules](../../REFERENCE.md#modules) · [Rôles des membres](../reference/member-capabilities.md#façades-et-contrats) · [Modules Java (JPMS)](../../REFERENCE.md#modules-java)
+[Module reference](../../REFERENCE.md#modules) · [Member roles](../reference/member-capabilities.md#facades-and-contracts) · [Java modules (JPMS)](../../REFERENCE.md#java-modules)

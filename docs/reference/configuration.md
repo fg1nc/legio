@@ -1,143 +1,145 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](configuration.fr.md)
+
+<!-- Keep in sync with configuration.fr.md. -->
 
 # Configuration
 
-Tout a une valeur par défaut. `legio-server` et `legio-console` acceptent chaque réglage du membre en
-option, du même nom que sa variable : `LEGIO_PUBLIC_ADDRESS` devient `--public-address`. L'option
-l'emporte sur la variable, qui l'emporte sur la valeur par défaut.
+Everything has a default value. `legio-server` and `legio-console` accept every member setting as an
+option named after its variable: `LEGIO_PUBLIC_ADDRESS` becomes `--public-address`. The option
+wins over the variable, which wins over the default value.
 
 ```bash
 legio-server --seeds=198.51.100.20:5701 --public-address=203.0.113.10 --cluster-secret-file=cluster.secret
-legio-console --cluster-name=demo --lite-member members   # les options d'abord, puis la commande
-legio-server --help        # les options courantes ; --help-all les montre toutes
-legio-server --version     # version, date de build, JVM ou natif ; de même pour legio-console et legio
+legio-console --cluster-name=demo --lite-member members   # options first, then the command
+legio-server --help        # the common options; --help-all shows them all
+legio-server --version     # version, build date, JVM or native; same for legio-console and legio
 ```
 
-- Un booléen s'écrit `--insecure` ou `--multicast=false`. Une option inconnue, répétée ou sans valeur
-  arrête le lancement avant le démarrage du membre.
-- Un secret ne se tape pas dans la commande, visible des autres utilisateurs de la machine : donnez son
-  fichier (`--cluster-secret-file`, `--tls-keystore-password-file`, `--http-token-file`…). Une clé de
-  chiffrement s'écrit `--key-file <id>=<fichier>`, une fois par clé.
+- A boolean is written `--insecure` or `--multicast=false`. An unknown option, a repeated one or one
+  without a value stops the launch before the member starts.
+- Do not type a secret in the command, where the other users of the machine can see it: give its
+  file (`--cluster-secret-file`, `--tls-keystore-password-file`, `--http-token-file`…). An encryption
+  key is written `--key-file <id>=<fichier>`, once per key.
 
-Variables d'environnement lues par `LegioNode.start()` ; une variable
-booléenne vaut `true` ou `false` (casse ignorée), et toute autre valeur (`1`, `yes`, `on`…), comme un
-nombre illisible ou un réglage impossible (délai nul, port multicast hors de 1–65535, groupe qui
-n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la variable :
+Environment variables read by `LegioNode.start()`; a boolean
+variable is `true` or `false` (case ignored), and any other value (`1`, `yes`, `on`…), like an
+unreadable number or an impossible setting (zero delay, multicast port outside 1–65535, group that
+is not a multicast address), makes the node refuse to start and name the variable:
 
-| Variable | Défaut | Rôle |
+| Variable | Default | Purpose |
 |---|---|---|
-| `LEGIO_CLUSTER_NAME` | `legio` | Seuls les nœuds de même nom forment un cluster |
-| `LEGIO_PORT` | `5701` | Premier port essayé (+1 si pris, jusqu'à +100) |
-| `LEGIO_PUBLIC_ADDRESS` | détectée ; `127.0.0.1` si le nœud écoute sur la boucle locale | Nom d’hôte ASCII ou adresse IP annoncée aux autres nœuds, sans port, 253 caractères maximum. IPv6 accepte les crochets et l’identifiant de zone |
-| `LEGIO_BIND_ADDRESS` | `127.0.0.1` sans secret ni TLS, sinon `0.0.0.0` | Adresse d'écoute du transport TCP ; `LEGIO_PUBLIC_ADDRESS` reste l'adresse annoncée. Sans secret ni TLS, une adresse hors boucle locale fait refuser le démarrage (voir [Sécurité](security.md#sécurité)) |
-| `LEGIO_INSECURE` | `false` | `true` : un nœud sans secret ni TLS peut écouter, s'annoncer et chercher ses seeds hors de la boucle locale. **Tout hôte qui atteint le port de cluster peut alors rejoindre le cluster, lire et modifier les maps et exécuter du code sur le nœud.** Avertissement au démarrage. Seulement `true` ou `false` |
-| `LEGIO_SEEDS` | aucune | `hôte[:port]` séparés par des virgules ; désactive le multicast, sauf avec `LEGIO_MULTICAST=true` |
-| `LEGIO_MULTICAST` | `true` sans seeds | Découverte multicast |
-| `LEGIO_MULTICAST_GROUP` | `239.255.76.73` | Groupe de la découverte multicast ; sans effet si le multicast est coupé ; le même sur tous les nœuds |
-| `LEGIO_MULTICAST_PORT` | `54327` | Port UDP de la découverte multicast ; sans effet si le multicast est coupé ; le même sur tous les nœuds |
-| `LEGIO_BACKUP_COUNT` | `1` | Copies de secours de chaque entrée |
-| `LEGIO_PARTITION_COUNT` | `271` | Identique sur tous les nœuds |
-| `LEGIO_LITE_MEMBER` | `true` pour `legio-console`, `false` ailleurs | `true` : membre « lite », ne stocke aucune donnée |
-| `LEGIO_CP_MEMBERS` | `0` | Membres CP du [mode CP](cluster.md#mode-cp-raft) : 0 (coupé) ou au moins 3, de préférence impair ; le même sur tous les membres |
-| `LEGIO_CP_VOTERS` | aucun | Votants CP fixes, à la place de `LEGIO_CP_MEMBERS` : au moins trois `LEGIO_NODE_ID` séparés par des virgules (`legio-0,legio-1,legio-2`), la même liste sur tous les membres. Sur `legio-server`, permet aussi la [reprise des lots](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur) |
-| `LEGIO_CP_SESSION_TTL_MS` | `30000` | Durée de vie de la session CP d'un membre après son dernier signe de vie ; à son terme, ses verrous et permis CP sont libérés |
-| `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Entrées appliquées d'un groupe Raft avant qu'il prenne un snapshot et coupe son journal |
-| `LEGIO_ZONE`, `LEGIO_RACK`, `LEGIO_HOST` | aucun | Où tourne le nœud : zone, baie, machine. Les copies d'une partition vont sur des hôtes, puis des baies et des zones différents (voir [Topologie](cluster.md#topologie)) ; pris en compte quand tous les membres de données en déclarent une |
-| `LEGIO_PROBE_INTERVAL_MS` | `1000` | Période de sondage : chaque nœud ping un membre par période |
-| `LEGIO_PROBE_TIMEOUT_MS` | `500` | Attente d'une réponse au ping avant de demander à d'autres ; inférieure à la période |
-| `LEGIO_INDIRECT_PROBES` | `3` | Membres qui pinguent à la place d'un nœud sans réponse directe |
-| `LEGIO_SUSPICION_TIMEOUT_MS` | `5000` | Délai laissé à un membre suspecté pour se manifester avant d'être déclaré mort |
-| `LEGIO_ANTI_ENTROPY_INTERVAL_MS` | `30000` | Pause entre deux tours de réparation des partitions en millisecondes, `0` désactive la tâche |
-| `LEGIO_SYNC_INTERVAL_MS` | `5000` | Échange complet des listes de membres ; délai pour se retrouver après une coupure |
-| `LEGIO_TASK_CONCURRENCY` | nombre de processeurs | Tâches du `ClusterExecutor` exécutées en même temps sur ce nœud |
-| `LEGIO_BANNER` | `true` | Bannière ASCII au démarrage (version, date de build, cluster, membre ; dans le log du nœud ; `legio-console` l'affiche aussi à l'écran) |
-| `LEGIO_LOG_COLOR` | `auto` | `never` : logs de `legio-server` et des démos sans couleurs (l'image Docker le fixe). Bannière et écran de la console : `auto` (terminal seulement, sans `NO_COLOR`), `always`, `never` |
-| `LEGIO_JAVA_SERIALIZATION` | `true` | `false` : refuse la sérialisation Java des valeurs (voir [Sérialiseurs](serialization.md#sérialiseurs)) |
-| `LEGIO_JAVA_SERIALIZATION_ALLOW` | aucune | Classes acceptées par la désérialisation Java en plus du JDK (`java.base`), de Legio, des applications déployées et des types enregistrés, séparées par des virgules : `com.acme.Order`, `com.acme.*` (le paquet), `com.acme.**` (et ses sous-paquets), `com.acme.Order*`. La même liste sur tous les nœuds (voir [Sécurité](security.md#sécurité)) |
-| `LEGIO_PROTOCOL_VERSION` | 2 | Version TCP maximale. 2 négocie avec 1 ou 2. 1 force le format précédent. Les transports SPI personnalisés gèrent leur propre format. |
-| `LEGIO_BASELINE_DELAY_MS` | 0 | Durée de réservation après départ ou panne. Évite de déplacer les données d’un nœud tué que son superviseur relance aussitôt. Utiliser le même délai et une identité stable par nœud. Les UUID absents figurent dans `info().reservedMembers()`, `/info` et la console. |
-| `LEGIO_DATA_DIR` | `~/.legio/<cluster>/node-<n>` | Dossier où le nœud garde son identité (`node.id`), verrouillé tant qu'il tourne. Par défaut, le premier `node-<n>` libre : plusieurs nœuds d'une machine ont chacun le leur |
-| `LEGIO_NODE_ID` | aucun | Identifiant fixe du nœud, par exemple un nom de pod de StatefulSet. De 1 à 253 caractères parmi les lettres ASCII, les chiffres et `.`, `_`, `-`. Rien n’est écrit sur disque. Deux nœuds ne doivent jamais partager un identifiant |
-| `LEGIO_PERSIST_IDENTITY` | `true` | `false` : nouvel identifiant à chaque démarrage, rien sur disque (tests) ; un processus redémarré est alors un nouveau membre |
-| `LEGIO_PERSISTENT_MAPS` | aucune | Maps gardées sur disque d'un redémarrage à l'autre, noms ou motifs `*` séparés par des virgules (`orders,audit-*`) ; voir [Maps persistantes](maps.md#maps-persistantes) |
-| `LEGIO_OFFHEAP_MAPS` | aucune | Maps gardées hors du tas Java, en mémoire native, noms ou motifs `*` séparés par des virgules (`sessions,cache-*`) ; demande le module `legio-offheap` ; voir [Stockage hors tas](maps.md#stockage-hors-tas) |
-| `LEGIO_OFFHEAP_MAX_BYTES` | **sans limite** | Mémoire native au plus de ces maps par membre, copies primaires et de secours (`2g`, `512m`…). Hors du tas : prévoyez-la à côté de `-Xmx` et de la limite du conteneur. Sans limite, des maps qui grossissent font tuer le processus par le système (OOM) : réglez-la |
-| `LEGIO_PERSISTENCE_DIR` | `<data dir>/maps` | Dossier des journaux et instantanés des maps persistantes, verrouillé tant que le nœud tourne ; obligatoire avec `LEGIO_NODE_ID` ou `LEGIO_PERSIST_IDENTITY=false` sans `LEGIO_DATA_DIR` |
-| `LEGIO_PERSISTENCE_SYNC` | `interval` | `always` : une écriture rend la main une fois sur le disque (`fsync`) ; `interval` : le système la reçoit aussitôt, `fsync` toutes les `LEGIO_PERSISTENCE_SYNC_INTERVAL_MS` ; `none` : jamais de `fsync` |
-| `LEGIO_PERSISTENCE_SYNC_INTERVAL_MS` | `100` | Période des `fsync` en mode `interval` |
-| `LEGIO_PERSISTENCE_RECOVERY_TIMEOUT_MS` | `300000` | Attente des membres de données au redémarrage de tout le cluster ; ensuite, les partitions sans copie attendent l'accord d'un opérateur (voir [Maps persistantes](maps.md#maps-persistantes)) |
-| `LEGIO_PERSISTENCE_LOG_BYTES` | `8m` | Octets de journal d'une partition au-delà desquels un instantané le remplace |
-| `LEGIO_MAX_MESSAGE_BYTES` | `64m` | Taille au plus d'un message entre membres, de `16m` à `1g`, la même sur tous les nœuds. Copies, lots, événements, requêtes et shuffles voyagent par morceaux ; une entrée de map est limitée à un peu moins de la moitié, une tâche, son résultat et une commande CP à un peu moins du tout |
-| `LEGIO_SHUFFLE_MEMORY` | `64m` | Sorties de shuffle gardées en mémoire avant de passer sur disque |
-| `LEGIO_SHUFFLE_DIR` | répertoire temporaire | Dossier des sorties de shuffle passées sur disque |
-| `LEGIO_DATASET_ADAPTIVE` | `true` | Adapte les étapes d'un job Dataset à la taille de leurs shuffles |
-| `LEGIO_DATASET_TARGET_PARTITION_BYTES` | `64m` | Octets de petites partitions regroupées dans une tâche |
-| `LEGIO_DATASET_SKEW_FACTOR`, `LEGIO_DATASET_SKEW_MIN_BYTES` | `5`, `64m` | Une partition est découpée au-delà de ce multiple de la taille médiane et de cette taille |
-| `LEGIO_DATASET_SPECULATION` | `true` | Autorise une seconde copie des tâches en retard si le job déclare ses fonctions pures |
-| `LEGIO_DATASET_MAX_SPECULATIVE_COPIES` | `LEGIO_TASK_CONCURRENCY` | Nombre maximal de copies spéculatives simultanées par tour d’exécution d’un job. La valeur par défaut permet de recopier d’un coup les tâches d’un membre bloqué. La valeur `0` désactive les copies. |
-| `LEGIO_DATASET_SPECULATION_MULTIPLIER`, `LEGIO_DATASET_SPECULATION_QUANTILE`, `LEGIO_DATASET_SPECULATION_MIN_DELAY_MS` | `1.5`, `0.75`, `1000` | Une tâche est en retard au-delà de ce multiple de la durée médiane, une fois cette part de l'étape finie, et jamais avant ce délai |
-| `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS` | `0` | Temps entre deux checkpoints d'un flux, `0` pour aucun |
-| `LEGIO_STREAM_CHECKPOINT_TIMEOUT_MS` | `60000` | Durée au plus d'un checkpoint |
-| `LEGIO_BACKUP_DIR` | aucun | Dossier des sauvegardes des maps persistantes prises ou restaurées par nom (HTTP, `legio backup`) ; sans lui, elles sont refusées (voir [Maps persistantes](maps.md#maps-persistantes)) |
-| `LEGIO_FILES_STORE` | `memory` | Où un nœud de données garde les blocs des fichiers : `memory` (tas Java) ou `disk` (`<data dir>/blocks`, conservés au redémarrage, voir [Blocs sur disque](files.md#blocs-sur-disque)) |
-| `LEGIO_FILES_DIR` | `<data dir>/blocks` | Dossier des blocs sur disque, verrouillé tant que le nœud tourne ; obligatoire avec `LEGIO_NODE_ID` ou `LEGIO_PERSIST_IDENTITY=false` sans `LEGIO_DATA_DIR` |
-| `LEGIO_FILES_MAX_BYTES` | en mémoire : moitié du tas maximal ; sur disque : sans limite | Octets de blocs au plus sur ce nœud, copies primaires et de secours (`500g`, `2t`…, puissances de 1024) ; au-delà, l'écriture du fichier échoue et rien n'est publié |
-| `LEGIO_FILES_MIN_COPIES` | toutes les copies possibles | Copies écrites, primaire compris, avant de confirmer un envoi ([garantie](files.md#copies-dun-fichier)). `1` : un envoi passe même si sa copie de secours échoue. Au plus `LEGIO_BACKUP_COUNT + 1` ; la même valeur sur tous les nœuds |
-| `LEGIO_FILES_SYNC` | `true` | `false` : une écriture de bloc rend la main sans attendre `fsync` (plus rapide ; une coupure de courant perd les dernières écritures de ce nœud, ses autres copies les gardent) |
-| `LEGIO_FILES_SCRUB_RATE` | `8m` | Octets de blocs sur disque relus par seconde en tâche de fond pour trouver les blocs abîmés, `0` désactive (1 Tio relu en 36 h environ) |
-| `LEGIO_KEY_CURRENT` | aucune | Identifiant de la clé des nouvelles écritures des maps chiffrées ; défini, active les clés lues dans l'environnement (voir [Chiffrement](security.md#chiffrement)) |
-| `LEGIO_KEY_<id>` | aucune | Clé AES-256 `<id>`, 32 octets en base64 (`openssl rand -base64 32`) |
-| `LEGIO_HMAC_KEY` | aucune | Clé HMAC des clés de map chiffrées, 32 octets ou plus en base64 ; ne change jamais |
-| `LEGIO_TRUST_DIR` | aucun | Module `legio-trust` et profil individuel [Trusted Nodes](../guides/trusted-nodes.md) avec mTLS obligatoire et contrôle des membres approuvés |
-| `LEGIO_TLS_KEYSTORE` | aucun | Magasin PKCS12 de la clé et du certificat du nœud ; défini, active le mTLS entre nœuds (voir [Sécurité](security.md#sécurité)) |
-| `LEGIO_TLS_KEYSTORE_PASSWORD` | vide | Mot de passe du magasin de clés (et de la clé) |
-| `LEGIO_TLS_TRUSTSTORE` | le magasin de clés | Magasin PKCS12 de l'autorité (CA) du cluster |
-| `LEGIO_TLS_TRUSTSTORE_PASSWORD` | vide | Mot de passe du magasin de confiance |
-| `LEGIO_TLS_PEER_VERIFICATION` | `ca` | `ca` : tout certificat signé par l'autorité ; `hostname` : il doit aussi nommer l'adresse annoncée du nœud appelé |
-| `LEGIO_TLS_CERTIFICATE`, `LEGIO_TLS_PRIVATE_KEY`, `LEGIO_TLS_CA` | aucun | Le module `legio-pem` lit les trois fichiers PEM du certificat du nœud et de sa chaîne, de la clé privée non chiffrée et des autorités du cluster. Les trois ensemble, jamais avec un magasin |
-| `LEGIO_TLS_RELOAD_INTERVAL_MS` | `60000` | Période de relecture des fichiers TLS, y compris ceux de `LEGIO_HTTP_TLS_…` ; `0` : seulement sur demande (voir [Renouveler les certificats](security.md#renouveler-les-certificats)) |
-| `LEGIO_CLUSTER_SECRET` | aucun | Secret que chaque nœud doit détenir pour rejoindre le cluster, 16 caractères au moins (`openssl rand -base64 32`) |
-| `LEGIO_HTTP_PORT` | `8080`, ou le suivant libre (100 essais) | `legio-server` seulement : port de l'API HTTP. Non défini, un port occupé est sauté ; défini, ce port exactement ou le serveur s'arrête |
-| `LEGIO_JMX` | `false` | `legio-server` seulement. `true` enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste dans tous les cas |
-| `LEGIO_<NOM>_FILE` | aucun | `legio-server` et `legio-console` : lit `LEGIO_<NOM>` dans ce fichier, sans son dernier saut de ligne. Un secret monté en fichier (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) reste hors de l'environnement du processus. Définir les deux formes arrête le serveur |
-| `LEGIO_HTTP_ADVERTISE` | adresse annoncée et port lié | `legio-server` seulement : URL de la console publiée aux autres membres, pour les liens entre consoles, derrière un proxy ou un NAT. Une URL (`https://legio-0.example.com/`) gardée telle quelle, ou `hôte[:port]` (schéma de l'API, `https` avec `LEGIO_HTTP_TLS` ; port lié par défaut) |
-| `LEGIO_UI` | `true` | `legio-server` seulement : `false` coupe la console web : `/`, `/ui/` et `/api/observatory` répondent 404. Les autres API restent disponibles |
-| `LEGIO_UI_THEME` | `neutre` | `legio-server` et `legio-console --ui` : couleurs, polices et icône de la console web. Un nom inconnu arrête le démarrage |
-| `LEGIO_HTTP_TLS` | `true` avec `LEGIO_TLS_KEYSTORE`, `LEGIO_TLS_CERTIFICATE` ou `LEGIO_TRUST_DIR` | `legio-server` seulement : API en HTTPS (TLS 1.3) |
-| `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | le certificat du nœud, mot de passe vide | `legio-server` seulement : certificat HTTPS présenté aux clients de l'API, [relu sans redémarrage](security.md#renouveler-les-certificats) |
-| `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | le certificat du nœud | `legio-server` seulement : le même en deux fichiers PEM (certificat et sa chaîne, clé non chiffrée), à la place du magasin |
-| `LEGIO_HTTP_TOKEN` | aucun | `legio-server` seulement, jeton opérateur avec accès complet, 16 caractères au moins |
-| `LEGIO_HTTP_CLIENTS` | absent | `legio-server` seulement, une ligne `nom:jeton:read=map,rw=autre` par client, sans joker (jetons de 16 caractères au moins). `batch-read=id` et `batch-control=id` ouvrent un lot détaché |
-| `LEGIO_EXTENSIONS` | absent | `legio-server` seulement. [Extensions installées](../../legio-server/README.md#extensions) à démarrer, par leur nom, séparées par des virgules. Un JAR installé mais non nommé reste inactif |
-| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` seulement : préfixe des maps qui gardent les JAR et les copies des [lots durables](../../legio-batch/README.md#lancer-sans-application-java), à déclarer dans `LEGIO_PERSISTENT_MAPS`. Même valeur sur tous les serveurs |
-| `LEGIO_HTTP_ALLOWED_HOSTS` | aucun | `legio-server` sans jeton seulement : noms d'hôte acceptés en plus des adresses IP, de `localhost` et des noms du serveur ; `*` pour tous ([sans jeton](../../legio-server/README.md#sans-jeton)) |
-| `LEGIO_HTTP_MAX_CONNECTIONS` | 512 | `legio-server` et `legio-console --ui` : connexions HTTP ouvertes à la fois ; une de plus est fermée aussitôt |
-| `LEGIO_HTTP_MAX_KEY_BYTES` | 389 120 | `legio-server` accepte au plus ce nombre d’octets UTF-8 par clé de map dans le chemin après décodage. Au-delà, HTTP 414 |
-| `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` et `legio-console --ui` : secondes pour recevoir une requête entière (en-têtes et corps, téléversement compris) ; au-delà, la connexion est fermée. La réponse n'est pas limitée (flux d'événements) |
-| `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` seulement : niveau initial des logs. `--log-level` est prioritaire |
-| `LEGIO_LOG_BUFFER` | 5 242 880 | `legio-server` seulement : octets de logs récents conservés en mémoire, dont 20 % pour WARN et ERROR. `0` désactive le tampon |
-| `LEGIO_LOG_DIR` | aucun | `legio-server` seulement : répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs ([fichiers et niveaux temporaires](../../legio-server/README.md#historique-local-des-logs)) |
-| `LEGIO_LOG_FILE_BYTES` | 104 857 600 | `legio-server` seulement : budget total des fichiers de logs en octets, minimum 100 000. Indépendant du tampon mémoire |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | aucune | `legio-server` avec [`legio-otlp`](../../legio-otlp/README.md) (inclus dans l’image Docker) : destination des logs par OTLP |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | aucune | Avec le même module : destination des métriques par OTLP ([guide](../guides/metrics-grafana.md)) |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | aucune | Avec le même module : destination des traces par OTLP ([guide](../guides/traces-grafana.md)) |
-| `LEGIO_FILE_TREE` | `demo` | Arborescence par défaut des commandes de fichiers |
-| `LEGIO_CONSOLE_LOG` | `legio-console.log` du dossier courant | `legio-console` seulement : fichier des logs du nœud (l'écran ne montre que les avertissements, `logs on` pour tout) |
+| `LEGIO_CLUSTER_NAME` | `legio` | Only nodes with the same name form a cluster |
+| `LEGIO_PORT` | `5701` | First port tried (+1 if taken, up to +100) |
+| `LEGIO_PUBLIC_ADDRESS` | detected; `127.0.0.1` if the node listens on the loopback interface | ASCII host name or IP address announced to the other nodes, without a port, 253 characters at most. IPv6 accepts brackets and the zone identifier |
+| `LEGIO_BIND_ADDRESS` | `127.0.0.1` without a secret or TLS, otherwise `0.0.0.0` | Listening address of the TCP transport; `LEGIO_PUBLIC_ADDRESS` remains the announced address. Without a secret or TLS, an address outside the loopback interface makes the node refuse to start (see [Security](security.md#security)) |
+| `LEGIO_INSECURE` | `false` | `true`: a node without a secret or TLS can listen, announce itself and look for its seeds outside the loopback interface. **Any host that reaches the cluster port can then join the cluster, read and modify the maps and run code on the node.** Warning at startup. Only `true` or `false` |
+| `LEGIO_SEEDS` | none | `hôte[:port]` separated by commas; turns multicast off, except with `LEGIO_MULTICAST=true` |
+| `LEGIO_MULTICAST` | `true` without seeds | Multicast discovery |
+| `LEGIO_MULTICAST_GROUP` | `239.255.76.73` | Group of the multicast discovery; no effect if multicast is off; the same on all nodes |
+| `LEGIO_MULTICAST_PORT` | `54327` | UDP port of the multicast discovery; no effect if multicast is off; the same on all nodes |
+| `LEGIO_BACKUP_COUNT` | `1` | Backup copies of each entry |
+| `LEGIO_PARTITION_COUNT` | `271` | Identical on all nodes |
+| `LEGIO_LITE_MEMBER` | `true` for `legio-console`, `false` elsewhere | `true`: “lite” member, stores no data |
+| `LEGIO_CP_MEMBERS` | `0` | CP members of the [CP mode](cluster.md#cp-mode-raft): 0 (off) or at least 3, preferably odd; the same on all members |
+| `LEGIO_CP_VOTERS` | none | Fixed CP voters, instead of `LEGIO_CP_MEMBERS`: at least three `LEGIO_NODE_ID` separated by commas (`legio-0,legio-1,legio-2`), the same list on all members. On `legio-server`, also allows [batches to resume](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur) |
+| `LEGIO_CP_SESSION_TTL_MS` | `30000` | Lifetime of a member’s CP session after its last sign of life; when it ends, its CP locks and permits are released |
+| `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Applied entries of a Raft group before it takes a snapshot and truncates its log |
+| `LEGIO_ZONE`, `LEGIO_RACK`, `LEGIO_HOST` | none | Where the node runs: zone, rack, machine. The copies of a partition go to different hosts, then racks and zones (see [Topology](cluster.md#topology)); taken into account when all data members declare one |
+| `LEGIO_PROBE_INTERVAL_MS` | `1000` | Probe period: each node pings one member per period |
+| `LEGIO_PROBE_TIMEOUT_MS` | `500` | Wait for a reply to the ping before asking others; shorter than the period |
+| `LEGIO_INDIRECT_PROBES` | `3` | Members that ping on behalf of a node that got no direct reply |
+| `LEGIO_SUSPICION_TIMEOUT_MS` | `5000` | Time given to a suspected member to show it is alive before it is declared dead |
+| `LEGIO_ANTI_ENTROPY_INTERVAL_MS` | `30000` | Pause between two rounds of partition repair in milliseconds, `0` disables the task |
+| `LEGIO_SYNC_INTERVAL_MS` | `5000` | Full exchange of the member lists; time to find each other again after a network partition |
+| `LEGIO_TASK_CONCURRENCY` | number of processors | Tasks of the `ClusterExecutor` run at the same time on this node |
+| `LEGIO_BANNER` | `true` | ASCII banner at startup (version, build date, cluster, member; in the node’s log; `legio-console` also shows it on the screen) |
+| `LEGIO_LOG_COLOR` | `auto` | `never`: logs of `legio-server` and of the demos without colors (the Docker image sets it). Banner and console screen: `auto` (terminal only, without `NO_COLOR`), `always`, `never` |
+| `LEGIO_JAVA_SERIALIZATION` | `true` | `false`: refuses Java serialization of values (see [Serializers](serialization.md#serializers)) |
+| `LEGIO_JAVA_SERIALIZATION_ALLOW` | none | Classes accepted by Java deserialization in addition to the JDK (`java.base`), Legio, the deployed applications and the registered types, separated by commas: `com.acme.Order`, `com.acme.*` (the package), `com.acme.**` (and its subpackages), `com.acme.Order*`. The same list on all nodes (see [Security](security.md#security)) |
+| `LEGIO_PROTOCOL_VERSION` | 2 | Maximum TCP version. 2 negotiates with 1 or 2. 1 forces the previous format. Custom SPI transports handle their own format. |
+| `LEGIO_BASELINE_DELAY_MS` | 0 | Reservation time after a departure or a failure. Avoids moving the data of a killed node that its supervisor restarts right away. Use the same delay and a stable identity per node. The absent UUIDs appear in `info().reservedMembers()`, `/info` and the console. |
+| `LEGIO_DATA_DIR` | `~/.legio/<cluster>/node-<n>` | Folder where the node keeps its identity (`node.id`), locked while it runs. By default, the first free `node-<n>`: several nodes on one machine each have their own |
+| `LEGIO_NODE_ID` | none | Fixed identifier of the node, for example a StatefulSet pod name. From 1 to 253 characters among ASCII letters, digits and `.`, `_`, `-`. Nothing is written to disk. Two nodes must never share an identifier |
+| `LEGIO_PERSIST_IDENTITY` | `true` | `false`: new identifier at each start, nothing on disk (tests); a restarted process is then a new member |
+| `LEGIO_PERSISTENT_MAPS` | none | Maps kept on disk from one restart to the next, names or `*` patterns separated by commas (`orders,audit-*`); see [Persistent maps](maps.md#persistent-maps) |
+| `LEGIO_OFFHEAP_MAPS` | none | Maps kept outside the Java heap, in native memory, names or `*` patterns separated by commas (`sessions,cache-*`); requires the `legio-offheap` module; see [Off-heap storage](maps.md#off-heap-storage) |
+| `LEGIO_OFFHEAP_MAX_BYTES` | **no limit** | Maximum native memory of these maps per member, primary and backup copies (`2g`, `512m`…). Outside the heap: plan for it next to `-Xmx` and the container limit. Without a limit, maps that grow get the process killed by the system (OOM): set it |
+| `LEGIO_PERSISTENCE_DIR` | `<data dir>/maps` | Folder of the journals and snapshots of the persistent maps, locked while the node runs; required with `LEGIO_NODE_ID` or `LEGIO_PERSIST_IDENTITY=false` without `LEGIO_DATA_DIR` |
+| `LEGIO_PERSISTENCE_SYNC` | `interval` | `always`: a write returns once it is on disk (`fsync`); `interval`: the system receives it right away, `fsync` every `LEGIO_PERSISTENCE_SYNC_INTERVAL_MS`; `none`: never any `fsync` |
+| `LEGIO_PERSISTENCE_SYNC_INTERVAL_MS` | `100` | Period of the `fsync` calls in `interval` mode |
+| `LEGIO_PERSISTENCE_RECOVERY_TIMEOUT_MS` | `300000` | Wait for the data members when the whole cluster restarts; after that, the partitions without a copy wait for an operator’s approval (see [Persistent maps](maps.md#persistent-maps)) |
+| `LEGIO_PERSISTENCE_LOG_BYTES` | `8m` | Journal bytes of a partition beyond which a snapshot replaces it |
+| `LEGIO_MAX_MESSAGE_BYTES` | `64m` | Maximum size of a message between members, from `16m` to `1g`, the same on all nodes. Copies, batches, events, queries and shuffles travel in chunks; a map entry is limited to a little less than half of it, a task, its result and a CP command to a little less than all of it |
+| `LEGIO_SHUFFLE_MEMORY` | `64m` | Shuffle outputs kept in memory before they go to disk |
+| `LEGIO_SHUFFLE_DIR` | temporary directory | Folder of the shuffle outputs that went to disk |
+| `LEGIO_DATASET_ADAPTIVE` | `true` | Adapts the stages of a Dataset job to the size of their shuffles |
+| `LEGIO_DATASET_TARGET_PARTITION_BYTES` | `64m` | Bytes of small partitions grouped into one task |
+| `LEGIO_DATASET_SKEW_FACTOR`, `LEGIO_DATASET_SKEW_MIN_BYTES` | `5`, `64m` | A partition is split beyond this multiple of the median size and beyond this size |
+| `LEGIO_DATASET_SPECULATION` | `true` | Allows a second copy of the late tasks if the job declares its functions pure |
+| `LEGIO_DATASET_MAX_SPECULATIVE_COPIES` | `LEGIO_TASK_CONCURRENCY` | Maximum number of simultaneous speculative copies per execution round of a job. The default value allows copying the tasks of a stuck member all at once. The value `0` disables the copies. |
+| `LEGIO_DATASET_SPECULATION_MULTIPLIER`, `LEGIO_DATASET_SPECULATION_QUANTILE`, `LEGIO_DATASET_SPECULATION_MIN_DELAY_MS` | `1.5`, `0.75`, `1000` | A task is late beyond this multiple of the median duration, once this share of the stage is finished, and never before this delay |
+| `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS` | `0` | Time between two checkpoints of a stream, `0` for none |
+| `LEGIO_STREAM_CHECKPOINT_TIMEOUT_MS` | `60000` | Maximum duration of a checkpoint |
+| `LEGIO_BACKUP_DIR` | none | Folder of the backups of the persistent maps taken or restored by name (HTTP, `legio backup`); without it, they are refused (see [Persistent maps](maps.md#persistent-maps)) |
+| `LEGIO_FILES_STORE` | `memory` | Where a data node keeps the blocks of the files: `memory` (Java heap) or `disk` (`<data dir>/blocks`, kept across a restart, see [Blocks on disk](files.md#blocks-on-disk)) |
+| `LEGIO_FILES_DIR` | `<data dir>/blocks` | Folder of the blocks on disk, locked while the node runs; required with `LEGIO_NODE_ID` or `LEGIO_PERSIST_IDENTITY=false` without `LEGIO_DATA_DIR` |
+| `LEGIO_FILES_MAX_BYTES` | in memory: half of the maximum heap; on disk: no limit | Maximum bytes of blocks on this node, primary and backup copies (`500g`, `2t`…, powers of 1024); beyond that, writing the file fails and nothing is published |
+| `LEGIO_FILES_MIN_COPIES` | all possible copies | Copies written, primary included, before an upload is confirmed ([guarantee](files.md#copies-of-a-file)). `1`: an upload goes through even if its backup copy fails. At most `LEGIO_BACKUP_COUNT + 1`; the same value on all nodes |
+| `LEGIO_FILES_SYNC` | `true` | `false`: a block write returns without waiting for `fsync` (faster; a power cut loses the last writes of this node, its other copies keep them) |
+| `LEGIO_FILES_SCRUB_RATE` | `8m` | Bytes of blocks on disk reread per second in the background to find damaged blocks, `0` disables it (1 TiB reread in about 36 h) |
+| `LEGIO_KEY_CURRENT` | none | Identifier of the key for the new writes of the encrypted maps; when set, enables the keys read from the environment (see [Encryption](security.md#encryption)) |
+| `LEGIO_KEY_<id>` | none | AES-256 key `<id>`, 32 bytes in base64 (`openssl rand -base64 32`) |
+| `LEGIO_HMAC_KEY` | none | HMAC key of the encrypted map keys, 32 bytes or more in base64; never changes |
+| `LEGIO_TRUST_DIR` | none | `legio-trust` module and individual [Trusted Nodes](../guides/trusted-nodes.md) profile with mandatory mTLS and a check of the approved members |
+| `LEGIO_TLS_KEYSTORE` | none | PKCS12 store of the node’s key and certificate; when set, enables mTLS between nodes (see [Security](security.md#security)) |
+| `LEGIO_TLS_KEYSTORE_PASSWORD` | empty | Password of the keystore (and of the key) |
+| `LEGIO_TLS_TRUSTSTORE` | the keystore | PKCS12 store of the cluster’s authority (CA) |
+| `LEGIO_TLS_TRUSTSTORE_PASSWORD` | empty | Password of the truststore |
+| `LEGIO_TLS_PEER_VERIFICATION` | `ca` | `ca`: any certificate signed by the authority; `hostname`: it must also name the announced address of the node being called |
+| `LEGIO_TLS_CERTIFICATE`, `LEGIO_TLS_PRIVATE_KEY`, `LEGIO_TLS_CA` | none | The `legio-pem` module reads the three PEM files of the node’s certificate and its chain, of the unencrypted private key and of the cluster’s authorities. All three together, never with a store |
+| `LEGIO_TLS_RELOAD_INTERVAL_MS` | `60000` | Period at which the TLS files are reread, including those of `LEGIO_HTTP_TLS_…`; `0`: only on request (see [Renew the certificates](security.md#renew-the-certificates)) |
+| `LEGIO_CLUSTER_SECRET` | none | Secret that each node must hold to join the cluster, at least 16 characters (`openssl rand -base64 32`) |
+| `LEGIO_HTTP_PORT` | `8080`, or the next free one (100 tries) | `legio-server` only: port of the HTTP API. When not set, a busy port is skipped; when set, exactly this port or the server stops |
+| `LEGIO_JMX` | `false` | `legio-server` only. `true` registers the local MXBean (without a remote JMX port); `/metrics` stays in all cases |
+| `LEGIO_<NOM>_FILE` | none | `legio-server` and `legio-console`: reads `LEGIO_<NOM>` from this file, without its final line break. A secret mounted as a file (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) stays out of the environment of the process. Setting both forms stops the server |
+| `LEGIO_HTTP_ADVERTISE` | announced address and bound port | `legio-server` only: URL of the console published to the other members, for the links between consoles, behind a proxy or a NAT. A URL (`https://legio-0.example.com/`) kept as it is, or `hôte[:port]` (scheme of the API, `https` with `LEGIO_HTTP_TLS`; bound port by default) |
+| `LEGIO_UI` | `true` | `legio-server` only: `false` turns off the web console: `/`, `/ui/` and `/api/observatory` answer 404. The other APIs remain available |
+| `LEGIO_UI_THEME` | `neutre` | `legio-server` and `legio-console --ui`: colors, fonts and icon of the web console. An unknown name stops the startup |
+| `LEGIO_HTTP_TLS` | `true` with `LEGIO_TLS_KEYSTORE`, `LEGIO_TLS_CERTIFICATE` or `LEGIO_TRUST_DIR` | `legio-server` only: API over HTTPS (TLS 1.3) |
+| `LEGIO_HTTP_TLS_KEYSTORE`, `LEGIO_HTTP_TLS_KEYSTORE_PASSWORD` | the node’s certificate, empty password | `legio-server` only: HTTPS certificate presented to the clients of the API, [reread without a restart](security.md#renew-the-certificates) |
+| `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | the node’s certificate | `legio-server` only: the same as two PEM files (certificate and its chain, unencrypted key), instead of the store |
+| `LEGIO_HTTP_TOKEN` | none | `legio-server` only, operator token with full access, at least 16 characters |
+| `LEGIO_HTTP_CLIENTS` | absent | `legio-server` only, one line `nom:jeton:read=map,rw=autre` per client, without wildcards (tokens of at least 16 characters). `batch-read=id` and `batch-control=id` open a detached batch |
+| `LEGIO_EXTENSIONS` | absent | `legio-server` only. [Installed extensions](../../legio-server/README.md#extensions) to start, by their name, separated by commas. A JAR that is installed but not named stays inactive |
+| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` only: prefix of the maps that keep the JARs and the copies of the [durable batches](../../legio-batch/README.md#lancer-sans-application-java), to declare in `LEGIO_PERSISTENT_MAPS`. Same value on all servers |
+| `LEGIO_HTTP_ALLOWED_HOSTS` | none | `legio-server` without a token only: host names accepted in addition to IP addresses, `localhost` and the names of the server; `*` for all ([without a token](../../legio-server/README.md#sans-jeton)) |
+| `LEGIO_HTTP_MAX_CONNECTIONS` | 512 | `legio-server` and `legio-console --ui`: HTTP connections open at the same time; one more is closed right away |
+| `LEGIO_HTTP_MAX_KEY_BYTES` | 389,120 | `legio-server` accepts at most this number of UTF-8 bytes per map key in the path after decoding. Beyond that, HTTP 414 |
+| `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` and `legio-console --ui`: seconds to receive a whole request (headers and body, upload included); beyond that, the connection is closed. The response is not limited (event stream) |
+| `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` only: initial level of the logs. `--log-level` takes precedence |
+| `LEGIO_LOG_BUFFER` | 5,242,880 | `legio-server` only: bytes of recent logs kept in memory, 20% of them for WARN and ERROR. `0` disables the buffer |
+| `LEGIO_LOG_DIR` | none | `legio-server` only: private directory dedicated to this member. Without this setting, no log file ([files and temporary levels](../../legio-server/README.md#historique-local-des-logs)) |
+| `LEGIO_LOG_FILE_BYTES` | 104,857,600 | `legio-server` only: total budget of the log files in bytes, minimum 100,000. Independent of the memory buffer |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | none | `legio-server` with [`legio-otlp`](../../legio-otlp/README.md) (included in the Docker image): destination of the logs over OTLP |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | none | With the same module: destination of the metrics over OTLP ([guide](../guides/metrics-grafana.md)) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | none | With the same module: destination of the traces over OTLP ([guide](../guides/traces-grafana.md)) |
+| `LEGIO_FILE_TREE` | `demo` | Default tree of the file commands |
+| `LEGIO_CONSOLE_LOG` | `legio-console.log` in the current folder | `legio-console` only: file of the node’s logs (the screen shows only the warnings, `logs on` for everything) |
 
-Par code : `LegioNode.start(LegioConfig.builder().clusterName("prod").seeds("10.0.0.5").build())`.
+In code: `LegioNode.start(LegioConfig.builder().clusterName("prod").seeds("10.0.0.5").build())`.
 
 ## Logs
 
-`legio-server` écrit ses logs sur la sortie d'erreur, une ligne par message (la console les écrit
-dans un fichier, voir [Essayer](../../REFERENCE.md#essayer)) :
-`2026-12-20 19:59:00.123 INFO  [main] io.fginc.legio.server.LegioServer - …`. Ils passent par slf4j et
-Logback, configuré par `legio-server/src/main/resources/logback.xml` : horodatage atténué, niveau
-coloré (`%highlight` : ERROR rouge gras, WARN rouge, INFO bleu) et nom du logger en cyan.
-`LEGIO_LOG_COLOR=never` retire les couleurs ; l'image Docker le fixe, pour que `docker logs` et
-Kubernetes gardent du texte brut. Une autre configuration :
+`legio-server` writes its logs to standard error, one line per message (the console writes them
+to a file, see [Try it](../../REFERENCE.md#try-it)):
+`2026-12-20 19:59:00.123 INFO  [main] io.fginc.legio.server.LegioServer - …`. They go through slf4j and
+Logback, configured by `legio-server/src/main/resources/logback.xml`: dimmed timestamp, colored
+level (`%highlight`: ERROR bold red, WARN red, INFO blue) and logger name in cyan.
+`LEGIO_LOG_COLOR=never` removes the colors; the Docker image sets it, so that `docker logs` and
+Kubernetes keep plain text. Another configuration:
 `JAVA_OPTS=-Dlogback.configurationFile=mon-logback.xml`.
 
-Une application qui embarque Legio garde son propre système de logs : le cœur logue par
-`System.Logger`. Le membre minimal écrit une ligne au démarrage. Avec `legio-reports`, la bannière
-peut être colorée (`LEGIO_LOG_COLOR=auto` dans un terminal sans `NO_COLOR`). `legio-server`, la console et les démos le relient à slf4j par
+An application that embeds Legio keeps its own logging system: the core logs through
+`System.Logger`. The minimal member writes one line at startup. With `legio-reports`, the banner
+can be colored (`LEGIO_LOG_COLOR=auto` in a terminal without `NO_COLOR`). `legio-server`, the console and the demos connect it to slf4j through
 `slf4j-jdk-platform-logging`.

@@ -1,83 +1,85 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](member-capabilities.fr.md)
 
-# Services et capacités des membres
+<!-- Keep in sync with member-capabilities.fr.md. -->
 
-Pour lancer deux membres, suivez le [guide de démarrage](../guides/getting-started.fr.md).
+# Member services and capabilities
 
-**Première réalisation.** Le [service d’écho](../../legio-service-test/README.md)
-met en œuvre la découverte par membre et l’aller-retour entre deux JVM. Les services
-annoncent directement leurs couples nom/version via SWIM, dans un attribut borné.
+To start two members, follow the [getting started guide](../guides/getting-started.md).
 
-**Calcul et Dataset.** [Le calcul](../../legio-compute/README.md) et
-[Dataset](../../legio-dataset/README.md) sont désormais des fournisseurs activés par membre.
-Le test `:legio-dataset:moduleSmoke` reproduit le comptage à trois JVM et une lecture
-avec transformation. Le module client contient le planificateur et les contrats Dataset.
+**First implementation.** The [echo service](../../legio-service-test/README.md)
+implements per-member discovery and the round trip between two JVMs. Services
+announce their name/version pairs directly through SWIM, in a bounded attribute.
 
-**Reprise Dataset.** [La coordination](../../legio-coordination/README.md)
-attribue les mandats aux exécuteurs. Les appels [`countRecoverable` et `collectRecoverable`](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c)
-activent cette garantie pour les lectures rejouables. Les actions suivies ordinaires
-gardent leur comportement antérieur. Le consensus Raft est fourni par [`legio-raft`](../../legio-raft/README.md).
+**Compute and Dataset.** [Compute](../../legio-compute/README.md) and
+[Dataset](../../legio-dataset/README.md) are now providers enabled per member.
+The `:legio-dataset:moduleSmoke` test reproduces the three-JVM count and a read
+with a transformation. The client module contains the planner and the Dataset contracts.
 
-**Streaming.** [`legio-stream`](../../legio-stream/README.md) exécute les flux
-sur les membres qui activent `Streams.SERVICE`. Les membres de stockage restent
-en dehors des barrières. Avec les votants CP configurés, le registre arbitre la
-reprise entre exécuteurs et la validation des checkpoints.
+**Dataset recovery.** [Coordination](../../legio-coordination/README.md)
+assigns mandates to executors. The [`countRecoverable` and `collectRecoverable`](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c) calls
+turn on this guarantee for replayable reads. Ordinary tracked actions
+keep their previous behavior. Raft consensus is provided by [`legio-raft`](../../legio-raft/README.md).
 
-**Fichiers.** [`legio-files`](../../legio-files/README.md) fournit le système de fichiers
-`legio:` et les arborescences sur les membres qui activent `LegioFiles.SERVICE`.
-Les copies des blocs peuvent migrer alors que tous les clients Fichiers sont arrêtés.
+**Streaming.** [`legio-stream`](../../legio-stream/README.md) runs streams
+on the members that enable `Streams.SERVICE`. Storage members stay
+outside the barriers. With the CP voters configured, the registry arbitrates
+recovery between executors and the commit of checkpoints.
 
-**Premier déploiement.** Le [parcours à trois JVM](../../scripts/qualification/first-cluster/README.md)
-utilise les artefacts publiés localement. A et B stockent les données. C cumule
-Dataset et Fichiers pour exécuter SQL sur un fichier Parquet.
+**Files.** [`legio-files`](../../legio-files/README.md) provides the `legio:` file system
+and the trees on the members that enable `LegioFiles.SERVICE`.
+Block copies can migrate while all Files clients are stopped.
 
-**Placement selon les capacités.** Les exécuteurs publient les contrats des
-connecteurs installés avec leur service. Le coordinateur recherche les capacités
-requises sur **un même processus**. Il vérifie chaque étape Dataset séparément.
-Pour Streaming, chaque participant reçoit le plan entier et doit donc réunir les
-capacités des sources et des destinations du flux, y compris les sorties tardives.
+**First deployment.** The [three-JVM walkthrough](../../scripts/qualification/first-cluster/README.md)
+uses the locally published artifacts. A and B store the data. C combines
+Dataset and Files to run SQL on a Parquet file.
 
-Utilisez une même version des modules sur tous les membres. Les plans Dataset
-passent au format 2 et les états des jobs Streaming au format 4. Le premier
-déploiement part d’un cluster neuf, sans reprise de jobs d’une ancienne version.
+**Placement by capability.** Executors publish the contracts of the
+connectors installed with their service. The coordinator looks for the required
+capabilities on **one single process**. It checks each Dataset stage separately.
+For Streaming, each participant receives the whole plan and so must combine the
+capabilities of the stream’s sources and destinations, late outputs included.
 
-### Soumission à distance
+Use the same version of the modules on all members. Dataset plans
+move to format 2 and Streaming job states to format 4. The first
+deployment starts from a new cluster, without resuming jobs from an older version.
 
-Un membre de données ou un membre léger peut soumettre un plan et suivre son
-exécution sans installer les moteurs. Il rejoint le cluster avec les mêmes
-paramètres de transport que les autres membres. Chaque client dépend du cœur et de son API.
+### Remote submission
 
-| Usage | Dépendance du demandeur | Point d’entrée |
+A data member or a lite member can submit a plan and follow its
+execution without installing the engines. It joins the cluster with the same
+transport settings as the other members. Each client depends on the core and on its API.
+
+| Use | Requester’s dependency | Entry point |
 |---|---|---|
-| Exécuter un plan fini ou interroger une map | [`legio-dataset-client`](../../legio-dataset-client/README.md) | `DatasetClient.connect(node)` |
-| Lancer, suivre ou arrêter un flux | [`legio-stream-client`](../../legio-stream-client/README.md) | `StreamClient.connect(node)` |
+| Run a finite plan or query a map | [`legio-dataset-client`](../../legio-dataset-client/README.md) | `DatasetClient.connect(node)` |
+| Start, follow or stop a stream | [`legio-stream-client`](../../legio-stream-client/README.md) | `StreamClient.connect(node)` |
 
-Les appels `Datasets.on(node)`, `Streams.on(node)` et `LegioFiles.on(node, ...)` nécessitent
-toujours le service local correspondant. Le [test à deux JVM](../../legio-service-test/README.md#soumission-sans-moteur-local)
-vérifie la soumission avec seulement le cœur, l’API et les deux clients côté demandeur.
-Un appel perdu peut avoir produit des effets. Le client ne réessaie pas automatiquement.
-Une action Dataset avec reprise distingue l’acceptation par la majorité et
-l’observation de la décision. Le même identifiant et le même plan permettent de
-retrouver cette décision sur un autre exécuteur.
+The `Datasets.on(node)`, `Streams.on(node)` and `LegioFiles.on(node, ...)` calls still
+require the corresponding local service. The [two-JVM test](../../legio-service-test/README.md#soumission-sans-moteur-local)
+checks submission with only the core, the API and the two clients on the requester’s side.
+A lost call may have produced effects. The client does not retry automatically.
+A Dataset action with recovery distinguishes acceptance by the majority from
+observation of the decision. The same identifier and the same plan let you
+find this decision on another executor.
 
-### Façades et contrats
+### Facades and contracts
 
-Pour une première installation, choisissez le rôle de chaque JVM. Les dépendances
-Gradle et Maven des moteurs apportent leur façade. Activez le service sur le membre
-qui doit l’exécuter avec `LegioConfig.builder().service(...)`.
+For a first installation, choose the role of each JVM. The Gradle and Maven
+dependencies of the engines bring their facade. Enable the service on the member
+that must run it with `LegioConfig.builder().service(...)`.
 
-| Rôle | Artefact direct | Paquet à importer | Appel sur un membre démarré |
+| Role | Direct artifact | Package to import | Call on a started member |
 |---|---|---|---|
-| Stockage | `legio` | `io.fginc.legio` | `node.memberMap("prix")` |
-| Calcul fini local | `legio-dataset` | `io.fginc.legio.dataset.api` | `Datasets.on(node)` après activation de `Datasets.SERVICE` |
-| Flux local | `legio-stream` | `io.fginc.legio.stream.api` | `Streams.on(node)` après activation de `Streams.SERVICE` |
-| Arborescence et NIO | `legio-files` | `io.fginc.legio.files.api` | `LegioFiles.on(node, "docs")` et `LegioFiles.fileSystem(node)` après activation de `LegioFiles.SERVICE` |
+| Storage | `legio` | `io.fginc.legio` | `node.memberMap("prix")` |
+| Local finite computation | `legio-dataset` | `io.fginc.legio.dataset.api` | `Datasets.on(node)` after enabling `Datasets.SERVICE` |
+| Local stream | `legio-stream` | `io.fginc.legio.stream.api` | `Streams.on(node)` after enabling `Streams.SERVICE` |
+| Tree and NIO | `legio-files` | `io.fginc.legio.files.api` | `LegioFiles.on(node, "docs")` and `LegioFiles.fileSystem(node)` after enabling `LegioFiles.SERVICE` |
 
-Les deux clients de soumission ci-dessus contiennent les plans, les contrats
-d’exécution et le code Java de leur domaine. Un flux ne dépend pas du client
-Dataset. Le module [legio-operations-api](../../legio-operations-api/README.md)
-fournit les vues Java 17 sur un membre ou sur Nuntius. Un membre de stockage
-seul ne charge aucun de ces modules. L’appel local échoue si le service manque.
+The two submission clients above contain the plans, the execution
+contracts and the Java code of their domain. A stream does not depend on the
+Dataset client. The [legio-operations-api](../../legio-operations-api/README.md) module
+provides the Java 17 views on a member or on Nuntius. A storage-only
+member loads none of these modules. The local call fails if the service is missing.
 
 ```java
 import io.fginc.legio.LegioConfig;
@@ -94,172 +96,172 @@ try (var node = LegioNode.start(config)) {
 }
 ```
 
-Choisissez les options Dataset avec `DatasetOptions.SHUFFLE_DIR` et
-`DatasetOptions.ADAPTIVE`. Pour les checkpoints, utilisez
-`StreamOptions.CHECKPOINT_INTERVAL` et `StreamOptions.CHECKPOINT_TIMEOUT`.
-Les modules installés lisent les variables d’environnement correspondantes.
-Pour une arborescence, utilisez `storagePolicy("docs", FileTreeConfig.builder().build())`.
+Choose the Dataset options with `DatasetOptions.SHUFFLE_DIR` and
+`DatasetOptions.ADAPTIVE`. For checkpoints, use
+`StreamOptions.CHECKPOINT_INTERVAL` and `StreamOptions.CHECKPOINT_TIMEOUT`.
+The installed modules read the corresponding environment variables.
+For a tree, use `storagePolicy("docs", FileTreeConfig.builder().build())`.
 
-Ces changements supposent un **cluster neuf**. Les types des plans sérialisés
-changent de paquet et les maps de contrôle utilisent désormais
-`__legio.service:<service>/`. Ne réutilisez pas les anciens états de jobs.
-Le cœur applique la même règle à tous les services pendant la maintenance.
-Les écritures de contrôle peuvent se terminer, les écritures applicatives
-sont refusées et le mode passif bloque les deux.
+These changes assume a **new cluster**. The types of the serialized plans
+change package and the control maps now use
+`__legio.service:<service>/`. Do not reuse the old job states.
+The core applies the same rule to all services during maintenance.
+Control writes can complete, application writes
+are refused and passive mode blocks both.
 
-### Ce qui reste local
+### What stays local
 
-La préparation locale d’une requête SQL sur `legio:` nécessite Fichiers pour
-consulter les métadonnées. Le demandeur et les exécuteurs qui lisent ce fichier
-doivent posséder les modules requis. Une étape sans accès aux fichiers peut être
-confiée à un autre exécuteur. Le [parcours à cinq JVM](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm)
-vérifie cette configuration avec des ensembles de JAR différents.
-[Une sixième JVM](../../scripts/qualification/first-cluster/README.md#soumission-sql-à-six-jvm)
-peut préparer la requête et en lire le résultat sans exécuter de tâche.
+Preparing a SQL query on `legio:` locally requires Files to
+look up the metadata. The requester and the executors that read this file
+must have the required modules. A stage without file access can be
+given to another executor. The [five-JVM walkthrough](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm)
+checks this configuration with different sets of JARs.
+[A sixth JVM](../../scripts/qualification/first-cluster/README.md#soumission-sql-à-six-jvm)
+can prepare the query and read its result without running any task.
 
-## Comment une opération trouve ses exécutants
+## How an operation finds its executors
 
-Une **capacité** désigne une opération qu’un membre peut servir à distance, avec
-un identifiant stable et une version de contrat. La présence d’un module, le rôle de
-stockage et la disponibilité instantanée sont trois informations indépendantes.
+A **capability** denotes an operation that a member can serve remotely, with
+a stable identifier and a contract version. The presence of a module, the storage
+role and instantaneous availability are three independent pieces of information.
 
-| Opération demandée | Où les capacités doivent-elles être présentes ? | Si un élément manque |
+| Requested operation | Where must the capabilities be present? | If an element is missing |
 |---|---|---|
-| Lire ou écrire une clé | Sur les détenteurs des partitions selon la cohérence demandée | Appliquer les règles de copie et de quorum de la map. |
-| Compter une map | Un coordinateur Dataset et au moins un exécuteur Dataset, éventuellement sur le même membre | Refuser avant la création du job. Aucun déplacement de partition. |
-| Interroger du Parquet sur `legio:/` avec SQL Studio | Planification SQL sur le demandeur, moteur Dataset disponible et lecture Parquet et Files réunies sur chaque tâche de lecture | Nommer la combinaison manquante avant de lancer les tâches. |
-| Consommer Kafka avec reprise | Moteur Streaming et connecteur sur les lecteurs, stockage des checkpoints et coordination de la reprise | Refuser la garantie demandée si la chaîne est incomplète. Aucune consommation anticipée. |
+| Read or write a key | On the holders of the partitions, according to the requested consistency | Apply the map’s copy and quorum rules. |
+| Count a map | A Dataset coordinator and at least one Dataset executor, possibly on the same member | Refuse before the job is created. No partition is moved. |
+| Query Parquet on `legio:/` with SQL Studio | SQL planning on the requester, a Dataset engine available, and Parquet reading and Files together on each read task | Name the missing combination before starting the tasks. |
+| Consume Kafka with recovery | Streaming engine and connector on the readers, checkpoint storage and recovery coordination | Refuse the requested guarantee if the chain is incomplete. No early consumption. |
 
-Par exemple, disposer de Parquet sur C et de Files sur D ne suffit pas pour affecter
-une tâche qui a besoin des deux à la fois. Chaque module décrit les exigences de
-ses tâches. Le cœur ne connaît aucun de ces noms.
+For example, having Parquet on C and Files on D is not enough to assign
+a task that needs both at once. Each module describes the requirements of
+its tasks. The core knows none of these names.
 
-### Capacités fournies par les connecteurs
+### Capabilities provided by connectors
 
-Un [descripteur de connecteur](../../legio-core/src/main/java/io/fginc/legio/spi/Connector.java)
-annonce un contrat versionné sous le nom du service. Le descripteur est découvert
-avec `ServiceLoader`. Seul un service activé sur le membre publie les contrats
-de ses connecteurs. La présence d’un JAR ne démarre aucun service.
+A [connector descriptor](../../legio-core/src/main/java/io/fginc/legio/spi/Connector.java)
+announces a versioned contract under the name of the service. The descriptor is discovered
+with `ServiceLoader`. Only a service enabled on the member publishes the contracts
+of its connectors. The presence of a JAR starts no service.
 
-| Travail | Exigences de placement |
+| Work | Placement requirements |
 |---|---|
-| Étape Dataset ordinaire | `dataset@1` |
-| Lecture ou écriture CSV, JDBC ou Parquet | Dataset et le contrat correspondant, `dataset.csv@1`, `dataset.jdbc@1` ou `dataset.parquet@1` |
-| Étape SQL | Dataset et `dataset.sql@1`, plus les exigences des connecteurs de l’étape |
-| Flux Kafka | `stream@1` et `stream.kafka@1` |
-| Accès à `legio:` | `files@1` en plus des autres exigences du traitement |
+| Ordinary Dataset stage | `dataset@1` |
+| CSV, JDBC or Parquet read or write | Dataset and the corresponding contract, `dataset.csv@1`, `dataset.jdbc@1` or `dataset.parquet@1` |
+| SQL stage | Dataset and `dataset.sql@1`, plus the requirements of the stage’s connectors |
+| Kafka stream | `stream@1` and `stream.kafka@1` |
+| Access to `legio:` | `files@1` in addition to the other requirements of the processing |
 
-Ces annonces vérifient la disponibilité du code. Elles ne garantissent ni
-l’accès aux données, ni la présence du pilote d’une base donnée, ni la connexion
-à un courtier Kafka. Les classes applicatives restent à installer sur les
-membres qui les exécutent.
+These announcements check that the code is available. They guarantee neither
+access to the data, nor the presence of the driver of a given database, nor the connection
+to a Kafka broker. Application classes still have to be installed on the
+members that run them.
 
-### Découverte et contrôle à la réception
+### Discovery and check on receipt
 
-1. **Adhésion.** Vérifier l’identité du cluster et la version du protocole de base
-   avant l’entrée dans le placement. Pour la première livraison, déployer une version
-   commune du cœur. Une différence de modules est normale.
-2. **Annonce.** Chaque processus publie l’UUID du membre, sa génération de démarrage,
-   une révision et les capacités prêtes. SWIM peut transporter la révision et permettre
-   de récupérer une description bornée à la demande. Un redémarrage invalide les
-   annonces précédentes. Une annonce absente laisse les capacités facultatives inconnues.
-3. **Choix.** Le demandeur vérifie les exigences de chaque tâche et la version exacte
-   de chaque contrat utilisé. Il écarte les membres en maintenance pour les nouveaux
-   travaux. Il attend au plus le délai de l’appel si la découverte est incomplète.
-4. **Réception.** Avant tout effet, la cible vérifie sa génération, le service, la
-   version, son état et les autorisations de l’appelant. Une annonce périmée peut
-   causer un refus. Elle ne donne aucun droit d’exécution.
+1. **Membership.** Check the identity of the cluster and the version of the base protocol
+   before the member enters placement. For the first delivery, deploy one common
+   version of the core. A difference in modules is normal.
+2. **Announcement.** Each process publishes the UUID of the member, its start generation,
+   a revision and the ready capabilities. SWIM can carry the revision and make it possible
+   to fetch a bounded description on demand. A restart invalidates the
+   previous announcements. A missing announcement leaves the optional capabilities unknown.
+3. **Choice.** The requester checks the requirements of each task and the exact version
+   of each contract used. It rules out the members in maintenance for new
+   work. It waits at most for the timeout of the call if discovery is incomplete.
+4. **Receipt.** Before any effect, the target checks its generation, the service, the
+   version, its state and the permissions of the caller. A stale announcement can
+   cause a refusal. It gives no right to execute.
 
-La liste des exécuteurs peut changer sans modifier les propriétaires des clés.
-La préparation d’un plan ne réserve pas les ressources. Une panne entre la
-vérification et l’envoi reste possible.
+The list of executors can change without changing the owners of the keys.
+Preparing a plan does not reserve the resources. A failure between the
+check and the sending remains possible.
 
-## Qui reprend un travail
+## Who takes over the work
 
-Le contrat de soumission distingue le calcul lié à un appel du travail qui doit
-survivre à son coordinateur. L’utilisateur choisit cette garantie avant le lancement.
+The submission contract distinguishes a computation tied to a call from work that must
+outlive its coordinator. The user chooses this guarantee before the launch.
 
-| Mode | Engagement | Si le coordinateur disparaît |
+| Mode | Commitment | If the coordinator disappears |
 |---|---|---|
-| Appel simple, par défaut | Le coordinateur suit l’appel. Une tâche de lecture peut être recalculée si les règles de sa source l’autorisent. Aucun groupe de consensus à configurer. | Le client reçoit un échec ou une issue inconnue et décide de relancer. Aucune reprise automatique du job complet. |
-| Job avec reprise | Le moteur confirme l’acceptation après enregistrement de l’identifiant, du plan et des références aux données nécessaires à la reprise. | Un autre coordinateur compatible peut acquérir un nouveau mandat. En l’absence de candidat ou de majorité, la reprise attend. |
+| Simple call, the default | The coordinator follows the call. A read task can be recomputed if the rules of its source allow it. No consensus group to configure. | The client receives a failure or an unknown outcome and decides whether to run it again. No automatic recovery of the whole job. |
+| Job with recovery | The engine confirms acceptance after recording the identifier, the plan and the references to the data needed for recovery. | Another compatible coordinator can acquire a new mandate. With no candidate or no majority, recovery waits. |
 
-Un **mandat** est un numéro croissant attribué au responsable d’un job. Le registre
-refuse toute validation portée par un numéro périmé. Le module de coordination fournit
-la décision exclusive. Le moteur définit le contenu à enregistrer et les règles de reprise.
+A **mandate** is an increasing number assigned to the member in charge of a job. The registry
+refuses any commit carried by a stale number. The coordination module provides
+the exclusive decision. The engine defines the content to record and the recovery rules.
 
-### Exemple de panne pendant un job avec reprise
+### Example of a failure during a job with recovery
 
-A et B détiennent les données. C et D exécutent Dataset. Le service de coordination
-est configuré sur trois membres pouvant aussi tenir d’autres rôles. Ces membres
-conservent un registre des jobs à reprendre, interrogeable sans parcourir les maps
-utilisateur. La configuration des votants est explicite et indépendante du placement.
+A and B hold the data. C and D run Dataset. The coordination service
+is configured on three members that can also hold other roles. These members
+keep a registry of the jobs to recover, which can be queried without scanning the user
+maps. The configuration of the voters is explicit and independent of placement.
 
-1. C accepte le job sous l’identifiant stable fourni par le demandeur. Le registre associe cet identifiant
-   au moteur, au plan conservé, au responsable C et au mandat 7. Un nouvel envoi
-   du même identifiant et du même plan retrouve le job. Un plan différent est refusé.
-2. C devient inaccessible. D consulte le registre et demande la responsabilité du
-   job. Une majorité doit confirmer le transfert au mandat 8. Une suspicion SWIM
-   suffit pour tenter la reprise, jamais pour l’accorder.
-3. D repart du dernier état validé. La publication d’un résultat ou d’un checkpoint
-   vérifie le mandat dans la même décision que la validation. Si C revient avec
-   le mandat 7, il ne peut plus publier de résultat faisant autorité.
-4. Si D est absent et que C reste inaccessible, le travail attend. L’arrivée d’un exécuteur compatible
-   permet une nouvelle tentative. A et B continuent à servir les maps selon leurs
-   garanties propres, même en cas d’indisponibilité du registre.
+1. C accepts the job under the stable identifier provided by the requester. The registry associates this identifier
+   with the engine, the stored plan, the member in charge, C, and mandate 7. Sending
+   the same identifier and the same plan again finds the job. A different plan is refused.
+2. C becomes unreachable. D reads the registry and asks to take charge of the
+   job. A majority must confirm the transfer at mandate 8. A SWIM suspicion
+   is enough to attempt recovery, never to grant it.
+3. D starts again from the last committed state. Publishing a result or a checkpoint
+   checks the mandate in the same decision as the commit. If C comes back with
+   mandate 7, it can no longer publish an authoritative result.
+4. If D is absent and C stays unreachable, the work waits. The arrival of a compatible executor
+   allows a new attempt. A and B keep serving the maps according to their
+   own guarantees, even when the registry is unavailable.
 
-Les données volumineuses restent en dehors du registre. Le moteur écrit d’abord
-les objets immuables, attend le niveau de réplication prévu, puis valide leurs
-références. Une référence indisponible suspend la reprise. Les objets abandonnés
-sont récupérés par le module propriétaire après vérification des références.
+Large data stays outside the registry. The engine first writes
+the immutable objects, waits for the planned replication level, then commits their
+references. An unavailable reference suspends recovery. Abandoned objects
+are reclaimed by the owning module after the references are checked.
 
-La reprise après panne d’un membre suppose des copies disponibles. Pour survivre à
-l’arrêt simultané de toutes les JVM, le registre **et** les données référencées
-doivent être persistants. Un mandat ne protège pas à lui seul un effet externe.
-Une destination doit pouvoir rejeter les anciennes tentatives, dédupliquer ou
-participer à un protocole transactionnel selon la garantie annoncée.
+Recovery after the failure of a member assumes that copies are available. To survive
+the simultaneous shutdown of all the JVMs, the registry **and** the referenced data
+must be persistent. A mandate alone does not protect an external effect.
+A destination must be able to reject old attempts, deduplicate or
+take part in a transactional protocol, depending on the announced guarantee.
 
-## Ce que chaque moteur prend en charge
+## What each engine handles
 
-**Collections.** Installez `legio-collections` sur tous les membres d’un cluster qui
-utilise ces structures. Le fournisseur reçoit les mises à jour dès l’entrée du membre.
-Seule l’ouverture d’une structure à copie locale ou la réception de changements
-déclenche les échanges périodiques. Les files et topics utilisent les partitions
-ordinaires et leurs sauvegardes. Un membre qui héberge uniquement des maps
-partitionnées peut démarrer avec les deux JAR du cœur.
+**Collections.** Install `legio-collections` on all the members of a cluster that
+uses these structures. The provider receives updates as soon as the member joins.
+Only opening a structure with a local copy or receiving changes
+starts the periodic exchanges. Queues and topics use ordinary
+partitions and their backups. A member that hosts only partitioned
+maps can start with the two JARs of the core.
 
-**Calcul.** Installer [`legio-compute`](../../legio-compute/README.md) permet de préparer
-une requête portable ou de déployer une application sans annoncer un exécuteur.
-Un primaire équipé seulement du cœur sait appliquer une modification de texte sur
-clé. Pour charger un processeur déployé, il lui faut aussi le module.
-Activer `ClusterExecutor.SERVICE` démarre l’exécuteur et le suivi des jobs.
-Les applications restent des données soumises aux règles d’écriture ordinaires.
-Seul le registre des jobs utilise l’espace de contrôle du service de calcul.
+**Compute.** Installing [`legio-compute`](../../legio-compute/README.md) lets you prepare
+a portable query or deploy an application without announcing an executor.
+A primary equipped with the core only can apply a text modification on a
+key. To load a deployed processor, it also needs the module.
+Enabling `ClusterExecutor.SERVICE` starts the executor and the tracking of jobs.
+Applications remain data, subject to the ordinary write rules.
+Only the job registry uses the control space of the compute service.
 
-**Dataset.** Le coordinateur découpe le plan et demande aux exécuteurs de lire les
-partitions autorisées, localement ou à distance. Le cœur fournit une lecture paginée
-bornée avec un indicateur de changement de propriétaire. Le moteur décide de relire
-ou d’échouer selon le contrat de lecture. Un parcours de map modifiée en parallèle
-ne constitue pas un instantané. Le moteur gère ses données intermédiaires et leur
-recalcul. Le propriétaire d’une partition ne reçoit aucune classe de tâche à exécuter.
+**Dataset.** The coordinator splits the plan and asks the executors to read the
+authorized partitions, locally or remotely. The core provides a bounded paginated
+read with an indicator of a change of owner. The engine decides to read again
+or to fail according to the read contract. A scan of a map modified concurrently
+is not a snapshot. The engine manages its intermediate data and their
+recomputation. The owner of a partition receives no task class to execute.
 
-**Streaming.** Le coordinateur enregistre les participants et leurs tentatives pour
-chaque génération du job. Seules ces tâches reçoivent les barrières et accusent
-réception des checkpoints. Un changement de participants invalide le checkpoint
-incomplet. La reprise utilise le dernier checkpoint validé, les positions de lecture
-et les règles de la destination. Un membre qui réplique des octets ne participe
-à aucune barrière.
+**Streaming.** The coordinator records the participants and their attempts for
+each generation of the job. Only these tasks receive the barriers and acknowledge
+the checkpoints. A change of participants invalidates the incomplete
+checkpoint. Recovery uses the last committed checkpoint, the read positions
+and the rules of the destination. A member that replicates bytes takes part
+in no barrier.
 
-**Fichiers.** Le module découpe les fichiers en blocs immuables et stocke leurs
-octets dans des maps réservées. Il publie la liste ordonnée des blocs une fois leurs
-copies confirmées. La réplication et les migrations portent sur des entrées ordinaires.
-Le module vérifie l’intégrité à la lecture, signale les blocs manquants et récupère
-les blocs inutilisés en tenant compte des lectures en cours. Les contrôles de capacité
-du stockage portent sur les octets. Les diagnostics propres aux fichiers appartiennent
-au module. Seules les JVM qui utilisent le système de fichiers installent le fournisseur
-NIO. Il est donc possible de stocker des blocs sans charger `legio-files`.
+**Files.** The module splits files into immutable blocks and stores their
+bytes in reserved maps. It publishes the ordered list of blocks once their
+copies are confirmed. Replication and migrations work on ordinary entries.
+The module checks integrity on read, reports missing blocks and reclaims
+unused blocks, taking the reads in progress into account. The capacity checks
+of the storage apply to the bytes. The diagnostics specific to files belong
+to the module. Only the JVMs that use the file system install the NIO
+provider. It is therefore possible to store blocks without loading `legio-files`.
 
 
-## Tester le placement des calculs
+## Test the placement of computations
 
-Le [test du premier cluster](../../scripts/qualification/first-cluster/README.md) vérifie la réplication et le placement des calculs sur plusieurs JVM.
+The [first cluster test](../../scripts/qualification/first-cluster/README.md) checks replication and the placement of computations on several JVMs.

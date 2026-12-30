@@ -23,7 +23,7 @@ dependencies {
    Pour une liste fixe, consultez [la configuration des votants](../legio-coordination/README.md#configurer-les-votants).
 3. Attendez la formation des groupes. Un appel comme
    `node.cp().atomicLong("commandes").incrementAndGet()` requiert une majorité.
-   Les [exemples du mode CP](../docs/reference/cluster.md#mode-cp-raft) détaillent le renouvellement
+   Les [exemples du mode CP](../docs/reference/cluster.fr.md#mode-cp-raft) détaillent le renouvellement
    des sessions, les jetons et les transactions.
 
 `node.cp().enabled()` indique si Raft est configuré. Le suivi des groupes et la

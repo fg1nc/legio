@@ -1,87 +1,89 @@
-[Guide de Legio](../README.md) / Exploitation
+[Legio guides](../README.md) / Operations · [Français](maintenance.fr.md)
 
-# Mettre un serveur en maintenance
+<!-- Keep in sync with maintenance.fr.md. -->
 
-Avec quatre serveurs et une console lite, on peut évacuer un serveur avant de
-changer son disque, de mettre à jour Java ou de redémarrer sa JVM. Les trois autres
-serveurs reprennent ses partitions. La console permet de suivre le transfert.
-**Le drain seul laisse le serveur allumé.** L'arrêt exige une deuxième commande.
+# Put a server into maintenance
 
-## Préparer le serveur
+With four servers and a lite console, you can drain a server before you
+change its disk, update Java or restart its JVM. The three other
+servers take over its partitions. The console lets you follow the transfer.
+**The drain alone leaves the server running.** The shutdown requires a second command.
 
-Utilisez la même version de Legio pour le serveur et la console. L’identité de la
-cible doit être persistante. Un membre lite, une identité éphémère ou un simple
-`--node-id` sans profil Trusted Nodes ne peut pas être évacué.
+## Prepare the server
 
-### Essai local sans configuration
+Use the same Legio version for the server and the console. The identity of the
+target must be persistent. A lite member, an ephemeral identity or a plain
+`--node-id` without a Trusted Nodes profile cannot be drained.
 
-Sur le même ordinateur et sous le même compte, ouvrez quatre terminaux.
-Dans chacun des trois premiers, lancez la même commande.
+### Local trial without configuration
+
+On the same computer and under the same account, open four terminals.
+In each of the first three, run the same command.
 
 ```bash
 legio-server
 ```
 
-Dans le quatrième, ouvrez la console.
+In the fourth, open the console.
 
 ```bash
 legio-console --ui
 ```
 
-Attendez **SAFE** puis [sélectionnez un serveur](#depuis-la-console-web).
-Pour essayer aussi le redémarrage, utilisez `legio-server --supervise` dès le départ.
-Un serveur lancé sans cette option peut être arrêté.
+Wait for **SAFE**, then [select a server](#from-the-web-console).
+To try the restart too, use `legio-server --supervise` from the start.
+A server started without this option can be stopped.
 
-Chaque serveur local réserve un secret aléatoire sous `~/.legio-maintenance/`.
-La console le retrouve grâce au cluster, à l’identité, à la génération et à l’adresse
-exacte du serveur. Le secret reste hors du navigateur et des annonces du cluster.
-Il autorise uniquement la maintenance de cette JVM. Il est supprimé à la fermeture
-normale et devient inutilisable après un crash. Tout processus du même compte
-pouvant lire ce dossier peut piloter le serveur. Utilisez un compte privé.
+Each local server reserves a random secret under `~/.legio-maintenance/`.
+The console finds it from the cluster, the identity, the generation and the exact
+address of the server. The secret stays out of the browser and out of the cluster announcements.
+It authorizes only the maintenance of this JVM. It is deleted on a normal
+shutdown and becomes unusable after a crash. Any process of the same account
+that can read this folder can control the server. Use a private account.
 
-Ce mode exige les réglages locaux par défaut, dont le transport du cluster sur
-`127.0.0.1`, une console web en boucle locale et des fichiers privés. Une API
-configurée avec un jeton, des clients nommés ou TLS conserve sa propre protection.
-L’administration automatique est désactivée sur un réseau non sécurisé. Si la
-console hérite de `LEGIO_MAINTENANCE_SERVERS`, la liste explicite est prioritaire.
-Pour revenir à la découverte locale, retirez cette variable et relancez la console.
+This mode requires the default local settings, including the cluster transport on
+`127.0.0.1`, a web console on the loopback interface and private files. An API
+configured with a token, named clients or TLS keeps its own protection.
+Automatic administration is disabled on an unsecured network. If the
+console inherits `LEGIO_MAINTENANCE_SERVERS`, the explicit list takes priority.
+To go back to local discovery, remove this variable and restart the console.
 
-### Cluster Trusted Nodes
+### Trusted Nodes cluster
 
-Sur l’autorité, désignez un [profil approuvé](trusted-nodes.md) réservé à la
-maintenance. Ici son identifiant est `exploitation`. Conservez le même répertoire
-d’autorité et, le cas échéant, votre réglage `LEGIO_TRUST_OBSERVER`.
+On the authority, designate an [approved profile](trusted-nodes.md) reserved for
+maintenance. Here its identifier is `exploitation`. Keep the same authority
+directory and, if you have one, your `LEGIO_TRUST_OBSERVER` setting.
 
 ```bash
 LEGIO_MAINTENANCE_ADMIN=exploitation legio-console --trust-admin
 ```
 
-Sur le poste opérateur, ouvrez la console avec ce profil et les paramètres de
-découverte habituels du cluster. Le nom du dossier peut différer de l’identifiant.
+On the operator machine, open the console with this profile and the usual
+discovery parameters of the cluster. The folder name can differ from the identifier.
 
 ```bash
 LEGIO_TRUST_DIR="$HOME/exploitation" legio-console --ui
 ```
 
-Chaque [serveur géré](trusted-nodes.md) conserve ses propres identifiants HTTP.
-La console n’a besoin ni de ces jetons ni d’une liste d’URL. Utilisez le certificat
-HTTPS du profil et le nom d’hôte approuvé pour chaque serveur. Les deux extrémités
-consultent l’autorité à chaque commande. La console vérifie le certificat attendu
-du serveur. Le serveur compare le certificat client TLS à celui du profil désigné.
-Une autorité inaccessible, un certificat expiré, une quarantaine ou une révocation
-bloquent la commande. Le droit d’observation seul ne confère aucun droit de retrait.
+Each [managed server](trusted-nodes.md) keeps its own HTTP credentials.
+The console needs neither these tokens nor a list of URLs. Use the HTTPS certificate
+of the profile and the approved host name for each server. Both ends
+consult the authority on every command. The console checks the expected certificate
+of the server. The server compares the TLS client certificate with that of the designated profile.
+An unreachable authority, an expired certificate, a quarantine or a revocation
+blocks the command. The observation right alone grants no removal right.
 
-La maintenance des membres de données gérés garde son marqueur et son verrou
-dans `trusted-<id>` sous `LEGIO_DATA_DIR` ou, par défaut, `~/.legio/<cluster>/`.
-Gardez ce répertoire lors du redémarrage. Les chemins des données existantes restent
-inchangés. Le profil de la console ne doit jamais être copié sur les serveurs.
+The maintenance of managed data members keeps its marker and its lock
+in `trusted-<id>` under `LEGIO_DATA_DIR` or, by default, `~/.legio/<cluster>/`.
+Keep this directory across the restart. The paths of existing data stay
+unchanged. The console profile must never be copied to the servers.
 
-### Accès explicite par jeton
+### Explicit access by token
 
-Pour un accès direct par `legio`, une API protégée par un jeton ou un déploiement
-avec certificat HTTPS personnalisé, configurez le serveur comme dans cet exemple.
-Le fichier contient le jeton opérateur, au moins 16 caractères. Pour une machine
-distante, utilisez [HTTPS](trusted-nodes.md) avec un certificat approuvé.
+For direct access with `legio`, an API protected by a token or a deployment
+with a custom HTTPS certificate, configure the server as in this example.
+The file contains the operator token, at least 16 characters. For a remote
+machine, use [HTTPS](trusted-nodes.md) with an approved certificate.
 
 ```bash
 legio-server --supervise --data-dir="$HOME/.legio/demo/serveur-2" \
@@ -89,28 +91,28 @@ legio-server --supervise --data-dir="$HOME/.legio/demo/serveur-2" \
   --bind-address=127.0.0.1 --public-address=127.0.0.1 --seeds=127.0.0.1:5701
 ```
 
-`--supervise` est facultatif. Il démarre une JVM parente qui surveille le processus
-serveur. Le parent ne rejoint pas le cluster. Une sortie inattendue du serveur
-provoque une relance après 1, 2, 4, 8 puis 16 secondes. Après cinq relances
-rapprochées, le parent abandonne. Une minute de fonctionnement remet le compteur
-à zéro. Une JVM figée doit être traitée depuis l'hôte. Un superviseur de processus
-ne détecte pas un blocage sans sortie du processus.
+`--supervise` is optional. It starts a parent JVM that watches the server
+process. The parent does not join the cluster. An unexpected exit of the server
+triggers a relaunch after 1, 2, 4, 8, then 16 seconds. After five relaunches
+close together, the parent gives up. One minute of operation resets the counter
+to zero. A frozen JVM must be handled from the host. A process supervisor
+does not detect a hang when the process does not exit.
 
-Dans la distribution Gradle, le parent lance directement Java pour le serveur.
-Utilisez `JAVA_TOOL_OPTIONS` pour les réglages JVM à transmettre aux deux processus.
-Les options du seul script de lancement, comme `JAVA_OPTS`, restent sur le parent.
+In the Gradle distribution, the parent launches Java directly for the server.
+Use `JAVA_TOOL_OPTIONS` for the JVM settings to pass to both processes.
+The options of the launch script alone, such as `JAVA_OPTS`, stay on the parent.
 
-Avec systemd, Docker ou Kubernetes, gardez un seul superviseur. Utilisez le drain,
-puis votre procédure de remplacement habituelle. Le gestionnaire externe peut
-redémarrer aussi un processus arrêté volontairement selon sa politique.
+With systemd, Docker or Kubernetes, keep a single supervisor. Use the drain,
+then your usual replacement procedure. Depending on its policy, the external
+manager may also restart a process that was stopped on purpose.
 
-## Lancer le drain et surveiller les copies
+## Start the drain and watch the copies
 
-Les commandes directes `legio` de cette section utilisent l’accès explicite par jeton.
+The direct `legio` commands of this section use the explicit access by token.
 
-Avant toute intervention, vous pouvez [simuler le retrait](maintenance-simulation.md)
-avec **Simuler le retrait** ou `legio maintenance preview <uuid> <génération>`.
-Les écritures restent ouvertes pendant cette estimation.
+Before any intervention, you can [simulate the removal](maintenance-simulation.md)
+with **Simuler le retrait** (Simulate the removal) or `legio maintenance preview <uuid> <génération>`.
+Writes stay open during this estimate.
 
 ```bash
 export LEGIO_TOKEN_FILE="$HOME/.legio/operateur"
@@ -118,9 +120,9 @@ export LEGIO_SERVER=http://127.0.0.1:8081
 legio maintenance status
 ```
 
-Recopiez les deux premiers champs de la sortie. L'UUID désigne une identité et
-la génération désigne le processus qui la détient actuellement. Vérifiez que
-l'adresse et l'identité correspondent à la machine prévue.
+Copy the first two fields of the output. The UUID designates an identity and
+the generation designates the process that currently holds it. Check that
+the address and the identity match the intended machine.
 
 ```bash
 id='<UUID du serveur>'
@@ -129,61 +131,61 @@ legio maintenance start "$id" "$generation"
 legio maintenance status --json
 ```
 
-| État | Ce que fait le serveur |
+| State | What the server does |
 | --- | --- |
-| `ACTIVE` | Le serveur participe normalement au placement. |
-| `PREPARING` | Dès la demande opérateur validée pour ce processus, il ferme l'admission locale et interroge les pairs. Un refus rétablit le service. |
-| `DRAINING` | Les autres membres apprennent le retrait par SWIM. Le serveur transfère ses copies et conserve les données sources jusqu'aux confirmations. |
-| `BLOCKED` | Le dernier contrôle a échoué ou le serveur a redémarré en maintenance. Consultez `reason`. |
-| `READY` | Les dernières vérifications ont réussi. L'opérateur peut demander l'arrêt ou le redémarrage. |
+| `ACTIVE` | The server takes part in placement normally. |
+| `PREPARING` | As soon as the operator request is validated for this process, it closes local admission and queries the peers. A refusal restores the service. |
+| `DRAINING` | The other members learn of the removal through SWIM. The server transfers its copies and keeps the source data until the confirmations. |
+| `BLOCKED` | The last check failed or the server restarted in maintenance. See `reason`. |
+| `READY` | The last checks passed. The operator can request the shutdown or the restart. |
 
-Pendant la maintenance, adressez les clients à un autre serveur. Les routes de
-données et `/health/ready` renvoient HTTP 503. Le suivi, `/info` et
-`/health/live` restent disponibles. Les messages en transit peuvent encore
-arriver. Le nœud refuse les nouvelles écritures et les nouvelles copies,
-termine les opérations déjà engagées et continue les échanges internes utiles
-au transfert et à la fin des calculs.
+During maintenance, direct clients to another server. The data routes
+and `/health/ready` return HTTP 503. Status tracking, `/info` and
+`/health/live` stay available. Messages in transit can still
+arrive. The node refuses new writes and new copies,
+finishes the operations already under way and continues the internal exchanges needed
+for the transfer and for the end of the computations.
 
-La commande de suivi indique les copies locales restantes, les blocs et leur taille,
-la date du contrôle en millisecondes Unix et le motif éventuel. Le drain continue
-si le terminal se déconnecte. Depuis un autre serveur, consultez la dernière
-observation reçue par SWIM avec `legio --server http://127.0.0.1:8080 maintenance status "$id"`.
-Le préfixe `OBSERVED_` signale un résultat potentiellement décalé.
+The status command reports the remaining local copies, the blocks and their size,
+the time of the check in Unix milliseconds and the reason, if any. The drain continues
+if the terminal disconnects. From another server, read the last
+observation received through SWIM with `legio --server http://127.0.0.1:8080 maintenance status "$id"`.
+The `OBSERVED_` prefix marks a result that may be out of date.
 
-## Depuis la console web
+## From the web console
 
-Utilisez la page ouverte par `legio-console --ui`. La page fournie par le serveur
-reste en lecture seule. Les modes local et Trusted Nodes ci-dessus ne nécessitent
-aucune URL d’administration à saisir.
+Use the page opened by `legio-console --ui`. The page provided by the server
+stays read-only. The local and Trusted Nodes modes above need
+no administration URL to be entered.
 
-Dans **Membres**, sélectionnez le serveur et ouvrez l’onglet **Maintenance** de son volet. Cliquez sur
-**Mettre en maintenance**, vérifiez l'adresse, l'UUID et la génération, puis confirmez.
-Le volet indique les copies restantes et le dernier contrôle. **Réintégrer le nœud**
-annule le retrait.
+In **Membres** (Members), select the server and open the **Maintenance** tab of its panel. Click
+**Mettre en maintenance** (Put into maintenance), check the address, the UUID and the generation, then confirm.
+The panel shows the remaining copies and the last check. **Réintégrer le nœud** (Bring the node back)
+cancels the removal.
 
-Quand le serveur affiche **Prêt à arrêter** (`READY`), deux boutons apparaissent.
+When the server shows **Prêt à arrêter** (Ready to stop) (`READY`), two buttons appear.
 
-- **Arrêter** termine la JVM du serveur et son éventuel superviseur Legio.
-- **Redémarrer** relance la JVM en maintenance. Ce bouton est grisé si le serveur
-  a démarré sans `--supervise`. Après la relance, sélectionnez à nouveau le serveur
-  et cliquez sur **Réintégrer le nœud** pour lui rendre des partitions.
+- **Arrêter** (Stop) ends the JVM of the server and its Legio supervisor, if any.
+- **Redémarrer** (Restart) relaunches the JVM in maintenance. This button is grayed out if the server
+  started without `--supervise`. After the relaunch, select the server again
+  and click **Réintégrer le nœud** to give it partitions back.
 
-Vérifiez l’adresse, l’UUID et la génération dans la confirmation. Si la connexion
-est interrompue ou que le contrôle date de dix secondes ou plus, les boutons
-disparaissent. Si vous avez laissé la confirmation ouverte, une nouvelle demande
-peut être nécessaire. Le serveur vérifie à nouveau les copies et les quorums
-avant de quitter.
+Check the address, the UUID and the generation in the confirmation. If the connection
+is interrupted or the check is ten seconds old or more, the buttons
+disappear. If you left the confirmation open, a new request
+may be needed. The server checks the copies and the quorums again
+before it exits.
 
-Le shell de la console accepte aussi `maintenance status <uuid>` et les commandes
-`maintenance start|resume|stop|restart <uuid> <génération>`. La page web servie
-par `legio-server` reste en lecture seule.
+The console shell also accepts `maintenance status <uuid>` and the commands
+`maintenance start|resume|stop|restart <uuid> <génération>`. The web page served
+by `legio-server` stays read-only.
 
-### Console configurée pour un jeton explicite
+### Console configured for an explicit token
 
-Dans l'environnement de la console, déclarez les URL d'administration approuvées,
-séparées par des virgules. Elles doivent correspondre aux URL HTTP publiées par
-les serveurs. Seules les origines HTTPS ou HTTP sur la boucle locale sont acceptées.
-Le jeton est lu par la console locale et reste hors du navigateur.
+In the environment of the console, declare the approved administration URLs,
+separated by commas. They must match the HTTP URLs published by
+the servers. Only HTTPS origins, or HTTP origins on the loopback interface, are accepted.
+The token is read by the local console and stays out of the browser.
 
 ```bash
 export LEGIO_TOKEN_FILE="$HOME/.legio/operateur"
@@ -191,37 +193,37 @@ export LEGIO_MAINTENANCE_SERVERS=http://127.0.0.1:8080,http://127.0.0.1:8081
 legio-console --ui --seeds=127.0.0.1:5701
 ```
 
-## Arrêter, redémarrer ou annuler
+## Stop, restart or cancel
 
-Depuis le client `legio` connecté au serveur cible, choisissez **une** commande.
+From the `legio` client connected to the target server, choose **one** command.
 
 ```bash
-legio maintenance stop "$id" "$generation"      # arrêt volontaire, superviseur inclus
-legio maintenance restart "$id" "$generation"   # nouvelle JVM avec --supervise
-legio maintenance resume "$id" "$generation"    # annulation ou réintégration
+legio maintenance stop "$id" "$generation"      # deliberate shutdown, supervisor included
+legio maintenance restart "$id" "$generation"   # new JVM with --supervise
+legio maintenance resume "$id" "$generation"    # cancel, or bring the node back
 ```
 
-`stop` et `restart` exigent `READY` et redemandent des confirmations en direct.
-Une ancienne observation ne suffit jamais. Après un redémarrage, la nouvelle JVM
-retrouve le marqueur de maintenance dans son répertoire avant de rejoindre le
-cluster. Relisez `maintenance status`, utilisez la **nouvelle génération** avec
-`resume`, puis vérifiez la redondance et le rééquilibrage dans Observatory.
+`stop` and `restart` require `READY` and ask for live confirmations again.
+An old observation is never enough. After a restart, the new JVM
+finds the maintenance marker in its directory before it joins the
+cluster. Read `maintenance status` again, use the **new generation** with
+`resume`, then check the redundancy and the rebalancing in Observatory.
 
-## Comprendre un refus
+## Understand a refusal
 
-- Le cluster doit être `ACTIVE`. Un seul retrait est admis dans une même vue.
-  Toutes les copies doivent être actives. Les serveurs restants doivent satisfaire
-  le nombre de copies, les contraintes de topologie et les quorums des maps.
-- Un membre votant Raft est refusé pour préserver son journal. Il n'y a pas de
-  changement automatique de composition des groupes CP.
-- Un calcul ou un coordinateur toujours actif peut retarder l'arrêt. Terminez ou
-  annulez les travaux longs avant l'intervention.
-- Une destination inaccessible ou pleine empêche la confirmation. Le contrôle
-  initial estime les besoins en blocs et mémoire native. Il ne réserve pas de
-  place et ne prédit pas la mémoire disponible pour les objets Java.
-- Si l'ensemble des serveurs ou une génération change, stabilisez le cluster,
-  réintégrez le membre puis faites une nouvelle demande. Une console lite peut
-  se reconnecter entre deux contrôles.
-- Les contrôles portent sur les membres connus du cluster. Ils ne protègent pas
-  contre une perte simultanée de toutes les copies ou un arrêt forcé par l'hôte.
-  `SIGTERM` et `LegioNode.shutdown()` conservent leur procédure de départ habituelle.
+- The cluster must be `ACTIVE`. Only one removal is allowed in a given view.
+  All copies must be active. The remaining servers must satisfy
+  the number of copies, the topology constraints and the quorums of the maps.
+- A Raft voting member is refused, to preserve its log. There is no
+  automatic change of the membership of CP groups.
+- A computation or a coordinator that is still active can delay the shutdown. Finish or
+  cancel long-running work before the intervention.
+- An unreachable or full destination prevents the confirmation. The initial
+  check estimates the needs in blocks and native memory. It reserves no
+  space and does not predict the memory available for Java objects.
+- If the set of servers or a generation changes, stabilize the cluster,
+  bring the member back, then make a new request. A lite console can
+  reconnect between two checks.
+- The checks cover the members known to the cluster. They do not protect
+  against a simultaneous loss of all copies or a shutdown forced by the host.
+  `SIGTERM` and `LegioNode.shutdown()` keep their usual departure procedure.

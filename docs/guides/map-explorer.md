@@ -1,36 +1,38 @@
-[Guide de Legio](../README.md) / Exploitation
+[Legio guides](../README.md) / Operations · [Français](map-explorer.fr.md)
 
-# Comparer les maps
+<!-- Keep in sync with map-explorer.fr.md. -->
 
-Dans **Données**, onglet **Maps**, sur le serveur ou dans `legio-console --ui`, comparez les maps applicatives par pages de 20. **Internes** affiche séparément les structures réservées à Legio. **Actualiser** renouvelle l’instantané, même en mode direct. Avec une session limitée, seules les maps autorisées sont comptées et affichées.
+# Compare maps
 
-1. Repérez les maps volumineuses. Le **volume** mesure les clés et valeurs sérialisées des primaires. La **mémoire estimée** inclut les copies et les marqueurs de suppression. Elle ne représente pas la mémoire totale du processus.
-2. Actualisez après une période de trafic. Les lectures additionnent les recherches réussies et infructueuses sur les primaires. Les écritures incluent les suppressions réussies. Les compteurs cumulés appartiennent aux membres présents et peuvent diminuer après un départ.
-3. Cliquez sur **Toutes les colonnes**, puis vérifiez le **TTL local** et le **cache local** depuis le membre concerné. Le TTL par défaut peut être remplacé par écriture. Le taux de succès divise les lectures servies en cache par les lectures passant par ce cache. Un cache désactivé et un cache sans lecture sont affichés séparément. Sur une console légère, ces deux colonnes décrivent la JVM de la console.
-4. Cliquez sur une map applicative pour consulter ses entrées. La liste ne lit ni clés ni valeurs.
+In **Données** (Data), on the **Maps** tab, on the server or in `legio-console --ui`, compare the application maps in pages of 20. **Internes** (Internal) shows the structures reserved for Legio separately. **Actualiser** (Refresh) renews the snapshot, even in live mode. With a limited session, only the authorized maps are counted and shown.
 
-Une map vide apparaît si elle a été ouverte ici ou configurée ici par nom exact. Une map vide ouverte uniquement sur un autre membre peut rester invisible. Un tiret indique une mesure indisponible, par exemple si un membre ne répond pas. En vue partielle, actualisez après le retour des membres.
+1. Spot the large maps. The **volume** measures the serialized keys and values of the primaries. The **mémoire estimée** (estimated memory) includes the copies and the tombstones. It does not represent the total memory of the process.
+2. Refresh after a period of traffic. The reads add up the successful and unsuccessful lookups on the primaries. The writes include the successful deletions. The cumulative counters belong to the members present and can decrease after a departure.
+3. Click **Toutes les colonnes** (All columns), then check the **TTL local** (local TTL) and the **cache local** (local cache) from the member concerned. The default TTL can be overridden per write. The hit rate divides the reads served from the cache by the reads that go through this cache. A disabled cache and a cache with no read are displayed separately. On a lite console, these two columns describe the JVM of the console.
+4. Click an application map to view its entries. The list reads neither keys nor values.
 
-Pour automatiser la lecture sur le serveur avec vos droits habituels, utilisez `GET /api/maps?details=overview&group=apps&offset=0`. Remplacez `apps` par `system` pour les maps internes. Incrémentez `offset` de la valeur de `limit` à chaque page. Les mesures indisponibles sont absentes, `ttl` est une durée ISO 8601 et `cache: null` indique un cache désactivé.
+An empty map appears if it was opened here or configured here by exact name. An empty map opened only on another member can stay invisible. A dash marks an unavailable measurement, for example if a member does not answer. In a partial view, refresh after the members are back.
 
-## Explorer les valeurs JSON
+To automate the reading on the server with your usual rights, use `GET /api/maps?details=overview&group=apps&offset=0`. Replace `apps` with `system` for the internal maps. Increase `offset` by the value of `limit` on each page. The unavailable measurements are absent, `ttl` is an ISO 8601 duration and `cache: null` means a disabled cache.
 
-Ouvrez une map depuis **Données**, sur le serveur en lecture seule ou dans la console. **Filtrer les clés** recherche les clés avant la pagination. **Filtrer sur un champ JSON** affiche le champ, **Contient…** et le tri, qui travaillent ensuite dans le navigateur, sur la page reçue de 50 entrées au maximum. Pour traiter l’ensemble de la map, utilisez une requête ou un Dataset.
+## Explore JSON values
 
-Par exemple, une commande peut contenir cette valeur texte.
+Open a map from **Données**, on the server in read-only mode or in the console. **Filtrer les clés** (Filter the keys) searches the keys before the pagination. **Filtrer sur un champ JSON** (Filter on a JSON field) shows the field, **Contient…** (Contains…) and the sort, which then work in the browser, on the received page of at most 50 entries. To process the whole map, use a query or a Dataset.
+
+For example, an order can contain this text value.
 
 ```json
 {"client":{"ville":"Lyon"},"articles":[{"prix":12.5}]}
 ```
 
-1. Sélectionnez une ligne pour voir la structure et la valeur brute. La console reprend aussi la clé et la valeur dans son formulaire d’édition.
-2. Cliquez sur **Filtrer sur un champ JSON**, saisissez `client.ville` dans le premier champ, puis `lyon` dans **Contient…**. Le filtre ignore la casse. Les champs absents affichent un tiret et ne correspondent à aucun filtre non vide.
-3. Effacez le filtre et essayez `articles.0.prix`, puis **Champ croissant**. Les nombres JSON suivent l’ordre numérique. Les champs absents restent en fin de liste. **Retirer le filtre JSON** rétablit l’ordre des clés et conserve la page.
+1. Select a row to see the structure and the raw value. The console also copies the key and the value into its edit form.
+2. Click **Filtrer sur un champ JSON**, type `client.ville` in the first field, then `lyon` in **Contient…**. The filter ignores case. The missing fields show a dash and match no non-empty filter.
+3. Clear the filter and try `articles.0.prix`, then **Champ croissant** (Field ascending). JSON numbers follow the numeric order. The missing fields stay at the end of the list. **Retirer le filtre JSON** (Remove the JSON filter) restores the order of the keys and keeps the page.
 
-Le point sépare les champs et les indices de tableau. Les noms contenant un point ne sont pas accessibles par ce chemin. Les suggestions sont limitées à 120 chemins sur huit niveaux. Les valeurs chiffrées, tronquées, illisibles, non structurées ou de plus de 65 536 caractères restent dans leur présentation initiale. La page du serveur limite ses aperçus à 2 000 caractères. Vérifiez la valeur brute pour les grands entiers qui dépassent la précision numérique de JavaScript.
+The dot separates the fields and the array indexes. Names that contain a dot cannot be reached by this path. The suggestions are limited to 120 paths over eight levels. Values that are encrypted, truncated, unreadable, unstructured or longer than 65,536 characters stay in their initial presentation. The server’s page limits its previews to 2,000 characters. Check the raw value for large integers that exceed the numeric precision of JavaScript.
 
-## Suivre la page
+## Follow the page
 
-Cochez **Suivre en direct** pour relire la page courante toutes les deux secondes, avec les droits de la session en cours. Les champs et le brouillon de la console restent en place. Les badges **Arrivée** et **Modifiée** comparent deux relevés consécutifs sur la même page, d’après les clés et valeurs affichées. Une entrée peut changer de page pendant une redistribution. Les changements entre deux relevés et les suppressions ne forment pas un historique.
+Check **Suivre en direct** (Follow live) to read the current page again every two seconds, with the rights of the current session. The fields and the draft of the console stay in place. The **Arrivée** (Arrived) and **Modifiée** (Modified) badges compare two consecutive samples on the same page, from the displayed keys and values. An entry can change page during a redistribution. The changes between two samples and the deletions do not form a history.
 
-La lecture automatique est désactivée par défaut. Elle est suspendue lorsque l’onglet est masqué ou le direct en pause, puis arrêtée à la sortie de la map. Une erreur de lecture vide les lignes et arrête le suivi. Utilisez **Actualiser** après avoir rétabli l’accès, puis réactivez le suivi si nécessaire. Sur les grandes maps, la recherche par clé et les décalages élevés peuvent imposer un parcours important à chaque lecture.
+The automatic reading is off by default. It is suspended when the tab is hidden or the live mode paused, then stopped when you leave the map. A read error empties the rows and stops the follow-up. Use **Actualiser** after you have restored the access, then turn the follow-up back on if needed. On large maps, the search by key and the high offsets can require a long scan on each read.

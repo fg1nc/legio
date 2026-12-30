@@ -1,6 +1,6 @@
 # legio-dataset
 
-Importez `io.fginc.legio.dataset.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.md#façades-et-contrats).
+Importez `io.fginc.legio.dataset.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.fr.md#façades-et-contrats).
 
 Ajoutez `io.fginc.legio:legio-dataset` à la version du cœur sur le membre de calcul.
 Cette dépendance apporte [legio-compute](../legio-compute/README.md). L’appel
@@ -19,7 +19,7 @@ l’exécuteur dans `requirements()` et ceux du membre qui soumet le job dans
 `localRequirements()`. Si le placement est impossible, le moteur refuse
 le job avant d’appeler `prepare` sur la destination. Le plan capture la
 configuration de la destination avant cet appel. Voir les [capacités des
-connecteurs](../docs/reference/member-capabilities.md#capacités-fournies-par-les-connecteurs).
+connecteurs](../docs/reference/member-capabilities.fr.md#capacités-fournies-par-les-connecteurs).
 
 ## Compter une map sans stocker de partition
 

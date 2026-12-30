@@ -1,19 +1,21 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](security.fr.md)
 
-# Sécurité et chiffrement
+<!-- Keep in sync with security.fr.md. -->
 
-Le chiffrement des valeurs, puis l’authentification des membres, TLS, les jetons HTTP et les droits.
+# Security and encryption
 
-## Chiffrement
+Encryption of values, then member authentication, TLS, HTTP tokens and rights.
 
-Dans une application embarquée, ajoutez [`io.fginc.legio:legio-crypto`](../../legio-crypto/README.md)
-si vous fournissez un `KeyProvider` ou définissez `LEGIO_KEY_CURRENT`.
+## Encryption
 
-Une map ou une arborescence de fichiers peut être chiffrée **de bout en bout** : chaque valeur est
-scellée en AES-256-GCM dans la JVM qui l'écrit, avant de partir sur le réseau, et ouverte dans la
-JVM qui la lit. Les nœuds qui la stockent (copies de secours, transferts, réparations) ne voient que du
-chiffré et n'ont jamais la clé : un `legio-server` qui ne fait que stocker n'a besoin ni des clés ni
-du réglage. Le module utilise le JDK (`javax.crypto`) sans dépendance tierce.
+In an embedded application, add [`io.fginc.legio:legio-crypto`](../../legio-crypto/README.md)
+if you provide a `KeyProvider` or set `LEGIO_KEY_CURRENT`.
+
+A map or a file tree can be encrypted **end to end**: each value is
+sealed with AES-256-GCM in the JVM that writes it, before it goes on the network, and opened in the
+JVM that reads it. The nodes that store it (backup copies, transfers, repairs) see only
+ciphertext and never have the key: a `legio-server` that only stores needs neither the keys nor
+the setting. The module uses the JDK (`javax.crypto`) with no third-party dependency.
 
 ```java
 LegioConfig config = LegioConfig.builder()
@@ -31,123 +33,123 @@ export LEGIO_KEY_CURRENT=k2026
 export LEGIO_HMAC_KEY=$(openssl rand -base64 32)
 ```
 
-- **Clés** (`spi.KeyProvider`) : variables d'environnement (ci-dessus), keystore PKCS12
-  (`KeyProvider.fromKeyStore(chemin, motDePasse, "k2026")` : une entrée de clé secrète par
-  identifiant, plus l'entrée `hmac` ; `keytool -genseckey -storetype PKCS12 -keyalg AES -keysize 256
-  -alias k2026`), ou `KeyProvider.builder()` pour des clés obtenues par l'application (Vault, KMS…), ou
-  votre implémentation. Les identifiants (lettres, chiffres, `.`, `_`, `-`, 64 au plus) sont mis en
-  minuscules par les sources fournies. Une clé manquante ou de mauvaise longueur fait échouer le
-  démarrage du nœud, avec un message qui nomme la variable ou l'identifiant, jamais la clé. Legio ne
-  journalise ni n'envoie jamais une clé.
-- **Rotation** : chaque valeur chiffrée porte l'identifiant de sa clé. Ajoutez la nouvelle clé,
-  faites-en la clé courante, gardez l'ancienne : les nouvelles écritures prennent la nouvelle clé et
-  les anciennes valeurs restent lisibles. Une valeur n'est rechiffrée que quand elle est réécrite.
-  Une JVM qui n'a pas une clé le dit en la nommant. Changez la clé courante bien avant
-  2<sup>32</sup> écritures (nonce aléatoire de 96 bits).
-- **Clés de map** : par défaut, les nœuds stockent HMAC-SHA256(nom de la map, clé), identique sur
-  toutes les JVM, donc le placement et l'égalité fonctionnent ; la clé d'origine voyage chiffrée avec
-  la valeur, et `keySet()`, `entrySet()`, l'itération et sa suppression rendent les vraies clés. La
-  clé HMAC ne tourne **jamais** : la changer rend toutes les clés déjà écrites introuvables.
-  `encryptKeys(false)` laisse les clés en clair (`localKeySet()` marche alors, et chaque valeur est
-  plus petite).
-- **Opérations** : toutes celles de `LegioMap`, y compris `putIfAbsent`, `replace(k, ancienne,
-  nouvelle)`, `remove(k, v)`, `compute` et `merge`. Le chiffré étant aléatoire, les comparaisons se
-  font sur les valeurs en clair dans la JVM qui appelle : elle lit la valeur stockée, la compare,
-  puis remplace sur le primaire **exactement ces octets-là** (compare-and-set) ; si une autre écriture
-  est passée entre-temps, elle relit. Ces opérations restent atomiques ; elles coûtent un aller-retour
-  de plus. Si la réponse du remplacement se perd, elles lèvent `UnknownOutcomeException` plutôt que de
-  rendre `false` pour un remplacement peut-être fait.
-- **Calcul sur les nœuds** : refusé, puisque les nœuds n'ont pas la clé. `aggregate` et
-  `submitToKeyOwner` sur une map chiffrée, `TaskContext.map` d'une map chiffrée et `localKeySet()`
-  d'une map aux clés chiffrées lèvent une `LegioException` qui nomme la map. Le refus de
-  `TaskContext.map` dépend du réglage du membre qui exécute la tâche ; sur un membre sans ce réglage,
-  lire une valeur chiffrée échoue quand même (« The stored value is encrypted »), et une clé chiffrée
-  n'y est pas trouvée.
-- **Fichiers** : dans une arborescence chiffrée, chaque bloc de 4 Mio, les métadonnées (taille, dates)
-  et les chemins eux-mêmes (HMAC) sont chiffrés. Lister un répertoire, déplacer, lire en flux et
-  `java.nio.file` marchent comme avant.
-- **Expiration, éviction, statistiques, `info()`** : inchangées, elles ne lisent pas les valeurs.
-- **Toutes les JVM qui lisent ou écrivent la map** doivent avoir le même réglage et les clés ; une JVM
-  avec le réglage qui lit une valeur écrite en clair le signale aussi.
+- **Keys** (`spi.KeyProvider`): environment variables (above), a PKCS12 keystore
+  (`KeyProvider.fromKeyStore(chemin, motDePasse, "k2026")`: one secret key entry per
+  identifier, plus the `hmac` entry; `keytool -genseckey -storetype PKCS12 -keyalg AES -keysize 256
+  -alias k2026`), or `KeyProvider.builder()` for keys that the application obtains (Vault, KMS…), or
+  your own implementation. The identifiers (letters, digits, `.`, `_`, `-`, 64 at most) are
+  lowercased by the provided sources. A missing key, or a key of the wrong length, makes the node
+  fail to start, with a message that names the variable or the identifier, never the key. Legio
+  never logs or sends a key.
+- **Rotation**: each encrypted value carries the identifier of its key. Add the new key,
+  make it the current key, keep the old one: new writes take the new key and
+  the old values stay readable. A value is re-encrypted only when it is rewritten.
+  A JVM that lacks a key says so and names it. Change the current key well before
+  2<sup>32</sup> writes (96-bit random nonce).
+- **Map keys**: by default, the nodes store HMAC-SHA256(map name, key), identical on
+  all JVMs, so placement and equality work; the original key travels encrypted with
+  the value, and `keySet()`, `entrySet()`, iteration and its removal return the real keys. The
+  HMAC key **never** rotates: changing it makes every key already written impossible to find.
+  `encryptKeys(false)` leaves the keys in clear (`localKeySet()` then works, and each value is
+  smaller).
+- **Operations**: all those of `LegioMap`, including `putIfAbsent`, `replace(k, ancienne,
+  nouvelle)`, `remove(k, v)`, `compute` and `merge`. Since the ciphertext is random, comparisons are
+  made on the plaintext values in the calling JVM: it reads the stored value, compares it,
+  then replaces **exactly those bytes** on the primary (compare-and-set); if another write
+  got in between, it reads again. These operations stay atomic; they cost one more round
+  trip. If the reply to the replacement is lost, they throw `UnknownOutcomeException` rather than
+  return `false` for a replacement that may have been done.
+- **Computation on the nodes**: refused, since the nodes do not have the key. `aggregate` and
+  `submitToKeyOwner` on an encrypted map, `TaskContext.map` of an encrypted map and `localKeySet()`
+  of a map with encrypted keys throw a `LegioException` that names the map. The refusal of
+  `TaskContext.map` depends on the setting of the member that runs the task; on a member without
+  this setting, reading an encrypted value fails anyway (“The stored value is encrypted”), and an
+  encrypted key is not found there.
+- **Files**: in an encrypted tree, each 4 MiB block, the metadata (size, dates)
+  and the paths themselves (HMAC) are encrypted. Listing a directory, moving, streaming reads and
+  `java.nio.file` work as before.
+- **Expiration, eviction, statistics, `info()`**: unchanged, they do not read the values.
+- **Every JVM that reads or writes the map** must have the same setting and the keys; a JVM
+  with the setting that reads a value written in clear reports it too.
 
-Ce qui n'est **pas** caché aux nœuds : les noms des maps et des arborescences, le nombre d'entrées,
-de fichiers et de blocs, la taille de chaque valeur (celle du clair plus 35 octets environ) et de
-chaque bloc, les TTL, et
-qui lit ou écrit quelle entrée (même clé, même HMAC), et quand. Le chiffrement ne protège pas non
-plus contre un nœud qui efface ou rejoue une ancienne valeur d'une même clé : il détecte une valeur
-modifiée, ou déplacée vers une autre clé ou une autre map, pas une valeur remplacée par une version
-antérieure.
+What is **not** hidden from the nodes: the names of the maps and of the trees, the number of entries,
+files and blocks, the size of each value (that of the plaintext plus about 35 bytes) and of
+each block, the TTLs, and
+who reads or writes which entry (same key, same HMAC), and when. Encryption does not protect
+either against a node that erases or replays an old value of the same key: it detects a value
+that was modified, or moved to another key or another map, not a value replaced by an earlier
+version.
 
-Coût mesuré (record de commande de 210 octets en mémoire, nœud seul, donc sans réseau) : 35 octets
-de plus par valeur (en-tête, nonce de 12 octets, tag de 16 octets), 68 avec les clés chiffrées
-(HMAC de 32 octets et clé d'origine dans la valeur) ; environ 1 à 1,5 µs de plus par `set` ou `get`,
-et `merge` passe de 2 à 5–7 µs (un aller-retour de plus). Sur un vrai réseau, une opération coûte
-bien plus que le chiffrement.
+Measured cost (a 210-byte order record in memory, a single node, so no network): 35 more bytes
+per value (header, 12-byte nonce, 16-byte tag), 68 with encrypted keys
+(32-byte HMAC and original key in the value); about 1 to 1.5 µs more per `set` or `get`,
+and `merge` goes from 2 to 5–7 µs (one more round trip). On a real network, an operation costs
+far more than the encryption.
 
-## Sécurité
+## Security
 
-Pour **autoriser chaque nœud individuellement**, suivez le [guide Trusted Nodes](../guides/trusted-nodes.md).
-Une invitation à usage unique et une approbation manuelle donnent au membre son certificat.
-La console d’administration permet de l’isoler, de le rétablir ou de le révoquer.
-Ce mode optionnel demande une autorité en ligne. Après dix secondes sans renouvellement,
-les membres cessent d’accepter les échanges entre eux.
+To **authorize each node individually**, follow the [Trusted Nodes guide](../guides/trusted-nodes.md).
+A single-use invitation and a manual approval give the member its certificate.
+The administration console lets you isolate it, restore it or revoke it.
+This optional mode requires an online authority. After ten seconds without renewal,
+the members stop accepting exchanges between them.
 
-**Un membre du cluster peut exécuter du code sur les autres** : c'est le principe des tâches, des
-traitements sur le primaire et des applications déployées. Sans secret de cluster ni TLS, rien ne
-distingue un membre d'un autre hôte : **tout hôte du réseau qui atteint le port de cluster (5701)
-peut rejoindre le cluster, lire et modifier toutes les maps, et exécuter du code sur les nœuds.**
+**A cluster member can run code on the others**: that is the principle of tasks, of
+entry processors on the primary and of deployed applications. Without a cluster secret or TLS, nothing
+distinguishes a member from another host: **any host on the network that reaches the cluster port (5701)
+can join the cluster, read and modify all the maps, and run code on the nodes.**
 
-D'où la règle de démarrage :
+Hence the startup rule:
 
-- **Sans secret ni TLS, un nœud reste sur sa machine.** Il écoute sur `127.0.0.1` et s'annonce à
-  cette adresse ; ses annonces multicast ne sortent pas de la machine. `LegioNode.start()` marche tel quel
-  pour plusieurs nœuds d'un même poste (démos, tests).
-- **Sans secret, y compris avec TLS seul**, les annonces multicast ne sont pas signées : n'importe
-  quel hôte du réseau local peut en émettre, et le nœud l'écrit en avertissement au démarrage. La
-  découverte conserve au plus 16 adresses par hôte et 1 024 en tout ; la plus ancienne fait place à
-  la nouvelle, et un vrai membre, qui s'annonce chaque seconde, reste parmi les plus récentes. Pour
-  authentifier les annonces, donnez un secret au cluster. Hors boucle locale, l'adresse annoncée
-  doit être l'IPv4 source du datagramme.
-  Pour annoncer un nom DNS ou une autre adresse, utilisez `LEGIO_SEEDS` avec le multicast
-  désactivé. En boucle locale, les annonces locales vers une adresse de boucle locale ou
-  `localhost` restent acceptées, même si le système utilise la carte réseau pour le multicast.
-- **Sans secret ni TLS, un nœud qui écouterait, s'annoncerait ou chercherait un seed hors de la
-  boucle locale refuse de démarrer** (`LEGIO_BIND_ADDRESS=0.0.0.0`, `LEGIO_PUBLIC_ADDRESS=10.0.0.5`,
-  `LEGIO_SEEDS=node`…), avec un message qui dit quoi régler.
-- **Avec un secret ou TLS**, il écoute sur toutes les interfaces, comme avant.
-- **`LEGIO_INSECURE=true`** (ou `.insecure(true)`) lève le refus sur un réseau où chaque hôte est de
-  confiance. Le nœud écoute alors sur toutes les interfaces et écrit au démarrage un avertissement :
-  tout hôte qui atteint le port peut exécuter du code.
+- **Without a secret or TLS, a node stays on its machine.** It listens on `127.0.0.1` and announces
+  itself at that address; its multicast announcements do not leave the machine. `LegioNode.start()` works as is
+  for several nodes on the same machine (demos, tests).
+- **Without a secret, including with TLS alone**, the multicast announcements are not signed: any
+  host on the local network can send some, and the node writes this as a warning at startup.
+  Discovery keeps at most 16 addresses per host and 1,024 in total; the oldest makes way for
+  the new one, and a real member, which announces itself every second, stays among the most recent. To
+  authenticate the announcements, give the cluster a secret. Outside the loopback, the announced address
+  must be the source IPv4 of the datagram.
+  To announce a DNS name or another address, use `LEGIO_SEEDS` with multicast
+  turned off. On the loopback, local announcements to a loopback address or
+  `localhost` are still accepted, even if the system uses the network card for multicast.
+- **Without a secret or TLS, a node that would listen, announce itself or look for a seed outside
+  the loopback refuses to start** (`LEGIO_BIND_ADDRESS=0.0.0.0`, `LEGIO_PUBLIC_ADDRESS=10.0.0.5`,
+  `LEGIO_SEEDS=node`…), with a message that says what to set.
+- **With a secret or TLS**, it listens on all interfaces, as before.
+- **`LEGIO_INSECURE=true`** (or `.insecure(true)`) lifts the refusal on a network where every host is
+  trusted. The node then listens on all interfaces and writes a warning at startup:
+  any host that reaches the port can run code.
 
-La règle vaut pour le transport TCP intégré ; un `TransportFactory` personnalisé choisit lui-même où
-il écoute. L'API HTTP de `legio-server` garde son port sur toutes les interfaces : protégez-la par
-ses jetons (plus bas).
+The rule applies to the built-in TCP transport; a custom `TransportFactory` chooses by itself where
+it listens. The HTTP API of `legio-server` keeps its port on all interfaces: protect it with
+its tokens (below).
 
-Pour la production, deux protections indépendantes, à donner **à tous les nœuds** du cluster :
+For production, two independent protections, to give **to all the nodes** of the cluster:
 
-- **mTLS entre nœuds** (`LEGIO_TLS_KEYSTORE`…, ou `LegioConfig.builder().tls(TlsConfig…)`) : chaque
-  connexion est en TLS 1.3 seulement, et chaque côté présente un certificat que l'autre accepte
-  (certificat client exigé). Deux magasins PKCS12 : celui du nœud (clé privée et chaîne de
-  certificats) et celui de l'autorité du cluster. Un nœud en TLS refuse un pair en clair, et
-  inversement, avec une ligne de log qui dit quoi corriger.
-- **Secret de cluster** (`LEGIO_CLUSTER_SECRET`, ou `.clusterSecret(…)`) : à l'ouverture d'une
-  connexion, les deux nœuds prouvent qu'ils le détiennent sans l'envoyer (défi-réponse HMAC-SHA256
-  sur deux nonces aléatoires, une preuve par sens, impossible à rejouer sur une autre connexion). Un
-  nœud au mauvais secret, ou sans secret, est refusé et ne rejoint pas le cluster ; il est journalisé
-  une fois (avertissement), les tentatives suivantes en debug. Les annonces multicast portent un tag
-  HMAC (jamais le secret) : celles d'un nœud au mauvais secret sont ignorées.
+- **mTLS between nodes** (`LEGIO_TLS_KEYSTORE`…, or `LegioConfig.builder().tls(TlsConfig…)`): every
+  connection uses TLS 1.3 only, and each side presents a certificate that the other accepts
+  (client certificate required). Two PKCS12 stores: the node’s store (private key and certificate
+  chain) and the store of the cluster authority. A node in TLS refuses a peer in clear, and
+  the reverse, with a log line that says what to fix.
+- **Cluster secret** (`LEGIO_CLUSTER_SECRET`, or `.clusterSecret(…)`): when a connection
+  opens, the two nodes prove that they hold it without sending it (HMAC-SHA256 challenge-response
+  on two random nonces, one proof per direction, impossible to replay on another connection). A
+  node with the wrong secret, or with no secret, is refused and does not join the cluster; it is logged
+  once (warning), and the following attempts at debug level. The multicast announcements carry an HMAC
+  tag (never the secret): those of a node with the wrong secret are ignored.
 
-Dans tous les cas, un message mal formé (longueur annoncée plus grande que ce qu'il contient) est
-refusé avant toute allocation, et l'index des stores utilise un hachage à graine : des clés choisies
-pour entrer en collision ne ralentissent pas les opérations. Un message entre membres est limité à
-`LEGIO_MAX_MESSAGE_BYTES` (64 Mio par défaut) : une trame annoncée plus grande ferme la connexion
-sans être lue, et une valeur, une tâche, un résultat ou une commande CP trop gros est refusé avec un
-message clair.
+In all cases, a malformed message (an announced length larger than what it contains) is
+refused before any allocation, and the index of the stores uses a seeded hash: keys chosen
+to collide do not slow down the operations. A message between members is limited to
+`LEGIO_MAX_MESSAGE_BYTES` (64 MiB by default): a frame announced as larger closes the connection
+without being read, and a value, a task, a result or a CP command that is too large is refused with a
+clear message.
 
 ```bash
 export LEGIO_TLS_KEYSTORE=/etc/legio/tls/node.p12 LEGIO_TLS_KEYSTORE_PASSWORD=…
 export LEGIO_TLS_TRUSTSTORE=/etc/legio/tls/truststore.p12 LEGIO_TLS_TRUSTSTORE_PASSWORD=…
-export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"   # le même partout
+export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"   # the same everywhere
 ```
 
 ```java
@@ -160,88 +162,88 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
         .build());
 ```
 
-**Fichiers PEM.** Le serveur et la console incluent [`legio-pem`](../../legio-pem/README.md).
-Dans une application embarquée, ajoutez `runtimeOnly("io.fginc.legio:legio-pem:$version")`
-avec la même version que le cœur. Pour le mTLS, indiquez les trois fichiers produits
-par défaut par cert-manager.
+**PEM files.** The server and the console include [`legio-pem`](../../legio-pem/README.md).
+In an embedded application, add `runtimeOnly("io.fginc.legio:legio-pem:$version")`
+with the same version as the core. For mTLS, give the three files that cert-manager produces
+by default.
 
 ```bash
 export LEGIO_TLS_CERTIFICATE=/etc/legio/tls/tls.crt LEGIO_TLS_PRIVATE_KEY=/etc/legio/tls/tls.key
 export LEGIO_TLS_CA=/etc/legio/tls/ca.crt
 ```
 
-En Java : `TlsConfig.builder().pem(certificat, clé, autorités)`. `tls.crt` contient le certificat du nœud, puis les
-autorités intermédiaires ; `ca.crt` peut contenir plusieurs autorités. La clé est en PKCS#8, PKCS#1 (RSA) ou SEC 1 (EC).
-Une clé PEM chiffrée est refusée : utilisez alors un magasin PKCS12. Ces variables sont des chemins, sans forme `_FILE`.
-Donner un magasin et des fichiers PEM à la fois empêche le démarrage. Des membres en PEM et en PKCS12 peuvent former le même
-cluster. Pour Kubernetes, voir [l'exemple cert-manager](../../charts/legio/README.md#certificats-de-cert-manager).
+In Java: `TlsConfig.builder().pem(certificat, clé, autorités)`. `tls.crt` contains the node’s certificate, then the
+intermediate authorities; `ca.crt` can contain several authorities. The key is in PKCS#8, PKCS#1 (RSA) or SEC 1 (EC).
+An encrypted PEM key is refused: use a PKCS12 store in that case. These variables are paths, with no `_FILE` form.
+Giving a store and PEM files at the same time prevents startup. Members in PEM and in PKCS12 can form the same
+cluster. For Kubernetes, see [the cert-manager example](../../charts/legio/README.md#certificats-de-cert-manager).
 
-**Vérification des pairs.** Par défaut (`ca`), un certificat est accepté s'il est signé par une
-autorité du magasin de confiance, quels que soient les noms qu'il porte : les certificats de
-cluster portent rarement l'adresse de chaque pod. N'importe quel détenteur d'un tel certificat
-peut alors se connecter : **utilisez une autorité dédiée au cluster**, jamais une autorité publique
-ni celle de toute l'entreprise, et ajoutez le secret de cluster (un certificat volé ne suffit plus).
-`hostname` exige en plus que le certificat d'un nœud appelé nomme l'adresse qu'il annonce
-(`LEGIO_PUBLIC_ADDRESS`, en nom DNS ou en IP) ; le nœud qui accepte une connexion ne vérifie que la
-chaîne, l'adresse de l'appelant ne prouvant rien. Dans Kubernetes, le chart annonce alors chaque pod
-par son nom DNS `<pod>.<service headless>.<namespace>.svc.<domaine>`, qu'un certificat générique
-couvre.
+**Peer verification.** By default (`ca`), a certificate is accepted if it is signed by an
+authority of the truststore, whatever names it carries: cluster
+certificates rarely carry the address of each pod. Any holder of such a certificate
+can then connect: **use an authority dedicated to the cluster**, never a public authority
+nor the authority of the whole company, and add the cluster secret (a stolen certificate is no longer enough).
+`hostname` also requires that the certificate of a called node names the address it announces
+(`LEGIO_PUBLIC_ADDRESS`, as a DNS name or an IP); the node that accepts a connection checks only the
+chain, since the caller’s address proves nothing. In Kubernetes, the chart then announces each pod
+by its DNS name `<pod>.<service headless>.<namespace>.svc.<domaine>`, which a wildcard certificate
+covers.
 
-> **Secret sans TLS : authentifié, pas chiffré.** Sans TLS, le secret empêche un nœud étranger de
-> rejoindre le cluster, mais **tout le trafic reste en clair** : n'importe qui sur le chemin réseau
-> le lit, et peut y glisser des messages une fois la connexion ouverte, donc exécuter du code sur le
-> nœud. Le nœud le rappelle au démarrage par un avertissement : ajoutez TLS dès que le réseau
-> n'est pas sûr. Un intrus qui se connecte voit aussi une preuve par connexion, à partir de laquelle
-> un secret court se devine hors ligne : d'où les 16 caractères minimum, et un secret aléatoire.
+> **Secret without TLS: authenticated, not encrypted.** Without TLS, the secret prevents a foreign node from
+> joining the cluster, but **all the traffic stays in clear**: anyone on the network path
+> reads it, and can slip messages into it once the connection is open, and so run code on the
+> node. The node recalls it at startup with a warning: add TLS as soon as the network
+> is not safe. An intruder who connects also sees one proof per connection, from which
+> a short secret can be guessed offline: hence the minimum of 16 characters, and a random secret.
 
-**Désérialisation Java : liste d'autorisation.** Les tâches, traitements, requêtes et erreurs
-envoyés entre nœuds, et les valeurs écrites en sérialisation Java, ne sont lus que si chacune de
-leurs classes est autorisée : les paquets exportés de `java.base`, les classes de Legio
-(`io.fginc.legio.**`), celles des [applications déployées](compute.md#calcul-distribué), les types donnés à
-`registerType` ou `typeSerializer`, et la liste `LEGIO_JAVA_SERIALIZATION_ALLOW`
-(`.javaSerializationAllow("com.acme.**")`). Toute autre classe est refusée avant d'être créée, avec
-une erreur qui la nomme : une bibliothèque présente sur le class path ne peut pas servir à exécuter
-du code par des octets forgés. Une application dont les tâches (lambdas comprises) ou les valeurs
-sérialisables sont dans ses propres paquets les ajoute, la même liste sur tous les nœuds :
+**Java deserialization: allowlist.** The tasks, entry processors, queries and errors
+sent between nodes, and the values written with Java serialization, are read only if each of
+their classes is allowed: the exported packages of `java.base`, the classes of Legio
+(`io.fginc.legio.**`), those of the [deployed applications](compute.md#distributed-computation), the types given to
+`registerType` or `typeSerializer`, and the list `LEGIO_JAVA_SERIALIZATION_ALLOW`
+(`.javaSerializationAllow("com.acme.**")`). Any other class is refused before it is created, with
+an error that names it: a library present on the class path cannot be used to run
+code through forged bytes. An application whose tasks (lambdas included) or serializable
+values are in its own packages adds them, the same list on all the nodes:
 
 ```bash
 export LEGIO_JAVA_SERIALIZATION_ALLOW=com.acme.**
 ```
 
-Autorisez vos paquets, jamais une bibliothèque entière. La lecture refuse aussi un tableau qui
-annonce plus d'éléments que le flux n'a d'octets et plus de 256 niveaux d'objets imbriqués : quelques
-octets ne peuvent pas réclamer des gigaoctets. Ces bornes n'empêchent pas tout graphe coûteux (des
-ensembles imbriqués qui partagent leurs éléments) : ne lisez que des octets de confiance. Un filtre
-de la JVM (`jdk.serialFilter`) s'applique en plus. Les tâches d'un hôte qui n'est pas dans la vue des membres sont refusées ;
-sans secret ni TLS, cette identité est seulement déclarée : seul le secret prouve qui se connecte.
+Allow your packages, never a whole library. Reading also refuses an array that
+announces more elements than the stream has bytes, and more than 256 levels of nested objects: a few
+bytes cannot claim gigabytes. These bounds do not prevent every costly graph (nested
+sets that share their elements): read only trusted bytes. A JVM
+filter (`jdk.serialFilter`) applies in addition. The tasks of a host that is not in the member view are refused;
+without a secret or TLS, this identity is only declared: only the secret proves who connects.
 
-**API HTTP de `legio-server`.** Elle passe en HTTPS (TLS 1.3) dès que les nœuds sont en TLS, avec le
-même certificat, ou un autre (`LEGIO_HTTP_TLS_KEYSTORE`, ou `LEGIO_HTTP_TLS_CERTIFICATE` et `LEGIO_HTTP_TLS_PRIVATE_KEY` en PEM) signé par une autorité que ses clients
-connaissent ; `LEGIO_HTTP_TLS=false` la laisse en HTTP. La présence de `LEGIO_HTTP_TOKEN` ou de `LEGIO_HTTP_CLIENTS` exige
-`Authorization: Bearer <jeton>` (comparé en temps constant, sinon 401) sur toutes les routes sauf
-`/health/live`, `/health/ready` et `/health/safe/…`, laissées ouvertes pour les sondes. Un jeton
-compte au moins 16 caractères (le serveur refuse de démarrer sinon) : aucun frein ne ralentit les
-essais, seule la longueur protège ; tirez-le au hasard (`openssl rand -hex 32`). Une variable de
-jeton ou son fichier présents mais vides arrêtent aussi le serveur, au lieu de servir l'API sans
-jeton. Avant toute authentification, une requête doit arriver en entier dans
-`LEGIO_HTTP_REQUEST_TIMEOUT` secondes et le serveur garde au plus `LEGIO_HTTP_MAX_CONNECTIONS`
-connexions : des connexions laissées à moitié ne peuvent plus épuiser les descripteurs du processus,
-partagés avec le port de cluster.
+**HTTP API of `legio-server`.** It switches to HTTPS (TLS 1.3) as soon as the nodes are in TLS, with the
+same certificate, or another one (`LEGIO_HTTP_TLS_KEYSTORE`, or `LEGIO_HTTP_TLS_CERTIFICATE` and `LEGIO_HTTP_TLS_PRIVATE_KEY` in PEM) signed by an authority that its clients
+know; `LEGIO_HTTP_TLS=false` leaves it in HTTP. The presence of `LEGIO_HTTP_TOKEN` or of `LEGIO_HTTP_CLIENTS` requires
+`Authorization: Bearer <jeton>` (compared in constant time, otherwise 401) on all routes except
+`/health/live`, `/health/ready` and `/health/safe/…`, left open for the probes. A token
+has at least 16 characters (the server refuses to start otherwise): nothing throttles the
+attempts, only the length protects; draw it at random (`openssl rand -hex 32`). A token
+variable or its file that is present but empty also stops the server, instead of serving the API without a
+token. Before any authentication, a request must arrive in full within
+`LEGIO_HTTP_REQUEST_TIMEOUT` seconds and the server keeps at most `LEGIO_HTTP_MAX_CONNECTIONS`
+connections: connections left half-open can no longer exhaust the descriptors of the process,
+which are shared with the cluster port.
 
-**Sans jeton**, l'API n'a pas de contrôle d'accès ; elle refuse pourtant ce qu'un navigateur
-pourrait relayer pour un autre site : un `Host` qui ne nomme pas le serveur (adresse IP,
-`localhost`, ses noms, ou `LEGIO_HTTP_ALLOWED_HOSTS`), une écriture dont l'`Origin` est un autre
-site, et les écritures d'administration venues d'une autre machine (état, attributs, persistance,
-retrait d'application) ou relayées par un proxy inverse (`Forwarded`, `X-Forwarded-For`,
-`X-Real-IP`). Un relais sans en-tête, comme `kubectl port-forward`, passe pour un appel local. Voir [legio-server](../../legio-server/README.md#sans-jeton).
+**Without a token**, the API has no access control; yet it refuses what a browser
+could relay for another site: a `Host` that does not name the server (IP address,
+`localhost`, its names, or `LEGIO_HTTP_ALLOWED_HOSTS`), a write whose `Origin` is another
+site, and the administration writes that come from another machine (state, attributes, persistence,
+application removal) or are relayed by a reverse proxy (`Forwarded`, `X-Forwarded-For`,
+`X-Real-IP`). A relay without a header, such as `kubectl port-forward`, passes for a local call. See [legio-server](../../legio-server/README.md#sans-jeton).
 
 ```bash
 curl --cacert ca.pem -H "Authorization: Bearer $LEGIO_HTTP_TOKEN" https://node-1:8080/members
 ```
 
-**Droits des clients HTTP.** Configurez les mêmes identités sur tous les serveurs et utilisez
-HTTPS. Les jetons sont des secrets indépendants du secret de cluster. Exemple de configuration
-avec deux jetons aléatoires (conservez-les dans votre gestionnaire de secrets) :
+**Rights of HTTP clients.** Configure the same identities on all the servers and use
+HTTPS. The tokens are secrets that are independent of the cluster secret. Example configuration
+with two random tokens (keep them in your secret manager):
 
 ```bash
 lecteur=$(openssl rand -hex 32)
@@ -250,90 +252,90 @@ export LEGIO_HTTP_CLIENTS="lecteur:$lecteur:read=prix
 vendeur:$vendeur:rw=prix,read=produits"
 ```
 
-- Une ligne par identité ASCII (lettres, chiffres, point, tiret, soulignement). `operator` est
-  réservé. Les jetons sont uniques, en ASCII visible sans deux-points ni espaces. Le serveur
-  refuse une liste vide, un doublon ou une règle invalide au démarrage.
-- Les noms de map sont exacts et sensibles à la casse, sans virgule, astérisque ni espaces
-  aux extrémités. Le préfixe `__legio` est réservé. `read` permet les lectures, le listage
-  des entrées et les statistiques ; une lecture ne crée jamais une file ni un topic. `rw` ajoute les modifications et suppressions, qui peuvent
-  renvoyer la valeur précédente. Tout autre accès est refusé avec HTTP 403.
-- `batch-read` et `batch-control` portent sur l’identifiant exact d’un
-  [lot détaché](../../legio-batch/README.md#piloter-depuis-une-autre-jvm). Le contrôle comprend la lecture.
-  Ces droits n’ouvrent aucune map.
-- `/api/maps` filtre les noms selon l’identité. Le jeton opérateur facultatif `LEGIO_HTTP_TOKEN`
-  permet aussi l’accès aux routes globales, aux fichiers et à la console web. Sans les deux
-  variables, le serveur conserve son fonctionnement sans contrôle d’accès.
-- Utilisez `Nuntius.connect(uri, jeton)` depuis Java. La démo `./gradlew demo -Pdemo=client-rights`
-  montre une lecture autorisée puis une écriture refusée. Redémarrez les serveurs pour changer
-  les droits. Ces contrôles s’appliquent aux clients HTTP, les membres du cluster sont de confiance.
+- One line per ASCII identity (letters, digits, dot, hyphen, underscore). `operator` is
+  reserved. The tokens are unique, in visible ASCII with no colon or spaces. The server
+  refuses an empty list, a duplicate or an invalid rule at startup.
+- Map names are exact and case-sensitive, with no comma, asterisk or spaces
+  at either end. The prefix `__legio` is reserved. `read` allows reads, listing
+  the entries and statistics; a read never creates a queue or a topic. `rw` adds modifications and deletions, which can
+  return the previous value. Any other access is refused with HTTP 403.
+- `batch-read` and `batch-control` apply to the exact identifier of a
+  [detached batch](../../legio-batch/README.md#piloter-depuis-une-autre-jvm). Control includes reading.
+  These rights open no map.
+- `/api/maps` filters the names according to the identity. The optional operator token `LEGIO_HTTP_TOKEN`
+  also gives access to the global routes, to the files and to the web console. Without the two
+  variables, the server keeps working without access control.
+- Use `Nuntius.connect(uri, jeton)` from Java. The demo `./gradlew demo -Pdemo=client-rights`
+  shows an allowed read, then a refused write. Restart the servers to change
+  the rights. These checks apply to HTTP clients; the cluster members are trusted.
 
-Le chart Helm monte les magasins et les secrets depuis des Secrets Kubernetes existants (valeurs
-`security.*`, voir [son README](../../charts/legio/README.md#sécurité)). Démonstration :
+The Helm chart mounts the stores and the secrets from existing Kubernetes Secrets (values
+`security.*`, see [its README](../../charts/legio/README.md#sécurité)). Demo:
 `./gradlew demo -Pdemo=secure-cluster`.
 
-Coût mesuré (2 nœuds sur la boucle locale, `put` de 100 octets avec copie synchrone, médiane de
-5 séries, machine partagée très chargée) : une nouvelle connexion coûte environ 0,5 ms en clair et
-2,5 à 3,5 ms en TLS (une fois par pair, puis à chaque renouvellement de la liaison, au plus une fois par heure hors changement de certificat) ; le secret n'ajoute rien
-après l'ouverture. Par opération, `put` ≈ 280 µs en clair contre 255 à 305 µs avec TLS et/ou secret
-(médianes p50 et moyenne), `get` distant ≈ 75 à 110 µs dans tous les modes : l'écart dû au
-chiffrement (AES-GCM, quelques µs par trame) reste sous le bruit de mesure de cette machine.
+Measured cost (2 nodes on the loopback, `put` of 100 bytes with a synchronous copy, median of
+5 runs, a shared machine under heavy load): a new connection costs about 0.5 ms in clear and
+2.5 to 3.5 ms in TLS (once per peer, then at each renewal of the link, at most once an hour unless the certificate changes); the secret adds nothing
+after the opening. Per operation, `put` ≈ 280 µs in clear against 255 to 305 µs with TLS and/or the secret
+(p50 medians and mean), remote `get` ≈ 75 to 110 µs in all modes: the gap due to
+encryption (AES-GCM, a few µs per frame) stays below the measurement noise of this machine.
 
-### Renouveler les certificats
+### Renew the certificates
 
-Remplacez le magasin PKCS12, ou les fichiers PEM, sur chaque membre : **aucun redémarrage n'est nécessaire**. Chaque membre
-relit ses magasins toutes les minutes (`LEGIO_TLS_RELOAD_INTERVAL_MS`) et compare leur contenu, ce qui
-fonctionne aussi avec un Secret Kubernetes ou un disque réseau. L'API HTTPS de `legio-server` suit
-de la même façon. Écrivez le nouveau fichier à côté, puis renommez-le :
+Replace the PKCS12 store, or the PEM files, on each member: **no restart is needed**. Each member
+re-reads its stores every minute (`LEGIO_TLS_RELOAD_INTERVAL_MS`) and compares their content, which
+also works with a Kubernetes Secret or a network disk. The HTTPS API of `legio-server` follows
+in the same way. Write the new file next to the old one, then rename it:
 
 ```bash
 cp node-2027.p12 /etc/legio/tls/node.p12.new && mv -f /etc/legio/tls/node.p12.new /etc/legio/tls/node.p12
-curl --cacert ca.pem -X POST -H "Authorization: Bearer $LEGIO_HTTP_TOKEN" https://node-1:8080/cluster/tls   # facultatif : tout de suite
+curl --cacert ca.pem -X POST -H "Authorization: Bearer $LEGIO_HTTP_TOKEN" https://node-1:8080/cluster/tls   # optional: right away
 ```
 
-En Java, `legio.reloadTls()` relit les magasins sans attendre, et `legio.reloadTls(TlsConfig)` en fournit
-d'autres : pour une application qui ne reçoit pas ses certificats par des fichiers, ou pour changer le mot
-de passe. `legio.followTls(TlsConfig)` donne à un serveur de l'application un `SSLContext` qui suit ses magasins.
-Un `TransportFactory` personnalisé qui utilise son propre `SSLContext` n'est pas concerné.
+In Java, `legio.reloadTls()` re-reads the stores without waiting, and `legio.reloadTls(TlsConfig)` provides
+other ones: for an application that does not receive its certificates through files, or to change the
+password. `legio.followTls(TlsConfig)` gives a server of the application an `SSLContext` that follows its stores.
+A custom `TransportFactory` that uses its own `SSLContext` is not affected.
 
-**Connexions ouvertes.** Une nouvelle connexion, entrante ou sortante, prend le nouveau certificat dès le
-rechargement. Le membre renouvelle ensuite, une par une, les liaisons qu'il a ouvertes : la nouvelle s'ouvre
-d'abord, puis l'ancienne ne prend plus de requête et se ferme après la dernière réponse attendue. Aucune requête n'est
-coupée ni rejouée. Les liaisons ouvertes par les autres membres sont renouvelées par eux, au plus tard une heure après
-leur ouverture. **Un ancien certificat peut donc rester en service un peu plus d'une heure**
-après le rechargement du dernier membre, plus la durée d'une requête encore en cours. Pour finir tout de suite,
-appelez `POST /cluster/tls` une seconde fois sur chaque membre quand tous ont rechargé. Si un pair refuse le nouveau
-certificat, l'ancienne liaison reste ouverte et le refus est journalisé. Les connexions HTTPS ouvertes gardent leur
-certificat jusqu'à leur fermeture.
+**Open connections.** A new connection, incoming or outgoing, takes the new certificate as soon as the
+reload is done. The member then renews, one by one, the links that it opened: the new one opens
+first, then the old one takes no more requests and closes after the last expected reply. No request is
+cut or replayed. The links opened by the other members are renewed by them, at the latest one hour after
+they were opened. **An old certificate can therefore stay in service for a little more than an hour**
+after the reload of the last member, plus the duration of a request still in progress. To finish right away,
+call `POST /cluster/tls` a second time on each member once all of them have reloaded. If a peer refuses the new
+certificate, the old link stays open and the refusal is logged. Open HTTPS connections keep their
+certificate until they close.
 
-**Remplacement refusé.** Un magasin illisible ou à moitié écrit, un mauvais mot de passe, une clé qui ne
-correspond pas au certificat, un certificat expiré ou pas encore valide, ou que le magasin de confiance du membre
-n'accepte pas : le membre garde le certificat en service, l'écrit une fois dans le journal (sans mot de passe) et
-réessaie à chaque relecture. `legio_tls_reload_failing` vaut alors 1 et `GET /cluster/tls` donne la raison.
-Tous les fichiers sont lus ensemble : un remplacement en cours ne donne jamais un mélange d'ancien et de nouveau.
-Des fichiers PEM copiés un par un sont refusés jusqu'à ce que la clé corresponde au certificat. Au démarrage, une clé
-qui ne correspond pas au certificat arrête le membre ; un certificat expiré ou non accepté ne l'arrête pas.
-Le mot de passe est lu au démarrage : gardez le même. En mode `hostname`, l'adresse nommée par le nouveau certificat n'est
-pas vérifiée ici, ce sont les autres membres qui le refusent.
+**Replacement refused.** A store that is unreadable or half written, a wrong password, a key that does not
+match the certificate, a certificate that is expired or not yet valid, or that the member’s truststore
+does not accept: the member keeps the certificate in service, writes this once in the log (without the password) and
+tries again at each re-read. `legio_tls_reload_failing` is then 1 and `GET /cluster/tls` gives the reason.
+All the files are read together: a replacement in progress never gives a mix of old and new.
+PEM files copied one by one are refused until the key matches the certificate. At startup, a key
+that does not match the certificate stops the member; a certificate that is expired or not accepted does not stop it.
+The password is read at startup: keep the same one. In `hostname` mode, the address named by the new certificate is
+not checked here; the other members are the ones that refuse it.
 
-**Échéance.** `legio_tls_certificate_expiry_timestamp_seconds` donne la date du certificat en service
-([métriques](../../legio-metrics/README.md#suivre-les-certificats)). Le journal avertit au dernier cinquième de la
-validité (30 jours au plus), au dernier vingtième (7 jours au plus), puis à l'expiration.
+**Expiry.** `legio_tls_certificate_expiry_timestamp_seconds` gives the date of the certificate in service
+([metrics](../../legio-metrics/README.md#suivre-les-certificats)). The log warns in the last fifth of the
+validity period (30 days at most), in the last twentieth (7 days at most), then at expiry.
 
-**Changer d'autorité.** Terminez chaque étape sur **tous** les membres avant la suivante. Un membre peut
-redémarrer entre deux étapes.
+**Changing the authority.** Finish each step on **all** the members before the next one. A member can
+restart between two steps.
 
-1. Magasin de confiance avec l'ancienne **et** la nouvelle autorité.
-2. Magasin de clés avec un certificat de la nouvelle autorité.
-3. Magasin de confiance avec la nouvelle autorité seule. Un membre dont le certificat vient encore de l'ancienne refuse cette étape.
+1. Truststore with the old **and** the new authority.
+2. Keystore with a certificate from the new authority.
+3. Truststore with the new authority alone. A member whose certificate still comes from the old one refuses this step.
 
-En PEM, le magasin de confiance est `ca.crt`, le magasin de clés `tls.crt` et `tls.key`.
-Si un seul magasin sert aux deux rôles, il doit contenir les deux autorités aux étapes 1 et 2.
+In PEM, the truststore is `ca.crt`, and the keystore is `tls.crt` and `tls.key`.
+If a single store serves both roles, it must contain both authorities at steps 1 and 2.
 
-**Clé compromise.** Le rechargement ne suffit pas : l'ancien certificat reste valable pour l'autorité, et les
-connexions déjà ouvertes par celui qui détient la clé ne sont pas coupées. Changez d'autorité avec les trois étapes
-ci-dessus, sans attendre entre elles grâce à `POST /cluster/tls`, puis **redémarrez les membres un par un** : un redémarrage ferme
-toutes ses connexions, et la clé volée ne permet plus d'en ouvrir. Si le secret de cluster a pu fuiter aussi,
-il ne se change qu'en arrêtant tout le cluster.
+**Compromised key.** The reload is not enough: the old certificate stays valid for the authority, and the
+connections already opened by whoever holds the key are not cut. Change the authority with the three steps
+above, without waiting between them thanks to `POST /cluster/tls`, then **do a rolling restart of the members**: a restart closes
+all of a member’s connections, and the stolen key can no longer open any. If the cluster secret may have leaked too,
+it can only be changed by stopping the whole cluster.
 
-Avec [Trusted Nodes](../guides/trusted-nodes.md), le certificat est l'identité approuvée par l'autorité du
-profil : il n'est pas rechargé, une nouvelle identité s'obtient par invitation.
+With [Trusted Nodes](../guides/trusted-nodes.md), the certificate is the identity approved by the authority of the
+profile: it is not reloaded, and a new identity is obtained by invitation.

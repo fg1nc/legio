@@ -1,31 +1,33 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](streaming.fr.md)
+
+<!-- Keep in sync with streaming.fr.md. -->
 
 # Streaming
 
-Depuis un membre du cluster, [`legio-stream-client`](../../legio-stream-client/README.md)
-permet de lancer et de suivre un flux avec `StreamClient.connect(node)`.
+From a cluster member, [`legio-stream-client`](../../legio-stream-client/README.md)
+lets you start and track a stream with `StreamClient.connect(node)`.
 
-Ajoutez [`legio-stream`](../../legio-stream/README.md) et activez
-`LegioConfig.builder().service(Streams.SERVICE).build()` sur les membres qui
-coordonnent ou exécutent les flux. Seuls les participants au flux prennent des checkpoints.
-Un flux peut traiter un fichier local sans Dataset ni Fichiers. Pour une URI
-`legio:`, activez aussi [Fichiers](files.md#fichiers) sur les exécuteurs concernés.
-Chaque participant reçoit le plan complet. Il doit donc disposer de tous les
-connecteurs du flux, même si sa sous-tâche ne lit qu’une source.
+Add [`legio-stream`](../../legio-stream/README.md) and enable
+`LegioConfig.builder().service(Streams.SERVICE).build()` on the members that
+coordinate or run streams. Only the participants in a stream take checkpoints.
+A stream can process a local file without Dataset or Files. For a `legio:`
+URI, also enable [Files](files.md#files) on the executors concerned.
+Each participant receives the full plan. So it must have all the
+connectors of the stream, even if its subtask reads only one source.
 
-Un flux lit une source sans fin et la transforme en continu, sur les membres du cluster, sans
-driver : `Streams.on(legio).from(source, watermarks)`, des transformations, des sinks, puis
-`start(nom)`, qui rend un `StreamJob`.
+A stream reads an endless source and transforms it continuously, on the cluster members, without a
+driver: `Streams.on(legio).from(source, watermarks)`, transformations, sinks, then
+`start(nom)`, which returns a `StreamJob`.
 
 ```java
 StreamJob job = Streams.on(legio)
         .from(clics, WatermarkStrategy.<Click>eventTime(Click::time, Duration.ofSeconds(5))
                 .withIdleTimeout(Duration.ofMinutes(1)))
         .filter(clic -> !clic.robot())
-        .keyBy(Click::page)                                     // échange par hachage de la clé
-        .window(Windows.tumbling(Duration.ofMinutes(1)))        // ou sliding(...), session(...)
+        .keyBy(Click::page)                                     // exchange by hash of the key
+        .window(Windows.tumbling(Duration.ofMinutes(1)))        // or sliding(...), session(...)
         .allowedLateness(Duration.ofSeconds(30))
-        .lateTo(retardataires)                                  // sinon abandonnés et comptés
+        .lateTo(retardataires)                                  // otherwise dropped and counted
         .aggregate(StreamAggregator.count())
         .to(parMinute)
         .start("clics-par-page");
@@ -33,122 +35,122 @@ job.status();                                                   // RUNNING, REST
 job.cancel();
 ```
 
-- **Opérateurs et sous-tâches.** Un flux est coupé en opérateurs à chaque `keyBy`. L'opérateur 0
-  lit les splits de la source et enchaîne dans la même sous-tâche les `map`, `filter`, `flatMap` et
-  `to` qui suivent ; chaque opérateur suivant reçoit les éléments selon le hachage de leur clé. Le
-  parallélisme (sous-tâches par opérateur à clé) vaut par défaut le nombre d’exécuteurs Streaming,
-  ou `start(nom, parallélisme)` ; la source a une sous-tâche par split, au plus ce parallélisme.
-  Une sous-tâche de source tourne de préférence sur un membre que ses splits préfèrent
+- **Operators and subtasks.** A stream is cut into operators at each `keyBy`. Operator 0
+  reads the splits of the source and chains in the same subtask the `map`, `filter`, `flatMap` and
+  `to` that follow; each following operator receives the elements according to the hash of their key. The
+  parallelism (subtasks per keyed operator) defaults to the number of Streaming executors,
+  or `start(nom, parallélisme)`; the source has one subtask per split, at most this parallelism.
+  A source subtask preferably runs on a member that its splits prefer
   (`Split.preferredMembers`).
-- **Contre-pression.** Les éléments passent d'une sous-tâche à l'autre par lots de 32 Kio au plus,
-  et un lot ne part qu'avec un crédit du destinataire (8 lots d'avance par canal) : une sous-tâche
-  lente ralentit ses sources au lieu de remplir la mémoire (`StreamStats.backpressureMs`).
-- **Temps d'événement.** `WatermarkStrategy.eventTime(extracteur, désordre)` date chaque élément ;
-  le watermark d'un split est le plus grand temps lu moins le désordre admis, celui d'une sous-tâche
-  le plus petit de ses entrées. Un split ou une entrée silencieux depuis `withIdleTimeout` est
-  ignoré. `WatermarkStrategy.none()` : temps de traitement.
-- **Fenêtres.** Sautantes, glissantes et sessions, en temps d'événement ou de traitement
-  (`onProcessingTime()`), par `reduce` ou `aggregate` (`StreamAggregator`) ; résultat
-  `WindowResult(clé, début, fin, valeur)`. Un élément arrivé après que le watermark a dépassé sa
-  fenêtre est en retard : avec `allowedLateness`, la fenêtre est gardée et tire de nouveau ; au-delà,
-  il va au sink de `lateTo` ou est abandonné, et compté (`StreamStats.lateElements`).
-- **État par clé.** `process(KeyedProcessFunction)` : valeurs nommées par clé (`ctx.state("n")`) et
-  minuteries (`registerTimer`) sur le watermark ou l'horloge.
-- **Sans driver.** L'état du job est dans la map réservée `__legio.service:stream/jobs` (quelques Kio, un
-  bail renouvelé chaque seconde par compare-and-set). Si le coordinateur part, un autre exécuteur
-  Streaming reprend le job. Si une sous-tâche échoue ou que son membre part, le job est redéployé
-  (nouvelle génération) depuis son dernier checkpoint complet. Si le code applicatif échoue plus de
-  5 fois de suite (sans minute stable entre deux échecs), le job passe `FAILED`.
-- **Sans checkpoints (par défaut).** Un job redémarré relit ses sources depuis leur début, et les
-  sinks rendent visible ce qu'ils écrivent environ chaque seconde (`prepare` puis `commit`) :
-  chaque élément est écrit au moins une fois.
-- **Messages perdus.** Lots, crédits et comptes rendus entre deux membres sont renvoyés jusqu'à
-  réponse (toutes les 200 ms, tant que le destinataire est dans la vue) ; le récepteur ignore un
-  doublon, et un crédit porte le nombre de lots traités depuis le début. Une coupure courte retarde
-  donc le job sans le figer. Un lot qui ne peut pas partir (un élément plus grand que
-  `maxMessageBytes`) fait échouer la sous-tâche avec ce motif : le job redémarre, puis passe
-  `FAILED` avec cette erreur.
-- `streams.jobs()` liste les jobs du cluster depuis n'importe quel membre ; `localStats()` compte
-  ce que les sous-tâches de ce membre ont fait. Démo : `./gradlew demo -Pdemo=stream-windows`.
+- **Backpressure.** Elements go from one subtask to the next in batches of 32 KiB at most,
+  and a batch leaves only with a credit from the receiver (8 batches ahead per channel): a slow
+  subtask slows its sources down instead of filling the memory (`StreamStats.backpressureMs`).
+- **Event time.** `WatermarkStrategy.eventTime(extracteur, désordre)` timestamps each element;
+  the watermark of a split is the largest time read minus the allowed disorder, that of a subtask
+  the smallest of its inputs. A split or an input that has been silent for `withIdleTimeout` is
+  ignored. `WatermarkStrategy.none()`: processing time.
+- **Windows.** Tumbling, sliding and session windows, in event time or processing time
+  (`onProcessingTime()`), by `reduce` or `aggregate` (`StreamAggregator`); result
+  `WindowResult(clé, début, fin, valeur)`. An element that arrives after the watermark has passed its
+  window is late: with `allowedLateness`, the window is kept and fires again; beyond that,
+  it goes to the sink of `lateTo` or is dropped, and counted (`StreamStats.lateElements`).
+- **Keyed state.** `process(KeyedProcessFunction)`: named values per key (`ctx.state("n")`) and
+  timers (`registerTimer`) on the watermark or the clock.
+- **No driver.** The job state is in the reserved map `__legio.service:stream/jobs` (a few KiB, a
+  lease renewed every second by compare-and-set). If the coordinator leaves, another Streaming
+  executor takes over the job. If a subtask fails or its member leaves, the job is redeployed
+  (new generation) from its last complete checkpoint. If the application code fails more than
+  5 times in a row (with no stable minute between two failures), the job goes to `FAILED`.
+- **Without checkpoints (the default).** A restarted job reads its sources again from their beginning, and the
+  sinks make what they write visible about every second (`prepare` then `commit`):
+  each element is written at least once.
+- **Lost messages.** Batches, credits and reports between two members are sent again until
+  they are answered (every 200 ms, as long as the receiver is in the view); the receiver ignores a
+  duplicate, and a credit carries the number of batches processed since the beginning. A short network cut
+  therefore delays the job without freezing it. A batch that cannot leave (an element larger than
+  `maxMessageBytes`) makes the subtask fail with this reason: the job restarts, then goes to
+  `FAILED` with this error.
+- `streams.jobs()` lists the jobs of the cluster from any member; `localStats()` counts
+  what the subtasks of this member did. Demo: `./gradlew demo -Pdemo=stream-windows`.
 
-## Exactement une fois : checkpoints
+## Exactly once: checkpoints
 
-Avec `StreamOptions.CHECKPOINT_INTERVAL` (ou `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS` ; délai :
-`LEGIO_STREAM_CHECKPOINT_TIMEOUT_MS`), le cluster prend des
-snapshots cohérents de chaque flux, et un élément atteint un sink transactionnel exactement une fois,
-même si des membres meurent. Le réglage est celui du membre qui **soumet** le job : il est gardé
-dans l'état du job, et tous les membres le suivent, quel que soit le leur. Une application embarquée
-avec la configuration par défaut lance donc un job sans checkpoints, même sur un cluster réglé
-autrement ; `job.awaitCheckpoint` le dit par une `IllegalStateException`.
+With `StreamOptions.CHECKPOINT_INTERVAL` (or `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS`; timeout:
+`LEGIO_STREAM_CHECKPOINT_TIMEOUT_MS`), the cluster takes
+consistent snapshots of each stream, and an element reaches a transactional sink exactly once,
+even if members die. The setting is that of the member that **submits** the job: it is kept
+in the job state, and all members follow it, whatever their own. An embedded application
+with the default configuration therefore starts a job without checkpoints, even on a cluster set
+otherwise; `job.awaitCheckpoint` says so with an `IllegalStateException`.
 
 ```java
 LegioNode legio = LegioNode.start(LegioConfig.builder()
         .service(Streams.SERVICE)
-        .option(StreamOptions.CHECKPOINT_INTERVAL, Duration.ofSeconds(5))   // 0 (défaut) : pas de checkpoints
-        .option(StreamOptions.CHECKPOINT_TIMEOUT, Duration.ofMinutes(1))    // au-delà, un checkpoint est abandonné
+        .option(StreamOptions.CHECKPOINT_INTERVAL, Duration.ofSeconds(5))   // 0 (default): no checkpoints
+        .option(StreamOptions.CHECKPOINT_TIMEOUT, Duration.ofMinutes(1))    // beyond that, a checkpoint is abandoned
         .build());
 StreamJob job = Streams.on(legio).from(source, WatermarkStrategy.none()) /* ... */ .to(sink).start("commandes");
-job.awaitCheckpoint(1, Duration.ofSeconds(30));             // attend le premier checkpoint complet
+job.awaitCheckpoint(1, Duration.ofSeconds(30));             // waits for the first complete checkpoint
 ```
 
-- **Barrières.** Toutes les `interval`, le membre qui coordonne le job déclenche le checkpoint
-  suivant : chaque source injecte sa barrière entre deux lectures et note la position de ses
-  lecteurs ; chaque sous-tâche aligne ses entrées, puis confie son état (fenêtres, états par clé,
-  transactions préparées par ses sinks) au cluster. Les numéros sont les mêmes pour toutes les
-  sources d'un job et ne reviennent jamais, même après une reprise par un autre membre.
-- **Complet.** Un checkpoint est complet quand toutes les sous-tâches du job l'ont acquitté. Alors
-  les sinks rendent visible ce qu'ils avaient préparé (`commit`), les sources le disent dehors
-  (`Reader.committed`, par exemple les offsets Kafka), et les états des checkpoints plus anciens sont
-  effacés. Un checkpoint incomplet après `StreamOptions.CHECKPOINT_TIMEOUT`, ou en cours quand le job
-  redémarre, est abandonné ; un seul checkpoint à la fois.
-- **Nettoyage pendant la reprise.** Si un checkpoint plus récent remplace celui que lit une
-  sous-tâche et qu’un morceau a déjà été supprimé, elle recommence la lecture au début du
-  nouveau checkpoint. Si l’état du dernier checkpoint complet est introuvable, la reprise
-  échoue explicitement pour éviter de redémarrer avec un état vide.
-- **Reprise.** Quand un membre meurt ou qu'une sous-tâche échoue, le job repart du dernier checkpoint
-  complet : chaque lecteur rouvre à sa position, chaque opérateur retrouve son état, chaque sink
-  committe de nouveau ce que le checkpoint avait préparé (`commit` doit être idempotent) ; ce qui
-  avait été préparé après n'est jamais committé, et les éléments correspondants sont relus. Les
-  fenêtres reprennent avec le watermark du checkpoint : un élément en retard avant la panne l'est
-  encore après, et une fenêtre déjà tirée ne l'est pas une seconde fois. Au redémarrage, chaque sink
-  efface ce que ses écrivains morts avaient préparé pour un checkpoint jamais complet
-  (`Writer.recover`, par exemple les fichiers `.pending` de `FileStreamSink`) ; un job annulé ou en
-  échec abandonne (`abort`) ce qu'il avait préparé sans commit.
-- **Fin d'un flux borné.** Une sous-tâche dont les splits (ou les entrées) sont tous finis ne
-  committe rien d'elle-même : ce que ses sinks ont écrit en dernier est préparé au checkpoint suivant
-  et committé quand il est complet, comme le reste. Le job passe `FINISHED` une fois que chaque
-  sous-tâche a vu ce checkpoint final complet : un job borné finit donc au plus un intervalle de
-  checkpoint (plus le temps du checkpoint) après sa dernière lecture, et une panne avant cela relit
-  la fin depuis le dernier checkpoint complet sans rien committer deux fois.
-- **Ce que ça coûte.** Chaque checkpoint écrit l'état de chaque sous-tâche une fois dans la map
-  réservée `__legio.service:stream/snapshots` (morceaux de 256 Kio, avec les copies de secours du
-  cluster, huit morceaux écrits à la fois) : au plus deux checkpoints gardés (le dernier complet,
-  celui en cours), soit environ `2 × (1 + backups) ×` l'état total du job. Un intervalle court rend
-  les écritures des sinks visibles plus tôt, au prix d'une écriture de tout l'état à chaque fois.
-  L'état d'une sous-tâche est sérialisé sur son propre fil au passage de la barrière : elle s'arrête
-  le temps de le copier (de l'ordre de la seconde par Go).
-- **Annulation.** Un job annulé, fini ou en échec committe d'abord, sur chaque sous-tâche, ce que
-  son dernier checkpoint complet avait préparé (même si la sous-tâche n'avait pas encore appris sa
-  fin), puis abandonne le reste : une sortie n'est jamais à moitié publiée.
-- **Coupure réseau.** Sans votants CP, chaque côté peut croire l’autre parti et
-  redéployer le job. Deux générations peuvent alors écrire dans la destination.
-  Pour protéger la validation des checkpoints, configurez les mêmes [votants CP](cluster.md#mode-cp-raft)
-  sur tous les membres. Le registre Raft vérifie le mandat et la génération au moment de
-  la validation. Une minorité isolée ne peut plus valider de nouveau checkpoint.
-  La destination doit toujours accepter la répétition du même `commit` sans doubler son effet.
-- Sans sink transactionnel (un `commit` qui n'est pas idempotent), la garantie retombe à « au moins
-  une fois ». Démo : `./gradlew demo -Pdemo=stream-exactly-once`.
+- **Barriers.** Every `interval`, the member that coordinates the job triggers the next
+  checkpoint: each source injects its barrier between two reads and records the position of its
+  readers; each subtask aligns its inputs, then hands its state (windows, keyed states,
+  transactions prepared by its sinks) to the cluster. The numbers are the same for all the
+  sources of a job and never come back, even after a takeover by another member.
+- **Complete.** A checkpoint is complete when all the subtasks of the job have acknowledged it. Then
+  the sinks make visible what they had prepared (`commit`), the sources say so outside
+  (`Reader.committed`, for example the Kafka offsets), and the states of the older checkpoints are
+  deleted. A checkpoint that is incomplete after `StreamOptions.CHECKPOINT_TIMEOUT`, or in progress when the job
+  restarts, is abandoned; one checkpoint at a time.
+- **Cleanup during recovery.** If a more recent checkpoint replaces the one that a
+  subtask is reading and a chunk has already been deleted, it starts reading again at the beginning of the
+  new checkpoint. If the state of the last complete checkpoint cannot be found, the recovery
+  fails explicitly to avoid restarting with an empty state.
+- **Recovery.** When a member dies or a subtask fails, the job restarts from the last complete
+  checkpoint: each reader reopens at its position, each operator gets its state back, each sink
+  commits again what the checkpoint had prepared (`commit` must be idempotent); what
+  had been prepared after it is never committed, and the corresponding elements are read again. The
+  windows resume with the watermark of the checkpoint: an element that was late before the failure is
+  still late after it, and a window that already fired does not fire a second time. At restart, each sink
+  deletes what its dead writers had prepared for a checkpoint that never completed
+  (`Writer.recover`, for example the `.pending` files of `FileStreamSink`); a canceled or
+  failed job abandons (`abort`) what it had prepared without a commit.
+- **End of a bounded stream.** A subtask whose splits (or inputs) are all finished
+  commits nothing by itself: what its sinks wrote last is prepared at the next checkpoint
+  and committed when it is complete, like the rest. The job goes to `FINISHED` once each
+  subtask has seen this final checkpoint complete: a bounded job therefore finishes at most one checkpoint
+  interval (plus the time of the checkpoint) after its last read, and a failure before that reads
+  the end again from the last complete checkpoint without committing anything twice.
+- **What it costs.** Each checkpoint writes the state of each subtask once in the reserved
+  map `__legio.service:stream/snapshots` (chunks of 256 KiB, with the backup copies of the
+  cluster, eight chunks written at a time): at most two checkpoints kept (the last complete one,
+  the one in progress), that is about `2 × (1 + backups) ×` the total state of the job. A short interval makes
+  the writes of the sinks visible sooner, at the price of writing the whole state each time.
+  The state of a subtask is serialized on its own thread when the barrier passes: it stops
+  for the time it takes to copy it (on the order of a second per GB).
+- **Cancellation.** A canceled, finished or failed job first commits, on each subtask, what
+  its last complete checkpoint had prepared (even if the subtask had not yet learned that it was
+  complete), then abandons the rest: an output is never half published.
+- **Network partition.** Without CP voters, each side can believe the other is gone and
+  redeploy the job. Two generations can then write to the destination.
+  To protect the validation of checkpoints, configure the same [CP voters](cluster.md#cp-mode-raft)
+  on all members. The Raft registry checks the term and the generation at the time of
+  the validation. An isolated minority can no longer validate a new checkpoint.
+  The destination must still accept the repetition of the same `commit` without doubling its effect.
+- Without a transactional sink (a `commit` that is not idempotent), the guarantee falls back to “at least
+  once”. Demo: `./gradlew demo -Pdemo=stream-exactly-once`.
 
-## Sources et destinations des streams
+## Stream sources and destinations
 
-Un stream lit une `StreamSource` et écrit dans des `StreamSink`. Le cœur en fournit deux paires,
-sans dépendance ; Kafka est dans le module optionnel [`legio-stream-kafka`](../../legio-stream-kafka/README.md).
+A stream reads a `StreamSource` and writes to `StreamSink` objects. The core provides two pairs of them,
+with no dependency; Kafka is in the optional module [`legio-stream-kafka`](../../legio-stream-kafka/README.md).
 
 ```java
 Streams.on(legio)
         .from(TopicStreamSource.<String>of("orders", 10_000), WatermarkStrategy.none())
         .filter(line -> line.endsWith(",urgent"))
-        .to(FileStreamSink.of("legio:/out/urgent"))       // fichiers roulants, publiés au commit
+        .to(FileStreamSink.of("legio:/out/urgent"))       // rolling files, published at commit
         .start("urgent-orders");
 
 Streams.on(legio)
@@ -157,41 +159,41 @@ Streams.on(legio)
         .start("urgent-back");
 ```
 
-- **Topic Legio.** `TopicStreamSource.of(nom, capacité)` lit un `ReliableTopic` dans l'ordre des
-  séquences, depuis le plus ancien message gardé (`fromNewest()` : depuis le prochain publié après le
-  démarrage du job ; une reprise avant le premier checkpoint repart de là, sans sauter ce qui a été
-  publié entre-temps). La position est
-  la séquence : un stream redémarré reprend sans perte ni doublon tant que le topic garde le message.
-  Le topic ne garde que ses `capacité` derniers messages : un stream qui prend plus de retard saute au
-  plus ancien gardé et journalise le nombre perdu. Aucun curseur d'abonné n'est déplacé.
-  Chaque lecture ne rapporte du membre qui tient le topic que les messages pas encore lus.
-  `TopicStreamSink` publie par lots de 256, et ce qu'il tient à chaque checkpoint (chaque seconde
-  sans checkpoints) : **au moins une fois** (un message peut revenir après une reprise).
-  `ReliableTopic.publishAll(messages)` publie aussi plusieurs messages en une opération.
-- **Fichiers.** `FileStreamSource.of(répertoire)` surveille un répertoire (URI `legio:` ou disque vu
-  de tous les membres) et lit chaque nouveau fichier visible ligne à ligne (UTF-8), les plus anciens
-  d'abord ; la position est fichier + offset, plus les fichiers finis. `splits(n)` répartit les fichiers
-  sur n sous-tâches, `once()` lit ceux qui sont là puis termine le stream, `scanInterval(...)` règle le
-  listage (1 s). Sur disque, un fichier doit être écrit sous un nom caché (`.` ou `_`) puis renommé ;
-  un fichier Legio n'apparaît qu'entier. Déplacez ou supprimez les fichiers lus : la position garde le
-  nom de ceux qui restent. En mode surveillance, l'absence temporaire du répertoire préserve
-  les noms et la position dans le fichier en cours, y compris au redémarrage. Pour relire un
-  fichier sous le même nom, il faut qu'un inventaire réussi ait constaté sa suppression entre
-  les deux versions. Les liens symboliques ne sont pas suivis ; une ligne de plus de
-  `maxLineBytes` (1 Mio par défaut) fait échouer la lecture ; un nom de fichier relu d'un checkpoint
-  qui sortirait du répertoire (`..`, séparateur) est refusé. `FileStreamSink.of(répertoire)` écrit `String.valueOf(élément)` par ligne
-  dans des fichiers roulants à deux phases : un fichier caché par sous-tâche, fermé et mis de côté au
-  checkpoint, renommé `part-<sous-tâche>-<checkpoint>-<n>-<id>.txt` quand le checkpoint est complet
-  (`named(préfixe, suffixe)`, `rollBytes(...)`, 128 Mio par défaut). Chaque élément est écrit **une
-  fois** avec les checkpoints, au moins une fois sans. Le répertoire peut servir de boîte de dépôt :
-  chaque sous-tâche note son dernier checkpoint committé dans un fichier caché vide
-  (`.<n>-part-<sous-tâche>-committed-<checkpoint>`), et une reprise qui committe de nouveau un
-  fichier déjà pris par son lecteur n'échoue plus.
-- **Topic recréé.** Si un topic est détruit puis recréé, ses séquences repartent de zéro : une
-  position gardée au-delà de son dernier message fait relire le nouveau topic depuis son plus ancien
-  message, avec un avertissement, au lieu d'attendre en silence.
-- **Kafka.** `KafkaStreamSource` (une split par partition, position = offsets, `group(...)` engage les
-  offsets des checkpoints complets, sans attendre Kafka : un engagement refusé est journalisé et le
-  job continue) et `KafkaStreamSink` (producteur idempotent, au moins une fois). Un offset gardé que
-  Kafka ne retient plus est signalé par un avertissement (nombre d'enregistrements perdus), puis la
-  lecture reprend au plus ancien.
+- **Legio topic.** `TopicStreamSource.of(nom, capacité)` reads a `ReliableTopic` in the order of the
+  sequences, from the oldest message kept (`fromNewest()`: from the next one published after the
+  job starts; a recovery before the first checkpoint restarts from there, without skipping what was
+  published in the meantime). The position is
+  the sequence: a restarted stream resumes with no loss and no duplicate as long as the topic keeps the message.
+  The topic keeps only its last `capacité` messages: a stream that falls further behind jumps to the
+  oldest one kept and logs the number lost. No subscriber cursor is moved.
+  Each read brings back, from the member that holds the topic, only the messages not yet read.
+  `TopicStreamSink` publishes in batches of 256, and what it holds at each checkpoint (every second
+  without checkpoints): **at least once** (a message can come back after a recovery).
+  `ReliableTopic.publishAll(messages)` also publishes several messages in one operation.
+- **Files.** `FileStreamSource.of(répertoire)` watches a directory (a `legio:` URI or a disk seen
+  by all members) and reads each new visible file line by line (UTF-8), the oldest
+  first; the position is file + offset, plus the finished files. `splits(n)` spreads the files
+  over n subtasks, `once()` reads those that are there then ends the stream, `scanInterval(...)` sets the
+  listing (1 s). On disk, a file must be written under a hidden name (`.` or `_`) then renamed;
+  a Legio file appears only when whole. Move or delete the files that have been read: the position keeps the
+  name of those that remain. In watch mode, a temporary absence of the directory preserves
+  the names and the position in the current file, including at restart. To read a
+  file again under the same name, a successful listing must have observed its deletion between
+  the two versions. Symbolic links are not followed; a line of more than
+  `maxLineBytes` (1 MiB by default) makes the read fail; a file name read back from a checkpoint
+  that would leave the directory (`..`, separator) is refused. `FileStreamSink.of(répertoire)` writes `String.valueOf(élément)` per line
+  in two-phase rolling files: one hidden file per subtask, closed and set aside at the
+  checkpoint, renamed `part-<sous-tâche>-<checkpoint>-<n>-<id>.txt` when the checkpoint is complete
+  (`named(préfixe, suffixe)`, `rollBytes(...)`, 128 MiB by default). Each element is written **once**
+  with checkpoints, at least once without. The directory can serve as a drop folder:
+  each subtask records its last committed checkpoint in an empty hidden file
+  (`.<n>-part-<sous-tâche>-committed-<checkpoint>`), and a recovery that commits again a
+  file already taken by its reader no longer fails.
+- **Recreated topic.** If a topic is destroyed then recreated, its sequences restart from zero: a
+  kept position beyond its last message makes the new topic be read again from its oldest
+  message, with a warning, instead of waiting silently.
+- **Kafka.** `KafkaStreamSource` (one split per partition, position = offsets, `group(...)` commits the
+  offsets of the complete checkpoints, without waiting for Kafka: a refused commit is logged and the
+  job continues) and `KafkaStreamSink` (idempotent producer, at least once). A kept offset that
+  Kafka no longer retains is reported with a warning (number of records lost), then the
+  read resumes at the oldest one.

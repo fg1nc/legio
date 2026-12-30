@@ -1,12 +1,16 @@
-# Lire les logs dans Grafana
+[Legio guides](../README.md) · [Français](logs-grafana.fr.md)
 
-`legio-server` envoie ses logs par OTLP. Grafana les affiche, mais ne les stocke pas : il faut Loki 3 ou plus
-récent, qui reçoit OTLP directement. Pour les métriques, voir [Suivre les métriques](metrics-grafana.md).
-L'[exemple complet](traces-grafana.md#essayer-avec-docker) réunit logs, métriques et traces.
+<!-- Keep in sync with logs-grafana.fr.md. -->
 
-## Essayer avec Docker
+# Read the logs in Grafana
 
-Construisez l'image avec `./gradlew :legio-server:jibDockerBuild`, puis enregistrez ce fichier sous `compose.yaml` :
+`legio-server` sends its logs over OTLP. Grafana displays them but does not store them: you need Loki 3 or
+later, which receives OTLP directly. For the metrics, see [Follow the metrics](metrics-grafana.md).
+The [full example](traces-grafana.md#try-it-with-docker) brings logs, metrics and traces together.
+
+## Try it with Docker
+
+Build the image with `./gradlew :legio-server:jibDockerBuild`, then save this file as `compose.yaml`:
 
 ```yaml
 services:
@@ -22,37 +26,37 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://loki:3100/otlp
 ```
 
-Après `docker compose up`, ouvrez Grafana sur `http://localhost:3000`, ajoutez une source de données Loki à
-l'adresse `http://loki:3100`, puis ouvrez **Explore**.
+After `docker compose up`, open Grafana at `http://localhost:3000`, add a Loki data source at
+the address `http://loki:3100`, then open **Explore**.
 
-## Avec un Grafana existant
+## With an existing Grafana
 
-Donnez à chaque `legio-server` l'adresse de votre Loki :
+Give each `legio-server` the address of your Loki:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://loki.exemple.org/otlp
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<jeton>"
 ```
 
-L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`. Avec le
-[chart Helm](../../charts/legio/README.md), passez ces variables par `extraEnv`, et le jeton depuis un `Secret`.
+The Docker image already contains the module. For an installation without Docker, add the jars of
+[`legio-otlp`](../../legio-otlp/README.md#utilisation) to the `drivers` folder. With the
+[Helm chart](../../charts/legio/README.md), pass these variables through `extraEnv`, and the token from a `Secret`.
 
-## Chercher
+## Search
 
-Loki remplace les points des noms d'attributs par `_`.
+Loki replaces the dots in attribute names with `_`.
 
 ```logql
-{service_name="legio-server"}                                              # tout
-{service_namespace="roma"} | severity_text=~"WARN|ERROR"                   # problèmes d'un cluster
-{service_name="legio-server"} | legio_domain="partition"                   # un domaine
-{service_name="legio-server"} | exception_type != ""                       # lignes avec une erreur
+{service_name="legio-server"}                                              # everything
+{service_namespace="roma"} | severity_text=~"WARN|ERROR"                   # problems of one cluster
+{service_name="legio-server"} | legio_domain="partition"                   # one domain
+{service_name="legio-server"} | exception_type != ""                       # lines with an error
 sum by (service_instance_id) (count_over_time({service_name="legio-server"} | severity_text="ERROR" [5m]))
 ```
 
-## Rien n'arrive
+## Nothing arrives
 
-- `Telemetry not started` dans la sortie d'erreur : la suite de la ligne donne le réglage en cause.
-- `Cannot send logs by OTLP` : `HTTP 401` désigne un jeton refusé, `HTTP 404` une adresse sans `/otlp`,
-  `ConnectException` une destination injoignable.
-- Aucun des deux : `OTEL_EXPORTER_OTLP_ENDPOINT` n'est pas lue, ou les jars ne sont pas dans `drivers`.
+- `Telemetry not started` in the error output: the rest of the line gives the setting at fault.
+- `Cannot send logs by OTLP`: `HTTP 401` means a refused token, `HTTP 404` an address without `/otlp`,
+  `ConnectException` an unreachable destination.
+- Neither of the two: `OTEL_EXPORTER_OTLP_ENDPOINT` is not read, or the jars are not in `drivers`.

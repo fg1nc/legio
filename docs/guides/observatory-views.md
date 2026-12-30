@@ -1,24 +1,28 @@
-# Ajouter une vue à Legio Observatory
+[Legio guides](../README.md) · [Français](observatory-views.fr.md)
 
-La page de `legio-console --ui` et celle de `legio-server` acceptent les mêmes modules locaux facultatifs.
-Sans configuration, aucune vue supplémentaire n’est chargée. Les fonctions natives restent indépendantes des modules.
+<!-- Keep in sync with observatory-views.fr.md. -->
+
+# Add a view to Legio Observatory
+
+The page of `legio-console --ui` and the page of `legio-server` accept the same optional local modules.
+Without configuration, no additional view is loaded. The built-in functions stay independent of the modules.
 
 ## Installation
 
-Définissez `LEGIO_OBSERVATORY_VIEWS` avec les chemins absolus des JAR autorisés, séparés par
-`:` sur Unix et `;` sous Windows. Redémarrez l’hôte concerné après ajout, remplacement ou retrait d’un JAR.
+Set `LEGIO_OBSERVATORY_VIEWS` to the absolute paths of the authorized JARs, separated by
+`:` on Unix and `;` on Windows. Restart the host concerned after you add, replace or remove a JAR.
 
-**Installez uniquement des modules de confiance.** Le code Java s’exécute avec les permissions du processus,
-peut lire les requêtes de l’utilisateur, et son JavaScript s’exécute dans l’origine de la page.
-Protégez les JAR et leurs dossiers contre les modifications. Le chargeur distinct limite les conflits de classes
-sans isoler les permissions. Les fichiers ne sont pas téléchargés depuis un autre membre.
+**Install only trusted modules.** The Java code runs with the permissions of the process,
+can read the requests of the user, and its JavaScript runs in the origin of the page.
+Protect the JARs and their folders against changes. The separate class loader limits class conflicts
+without isolating the permissions. The files are not downloaded from another member.
 
-La console utilise sa session locale. Le serveur requiert un opérateur authentifié, même sur la boucle locale.
-Un module absent, mal formé ou indisponible ne doit pas rendre le reste de l’interface inaccessible.
+The console uses its local session. The server requires an authenticated operator, even on the loopback interface.
+A missing, malformed or unavailable module must not make the rest of the interface unreachable.
 
-## Contrat version 1
+## Contract version 1
 
-Fournissez un JAR autonome sans entrée `Class-Path`, avec un manifeste comme celui-ci.
+Provide a self-contained JAR with no `Class-Path` entry, with a manifest like this one.
 
 ```text
 Manifest-Version: 1.0
@@ -26,17 +30,17 @@ Observatory-View: example
 Observatory-Handler: org.example.ViewHandler
 ```
 
-L’identifiant commence par une lettre minuscule ASCII, puis accepte des minuscules, chiffres et tirets,
-sur 48 caractères au maximum. Le premier module valide pour un identifiant est retenu.
-Le gestionnaire public implémente `com.sun.net.httpserver.HttpHandler` avec un constructeur public sans argument.
-Le chargeur a pour parent le chargeur de plateforme. Utilisez les API du JDK. Prévoyez des requêtes concurrentes.
+The identifier starts with a lowercase ASCII letter, then accepts lowercase letters, digits and hyphens,
+up to 48 characters. The first valid module for an identifier is kept.
+The public handler implements `com.sun.net.httpserver.HttpHandler` with a public constructor without arguments.
+The parent of the class loader is the platform class loader. Use the JDK APIs. Plan for concurrent requests.
 
-- `GET /api/observatory/views` renvoie `{"version":1,"views":["example"]}`.
-- `GET /api/observatory/views/example/view.js` sert le module ES présent à la racine du JAR (512 Kio maximum).
-- `GET /api/observatory/views/example/<nom>` est transmis au gestionnaire. Le nom suit les règles d’identifiant.
-  Validez chaque chemin et paramètre, limitez les réponses et appliquez les droits requis sur chaque requête.
+- `GET /api/observatory/views` returns `{"version":1,"views":["example"]}`.
+- `GET /api/observatory/views/example/view.js` serves the ES module found at the root of the JAR (512 KiB maximum).
+- `GET /api/observatory/views/example/<nom>` is passed to the handler. The name follows the identifier rules.
+  Validate every path and parameter, limit the responses and apply the required rights on every request.
 
-Le fichier `view.js` exporte une fabrique synchrone. Exemple minimal utilisant les composants de la page.
+The file `view.js` exports a synchronous factory. Minimal example that uses the components of the page.
 
 ```js
 export function create({ h, page, request }) {
@@ -49,10 +53,10 @@ export function create({ h, page, request }) {
 }
 ```
 
-La section est la première route du groupe (`cluster`, `members`, `partitions`, `maps`, `datasets`, `events`).
-Le fragment est `#view-example`. La fonction `request` lit le JSON d’une route du module via la session existante.
-Les fonctions `h`, `page` et `num` construisent un élément, une page et un nombre formaté. Conservez l’élément
-entre les appels à `view()` pour préserver les saisies lors des rafraîchissements.
-Le contrôle facultatif `available()` s’exécute au chargement et toutes les 30 secondes sur la page visible.
-Si le contrôle échoue, l’hôte retire l’onglet et appelle `dispose()` si fournie. Utilisez cette fonction
-pour annuler les requêtes et effacer les résultats. Le contrôle d’affichage ne remplace jamais l’autorisation côté serveur.
+The section is the first route of the group (`cluster`, `members`, `partitions`, `maps`, `datasets`, `events`).
+The fragment is `#view-example`. The `request` function reads the JSON of a route of the module through the existing session.
+The functions `h`, `page` and `num` build an element, a page and a formatted number. Keep the element
+between the calls to `view()` to preserve the input during the refreshes.
+The optional check `available()` runs at load time and every 30 seconds on the visible page.
+If the check fails, the host removes the tab and calls `dispose()` if it is provided. Use this function
+to cancel the requests and clear the results. The display check never replaces the authorization on the server side.

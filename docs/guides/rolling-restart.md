@@ -1,30 +1,32 @@
-[Guide de Legio](../README.md) / [Maintenance](maintenance.md)
+[Legio guides](../README.md) / [Maintenance](maintenance.md) · [Français](rolling-restart.fr.md)
 
-# Redémarrer les serveurs un par un
+<!-- Keep in sync with rolling-restart.fr.md. -->
 
-La console lite permet de renouveler les JVM d’un cluster sans lancer chaque
-commande à la main. Elle attend que chaque serveur ait repris sa place et que
-les données aient retrouvé toutes leurs copies avant de passer au suivant.
-La procédure réutilise le binaire installé. Elle n’installe aucune nouvelle version.
+# Restart the servers one by one
 
-## Préparer le cluster
+The lite console lets you renew the JVMs of a cluster without running each
+command by hand. It waits until each server has taken its place again and
+the data has all its copies back before it moves on to the next one.
+The procedure reuses the installed binary. It installs no new version.
 
-- Utilisez des serveurs de même version lancés avec `--supervise`, un répertoire
-  d’identité persistant par membre et des adresses stables. Configurez plusieurs
-  pairs dans `--seeds` pour permettre au premier serveur de rejoindre le cluster.
-- Suivez les [prérequis du drain](maintenance.md#préparer-le-serveur).
-  Le cluster doit être actif, avec des copies complètes et suffisamment de membres
-  pour un retrait. Avec une copie de secours, prévoyez au moins trois serveurs.
-- La séquence couvre **tous les membres de données** dans l’ordre affiché. Une
-  console lite ne fait jamais partie des cibles. Un serveur sans superviseur,
-  un membre de données embarqué ou la présence de votants Raft empêchent
-  l’opération. Utilisez la maintenance individuelle pour les serveurs éligibles
-  si le reste du cluster ne peut pas être redémarré ainsi.
-- La console utilise le même [accès de maintenance](maintenance.md#préparer-le-serveur)
-  pour chaque étape, y compris après un changement de génération. En local sous
-  le même compte, lancez simplement `legio-console --ui`. Sur un cluster géré,
-  utilisez le profil autorisé par `LEGIO_MAINTENANCE_ADMIN`.
-  L’exemple suivant concerne uniquement quatre serveurs avec jeton explicite.
+## Prepare the cluster
+
+- Use servers of the same version started with `--supervise`, one persistent
+  identity directory per member and stable addresses. Configure several
+  peers in `--seeds` so that the first server can rejoin the cluster.
+- Follow the [drain prerequisites](maintenance.md#prepare-the-server).
+  The cluster must be active, with complete copies and enough members
+  for a removal. With one backup copy, plan at least three servers.
+- The sequence covers **all data members** in the order shown. A
+  lite console is never one of the targets. A server without a supervisor,
+  an embedded data member or the presence of Raft voters prevents
+  the operation. Use individual maintenance for the eligible servers
+  if the rest of the cluster cannot be restarted this way.
+- The console uses the same [maintenance access](maintenance.md#prepare-the-server)
+  for each step, including after a generation change. Locally under
+  the same account, simply run `legio-console --ui`. On a managed cluster,
+  use the profile authorized by `LEGIO_MAINTENANCE_ADMIN`.
+  The following example only concerns four servers with an explicit token.
 
 ```bash
 export LEGIO_TOKEN_FILE="$HOME/.legio/operateur"
@@ -32,45 +34,45 @@ export LEGIO_MAINTENANCE_SERVERS=http://127.0.0.1:8080,http://127.0.0.1:8081,htt
 legio-console --ui --seeds=127.0.0.1:5701,127.0.0.1:5702
 ```
 
-## Piloter depuis le navigateur
+## Drive it from the browser
 
-1. Ouvrez **Membres → Redémarrage** dans la console. L’interface
-   servie par chaque serveur reste en lecture seule.
-2. Cliquez sur **Préparer le plan**. Ce contrôle lit chaque état opérateur sans
-   changer le placement. Vérifiez les adresses, les identités et les générations.
-   Le plan reste valable une minute.
-3. Cliquez sur **Redémarrer progressivement**, relisez la liste et confirmez.
-   Gardez cet onglet ouvert au premier plan. La progression indique le nombre
-   de serveurs réintégrés et l’étape en cours.
-4. Attendez la confirmation de la dernière réintégration. Vérifiez la redondance
-   et les transferts dans **Accueil**.
+1. Open **Membres → Redémarrage** (Members → Restart) in the console. The interface
+   served by each server stays read-only.
+2. Click **Préparer le plan** (Prepare the plan). This check reads each operator state without
+   changing the placement. Check the addresses, the identities and the generations.
+   The plan stays valid for one minute.
+3. Click **Redémarrer progressivement** (Restart progressively), read the list again and confirm.
+   Keep this tab open in the foreground. The progress shows the number
+   of servers back in service and the current step.
+4. Wait for the confirmation that the last server is back in service. Check the redundancy
+   and the transfers in **Accueil** (Home).
 
-Pour chaque serveur, la console demande le drain, attend un état `READY`
-récent et confirme cet état directement auprès de la cible. Le serveur
-revérifie les conditions au moment du redémarrage. La console attend le retour
-de la même identité à la même adresse avec une génération supérieure et le
-marqueur de maintenance. Elle demande alors la réintégration. Elle vérifie les
-copies actives, les quorums, les transferts et la redondance `SAFE` sur des
-relevés espacés d’au moins deux secondes. Un relevé incomplet ne suffit jamais.
+For each server, the console requests the drain, waits for a recent `READY`
+state and confirms this state directly with the target. The server
+checks the conditions again at the time of the restart. The console waits for
+the same identity to come back at the same address with a higher generation and the
+maintenance marker. It then asks to bring the server back into service. It checks the
+active copies, the quorums, the transfers and the `SAFE` redundancy on
+samples at least two seconds apart. An incomplete sample is never enough.
 
-## Suspendre et reprendre la main
+## Pause and take back control
 
-**Suspendre après la commande en cours** empêche les commandes suivantes.
-Une commande déjà envoyée peut finir. Par exemple, un drain peut continuer
-jusqu’à `READY` sans que le serveur se coupe.
+**Suspendre après la commande en cours** (Pause after the current command) prevents the following commands.
+A command already sent can finish. For example, a drain can continue
+until `READY` without the server shutting down.
 
-Une réponse incertaine, une perte de pair, une génération imprévue ou cinq
-minutes sur une étape interrompent la séquence. La fermeture ou le rechargement
-de l’onglet pilote arrête l’envoi des commandes. Après quinze secondes sans
-progression de la page, le plan est considéré comme suspendu. Une page rouverte
-affiche le suivi sans reprendre les opérations. Le plan est en mémoire dans la
-console et disparaît si son processus quitte. Une seule séquence est possible par
-console. N’utilisez pas plusieurs consoles pour piloter simultanément le cluster.
+An uncertain response, the loss of a peer, an unexpected generation or five
+minutes on one step interrupts the sequence. Closing or reloading
+the driving tab stops the sending of commands. After fifteen seconds without
+progress from the page, the plan is considered paused. A reopened page
+shows the progress without resuming the operations. The plan is held in memory in the
+console and disappears if its process exits. Only one sequence is possible per
+console. Do not use several consoles to drive the cluster at the same time.
 
-Avant toute nouvelle tentative, contrôlez la cible et sa génération dans
-**Membres**. Si elle reste en maintenance, [terminez ou annulez
-l’intervention](maintenance.md#arrêter-redémarrer-ou-annuler). En cas de doute
-sur une commande, contrôlez directement le serveur avant de la répéter.
-Un nouveau plan repart du premier serveur, y compris si certaines JVM
-ont déjà redémarré. Pour ne traiter que les membres restants, utilisez les
-commandes individuelles.
+Before any new attempt, check the target and its generation in
+**Membres**. If it is still in maintenance,
+[finish or cancel the intervention](maintenance.md#stop-restart-or-cancel). If in doubt
+about a command, check the server directly before you repeat it.
+A new plan starts again from the first server, even if some JVMs
+have already restarted. To handle only the remaining members, use the
+individual commands.

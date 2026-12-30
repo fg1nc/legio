@@ -1,11 +1,15 @@
-# Suivre les traces dans Grafana
+[Legio guides](../README.md) · [Français](traces-grafana.fr.md)
 
-`legio-server` envoie un span par opération de map qu'il lance, par OTLP. Grafana les affiche depuis Tempo, à côté des
-[logs](logs-grafana.md) et des [métriques](metrics-grafana.md).
+<!-- Keep in sync with traces-grafana.fr.md. -->
 
-## Essayer avec Docker
+# Follow the traces in Grafana
 
-Trois membres, Grafana, Loki, Prometheus et Tempo, avec un tableau de bord prêt :
+`legio-server` sends one span per map operation it starts, over OTLP. Grafana displays them from Tempo, next to the
+[logs](logs-grafana.md) and the [metrics](metrics-grafana.md).
+
+## Try it with Docker
+
+Three members, Grafana, Loki, Prometheus and Tempo, with a ready-made dashboard:
 
 ```bash
 ./gradlew :legio-server:jibDockerBuild
@@ -13,59 +17,59 @@ export LEGIO_CLUSTER_SECRET="$(openssl rand -base64 32)"
 docker compose -f docker/compose.yaml -f docker/observability.yaml up -d
 ```
 
-Ouvrez le tableau de bord **Legio** sur `http://localhost:3000` (`GRAFANA_PORT` change ce port). Il n'y a ni mot de
-passe ni volume : ce fichier sert à essayer, pas à exploiter. Pour un Grafana existant, importez
-[`legio.json`](../../docker/observability/grafana/dashboards/legio.json) et reprenez les
-[sources de données](../../docker/observability/grafana/datasources/legio.yaml), dont il utilise les identifiants.
+Open the **Legio** dashboard at `http://localhost:3000` (`GRAFANA_PORT` changes this port). There is neither a
+password nor a volume: this file is for a trial, not for production use. For an existing Grafana, import
+[`legio.json`](../../docker/observability/grafana/dashboards/legio.json) and reuse the
+[data sources](../../docker/observability/grafana/datasources/legio.yaml), whose identifiers it uses.
 
-Lancez une opération dans une trace choisie :
+Run an operation in a trace of your choice:
 
 ```bash
 NODE="localhost:$(docker compose -f docker/compose.yaml -f docker/observability.yaml port --index 1 node 8080 | cut -d: -f2)"
 curl -X PUT --data world -H "traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" "$NODE/maps/demo/hello"
 ```
 
-Dans **Explore**, source Tempo, cherchez `0af7651916cd43dd8448eb211c80319c`. Une recherche par critères ne montre une
-trace qu'au bout d'une minute environ.
+In **Explore**, Tempo source, search for `0af7651916cd43dd8448eb211c80319c`. A search by criteria shows a
+trace only after about one minute.
 
-## Avec un Tempo existant
+## With an existing Tempo
 
 ```bash
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4318/v1/traces
 ```
 
-L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`.
+The Docker image already contains the module. For an installation without Docker, add the jars of
+[`legio-otlp`](../../legio-otlp/README.md#utilisation) to the `drivers` folder.
 
-## Choisir combien d'opérations envoyer
+## Choose how many operations to send
 
-Par défaut, une opération sur cent. Une requête HTTP qui porte un en-tête `traceparent` suit la décision de son
-appelant : toutes ses opérations sont envoyées s'il est échantillonné, aucune sinon.
+By default, one operation in a hundred. An HTTP request that carries a `traceparent` header follows the decision of its
+caller: all its operations are sent if the caller is sampled, none otherwise.
 
 ```bash
-export OTEL_TRACES_SAMPLER_ARG=0.001        # une sur mille, l'appelant décide toujours pour ses requêtes
-export OTEL_TRACES_SAMPLER=always_on        # toutes, pour un essai
-export OTEL_TRACES_SAMPLER=traceidratio OTEL_TRACES_SAMPLER_ARG=0.01     # sans écouter l'appelant
+export OTEL_TRACES_SAMPLER_ARG=0.001        # one in a thousand, the caller still decides for its requests
+export OTEL_TRACES_SAMPLER=always_on        # all of them, for a trial
+export OTEL_TRACES_SAMPLER=traceidratio OTEL_TRACES_SAMPLER_ARG=0.01     # without listening to the caller
 ```
 
-Le [coût mesuré](../../legio-otlp/README.md#coût-des-traces) reste sous le dixième de microseconde par opération avec
-le réglage par défaut.
+The [measured cost](../../legio-otlp/README.md#coût-des-traces) stays under a tenth of a microsecond per operation with
+the default setting.
 
-## Chercher
+## Search
 
 ```traceql
-{resource.service.namespace="roma"}                           # opérations d'un cluster
-{resource.service.namespace="roma" && status=error}           # opérations en échec
-{name="legio.map.Get" && duration>50ms}                       # lectures lentes
+{resource.service.namespace="roma"}                           # operations of one cluster
+{resource.service.namespace="roma" && status=error}           # failed operations
+{name="legio.map.Get" && duration>50ms}                       # slow reads
 ```
 
-Depuis une trace, Grafana ouvre les logs du même membre au même moment. Une ligne de log écrite pendant une
-opération porte `trace_id` et mène à sa trace.
+From a trace, Grafana opens the logs of the same member at the same moment. A log line written during an
+operation carries `trace_id` and leads to its trace.
 
-## Rien n'arrive
+## Nothing arrives
 
-- `Telemetry not started` dans la sortie d'erreur : la suite de la ligne donne le réglage en cause.
-- `Cannot send traces by OTLP` : `HTTP 404` désigne une mauvaise adresse, `ConnectException` une destination
-  injoignable.
-- Aucun des deux : `OTEL_EXPORTER_OTLP_ENDPOINT` seule n'envoie que les logs, ajoutez `OTEL_TRACES_EXPORTER=otlp`.
-  Avec une opération sur cent, il faut aussi assez de trafic.
+- `Telemetry not started` in the error output: the rest of the line gives the setting at fault.
+- `Cannot send traces by OTLP`: `HTTP 404` means a wrong address, `ConnectException` an unreachable
+  destination.
+- Neither of the two: `OTEL_EXPORTER_OTLP_ENDPOINT` alone sends only the logs, add `OTEL_TRACES_EXPORTER=otlp`.
+  With one operation in a hundred, you also need enough traffic.

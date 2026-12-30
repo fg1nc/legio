@@ -2,7 +2,7 @@
 
 # Contributing to Legio
 
-[Français](CONTRIBUTING.fr.md) · [Quickstart](README.md) · [Reference (in French)](REFERENCE.md)
+[Français](CONTRIBUTING.fr.md) · [Quickstart](README.md) · [Reference](REFERENCE.md)
 
 To try Legio you have nothing to compile: the [quickstart](README.md#get-started) uses the published
 images and archives. This guide is for people who change the code or the documentation.
@@ -18,7 +18,7 @@ repository, including in configuration examples.
 
 You need a JDK 25 and Git. The Gradle wrapper downloads the project’s tools on the first run.
 Docker is only needed for the [local image](#docker-image-and-a-three-node-cluster) and the
-[fault bench](REFERENCE.md#banc-de-pannes-réelles).
+[fault bench](REFERENCE.md#real-failure-bench).
 
 ```sh
 git clone https://github.com/fg1nc/legio.git
@@ -40,7 +40,7 @@ is printed when that directory is not in the PATH.
 | `legio-server` | `legio-server` | a server node, HTTP API |
 | `legio-console` | `legio-console` | the interactive console (a node too) |
 | `legio-demo [<name>\|all\|--web]` | `legio-examples` | lists or runs the demos or their local gallery |
-| `legio put\|get\|del\|info …` | `legio-cli` | the [command line](REFERENCE.md#ligne-de-commande), on the JVM (the native binary is built separately) |
+| `legio put\|get\|del\|info …` | `legio-cli` | the [command line](REFERENCE.md#command-line), on the JVM (the native binary is built separately) |
 | `legio-chaos <scenario> <duration> <seed>` | `legio-chaos` | chaos scenarios; the `legio-server` image must exist (`./gradlew :legio-server:jibDockerBuild`) |
 
 The links point to the checkout where the task was run. After a `git pull`, `./gradlew devInstall`
@@ -50,7 +50,7 @@ worktree. A file of the same name that is not a link is never replaced (the task
 release instead: the native binary of `legio` (it needs a GraalVM, see
 [`legio-cli`](legio-cli/README.md)), and `legio-server` and `legio-console` with their own Java.
 
-Once the launchers are installed, the [Essayer](REFERENCE.md#essayer) section of the reference
+Once the launchers are installed, the [Essayer](REFERENCE.md#try-it) section of the reference
 describes the console and its commands.
 
 ### Run without installing

@@ -9,7 +9,7 @@ aux autres membres, quitter le cluster et libérer le port et le répertoire du 
 
 Avec Java 25 et Spring Boot 4.2.1, ajoutez la dépendance dans `build.gradle.kts`.
 
-Utilisez la [version du cluster](../REFERENCE.md#dépendance-gradle-et-publication).
+Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).
 
 ```kotlin
 dependencies {

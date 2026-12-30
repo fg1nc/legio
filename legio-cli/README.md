@@ -1,7 +1,7 @@
 # legio-cli
 
 Pour créer une autorité, inviter un membre ou retirer son accès, voir
-[Trusted Nodes](../docs/guides/trusted-nodes.md) et `legio cluster --help`.
+[Trusted Nodes](../docs/guides/trusted-nodes.fr.md) et `legio cluster --help`.
 Ces commandes s’exécutent hors du shell. L’administration utilise le registre local
 de l’autorité. Seul `join` s’adresse au service d’admission HTTPS.
 
@@ -289,7 +289,7 @@ autorités du JDK (ou du binaire natif, qui embarque celles de la GraalVM de con
 
 ## Voir aussi
 
-[Référence](../REFERENCE.md#ligne-de-commande) · [`legio-nuntius`](../legio-nuntius/README.md) ·
+[Référence](../REFERENCE.fr.md#ligne-de-commande) · [`legio-nuntius`](../legio-nuntius/README.md) ·
 [`legio-server`](../legio-server/README.md) (API HTTP, jetons et droits)
 
 ## Requêtes et index
@@ -347,9 +347,9 @@ Dans la page web, passer par le sélecteur de fichiers pour les échanges locaux
 
 ## Administration du cluster
 
-Pour [évacuer un serveur](../docs/guides/maintenance.md), ciblez son URL avec
+Pour [évacuer un serveur](../docs/guides/maintenance.fr.md), ciblez son URL avec
 `--server` et fournissez le jeton opérateur avec `--token-file`. Relevez l’UUID et
-la génération avec `legio maintenance status`. Pour [simuler le retrait](../docs/guides/maintenance-simulation.md)
+la génération avec `legio maintenance status`. Pour [simuler le retrait](../docs/guides/maintenance-simulation.fr.md)
 sans interrompre les écritures, exécutez `legio maintenance preview <uuid> <génération>`.
 Pour évacuer le serveur, lancez `legio maintenance start <uuid> <génération>`.
 Une fois `READY`, choisissez entre `stop`, `restart` avec supervision ou `resume`

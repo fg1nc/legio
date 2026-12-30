@@ -1,18 +1,20 @@
-[Guide de Legio](../README.md) / Calcul
+[Legio guides](../README.md) / Compute · [Français](compute.fr.md)
 
-# Compter les commandes par ville
+<!-- Keep in sync with compute.fr.md. -->
 
-Vous pouvez démarrer le calcul depuis un membre de l’application, y compris un membre léger. Le coordinateur d’un job prépare le travail, suit les tâches et rassemble les résultats utiles. Il n’y a pas de processus pilote permanent à déployer séparément.
+# Count the orders per city
 
-| Besoin | API | Exemple |
+You can start the computation from a member of the application, including a lite member. The coordinator of a job prepares the work, follows the tasks and gathers the useful results. There is no permanent driver process to deploy separately.
+
+| Need | API | Example |
 | --- | --- | --- |
-| Exécuter une tâche près d’une clé | `legio.executor()` | `submitToKeyOwner` pour lire et traiter une commande sur son primaire |
-| Traiter un ensemble fini | `Datasets.on(legio)` | Totaliser les commandes de chaque ville |
-| Mettre à jour un résultat en continu | `Streams.on(legio)` | Compter les commandes par ville et par minute |
+| Run a task close to a key | `legio.executor()` | `submitToKeyOwner` to read and process an order on its primary |
+| Process a finite set | `Datasets.on(legio)` | Total the orders of each city |
+| Update a result continuously | `Streams.on(legio)` | Count the orders per city and per minute |
 
-## Essayer un Dataset en Java
+## Try a Dataset in Java
 
-Dans un nouveau terminal, à la racine du dépôt, préparez les modules et un répertoire temporaire. L’installation du serveur réunit ici le cœur et `legio-dataset`. Dans votre application, [ajoutez-les comme dépendances](modules.md#calcul).
+In a new terminal, at the repository root, prepare the modules and a temporary directory. Here, the server installation brings together the core and `legio-dataset`. In your application, [add them as dependencies](modules.md#compute).
 
 ```bash
 ./gradlew :legio-server:installDist
@@ -21,7 +23,7 @@ atelier="$(mktemp -d)"
 cd "$atelier"
 ```
 
-Enregistrez le fichier `Commandes.java` dans ce répertoire.
+Save the file `Commandes.java` in this directory.
 
 ```java
 import io.fginc.legio.LegioConfig;
@@ -51,7 +53,7 @@ public class Commandes {
 }
 ```
 
-Compilez et lancez le programme dans le même terminal. Les apostrophes autour de la liste d’autorisation préservent les caractères `$`. Le JDK génère des classes pour les lambdas, que Legio doit aussi pouvoir relire.
+Compile and run the program in the same terminal. The single quotes around the allowlist preserve the `$` characters. The JDK generates classes for the lambdas, and Legio must be able to read them back too.
 
 ```bash
 javac -cp "$cp_legio" Commandes.java
@@ -60,18 +62,18 @@ LEGIO_DATA_DIR="$atelier/membre" LEGIO_JAVA_SERIALIZATION_ALLOW='Commandes,Comma
 java -cp ".:$cp_legio" Commandes
 ```
 
-Résultat attendu parmi les journaux du membre, **`Paris=2, Lyon=1`**. Ce premier essai exécute le pipeline sur un seul membre. Pour plusieurs membres, rendez vos classes disponibles et autorisez uniquement les classes de confiance sur chaque membre concerné.
+Expected result among the member’s logs: **`Paris=2, Lyon=1`**. This first trial runs the pipeline on a single member. For several members, make your classes available and allow only the trusted classes on each member involved.
 
-## Lire le plan d’exécution
+## Read the execution plan
 
-1. `fromMap` décrit les partitions sources. `values` conserve uniquement les villes.
-2. `toKeyed` produit un couple ville et compteur initial de 1 par commande.
-3. `reduceByKey` additionne les compteurs. Les données d’une même clé se rejoignent par un échange réseau (*shuffle*) si nécessaire.
-4. `collectAsMap` déclenche le travail et ramène tous les résultats dans la JVM qui appelle. Si le résultat est grand, préférez `saveToMap` pour le garder distribué. Utilisez `explain()` avant l’action pour examiner le plan.
+1. `fromMap` describes the source partitions. `values` keeps only the cities.
+2. `toKeyed` produces a pair of a city and an initial counter of 1 per order.
+3. `reduceByKey` adds up the counters. The data of one key comes together through a network exchange (*shuffle*) if needed.
+4. `collectAsMap` triggers the work and brings all the results back into the calling JVM. If the result is large, prefer `saveToMap` to keep it distributed. Use `explain()` before the action to examine the plan.
 
-## Limiter la collecte ou lire progressivement
+## Limit the collection or read progressively
 
-Avec `collect()`, toutes les lignes doivent tenir dans la JVM qui lance le calcul. Pour accepter au plus 1 000 lignes et 1 Mio de données sérialisées, utilisez `collect(maxRows, maxBytes)`. Les deux plafonds sont inclusifs et s’appliquent à l’ensemble des partitions. Ils doivent être positifs ou nuls.
+With `collect()`, all the rows must fit in the JVM that starts the computation. To accept at most 1,000 rows and 1 MiB of serialized data, use `collect(maxRows, maxBytes)`. Both caps are inclusive and apply to all the partitions together. They must be positive or zero.
 
 ```java
 var villes = Datasets.on(legio).<String, String>fromMap("commandes").values();
@@ -83,9 +85,9 @@ try {
 }
 ```
 
-Legio compte les octets de chaque valeur et, pour une entrée, de sa clé, hors encadrement du transport. Il vérifie la limite avant de désérialiser la ligne. Les objets Java peuvent occuper davantage de mémoire. En cas de dépassement, l’action échoue avec `ROWS` ou `BYTES` et aucune liste partielle n’est renvoyée ni publiée. `collectAsync` et `collectTracked` acceptent les mêmes plafonds.
+Legio counts the bytes of each value and, for an entry, of its key, without the transport framing. It checks the limit before it deserializes the row. Java objects can take up more memory. When a cap is exceeded, the action fails with `ROWS` or `BYTES`, and no partial list is returned or published. `collectAsync` and `collectTracked` accept the same caps.
 
-Pour traiter les lignes sans constituer de liste, utilisez `visitWhile`. Cet exemple s’arrête à la première commande de Lyon.
+To process the rows without building a list, use `visitWhile`. This example stops at the first order from Lyon.
 
 ```java
 boolean toutLu = villes.visitWhile(ville -> {
@@ -94,42 +96,42 @@ boolean toutLu = villes.visitWhile(ville -> {
 });
 ```
 
-Le cluster calcule d’abord toutes les partitions. Le membre appelant lit ensuite le résultat dans l’ordre de `collect()`, un bloc à la fois (256 Kio, ou une seule ligne si elle est plus grande). Le visiteur s’exécute en série sur un thread du job. Renvoyer `false` arrête la lecture et donne `toutLu == false`. Si le visiteur accepte toutes les lignes, même sur un résultat vide, l’action renvoie `true`.
+The cluster first computes all the partitions. The calling member then reads the result in the order of `collect()`, one block at a time (256 KiB, or a single row if it is larger). The visitor runs serially on a thread of the job. Returning `false` stops the read and gives `toutLu == false`. If the visitor accepts all the rows, even on an empty result, the action returns `true`.
 
-Le moteur libère les blocs, y compris ceux restés à lire, à la fin, à l’arrêt demandé et sur erreur. En cas d’indisponibilité, le nettoyage périodique prend le relais. Une exception du visiteur ou la perte d’un bloc interrompt l’action sans rejouer les lignes déjà traitées. Une lecture qui dépasse la conservation du job terminé (environ dix minutes) risque de perdre les blocs restants. Pour un traitement plus long, enregistrez le résultat avec `saveToMap`.
+The engine releases the blocks, including those left unread, at the end, on a requested stop and on error. In case of unavailability, the periodic cleanup takes over. An exception from the visitor or the loss of a block interrupts the action without replaying the rows already processed. A read that outlasts the retention of the finished job (about ten minutes) may lose the remaining blocks. For a longer processing, save the result with `saveToMap`.
 
-Avec `visitWhileAsync` ou `visitWhileTracked`, une annulation pendant la visite laisse le rappel en cours se terminer. Une vue `publishing` partage uniquement le booléen de fin de lecture. Le statut de `job(id)` porte sur le calcul distribué, qui peut avoir réussi même si la lecture locale échoue. Consultez le futur ou, pour une action publiée, `outcome(id)`.
+With `visitWhileAsync` or `visitWhileTracked`, a cancellation during the visit lets the running callback finish. A `publishing` view shares only the boolean that says whether the read reached the end. The status of `job(id)` is about the distributed computation, which can have succeeded even if the local read fails. Check the future or, for a published action, `outcome(id)`.
 
-## Explorer un résultat sans le collecter en entier
+## Explore a result without collecting all of it
 
-Lancez `./gradlew demo -Pdemo=dataset-actions` pour reproduire cet exemple sur deux membres. Les six partitions contiennent les identifiants de 1 à 24 dans cet ordre.
+Run `./gradlew demo -Pdemo=dataset-actions` to reproduce this example on two members. The six partitions hold the identifiers from 1 to 24 in this order.
 
 ```java
 var ids = Datasets.on(legio).range(1, 25, 6);
 var debut = ids.take(5);                  // [1, 2, 3, 4, 5]
 var premier = ids.first();                // Optional[1]
 boolean vide = ids.isEmpty();             // false
-boolean trouve = ids.anyMatch(n -> n == 5); // true après cinq appels
-var extrait = ids.sample(4, 42L);         // quatre occurrences avec la graine 42
+boolean trouve = ids.anyMatch(n -> n == 5); // true after five calls
+var extrait = ids.sample(4, 42L);         // four occurrences with seed 42
 ```
 
-| Action | Lecture sur le membre appelant | Si le résultat est vide |
+| Action | Read on the calling member | If the result is empty |
 |---|---|---|
-| `take(n)` | S’arrête après les `n` premières lignes dans l’ordre de `collect()`, ou renvoie toutes les lignes si elles sont moins nombreuses. Les doublons sont conservés. | Liste vide |
-| `first()` | Lit la première ligne dans le même ordre. Si elle vaut `null`, lève `NullPointerException`. Utilisez `take(1)` pour conserver cette valeur. | `Optional.empty()` |
-| `isEmpty()` | S’arrête au premier enregistrement sans décoder sa valeur. | `true` |
-| `anyMatch(predicat)` | Teste les lignes dans cet ordre, en série sur le membre appelant, jusqu’à la première correspondance. | `false`, sans appeler le prédicat |
-| `sample(n, graine)` | Lit toutes les lignes en une passe et conserve au plus `n` occurrences en mémoire. | Liste vide |
+| `take(n)` | Stops after the first `n` rows in the order of `collect()`, or returns all the rows if there are fewer. Duplicates are kept. | Empty list |
+| `first()` | Reads the first row in the same order. If it is `null`, throws `NullPointerException`. Use `take(1)` to keep this value. | `Optional.empty()` |
+| `isEmpty()` | Stops at the first record without decoding its value. | `true` |
+| `anyMatch(predicat)` | Tests the rows in this order, serially on the calling member, until the first match. | `false`, without calling the predicate |
+| `sample(n, graine)` | Reads all the rows in one pass and keeps at most `n` occurrences in memory. | Empty list |
 
-Pour `take` et `sample`, une taille négative lève `IllegalArgumentException`. Une taille nulle renvoie une liste vide sans lancer de calcul. Un prédicat nul lève `NullPointerException`. Les exceptions du prédicat remontent à l’appelant et interrompent la lecture. Chaque action dispose aussi des variantes `Async` et `Tracked`, par exemple `sampleAsync(4, 42L)` et `firstTracked()`.
+For `take` and `sample`, a negative size throws `IllegalArgumentException`. A size of zero returns an empty list without starting a computation. A null predicate throws `NullPointerException`. Exceptions from the predicate go up to the caller and interrupt the read. Each action also has the `Async` and `Tracked` variants, for example `sampleAsync(4, 42L)` and `firstTracked()`.
 
-Le tirage est uniforme, sans remise, parmi les **occurrences**. Deux lignes égales peuvent donc figurer dans l’échantillon. Si la taille demandée couvre toutes les lignes, elles gardent leur ordre. Sinon, chaque nouvelle ligne peut remplacer une ligne retenue au hasard. La liste suit l’ordre des cases de ce réservoir. La même graine reproduit la liste pour la même séquence de lecture. L’ordre d’une map peut varier entre deux calculs.
+The draw is uniform, without replacement, among the **occurrences**. Two equal rows can therefore both be in the sample. If the requested size covers all the rows, they keep their order. Otherwise, each new row can replace a retained row at random. The list follows the order of the cells of this reservoir. The same seed reproduces the list for the same read sequence. The order of a map can vary between two computations.
 
-Chaque action non triviale lance son propre calcul. Comme pour `visitWhile`, les tâches calculent d’abord **toutes les partitions** et déposent les blocs dans le cluster. Une erreur sur la dernière partition peut donc faire échouer `first()`. L’arrêt anticipé économise les lectures et le décodage côté appelant. À la fin de la lecture locale, le moteur libère aussi les blocs non lus. Si le calcul échoue avant cette lecture, le balayage périodique du cluster récupère les blocs partiels. Prévoyez la place pour un bloc en plus du résultat conservé. Le nombre de lignes ne fixe aucune limite en octets.
+Each non-trivial action starts its own computation. As with `visitWhile`, the tasks first compute **all the partitions** and put the blocks in the cluster. An error on the last partition can therefore make `first()` fail. The early stop saves the reads and the decoding on the caller’s side. At the end of the local read, the engine also releases the unread blocks. If the computation fails before this read, the periodic sweep of the cluster reclaims the partial blocks. Plan room for one block in addition to the retained result. The number of rows sets no limit in bytes.
 
-## Détacher un calcul de son client
+## Detach a computation from its client
 
-`legio.jobs().submitDetached(id, definition)` enregistre un job dans le cluster et rend un reçu. À partir de là, le client peut s’arrêter, même brutalement. La démo `./gradlew demo -Pdemo=detached` le fait avec un client dans sa propre JVM.
+`legio.jobs().submitDetached(id, definition)` registers a job in the cluster and returns a receipt. From then on, the client can stop, even abruptly. The demo `./gradlew demo -Pdemo=detached` does it with a client in its own JVM.
 
 ```java
 var definition = JobDefinition.of(
@@ -143,90 +145,90 @@ JobReceipt recu = legio.jobs().submitDetached("cloture-2026-12-24", definition);
 
 ```text
 submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
-                      ▲           │ ├────► FAILED      le code ou le stockage du résultat a échoué
-                      └───────────┘ └────► CANCELLED   cancel(id), possible aussi depuis WAITING
-              étape suivante, ou reprise
+                      ▲           │ ├────► FAILED      the code or the storage of the result failed
+                      └───────────┘ └────► CANCELLED   cancel(id), also possible from WAITING
+              next step, or resume
 ```
 
-| État | `status(id)` | `result(id)` | Même demande rejouée |
+| State | `status(id)` | `result(id)` | Same request replayed |
 |---|---|---|---|
-| `WAITING`, `RUNNING` | `completedSteps` sur `steps`, membre et tentatives | `IllegalStateException` | Reçu du même job |
-| `SUCCEEDED` | Toutes les étapes validées | La valeur | Reçu du même job, rien n’est recalculé |
-| `FAILED` | `error` | `LegioException` avec la cause | Reçu du même job, sans nouvelle tentative |
-| `CANCELLED` | État conservé | `CancellationException` | Reçu du même job, sans nouvelle tentative |
-| `EXPIRED` | Calcul réussi, valeur expirée | `JobResultExpiredException` | Reçu du même job, sans prolongation |
-| `SUSPENDED` | Ce côté d’une coupure réseau ne peut pas l’exécuter, `error` nomme les membres manquants | `IllegalStateException` | `JobRefusedException`, `UNAVAILABLE` |
-| Retiré par `remove(id)` | `null` | `IllegalArgumentException` | Un nouveau job |
+| `WAITING`, `RUNNING` | `completedSteps` out of `steps`, member and attempts | `IllegalStateException` | Receipt of the same job |
+| `SUCCEEDED` | All the steps committed | The value | Receipt of the same job, nothing is computed again |
+| `FAILED` | `error` | `LegioException` with the cause | Receipt of the same job, with no new attempt |
+| `CANCELLED` | State kept | `CancellationException` | Receipt of the same job, with no new attempt |
+| `EXPIRED` | Computation succeeded, value expired | `JobResultExpiredException` | Receipt of the same job, with no extension |
+| `SUSPENDED` | This side of a network partition cannot run it, `error` names the missing members | `IllegalStateException` | `JobRefusedException`, `UNAVAILABLE` |
+| Removed by `remove(id)` | `null` | `IllegalArgumentException` | A new job |
 
-- **Droits.** Le soumetteur et les contrôleurs peuvent tout faire. Les lecteurs suivent et lisent. Un autre membre reçoit `SecurityException` et ne voit pas le job dans `registrations()`. Rejouer la demande depuis un nouveau membre rend un reçu, sans lui donner de droit : nommez d’avance dans `readableBy` le `nodeId` du client du matin. Ces contrôles s’adressent à des membres de confiance.
-- **Annulation et fin concurrentes.** Une seule des deux transitions est retenue. `cancel` renvoie `true` si le job est annulé, `false` s’il s’est terminé avant. Une étape interrompue peut avoir déjà produit des effets externes.
-- **Étapes rejouées.** Si le membre qui exécute tombe, ou redémarre, l’étape en cours recommence depuis son début sur un autre. Les étapes validées sont conservées. Rendez ses effets idempotents. Un membre figé puis déclaré mort peut encore exécuter son étape pendant que l’autre la recommence.
-- **Résultat.** Le membre qui termine le calcul vérifie la relecture du résultat avant de publier `SUCCEEDED`. Un échec du stockage ou de la validation donne `FAILED`. Les lecteurs doivent disposer des classes et des sérialiseurs du résultat.
-- **Limites.** L’arrêt de tous les membres perd le job. Une action Dataset ou `aggregate` lancée hors d’un job reste liée à son appelant.
+- **Rights.** The submitter and the controllers can do everything. The readers follow and read. Another member receives `SecurityException` and does not see the job in `registrations()`. Replaying the request from a new member returns a receipt, without giving it any right: name the `nodeId` of the morning client in `readableBy` in advance. These checks are meant for trusted members.
+- **Concurrent cancellation and completion.** Only one of the two transitions is kept. `cancel` returns `true` if the job is cancelled, `false` if it finished before. An interrupted step may already have produced external effects.
+- **Replayed steps.** If the member that runs the job fails, or restarts, the current step starts again from its beginning on another member. The committed steps are kept. Make its effects idempotent. A member that froze and was then declared dead can still be running its step while the other one starts it again.
+- **Result.** The member that finishes the computation checks that the result can be read back before it publishes `SUCCEEDED`. A failure of the storage or of the validation gives `FAILED`. The readers must have the classes and the serializers of the result.
+- **Limits.** Stopping all the members loses the job. A Dataset action or an `aggregate` started outside a job stays tied to its caller.
 
-### Suivre une exécution par UUID
+### Follow an execution by UUID
 
-Un nom peut servir à nouveau après suppression. Pour distinguer deux exécutions, utilisez
-`legio.jobs().executionId(nom)` avec les mêmes droits que pour `status`. Une nouvelle tentative
-ou un changement de membre conserve l’UUID du calcul. Un lot durable repris après l’arrêt de
-tous les membres le conserve aussi : il n’émet pas de second `submitted`, et son issue arrive
-sous cet UUID. Une nouvelle soumission acceptée après suppression reçoit un autre UUID, comme
-un lot durable annulé ou terminé que l’on soumet à nouveau.
+A name can be used again after a removal. To tell two executions apart, use
+`legio.jobs().executionId(nom)` with the same rights as for `status`. A new attempt
+or a change of member keeps the UUID of the computation. A durable batch resumed after all
+the members have stopped keeps it too: it emits no second `submitted`, and its outcome arrives
+under this UUID. A new submission accepted after a removal receives another UUID, like
+a cancelled or finished durable batch that is submitted again.
 
-Une extension peut implémenter `ServerExtension.executionAudit()` sur chaque membre de calcul.
-Elle reçoit un `AdminAction` et l’UUID. L’action `compute.execution` indique `submitted` à
-l’acceptation, puis `succeeded`, `failed` ou `cancelled` lors de la confirmation du résultat
-global. La suppression d’un calcul encore en cours produit `unknown`. Une suspension temporaire,
-l’échec d’une tentative rejouée ou une demande d’annulation refusée ne terminent pas le calcul.
+An extension can implement `ServerExtension.executionAudit()` on each compute member.
+It receives an `AdminAction` and the UUID. The action `compute.execution` reports `submitted` on
+acceptance, then `succeeded`, `failed` or `cancelled` when the global result is
+confirmed. Removing a computation that is still running produces `unknown`. A temporary suspension,
+the failure of a replayed attempt or a refused cancellation request do not end the computation.
 
-Le statut HTTP vaut zéro. Les événements ne contiennent ni nom métier, ni arguments, ni résultat,
-ni message d’erreur. Le suivi concerne les tâches finies de `ClusterJobs`, hors services et tâches
-périodiques. Les décisions HTTP restent accessibles séparément via `operationAudit()`.
+The HTTP status is zero. The events contain no business name, no arguments, no result
+and no error message. The tracking covers the finite tasks of `ClusterJobs`, not the services and
+the periodic tasks. The HTTP decisions remain available separately through `operationAudit()`.
 
-Le rappel est synchrone et peut être invoqué par plusieurs threads. Rendez la main rapidement.
-Un membre émet ses notifications locales dans l’ordre de soumission puis de fin. Entre membres,
-regroupez les événements par UUID et prévoyez les doublons et les arrivées dans le désordre.
-Une panne entre écriture et notification peut faire perdre un événement. Il n’y a pas de rejeu.
+The callback is synchronous and can be invoked by several threads. Return quickly.
+A member emits its local notifications in the order of submission, then of completion. Across members,
+group the events by UUID and expect duplicates and out-of-order arrivals.
+A failure between the write and the notification can lose an event. There is no replay.
 
-### Reprendre après un arrêt complet
+### Resume after a full stop
 
-Le détachement protège le calcul contre la déconnexion du client. Si tous les membres peuvent s’arrêter, préparez un lot durable avec `DurableBatches` avant de le lancer. Activer la persistance des maps ne suffit pas à rendre durable un job soumis avec `submitDetached`.
+Detaching protects the computation against the disconnection of the client. If all the members can stop, prepare a durable batch with `DurableBatches` before you start it. Enabling the persistence of the maps is not enough to make a job submitted with `submitDetached` durable.
 
-1. Configurez la persistance sur chaque membre de données et chaque votant. Le lot conserve une copie des JAR et des entrées avant son acceptation.
-2. Après le redémarrage, attendez que toutes les partitions soient disponibles. Un lot en cours repart après le dernier segment validé, sous le même UUID d’exécution. Un lot en pause reste en pause.
-3. Si le journal signale un objet manquant, restaurez cet objet puis appelez `DurableBatches.resume(node)`.
+1. Configure persistence on every data member and every voter. The batch keeps a copy of the JARs and of the inputs before it is accepted.
+2. After the restart, wait until all the partitions are available. A running batch starts again after the last committed segment, under the same execution UUID. A paused batch stays paused.
+3. If the log reports a missing object, restore this object, then call `DurableBatches.resume(node)`.
 
-Consultez la [configuration d’un lot durable](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées) pour les paramètres Java et les conditions de reprise.
+See the [configuration of a durable batch](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées) for the Java parameters and the conditions of a resume.
 
-### Suivre ses calculs dans la console
+### Follow your computations in the console
 
-Dans `legio-console --ui`, l’onglet **Calculs → Détachés** liste les calculs détachés, les planifiés et les services. Il permet
-de les annuler ou de les supprimer. La console suit les mêmes droits que les autres membres : un calcul détaché n’y apparaît que
-si `readableBy` ou `controlledBy` contient son identité, affichée sous la liste. Fixez-la avec `LEGIO_NODE_ID` pour la connaître d’avance.
+In `legio-console --ui`, the **Calculs → Détachés** (Computations → Detached) tab lists the detached computations, the scheduled ones and the services. It lets you
+cancel or remove them. The console follows the same rights as the other members: a detached computation appears there only
+if `readableBy` or `controlledBy` contains its identity, shown under the list. Set it with `LEGIO_NODE_ID` to know it in advance.
 
-### Pendant une coupure réseau
+### During a network partition
 
-Seul le côté qui voit **plus de la moitié des membres de données** poursuit les calculs détachés. L’autre les suspend, puis les reprend seul quand les membres se retrouvent.
+Only the side that sees **more than half of the data members** carries on with the detached computations. The other side suspends them, then resumes them on its own when the members find each other again.
 
-| Situation | Calculs détachés |
+| Situation | Detached computations |
 |---|---|
-| Coupure 2 contre 3 | Les 3 poursuivent, les 2 suspendent |
-| Coupure 1 contre 1, ou 2 contre 2 | Les deux côtés suspendent |
-| Un membre sur deux tombe (panne) | Suspendus : le survivant ne distingue pas une panne d’une coupure |
-| Un membre sur deux s’arrête proprement | Le survivant continue |
-| Pannes successives de 5 à 2 membres, avec le temps de les constater | Continuent |
+| Partition 2 against 3 | The 3 carry on, the 2 suspend |
+| Partition 1 against 1, or 2 against 2 | Both sides suspend |
+| One member out of two fails (crash) | Suspended: the survivor cannot tell a crash from a network partition |
+| One member out of two stops cleanly | The survivor carries on |
+| Successive crashes from 5 down to 2 members, with the time to detect them | Carry on |
 
-Prévoyez **trois membres de données** pour qu’une panne ne suspende rien. Les membres *lite* ne comptent pas.
+Plan **three data members** so that one crash suspends nothing. The *lite* members do not count.
 
-- **Côté suspendu.** L’étape en cours est interrompue et son résultat écarté. Un code qui ignore l’interruption continue, sans effet sur le job. `status` indique `SUSPENDED` et le journal du membre porte une seule ligne. `submitDetached`, `cancel` et `remove` sont refusés avec `JobRefusedException` (`UNAVAILABLE`), sans rien enregistrer : rejouez la demande plus tard ou depuis l’autre côté. Un résultat déjà publié reste lisible.
-- **Reprise.** Elle est automatique. L’étape interrompue recommence depuis son début.
-- **Membre perdu pour de bon.** Redémarrez-le avec la même identité (`LEGIO_NODE_ID` ou son répertoire d’identité), ou lancez un nouveau membre à la même adresse. Le cluster sait alors que l’ancien processus ne tourne plus. Vérifiez d’abord qu’il est bien arrêté : remplacer un membre seulement isolé peut faire tourner le job des deux côtés.
-- **Même identifiant des deux côtés.** Si toutes les copies d’un job se trouvent du côté suspendu, l’autre côté ne le connaît pas et accepte une nouvelle soumission sous le même identifiant. Au retour du réseau, **la soumission la plus récemment acceptée est gardée, l’autre job et son résultat sont perdus**. Pour l’éviter, donnez un identifiant propre à chaque soumission, par exemple avec la date ou un UUID : deux calculs différents ne se remplacent alors jamais. Rejouer la même demande de l’autre côté peut seulement refaire le même calcul.
-- **Ce qui n’est pas garanti.** Les premières secondes d’une coupure, avant sa détection, les deux côtés peuvent exécuter la même étape. Un seul résultat est conservé au retour : un succès l’emporte sur un échec, puis la tentative la plus récente. Les effets externes, eux, peuvent avoir eu lieu deux fois. Un membre redémarré alors qu’il est isolé forme un nouveau cluster et accepte des jobs.
+- **Suspended side.** The current step is interrupted and its result discarded. Code that ignores the interruption carries on, with no effect on the job. `status` reports `SUSPENDED` and the member’s log carries a single line. `submitDetached`, `cancel` and `remove` are refused with `JobRefusedException` (`UNAVAILABLE`), and nothing is recorded: replay the request later or from the other side. A result that is already published stays readable.
+- **Resume.** It is automatic. The interrupted step starts again from its beginning.
+- **Member lost for good.** Restart it with the same identity (`LEGIO_NODE_ID` or its identity directory), or start a new member at the same address. The cluster then knows that the old process no longer runs. First check that it is really stopped: replacing a member that is only isolated can make the job run on both sides.
+- **Same identifier on both sides.** If all the copies of a job are on the suspended side, the other side does not know it and accepts a new submission under the same identifier. When the network comes back, **the most recently accepted submission is kept, the other job and its result are lost**. To avoid this, give each submission its own identifier, for example with the date or a UUID: two different computations then never replace each other. Replaying the same request on the other side can only redo the same computation.
+- **What is not guaranteed.** In the first seconds of a network partition, before it is detected, both sides can run the same step. A single result is kept when the network comes back: a success wins over a failure, then the most recent attempt wins. The external effects, however, may have happened twice. A member restarted while it is isolated forms a new cluster and accepts jobs.
 
-La règle précise est dans [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
+The precise rule is in [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
 
-Une étape peut lancer une action Dataset, y compris avec les classes d’une [application déployée](../reference/compute.md#calcul-distribué).
+A step can start a Dataset action, including with the classes of a [deployed application](../reference/compute.md#distributed-computation).
 
 ```java
 var definition = JobDefinition.of(ctx -> Datasets.on(ctx.legio())
@@ -234,55 +236,55 @@ var definition = JobDefinition.of(ctx -> Datasets.on(ctx.legio())
         .count());
 ```
 
-Utilisez les actions qui attendent leur résultat, comme `count()`. Elles rendent la place d’exécution de l’étape
-pendant l’attente. Un `countAsync().join()` la garde et peut bloquer le membre si toutes ses places attendent ainsi.
+Use the actions that wait for their result, like `count()`. They give back the execution slot of the step
+during the wait. A `countAsync().join()` keeps it and can block the member if all its slots wait this way.
 
-### Lire le lendemain depuis un autre membre Java
+### Read the next day from another Java member
 
-Le membre `suivi` de l’exemple peut appeler `legio.jobs().result("cloture-2026-12-24")`
-après le départ du soumetteur. Chaque appel vérifie ses droits. La valeur peut expirer
-entre la consultation de `status` et celle de `result`. Traitez alors `JobResultExpiredException`.
+The member `suivi` of the example can call `legio.jobs().result("cloture-2026-12-24")`
+after the submitter has left. Each call checks its rights. The value can expire
+between the call to `status` and the call to `result`. In that case, handle `JobResultExpiredException`.
 
-`retainResultFor` couvre de 1 ms à 30 jours, en millisecondes entières, avec un défaut de
-24 h. Le délai commence à la publication du succès. Gardez les horloges des membres
-synchronisées. Dès l’échéance, les lecteurs refusent la valeur et le primaire la retire
-de l’inscription lors de son prochain passage. L’identifiant, les droits et l’état final
-restent en mémoire jusqu’à `remove(id)`. Prévoyez ce retrait une fois le rejeu inutile.
-Changer le délai dans une nouvelle demande sur le même identifiant donne `CONFLICT`.
+`retainResultFor` covers 1 ms to 30 days, in whole milliseconds, with a default of
+24 h. The period starts when the success is published. Keep the clocks of the members
+synchronized. As soon as the deadline is reached, the readers refuse the value and the primary removes it
+from the registration on its next pass. The identifier, the rights and the final state
+stay in memory until `remove(id)`. Plan this removal once a replay is no longer useful.
+Changing the period in a new request on the same identifier gives `CONFLICT`.
 
-### Publier une sortie volumineuse
+### Publish a large output
 
-La valeur finale sérialisée est limitée à **256 Kio**, encodage compris. Si le rapport
-dépasse cette taille, écrivez les lignes au fil de l’eau dans une map dédiée à ce calcul,
-puis renvoyez une `ClusterJobs.MapOutput` avec son nom et le nombre de lignes attendu.
-La [démo publication](../../legio-examples/src/main/java/io/fginc/legio/examples/compute/JobPublicationDemo.java)
-lance successivement les JVM du soir et du matin avec `./gradlew demo -Pdemo=publication`.
+The serialized final value is limited to **256 KiB**, encoding included. If the report
+exceeds this size, write the rows as you go into a map dedicated to this computation,
+then return a `ClusterJobs.MapOutput` with its name and the expected number of rows.
+The [publication demo](../../legio-examples/src/main/java/io/fginc/legio/examples/compute/JobPublicationDemo.java)
+starts the evening JVM and then the morning JVM with `./gradlew demo -Pdemo=publication`.
 
 ```java
-// Dernière étape, après écriture confirmée des 100 lignes
+// Last step, after the write of the 100 rows is confirmed
 return new ClusterJobs.MapOutput("rapport-42", 100);
 ```
 
 ```java
-// Autre JVM autorisée, après publication
+// Another authorized JVM, after publication
 var sortie = (ClusterJobs.MapOutput) legio.jobs().result("cloture-42");
 String ligne = legio.<Integer, String>memberMap(sortie.name()).get(0);
 ```
 
-Legio vérifie le nombre de lignes à la publication et à chaque lecture de la référence,
-sans réunir les lignes. Une map absente ou incomplète échoue à la publication. En cas
-de perte de lignes après publication, `result` lève `LegioException`. Le nombre attendu
-doit être positif. Pour une sortie vide, renvoyez directement une valeur vide.
+Legio checks the number of rows at publication and at each read of the reference,
+without gathering the rows. A missing or incomplete map fails at publication. If
+rows are lost after publication, `result` throws `LegioException`. The expected number
+must be positive. For an empty output, return an empty value directly.
 
-Le comptage ne détecte pas un remplacement à nombre de lignes égal. Choisissez un nom
-unique, attendez la confirmation des écritures et gardez la map inchangée pendant les
-lectures. Les droits du job protègent la référence. L’application gère séparément
-l’accès à la map et son nettoyage, y compris en cas d’annulation. Ni `remove` ni
-l’expiration du résultat ne suppriment la map.
+The count does not detect a replacement with the same number of rows. Choose a unique
+name, wait for the writes to be confirmed and keep the map unchanged during the
+reads. The rights of the job protect the reference. The application manages separately
+the access to the map and its cleanup, including on cancellation. Neither `remove` nor
+the expiry of the result deletes the map.
 
-## Retrouver un résultat depuis une autre JVM
+## Get a result from another JVM
 
-Par défaut, seul le membre qui lance une action reçoit son résultat. Avec `publishing`, les actions issues de cette vue publient aussi leur résultat dans le cluster. Pour une jointure, construisez ses deux entrées depuis la même vue. Utilisez une action `…Tracked` pour obtenir l’identifiant et le futur typé. Cet exemple autorise la lecture au membre dont le `nodeId` est `lecteur`, et la lecture ainsi que l’annulation à `operations`.
+By default, only the member that starts an action receives its result. With `publishing`, the actions that come from this view also publish their result in the cluster. For a join, build both of its inputs from the same view. Use a `…Tracked` action to get the identifier and the typed future. This example allows the member whose `nodeId` is `lecteur` to read, and `operations` to read and to cancel.
 
 ```java
 var acces = new io.fginc.legio.dataset.api.DatasetJob.Access(
@@ -304,7 +306,7 @@ System.out.println(id);
 var classement = calcul.result().join();
 ```
 
-Transmettez `id` par votre application. Pour consulter seulement l’état sans charger les classes applicatives, utilisez `Datasets.on(legio).outcomeStatus(id)`. Le membre `lecteur` rejoint le même cluster, avec les mêmes types et sérialiseurs, puis interroge la publication.
+Pass `id` on through your application. To check only the state without loading the application classes, use `Datasets.on(legio).outcomeStatus(id)`. The member `lecteur` joins the same cluster, with the same types and serializers, then queries the publication.
 
 ```java
 var publication = Datasets.on(legio).outcome(id).orElseThrow();
@@ -317,12 +319,12 @@ switch (publication.status()) {
 }
 ```
 
-- **Tentatives et résultat.** `job(id)` suit les étapes de la première tentative. `outcome(id)` inclut les éventuelles reprises après perte du cache, la réduction locale et la validation finale d’une écriture. Si le futur réussit, le résultat publié peut être relu après le départ du membre émetteur tant qu’une copie subsiste. Un départ avant la publication peut laisser une action en attente. Chaque phase en attente est limitée à 24 heures. La reprise après arrêt de tout le cluster reste hors garantie.
-- **Annulation.** Le membre émetteur et les contrôleurs peuvent appeler `Datasets.on(legio).cancelJob(id)`. La première transition enregistrée par le primaire décide dans un cluster connecté. La méthode renvoie `true` si l’annulation l’emporte ou a déjà eu lieu. Dès `COMMITTING`, la validation de la sortie a priorité et peut encore échouer. Si la réponse se perd, relisez `outcome(id)`. Les tâches en cours peuvent continuer malgré l’interruption. `externalEffectsPossible()` signale les actions `write`, `foreach` ou `saveToMap` dont les effets peuvent subsister, même après annulation. Rendez aussi les fonctions utilisateur idempotentes.
-- **Droits et conservation.** Les contrôles portent sur l’UUID du membre dans un cluster de confiance. Fixez `nodeId` ou conservez le répertoire d’identité par défaut pour garder les droits après redémarrage. Avec `persistIdentity(false)` sans `nodeId`, l’UUID change à chaque démarrage. Ils ne cloisonnent ni les utilisateurs d’un même membre ni le code exécuté sur celui-ci. Un membre sans droit reçoit `SecurityException`. Le résultat est accessible de 1 ms à 1 h après la fin, selon `retention`. Il devient ensuite `EXPIRED` sans valeur durant environ une minute avant suppression. Un identifiant inconnu, non publié ou oublié renvoie `Optional.empty()`.
-- **Volume.** Au-delà de 256 Kio sérialisés, la publication échoue sans résultat tronqué. Utilisez `saveToMapTracked("classement")` pour une grande sortie. `outputMap()` donne son nom. Vérifiez `SUCCEEDED` avant de lire la map, qui peut contenir des écritures partielles. Les droits et la durée de conservation de la publication ne se propagent pas à cette map.
+- **Attempts and result.** `job(id)` follows the stages of the first attempt. `outcome(id)` includes the possible recoveries after a loss of the cache, the local reduction and the final commit of a write. If the future succeeds, the published result can be read again after the submitting member has left, as long as one copy remains. A departure before the publication can leave an action waiting. Each waiting phase is limited to 24 hours. Recovery after the whole cluster has stopped remains outside the guarantee.
+- **Cancellation.** The submitting member and the controllers can call `Datasets.on(legio).cancelJob(id)`. In a connected cluster, the first transition recorded by the primary decides. The method returns `true` if the cancellation wins or has already taken place. From `COMMITTING` on, the commit of the output has priority and can still fail. If the answer is lost, read `outcome(id)` again. The running tasks can carry on despite the interruption. `externalEffectsPossible()` flags the `write`, `foreach` or `saveToMap` actions whose effects can remain, even after a cancellation. Make the user functions idempotent too.
+- **Rights and retention.** The checks apply to the UUID of the member in a trusted cluster. Set `nodeId` or keep the default identity directory to keep the rights after a restart. With `persistIdentity(false)` and no `nodeId`, the UUID changes at each start. They separate neither the users of one member nor the code that runs on it. A member with no right receives `SecurityException`. The result is available from 1 ms to 1 h after the end, depending on `retention`. It then becomes `EXPIRED` with no value for about one minute before it is deleted. An unknown, unpublished or forgotten identifier returns `Optional.empty()`.
+- **Volume.** Beyond 256 KiB serialized, the publication fails with no truncated result. Use `saveToMapTracked("classement")` for a large output. `outputMap()` gives its name. Check `SUCCEEDED` before you read the map, which can contain partial writes. The rights and the retention period of the publication do not carry over to this map.
 
-Depuis la racine du dépôt, essayez ensuite les [démos distribuées](../examples/demos.fr.md).
+From the repository root, then try the [distributed demos](../examples/demos.md).
 
 ```bash
 ./gradlew demo -Pdemo=dataset
@@ -331,16 +333,16 @@ Depuis la racine du dépôt, essayez ensuite les [démos distribuées](../exampl
 ./gradlew demo -Pdemo=stream-exactly-once
 ```
 
-La première soumet un calcul depuis un membre léger. La deuxième suit un job en cours. Les deux dernières montrent le traitement des événements tardifs et la reprise à partir d’un point de contrôle.
+The first one submits a computation from a lite member. The second follows a running job. The last two show how late events are handled and how a job resumes from a checkpoint.
 
-Une tâche peut être réexécutée après une panne. Évitez les effets externes non idempotents dans les transformations. Une reprise avec validation unique des sorties dépend du protocole de la destination. La démo utilise une destination transactionnelle. Le [connecteur Kafka](../../legio-stream-kafka/README.md) peut livrer un même message plusieurs fois en sortie.
+A task can be run again after a failure. Avoid non-idempotent external effects in the transformations. A recovery that commits the outputs exactly once depends on the protocol of the sink. The demo uses a transactional sink. The [Kafka connector](../../legio-stream-kafka/README.md) can deliver the same message several times on output.
 
-## Partager les créneaux entre applications
+## Share the slots between applications
 
-Sur chaque membre de calcul, associez les identifiants stables des membres
-qui soumettent les tâches à leurs applications. Deux membres peuvent partager
-le même quota. Ici, les deux émetteurs de clôture utilisent ensemble au plus
-trois des quatre créneaux de chaque membre de calcul.
+On each compute member, map the stable identifiers of the members
+that submit the tasks to their applications. Two members can share
+the same quota. Here, the two closing submitters together use at most
+three of the four slots of each compute member.
 
 ```java
 import io.fginc.legio.ClusterExecutor;
@@ -360,32 +362,32 @@ var config = LegioConfig.builder()
         .build();
 ```
 
-La priorité la plus élevée passe en premier parmi les applications qui
-disposent encore de quota. Les tâches en cours continuent. Dans cet exemple,
-une application en attente gagne un point toutes les deux admissions.
-À priorité égale, celle qui attend depuis le plus longtemps passe en premier.
-Après chaque admission, son bonus repart à zéro. Les jobs d’une même
-application passent à tour de rôle. Les quotas sont des plafonds locaux,
-sans réservation de capacité.
+The highest priority goes first among the applications that
+still have quota. The running tasks carry on. In this example,
+a waiting application gains one point every two admissions.
+At equal priority, the one that has waited the longest goes first.
+After each admission, its bonus goes back to zero. The jobs of one
+application take turns. The quotas are local caps,
+with no capacity reservation.
 
-Les membres sans affectation partagent la priorité zéro et la limite globale
-du membre de calcul. Sans politique, la rotation entre jobs reste inchangée.
-Les appels locaux utilisent l’identité du membre local.
-Deux applications soumises depuis le même membre partagent donc la même règle,
-même si elles utilisent des archives Java distinctes.
+The members with no assignment share priority zero and the global limit
+of the compute member. With no policy, the rotation between jobs is unchanged.
+Local calls use the identity of the local member.
+Two applications submitted from the same member therefore share the same rule,
+even if they use distinct Java archives.
 
-Une sous-tâche soumise depuis le fil qui exécute la tâche compte pour le membre
-qui a soumis la première tâche, quel que soit le membre qui la lance. C’est aussi
-le cas des lots, des agrégations et des datasets lancés depuis ce fil. Un job
-détaché compte pour le membre qui l’a soumis. Un job nommé, planifié ou de service
-compte pour le membre qui l’exécute.
+A subtask submitted from the thread that runs the task counts for the member
+that submitted the first task, whichever member starts it. The same goes
+for the batches, the aggregations and the datasets started from this thread. A detached
+job counts for the member that submitted it. A named, scheduled or service job
+counts for the member that runs it.
 
-Le quota suit le fil de la tâche. Une sous-tâche soumise depuis
-`CompletableFuture.supplyAsync(...)`, depuis un pool de la tâche ou depuis un fil
-qu’elle démarre compte pour le membre qui exécute la tâche : le plafond de
-l’application du soumetteur ne s’applique plus. Pour garder le soumetteur, lisez
-`PaidCompute.payer()` sur le fil de la tâche, avant de changer de fil, puis
-passez-le à `PaidCompute.submit(...)`.
+The quota follows the thread of the task. A subtask submitted from
+`CompletableFuture.supplyAsync(...)`, from a pool of the task or from a thread
+that it starts counts for the member that runs the task: the cap of
+the submitter’s application no longer applies. To keep the submitter, read
+`PaidCompute.payer()` on the task’s thread, before you change threads, then
+pass it to `PaidCompute.submit(...)`.
 
 ```java
 import io.fginc.legio.Mandatum;
@@ -397,7 +399,7 @@ import java.util.concurrent.CompletableFuture;
 Mandatum<String> tache = ctx -> {
     var membre = MemberContext.of(ctx.legio());
     var calcul = membre.engine(PaidCompute.class);
-    String payeur = calcul.payer(); // sur le fil de la tâche
+    String payeur = calcul.payer(); // on the task’s thread
     Mandatum<String> sousTache = sous -> sous.member().uuid();
     var envoi = CompletableFuture.supplyAsync(() -> calcul.submit(
                     ctx.member(),
@@ -409,22 +411,22 @@ Mandatum<String> tache = ctx -> {
 };
 ```
 
-`calcul.await(...)` rend le créneau de la tâche pendant l’attente, comme `get()`.
-Un membre qui n’annonce pas `compute.payer@1` compte la
-sous-tâche pour le membre qui la lui envoie.
+`calcul.await(...)` gives back the slot of the task during the wait, like `get()`.
+A member that does not announce `compute.payer@1` counts the
+subtask for the member that sends it.
 
-Les quotas répartissent les créneaux entre des applications qui se font
-confiance. Ils ne forment pas une barrière entre elles : un membre choisit son
-identifiant et peut déclarer n’importe quel soumetteur, donc puiser dans le quota
-d’une autre application.
+The quotas share the slots between applications that trust
+each other. They are not a barrier between them: a member chooses its
+identifier and can declare any submitter, and so draw on the quota
+of another application.
 
-Une tâche qui attend une sous-tâche avec `get()` ou `join()` rend son créneau, puis
-en reprend un dans le même quota. L’attente peut donc dépasser le délai donné à
-`get`. Attendez chaque future séparément : `CompletableFuture.allOf(...).join()` garde
-le créneau, et la tâche attend sans fin si ses sous-tâches en ont besoin.
+A task that waits for a subtask with `get()` or `join()` gives back its slot, then
+takes one again in the same quota. The wait can therefore exceed the timeout given to
+`get`. Wait for each future separately: `CompletableFuture.allOf(...).join()` keeps
+the slot, and the task waits forever if its subtasks need it.
 
-Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.md#distribution-adaptative)
-vérifie qu’un créneau est libre et que le quota de son application n’est pas atteint.
-Sinon, il s’adresse à un autre membre.
+Before it sends a packet, an [adaptive batch](../../legio-batch/README.md#distribution-adaptative)
+checks that a slot is free and that the quota of its application is not reached.
+Otherwise, it turns to another member.
 
-[Calcul distribué](../reference/compute.md#calcul-distribué) · [Datasets](../reference/datasets.md#datasets) · [Streaming](../reference/streaming.md#streaming) · [Suite — persistance](persistence.md)
+[Distributed computation](../reference/compute.md#distributed-computation) · [Datasets](../reference/datasets.md#datasets) · [Streaming](../reference/streaming.md#streaming) · [Next: persistence](persistence.md)

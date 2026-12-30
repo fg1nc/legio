@@ -128,14 +128,16 @@ def public_links(body, source, images):
             return match.group()
         path, _, anchor = target.partition("#")
         path = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
-        page = PAGES.get(path.removesuffix(".fr.md") + ".md" if path.endswith(".fr.md") else path)
+        file = posixpath.normpath(posixpath.join("docs", path))
+        if path.endswith(".fr.md"):
+            path = path.removesuffix(".fr.md") + ".md"
+        page = PAGES.get(path)
         if path == "README.md":
             return f"[{label}]({posixpath.relpath('index.md', here or '.')})"
         if page:
             page = posixpath.relpath(page, here or ".")
             return f"[{label}]({page}#{anchor_of(anchor)})" if anchor else f"[{label}]({page})"
         # A file of the repository that the site does not hold is read on GitHub.
-        file = posixpath.normpath(posixpath.join("docs", path))
         if file.startswith("../") or not (ROOT / file).exists():
             return label
         kind = "tree" if (ROOT / file).is_dir() else "blob"

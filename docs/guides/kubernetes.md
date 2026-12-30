@@ -1,17 +1,19 @@
-[Guide de Legio](../README.md) / Kubernetes
+[Legio guides](../README.md) / Kubernetes · [Français](kubernetes.fr.md)
 
-# Vérifier la reprise sous Kubernetes
+<!-- Keep in sync with kubernetes.fr.md. -->
 
-Le [scénario de qualification](../../scripts/qualification/kubernetes.py) lance un cluster kind
-jetable dans Docker. Il installe deux releases du [chart Helm](../../charts/legio/README.md)
-et compare les valeurs de 40 commandes avant et après chaque incident. Il réduit le nombre de
-partitions à 17 et configure la map persistante `orders` avec une copie de secours et
+# Check recovery on Kubernetes
+
+The [qualification scenario](../../scripts/qualification/kubernetes.py) starts a disposable kind
+cluster in Docker. It installs two releases of the [Helm chart](../../charts/legio/README.md)
+and compares the values of 40 orders before and after each incident. It reduces the number of
+partitions to 17 and configures the persistent map `orders` with one backup copy and
 `persistence.sync=always`.
 
-## Lancer le scénario
+## Run the scenario
 
-Prévoyez Docker, un JDK 25, Python 3.10 ou plus récent, kind, kubectl et Helm. Depuis la racine
-du dépôt, construisez l’image locale du commit à vérifier avant chaque exécution.
+You need Docker, a JDK 25, Python 3.10 or later, kind, kubectl and Helm. From the root
+of the repository, build the local image of the commit to check before each run.
 
 ```bash
 git rev-parse HEAD
@@ -19,61 +21,61 @@ git rev-parse HEAD
 python3 scripts/qualification/kubernetes.py
 ```
 
-Le test affiche l’empreinte de l’image, crée un cluster de nom aléatoire avec son propre
-`KUBECONFIG` temporaire et charge l’image directement dans le nœud. Les pods utilisent
-`imagePullPolicy: Never`. Aucun registre de destination n’est requis. Les requêtes HTTP
-passent par un port local attribué par kubectl sur `127.0.0.1`.
+The test prints the digest of the image, creates a cluster with a random name and its own
+temporary `KUBECONFIG`, and loads the image directly into the node. The pods use
+`imagePullPolicy: Never`. No destination registry is required. HTTP requests
+go through a local port assigned by kubectl on `127.0.0.1`.
 
-Le chart déclare Kubernetes 1.25 ou plus récent. Le premier essai de reprise avec le chart 0.1.3 a utilisé
-kind 0.30.0 avec `kindest/node:v1.34.0`, kubectl 1.34.0 et Helm 4.3.3.
-Pour choisir une autre image du nœud, utilisez `--node-image`. Sur une machine ARM, vérifiez que
-Docker peut exécuter l’image serveur amd64. La machine doit pouvoir héberger sept pods applicatifs
-de 512 Mio et le plan de contrôle. Le script supprime son cluster à la fin, même en cas d’échec
-d’un contrôle. Après une interruption forcée, vérifiez le nom imprimé par kind avant de supprimer
-le cluster de test éventuel.
+The chart declares Kubernetes 1.25 or later. The first recovery trial with chart 0.1.3 used
+kind 0.30.0 with `kindest/node:v1.34.0`, kubectl 1.34.0 and Helm 4.3.3.
+To choose another node image, use `--node-image`. On an ARM machine, check that
+Docker can run the amd64 server image. The machine must be able to host seven application pods
+of 512 MiB and the control plane. The script deletes its cluster at the end, even when a check
+fails. After a forced interruption, check the name printed by kind before you delete
+the test cluster that may remain.
 
-## Lire les résultats
+## Read the results
 
-| Étape | Contrôle |
+| Step | Check |
 | --- | --- |
-| Installation | Trois membres vivants, six volumes liés, sondes `UP` et `SAFE`, maps en phase `SERVING` sans partition perdue |
-| Limite applicative | Une écriture de 2 Mio au-delà de `files.maxBytes=1m` renvoie HTTP 507 et préserve le fichier précédent |
-| Départ d’un pod | Lecture sur un autre membre pendant le remplacement puis relecture depuis le pod recréé avec les mêmes volumes |
-| Perte de volumes | Réduction contrôlée à deux membres, suppression des deux PVC de l’ordinal retiré dans le cluster jetable, retour à trois avec de nouveaux volumes et relecture des commandes et du fichier |
-| Arrêt complet | Réduction à zéro puis retour à trois avec les mêmes PVC. Les commandes de la map persistante reviennent |
-| Mise à jour et retour arrière | Changement d’une option JVM, `helm rollback` vers la révision 1, vérification des données et des volumes avec la même image |
-| Restauration | Export hors des pods, contrôle SHA-256 du manifeste et des 17 partitions après recopie, restauration sur une deuxième installation vide puis relecture depuis un autre pod et après arrêt complet de la cible |
-| Saturation du système de fichiers | Un pod indépendant tente d’écrire 3 Mio dans un `tmpfs` de 2 Mio. Il doit refuser le remplacement, relire la version précédente et accepter une petite écriture |
+| Installation | Three live members, six bound volumes, probes `UP` and `SAFE`, maps in the `SERVING` phase with no lost partition |
+| Application limit | A 2 MiB write beyond `files.maxBytes=1m` returns HTTP 507 and preserves the previous file |
+| Departure of a pod | Read on another member during the replacement, then read again from the recreated pod with the same volumes |
+| Loss of volumes | Controlled scale-down to two members, deletion of the two PVCs of the removed ordinal in the disposable cluster, return to three with new volumes and a new read of the orders and of the file |
+| Full stop | Scale-down to zero, then return to three with the same PVCs. The orders of the persistent map come back |
+| Update and rollback | Change of a JVM option, `helm rollback` to revision 1, check of the data and of the volumes with the same image |
+| Restore | Export out of the pods, SHA-256 check of the manifest and of the 17 partitions after the copy back, restore on a second, empty installation, then read from another pod and after a full stop of the target |
+| File system saturation | An independent pod tries to write 3 MiB into a 2 MiB `tmpfs`. It must refuse the replacement, read the previous version again and accept a small write |
 
-Sur le stockage local de kind, la capacité annoncée par le PVC ne borne pas nécessairement les
-écritures. Le test de saturation utilise donc un système de fichiers en mémoire dont il vérifie
-la taille avant l’essai. Sur le candidat testé, la saturation du système de fichiers renvoie
-HTTP 500. La limite applicative renvoie HTTP 507.
+On the local storage of kind, the capacity announced by the PVC does not necessarily bound
+the writes. The saturation test therefore uses an in-memory file system and checks its size
+before the trial. On the tested candidate, the saturation of the file system returns
+HTTP 500. The application limit returns HTTP 507.
 
-Le scénario a un seul nœud Kubernetes. Il vérifie le remplacement de pods et de volumes,
-mais ne couvre ni une panne de machine, ni la perte simultanée de toutes les copies, ni les
-caractéristiques d’un pilote CSI de production. Vérifiez séparément la répartition des copies
-entre hôtes et zones. Un rapport `SAFE` peut aussi indiquer `placement.degraded=true`.
+The scenario has a single Kubernetes node. It checks the replacement of pods and volumes,
+but it covers neither a machine failure, nor the simultaneous loss of all the copies, nor the
+characteristics of a production CSI driver. Check separately how the copies are spread
+across hosts and zones. A `SAFE` report can also show `placement.degraded=true`.
 
-## Préparer une opération réelle
+## Prepare a real operation
 
-- **Avant un arrêt complet**, copiez les fichiers à conserver sur un support externe.
-  La persistance des blocs ne conserve pas les chemins de l’arborescence. Une sauvegarde de maps
-  ne copie pas ces fichiers.
-- **Avant une restauration**, contrôlez l’archive et conservez l’original. Le scénario utilise
-  `kubectl exec` avec `tar` lancé depuis le répertoire de sauvegarde. Sur l’environnement ARM
-  avec l’image amd64, un essai de `kubectl cp` a laissé la destination absente. Contrôlez toujours
-  le nombre de fichiers, les empreintes puis les valeurs métier sur une cible vide.
-- **À image constante**, attendez que tous les membres soient prêts et que `/info` montre la
-  redondance attendue. Appliquez le changement de configuration, surveillez `kubectl rollout status`
-  puis vérifiez de nouveau les valeurs. En cas d’écart, suspendez les écritures et revenez à la
-  révision Helm vérifiée. Le retour arrière de Helm ne remet pas les données à leur état antérieur.
-- **En cas de changement de version**, conservez une seule version de Legio par cluster. Les [formats avant la première livraison](../../ARCHITECTURE.md#formats-et-versions)
-  ne garantissent pas la compatibilité des messages ni des données sur disque. Préparez une
-  installation isolée à la nouvelle version, vérifiez votre export puis l’import applicatif sur
-  des volumes neufs. Arrêtez les écritures pendant la synchronisation finale. Basculez le trafic
-  après comparaison des clés et valeurs. Gardez les anciens volumes avec leur image d’origine.
-  Pour revenir en arrière, réconciliez les écritures plus récentes avant de rediriger le trafic
-  vers cette installation.
+- **Before a full stop**, copy the files to keep to external storage.
+  Block persistence does not keep the paths of the directory tree. A backup of maps
+  does not copy these files.
+- **Before a restore**, check the archive and keep the original. The scenario uses
+  `kubectl exec` with `tar` run from the backup directory. On the ARM environment
+  with the amd64 image, a trial of `kubectl cp` left the destination missing. Always check
+  the number of files, the digests, then the business values on an empty target.
+- **With the same image**, wait until all the members are ready and `/info` shows the
+  expected redundancy. Apply the configuration change, watch `kubectl rollout status`,
+  then check the values again. If they differ, suspend the writes and go back to the
+  verified Helm revision. A Helm rollback does not put the data back in its earlier state.
+- **When the version changes**, keep a single Legio version per cluster. The [formats before the first delivery](../../ARCHITECTURE.md#formats-et-versions)
+  do not guarantee the compatibility of the messages or of the data on disk. Prepare an
+  isolated installation at the new version, check your export, then the application import on
+  new volumes. Stop the writes during the final synchronization. Switch the traffic
+  after you have compared the keys and values. Keep the old volumes with their original image.
+  To go back, reconcile the more recent writes before you redirect the traffic
+  to that installation.
 
-[Persistance et restauration](persistence.md) · [Diagnostic](operations.md)
+[Persistence and restore](persistence.md) · [Troubleshooting](operations.md)

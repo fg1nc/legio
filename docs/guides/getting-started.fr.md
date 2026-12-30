@@ -1,4 +1,4 @@
-[Guide de Legio](../README.md) / Démarrage · [English](getting-started.md)
+[Guide de Legio](../README.fr.md) / Démarrage · [English](getting-started.md)
 
 <!-- À garder synchronisé avec getting-started.md. -->
 
@@ -81,13 +81,13 @@ La seconde commande attend jusqu’à 60 secondes et affiche `SAFE`. La valeur s
 docker compose -f quickstart.yaml down
 ```
 
-Les données de cet essai étaient en mémoire et disparaissent avec les conteneurs. Pour les retrouver après un arrêt complet, suivez le [guide de persistance](persistence.md).
+Les données de cet essai étaient en mémoire et disparaissent avec les conteneurs. Pour les retrouver après un arrêt complet, suivez le [guide de persistance](persistence.fr.md).
 
 ## Et ensuite
 
-- **Utiliser Legio depuis Java.** [Choisissez vos modules](modules.md), puis [partagez des données](data.md) et [distribuez un calcul](compute.md).
-- **Déployer.** [Définissez les nœuds de confiance](trusted-nodes.md) et [installez Legio sur Kubernetes](kubernetes.md). Le fichier `quickstart.yaml` sert à un essai sur une seule machine. Son secret de cluster est public et l’API n’a pas de jeton.
-- **Comprendre un état inattendu.** Consultez le [guide de diagnostic](operations.md).
+- **Utiliser Legio depuis Java.** [Choisissez vos modules](modules.fr.md), puis [partagez des données](data.fr.md) et [distribuez un calcul](compute.fr.md).
+- **Déployer.** [Définissez les nœuds de confiance](trusted-nodes.fr.md) et [installez Legio sur Kubernetes](kubernetes.fr.md). Le fichier `quickstart.yaml` sert à un essai sur une seule machine. Son secret de cluster est public et l’API n’a pas de jeton.
+- **Comprendre un état inattendu.** Consultez le [guide de diagnostic](operations.fr.md).
 
 ## Sans Docker
 
@@ -144,7 +144,7 @@ Sans secret ni TLS, l’écoute est limitée à la boucle locale par défaut. Av
 
 ### Entre deux sites ou sur Internet
 
-Reliez les machines par un VPN privé et limitez le port du cluster aux membres autorisés. Le secret authentifie les membres. Pour chiffrer les échanges au niveau de Legio, configurez aussi le [mTLS entre nœuds](../reference/security.md#sécurité). N’exposez pas le port de calcul à tout Internet.
+Reliez les machines par un VPN privé et limitez le port du cluster aux membres autorisés. Le secret authentifie les membres. Pour chiffrer les échanges au niveau de Legio, configurez aussi le [mTLS entre nœuds](../reference/security.fr.md#sécurité). N’exposez pas le port de calcul à tout Internet.
 
 Les machines A, B et C ont respectivement les adresses VPN `10.8.0.11`, `10.8.0.12` et `10.8.0.13`. Adaptez la première ligne à chaque machine. Le port `5701` doit être libre, sinon Legio peut choisir le suivant.
 
@@ -183,4 +183,4 @@ export LEGIO_SEEDS=10.8.0.1:5701,10.8.0.11:5701,10.8.0.21:5701
 
 Avant la mise en service, vérifiez que chaque membre peut contacter les 20 autres sur leur adresse annoncée, y compris dans le sens B vers A et depuis le serveur. Attendez la fin des migrations et contrôlez la redondance. Testez des lectures et écritures croisées, puis mesurez la latence avec la réplication et les calculs prévus. La découverte d’un membre ne garantit ni la disponibilité de ses partitions ni la survie à la perte d’un site entier.
 
-[Résoudre un problème de démarrage](operations.md) · [Suite — choisir la cohérence](data.md)
+[Résoudre un problème de démarrage](operations.fr.md) · [Suite — choisir la cohérence](data.fr.md)

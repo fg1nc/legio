@@ -1,18 +1,22 @@
+[Legio guides](../README.md) · [Français](trusted-nodes.fr.md)
+
+<!-- Keep in sync with trusted-nodes.fr.md. -->
+
 # Trusted Nodes
 
-**Pour essayer sur un seul Mac**, suivez la [démo avec deux consoles et un serveur HTTPS](#deux-consoles-et-un-serveur-https-sur-un-mac). Pour un cluster sur plusieurs postes, commencez ci-dessous.
+**To try it on a single Mac**, follow the [demo with two consoles and an HTTPS server](#two-consoles-and-an-https-server-on-a-mac). For a cluster on several machines, start below.
 
-**Objectif** — faire communiquer deux membres Legio sur un réseau privé, puis retirer l’accès à l’un des deux. Chaque membre a sa clé privée et son certificat mTLS. L’administrateur contrôle la liste des certificats admis. La découverte habituelle par multicast ou par adresses initiales reste indépendante de cette autorisation.
+**Goal** — make two Legio members talk to each other on a private network, then withdraw access from one of them. Each member has its own private key and its mTLS certificate. The administrator controls the list of accepted certificates. The usual discovery, by multicast or by seed addresses, stays independent of this authorization.
 
-Le mode est facultatif. Pour un cluster administré, configurez **tous** ses membres avec des profils distincts. Un client de l’API HTTP n’est pas un membre et conserve ses propres droits.
+This mode is optional. For a managed cluster, configure **all** its members with distinct profiles. A client of the HTTP API is not a member and keeps its own rights.
 
-> **Disponibilité.** L’autorité doit rester joignable. Les membres la consultent au démarrage puis environ chaque seconde. Sans renouvellement pendant dix secondes, les échanges entre membres se bloquent. Une panne prolongée peut provoquer une partition et affecter les écritures. Commencez par un cluster de test sur un réseau privé.
+> **Availability.** The authority must stay reachable. Members query it at startup, then about every second. Without a renewal for ten seconds, exchanges between members are blocked. A long outage can cause a network partition and affect writes. Start with a test cluster on a private network.
 
-## Préparer les postes
+## Prepare the machines
 
-L’exemple utilise une autorité en `192.168.1.10`, un premier membre sur le même poste et un deuxième en `192.168.1.11`. Remplacez ces adresses par vos IPv4 fixes ou vos noms DNS. Sur une seule machine, utilisez `127.0.0.1` partout et affectez `LEGIO_PORT=5702` au second membre. Pour héberger le premier membre ailleurs, ajoutez `--node-host ADRESSE` à `init` et transférez son profil de façon confidentielle.
+The example uses an authority at `192.168.1.10`, a first member on the same machine and a second one at `192.168.1.11`. Replace these addresses with your fixed IPv4 addresses or your DNS names. On a single machine, use `127.0.0.1` everywhere and assign `LEGIO_PORT=5702` to the second member. To host the first member elsewhere, add `--node-host ADRESSE` to `init` and transfer its profile confidentially.
 
-Installez un JDK 25 avec `keytool` sur les postes qui créent ou signent des certificats. Depuis les sources, à la racine du dépôt, sur macOS ou Linux :
+Install a JDK 25 with `keytool` on the machines that create or sign certificates. From the sources, at the root of the repository, on macOS or Linux:
 
 ```sh
 ./gradlew :legio-cli:installDist :legio-console:installDist :legio-server:installDist :legio-examples:installDist
@@ -20,11 +24,11 @@ export PATH="$PWD/legio-cli/build/install/legio/bin:$PWD/legio-console/build/ins
 umask 077
 ```
 
-Reprenez les variables utiles dans chaque terminal. Sous Windows, utilisez les lanceurs `.bat`, les variables PowerShell et une ACL limitée au compte propriétaire. Autorisez les membres à joindre le port HTTPS de l’autorité (5743 par défaut) et à communiquer entre eux sur leurs ports TCP (5701 par défaut). Le protocole ne traverse pas un NAT automatiquement.
+Set the variables you need again in each terminal. On Windows, use the `.bat` launchers, PowerShell variables and an ACL limited to the owner account. Allow the members to reach the HTTPS port of the authority (5743 by default) and to talk to each other on their TCP ports (5701 by default). The protocol does not cross a NAT automatically.
 
-## 1. Créer le cluster et démarrer son autorité
+## 1. Create the cluster and start its authority
 
-Sur le poste administrateur, choisissez des chemins inexistants. Les répertoires parents doivent déjà exister.
+On the administrator machine, choose paths that do not exist yet. Their parent directories must already exist.
 
 ```sh
 export LEGIO_AUTHORITY_DIR="$HOME/.legio-trust"
@@ -32,49 +36,49 @@ legio cluster init --host 192.168.1.10 --node node-01 --out "$HOME/node-01"
 legio-console --trust-admin
 ```
 
-Le premier membre est approuvé lors de l’initialisation. Pour changer le port d’admission, ajoutez par exemple `--port 5744` à `init`. Ouvrez le lien privé affiché par la console sur le poste administrateur. Il donne tous les droits sur le registre. Ne le copiez pas dans un ticket ou dans des journaux partagés. Le redémarrage de la console génère un nouveau lien.
+The first member is approved during initialization. To change the admission port, add for example `--port 5744` to `init`. Open the private link printed by the console on the administrator machine. It gives all rights on the registry. Do not copy it into a ticket or into shared logs. Restarting the console generates a new link.
 
-Le processus d’administration ne rejoint aucun cluster. Son écoute HTTPS sert à l’admission et à la vérification des autorisations. Pour administrer les serveurs depuis Observatory, [désignez un profil de maintenance](maintenance.md#cluster-trusted-nodes) avec `LEGIO_MAINTENANCE_ADMIN`. Cette permission est distincte de la consultation du registre. La page de gestion écoute sur `127.0.0.1` à un port attribué au lancement. Le sélecteur propose **Ardoise** par défaut et **Forêt**. Le dernier contact indique un renouvellement auprès de l’autorité, enregistré au plus toutes les cinq secondes. Il ne prouve ni la présence dans la topologie ni l’état de la réplication.
+The administration process joins no cluster. Its HTTPS listener serves admission and the verification of authorizations. To administer the servers from Observatory, [designate a maintenance profile](maintenance.md#trusted-nodes-cluster) with `LEGIO_MAINTENANCE_ADMIN`. This permission is distinct from reading the registry. The management page listens on `127.0.0.1`, on a port assigned at launch. The selector offers **Ardoise** (Slate) by default and **Forêt** (Forest). The last contact shows a renewal with the authority, recorded at most every five seconds. It proves neither presence in the topology nor the state of replication.
 
-**Isolez l’autorité.** Son répertoire contient la clé de signature, les secrets et le registre. Gardez-le hors des répertoires de données et de tout partage. Sur une machine commune, utilisez des comptes système distincts et rendez le dossier de l’autorité inaccessible aux membres. En exploitation, préférez un poste d’administration dédié. Les répertoires des membres contiennent aussi des secrets en clair et des clés privées. Protégez-les par les permissions du système et le chiffrement du disque.
+**Isolate the authority.** Its directory holds the signing key, the secrets and the registry. Keep it out of the data directories and of any shared folder. On a shared machine, use distinct system accounts and make the authority’s folder inaccessible to the members. In production, prefer a dedicated administration machine. The members’ directories also hold secrets in clear text and private keys. Protect them with the permissions of the system and disk encryption.
 
-## 2. Inviter et approuver
+## 2. Invite and approve
 
-Dans un second terminal administrateur, utilisez le même `LEGIO_AUTHORITY_DIR` (par défaut `~/.legio-trust`).
+In a second administrator terminal, use the same `LEGIO_AUTHORITY_DIR` (`~/.legio-trust` by default).
 
 ```sh
 legio cluster invite node-02 --host 192.168.1.11 --out "$HOME/node-02.invite"
 ```
 
-Transférez le fichier au poste candidat par un canal confidentiel et authentifié. Il contient l’adresse et le certificat HTTPS de l’autorité ainsi qu’un jeton à usage unique. **La demande et son approbation doivent avoir lieu dans les dix minutes suivant l’invitation.**
+Transfer the file to the candidate machine over a confidential and authenticated channel. It contains the address and the HTTPS certificate of the authority, and a single-use token. **The request and its approval must take place within ten minutes of the invitation.**
 
-Sur le deuxième poste, lancez la commande et laissez-la ouverte :
+On the second machine, run the command and leave it open:
 
 ```sh
 legio cluster join --invite-file "$HOME/node-02.invite" --out "$HOME/node-02"
 ```
 
-La clé privée est générée sur ce poste. La console passe à **À vérifier**. Comparez les 64 caractères de l’empreinte SHA-256 affichée par le candidat avec celle de la demande, par téléphone ou en personne. Si elles correspondent, cliquez sur **Approuver**. En cas de doute, révoquez la demande.
+The private key is generated on this machine. The console switches to **À vérifier** (To verify). Compare the 64 characters of the SHA-256 fingerprint shown by the candidate with the one of the request, by phone or in person. If they match, click **Approuver** (Approve). If in doubt, revoke the request.
 
-En ligne de commande sur le poste administrateur, le même contrôle se fait avec :
+On the command line on the administrator machine, the same check is done with:
 
 ```sh
 legio cluster nodes
 legio cluster approve node-02 EMPREINTE_SHA256_DU_CANDIDAT
 ```
 
-Après approbation, `join` récupère une seule fois les éléments du profil. Attendez la confirmation avant de lancer le membre. Supprimez les copies de l’invitation. Si la récupération est interrompue, révoquez cette identité et utilisez un nouveau nom et un nouveau dossier. Les identifiants sont réservés définitivement. Le registre local accepte jusqu’à 1 024 identités, historique compris.
+After approval, `join` fetches the items of the profile, once only. Wait for the confirmation before you start the member. Delete the copies of the invitation. If the fetch is interrupted, revoke this identity and use a new name and a new folder. Identifiers are reserved permanently. The local registry accepts up to 1,024 identities, history included.
 
-## 3. Lancer les membres
+## 3. Start the members
 
-Dans le compte du premier membre, avec son propre profil :
+In the account of the first member, with its own profile:
 
 ```sh
 export LEGIO_TRUST_DIR="$HOME/node-01"
 legio-console --data
 ```
 
-Sur le second poste :
+On the second machine:
 
 ```sh
 export LEGIO_TRUST_DIR="$HOME/node-02"
@@ -82,58 +86,58 @@ export LEGIO_SEEDS=192.168.1.10:5701
 legio-console --data
 ```
 
-Tapez `members` dans chaque console. Les deux membres doivent apparaître. Utilisez `put test cle bonjour` sur le premier et `get test cle` sur le second. Une adresse initiale doit correspondre au nom ou à l’adresse du certificat de la cible. Sans adresses initiales, la découverte locale reste possible si le réseau autorise le multicast.
+Type `members` in each console. Both members must be listed. Use `put test cle bonjour` on the first and `get test cle` on the second. A seed address must match the name or the address of the target’s certificate. Without seed addresses, local discovery remains possible if the network allows multicast.
 
-- **Rostra** — remplacez `legio-console --data` sur les deux postes par `legio-demo rostra --lan`. Utilisez un cluster de démonstration distinct. Un même profil ne doit pas servir simultanément à deux applications.
-- **Java** — ajoutez le module [`io.fginc.legio:legio-trust`](../../legio-trust/README.md) à l’exécution, puis utilisez `LegioNode.start()` avec la variable d’environnement ou `LegioNode.start(LegioConfig.builder().trustedNode(Path.of("/chemin/node-02")).seeds("192.168.1.10:5701").build())`.
-- **Serveur** — `legio-server` exige aussi HTTPS et des identifiants HTTP. Définissez par exemple `LEGIO_HTTP_TOKEN_FILE` avec le chemin d’un fichier privé contenant un jeton aléatoire distinct. Par défaut, le serveur présente le certificat du membre. Les clients HTTP doivent alors faire confiance à `ca.der`. La révocation du membre ne désactive pas à elle seule son API locale.
+- **Rostra** — replace `legio-console --data` on both machines with `legio-demo rostra --lan`. Use a separate demo cluster. One profile must not serve two applications at the same time.
+- **Java** — add the [`io.fginc.legio:legio-trust`](../../legio-trust/README.md) module at runtime, then use `LegioNode.start()` with the environment variable or `LegioNode.start(LegioConfig.builder().trustedNode(Path.of("/chemin/node-02")).seeds("192.168.1.10:5701").build())`.
+- **Server** — `legio-server` also requires HTTPS and HTTP credentials. For example, set `LEGIO_HTTP_TOKEN_FILE` to the path of a private file that contains a distinct random token. By default, the server presents the member’s certificate. HTTP clients must then trust `ca.der`. Revoking the member does not, by itself, disable its local API.
 
-Le profil fournit l’identité, l’adresse annoncée, le secret des annonces et les magasins TLS. Évitez les réglages manuels concurrents. Le transport TCP intégré impose TLS 1.3 mutuel, la vérification du nom de la cible et une liste à jour des certificats autorisés. Un profil absent ou invalide au chemin configuré fait échouer le démarrage.
+The profile provides the identity, the announced address, the secret of the announcements and the TLS stores. Avoid competing manual settings. The built-in TCP transport enforces mutual TLS 1.3, the verification of the target’s name and an up-to-date list of the authorized certificates. A missing or invalid profile at the configured path makes startup fail.
 
-## Consulter les échéances dans Observatory
+## Check the expiry dates in Observatory
 
-Le registre refuse la consultation par défaut. Pour la déléguer, choisissez **une**
-identité de console réservée à l’exploitation. Sur le poste administrateur,
-indiquez cet identifiant au lancement de l’autorité. Si celle-ci est déjà en service,
-planifiez son redémarrage en tenant compte du délai de dix secondes des baux.
+By default, the registry refuses to be read. To delegate reading, choose **one**
+console identity reserved for operations. On the administrator machine,
+give this identifier when you start the authority. If the authority is already running,
+plan its restart and take the ten-second delay of the leases into account.
 
 ```sh
 LEGIO_TRUST_OBSERVER=observatoire legio-console --trust-admin
 ```
 
-Invitez et approuvez le profil `observatoire` selon la procédure habituelle, puis
-sur le poste de la console, avec ce seul profil et dans un compte séparé de l’autorité :
+Invite and approve the `observatoire` profile with the usual procedure, then
+on the console machine, with this profile only and in an account separate from the authority:
 
 ```sh
 LEGIO_TRUST_DIR="$HOME/observatoire" legio-console --ui
 ```
 
-L’autorité contrôle à chaque consultation le nom autorisé et le bail du profil approuvé.
-Le droit s’attache au profil, y compris si ce profil est utilisé hors de l’interface.
-Gardez le lien de session de la console privé. Aucun accès au répertoire de l’autorité
-ou à la page d’administration n’est nécessaire. Le droit permet uniquement de consulter
-les identifiants, les décisions et les échéances des certificats.
+On every read, the authority checks the authorized name and the lease of the approved profile.
+The right is attached to the profile, including when this profile is used outside the interface.
+Keep the session link of the console private. No access to the authority’s directory
+or to the administration page is needed. The right only allows reading
+the identifiers, the decisions and the expiry dates of the certificates.
 
-Dans **Membres → Accès**, vérifiez l’adresse de l’autorité affichée.
-Le tableau présente trois informations distinctes.
+In **Membres → Accès** (Members → Access), check the authority address that is shown.
+The table presents three distinct pieces of information.
 
-| Indication | Interprétation |
+| Indication | Interpretation |
 |---|---|
-| Décision | Approbation, invitation, attente, isolement ou révocation dans le registre. La décision d’approbation reste visible même après expiration du certificat. |
-| État SWIM local | La console recherche le même identifiant dans sa vue du cluster. Un membre révoqué peut rester affiché pendant la convergence. Un nom identique ne prouve aucune identité TLS. |
-| Fin de validité | Date locale du certificat émis. Alerte à 30 jours ou moins, puis indication d’expiration. Une invitation en attente n’a pas encore de certificat. |
+| Decision | Approval, invitation, waiting, isolation or revocation in the registry. The approval decision stays visible even after the certificate has expired. |
+| Local SWIM state | The console looks for the same identifier in its view of the cluster. A revoked member can stay listed during convergence. An identical name proves no TLS identity. |
+| End of validity | Local date of the issued certificate. Warning at 30 days or less, then expiry notice. A pending invitation has no certificate yet. |
 
-La console interroge le registre toutes les cinq secondes. En cas de refus, de panne
-ou de relevé vieux de plus de quinze secondes, elle masque les dernières décisions.
-Vérifiez le profil et l’identifiant autorisé, puis la disponibilité de l’autorité.
-Une console sans profil signale l’absence de configuration. Le tableau ne renouvelle
-aucun certificat et ne modifie aucune décision. Pour retirer la consultation, supprimez
-`LEGIO_TRUST_OBSERVER` au prochain démarrage de l’autorité. L’isolement ou la révocation
-du profil retire aussi son accès dès la prochaine requête.
+The console queries the registry every five seconds. On a refusal, an outage
+or a sample older than fifteen seconds, it hides the last decisions.
+Check the profile and the authorized identifier, then the availability of the authority.
+A console without a profile reports that nothing is configured. The table renews
+no certificate and changes no decision. To withdraw the read access, remove
+`LEGIO_TRUST_OBSERVER` at the next start of the authority. Isolating or revoking
+the profile also removes its access from the next request on.
 
-## 4. Retirer un accès
+## 4. Withdraw an access
 
-Dans la page, **Isoler** suspend les liaisons et **Rétablir** les autorise de nouveau. **Révoquer** est définitif. Les actions correspondantes sur le poste administrateur sont indépendantes :
+On the page, **Isoler** (Isolate) suspends the links and **Rétablir** (Restore) allows them again. **Révoquer** (Revoke) is final. The matching actions on the administrator machine are independent:
 
 ```sh
 legio cluster quarantine node-02
@@ -141,92 +145,92 @@ legio cluster resume node-02
 legio cluster revoke node-02
 ```
 
-Les autres membres coupent aussi les connexions existantes à la mise à jour des autorisations. L’affichage de la topologie peut demander un délai supplémentaire. Un certificat de membre expire après 90 jours. Pour le remplacer, invitez une nouvelle identité avant l’échéance et retirez l’ancienne après migration. La rotation n’est pas automatique, et le [rechargement des certificats](../reference/security.md#renouveler-les-certificats) ne s’applique pas à ces profils.
+The other members also cut the existing connections when the authorizations are updated. The display of the topology can take some more time. A member certificate expires after 90 days. To replace it, invite a new identity before the expiry date and withdraw the old one after migration. Rotation is not automatic, and [certificate reloading](../reference/security.md#renew-the-certificates) does not apply to these profiles.
 
-**Limites de la révocation.** Chaque membre approuvé peut exécuter des tâches sur les autres. N’approuvez que des postes et des applications de confiance. Retirer un certificat n’efface ni les copies de données ni le secret de découverte déjà reçus, et n’arrête pas le processus ou les calculs en cours. En cas de compromission, isolez le poste, évaluez l’exposition des autres membres et renouvelez les secrets concernés. Sauvegardez l’autorité hors ligne de façon chiffrée et cohérente. Restaurer un registre ancien peut réactiver des accès retirés depuis la sauvegarde.
+**Limits of revocation.** Every approved member can run tasks on the others. Approve only trusted machines and applications. Withdrawing a certificate erases neither the data copies nor the discovery secret already received, and does not stop the process or the computations in progress. In case of compromise, isolate the machine, assess the exposure of the other members and renew the secrets concerned. Back up the authority offline, in an encrypted and consistent way. Restoring an old registry can reactivate accesses withdrawn since the backup.
 
-## Deux consoles et un serveur HTTPS sur un Mac
+## Two consoles and an HTTPS server on a Mac
 
-Les trois membres partagent les mêmes données. Chaque processus utilise son propre profil. L’autorité occupe un terminal supplémentaire et ne compte pas dans `members`.
+The three members share the same data. Each process uses its own profile. The authority takes one more terminal and does not count in `members`.
 
-| Terminal | Processus | Port du cluster | Accès web |
+| Terminal | Process | Cluster port | Web access |
 | --- | --- | --- | --- |
-| 1 | Autorité | — | Lien privé affiché au lancement, admission sur le port 5743 |
+| 1 | Authority | — | Private link printed at launch, admission on port 5743 |
 | 2 | `node-01` · console | 5701 | — |
 | 3 | `node-02` · console | 5702 | — |
-| 4 | `node-03` · serveur | 5703 | <https://127.0.0.1:8083/> |
+| 4 | `node-03` · server | 5703 | <https://127.0.0.1:8083/> |
 
-**Si vos deux consoles tournent déjà** sur `127.0.0.1` avec ces ports, gardez-les ouvertes et passez au [terminal 4](#terminal-4--ajouter-le-serveur). Utilisez la même autorité pour créer la troisième invitation. Si le premier profil a été créé sans `--node node-01`, il apparaît sous le nom `founder`.
+**If your two consoles are already running** on `127.0.0.1` with these ports, keep them open and go to [terminal 4](#terminal-4--add-the-server). Use the same authority to create the third invitation. If the first profile was created without `--node node-01`, it appears under the name `founder`.
 
-### Préparer les terminaux
+### Prepare the terminals
 
-Utilisez un JDK 25 et des lanceurs qui proposent `legio cluster --help`. Depuis les sources, exécutez la commande Gradle de [préparation](#préparer-les-postes) une seule fois. Dans chaque terminal, depuis la racine du dépôt, ajoutez les lanceurs au chemin de recherche si nécessaire.
+Use a JDK 25 and launchers that offer `legio cluster --help`. From the sources, run the Gradle command of the [preparation](#prepare-the-machines) once only. In each terminal, from the root of the repository, add the launchers to the search path if needed.
 
 ```sh
 export PATH="$PWD/legio-cli/build/install/legio/bin:$PWD/legio-console/build/install/legio-console/bin:$PWD/legio-server/build/install/legio-server/bin:$PATH"
 ```
 
-Pour un nouvel essai, choisissez un dossier privé encore inexistant. Ce scénario utilise un seul compte pour une démo locale. En exploitation, [isolez l’autorité](#1-créer-le-cluster-et-démarrer-son-autorité) des membres. Reprenez ces deux lignes dans chaque terminal. Si vous avez déjà une autorité, gardez son chemin actuel (par défaut `$HOME/.legio-trust`) et adaptez les chemins des profils.
+For a new trial, choose a private folder that does not exist yet. This scenario uses a single account for a local demo. In production, [isolate the authority](#1-create-the-cluster-and-start-its-authority) from the members. Run these two lines again in each terminal. If you already have an authority, keep its current path (`$HOME/.legio-trust` by default) and adapt the paths of the profiles.
 
 ```sh
 export DEMO="$HOME/legio-demo-local"
 export LEGIO_AUTHORITY_DIR="$DEMO/authority"
 ```
 
-### Terminal 1 — créer et démarrer l’autorité
+### Terminal 1 — create and start the authority
 
-Si `legio cluster init` affiche `Required: --host`, précisez l’adresse de l’autorité avec `--host` et le dossier du premier profil avec `--out`. Exécutez ces commandes une seule fois.
+If `legio cluster init` prints `Required: --host`, give the address of the authority with `--host` and the folder of the first profile with `--out`. Run these commands once only.
 
 ```sh
 mkdir -m 700 "$DEMO"
 legio cluster init --host 127.0.0.1 --node node-01 --out "$DEMO/node-01"
 ```
 
-Démarrez ensuite l’autorité. Ouvrez le lien privé affiché dans le terminal et gardez le processus actif pendant tout l’essai.
+Then start the authority. Open the private link printed in the terminal and keep the process running for the whole trial.
 
 ```sh
 legio-console --trust-admin
 ```
 
-### Terminal 2 — lancer le premier membre
+### Terminal 2 — start the first member
 
-Le premier membre est déjà approuvé. Les commandes de cette démo limitent le transport entre membres à la boucle locale et utilisent des adresses explicites pour la découverte.
+The first member is already approved. The commands of this demo restrict the transport between members to the loopback interface and use explicit addresses for discovery.
 
 ```sh
 LEGIO_TRUST_DIR="$DEMO/node-01" LEGIO_BIND_ADDRESS=127.0.0.1 \
   LEGIO_PORT=5701 LEGIO_MULTICAST=false legio-console --data
 ```
 
-### Terminal 3 — inviter le deuxième membre
+### Terminal 3 — invite the second member
 
 ```sh
 legio cluster invite node-02 --host 127.0.0.1 --out "$DEMO/node-02.invite"
 legio cluster join --invite-file "$DEMO/node-02.invite" --out "$DEMO/node-02"
 ```
 
-Pendant que `join` attend, comparez son empreinte SHA-256 avec celle de la demande dans la page **Trusted Nodes**. Si elles correspondent, cliquez sur **Approuver**. Attendez la confirmation dans le terminal, puis lancez la deuxième console.
+While `join` waits, compare its SHA-256 fingerprint with the one of the request on the **Trusted Nodes** page. If they match, click **Approuver**. Wait for the confirmation in the terminal, then start the second console.
 
 ```sh
 LEGIO_TRUST_DIR="$DEMO/node-02" LEGIO_BIND_ADDRESS=127.0.0.1 \
   LEGIO_PORT=5702 LEGIO_SEEDS=127.0.0.1:5701 legio-console --data
 ```
 
-### Terminal 4 — ajouter le serveur
+### Terminal 4 — add the server
 
-**Si vos deux consoles tournent déjà**, gardez le même `LEGIO_AUTHORITY_DIR` que dans le terminal 1. Par exemple, pour des profils `~/node-01` et `~/node-02` et l’autorité par défaut, tapez `export DEMO="$HOME"` dans ce nouveau terminal. Le troisième profil sera créé dans `~/node-03`. Vérifiez que `legio cluster nodes` affiche les deux membres approuvés. Si vous avez suivi les étapes précédentes, gardez les variables de la démo.
+**If your two consoles are already running**, keep the same `LEGIO_AUTHORITY_DIR` as in terminal 1. For example, for profiles `~/node-01` and `~/node-02` and the default authority, type `export DEMO="$HOME"` in this new terminal. The third profile will be created in `~/node-03`. Check that `legio cluster nodes` lists the two approved members. If you followed the previous steps, keep the variables of the demo.
 
 ```sh
 legio cluster invite node-03 --host 127.0.0.1 --out "$DEMO/node-03.invite"
 legio cluster join --invite-file "$DEMO/node-03.invite" --out "$DEMO/node-03"
 ```
 
-Vérifiez l’empreinte de **node-03** et approuvez la demande comme pour **node-02**. Une fois le profil installé, créez un jeton opérateur **une seule fois**. Ce jeton donne accès à l’API du serveur. Le certificat du profil sert aux communications entre membres.
+Check the fingerprint of **node-03** and approve the request as for **node-02**. Once the profile is installed, create an operator token **once only**. This token gives access to the server’s API. The certificate of the profile is used for the communication between members.
 
 ```sh
 (umask 077; set -C; openssl rand -hex 32 > "$DEMO/node-03/http.token")
 ```
 
-Démarrez le serveur en indiquant le deuxième membre comme point de contact. Le profil active HTTPS. `LEGIO_BIND_ADDRESS` limite le transport du cluster, mais le serveur écoute sur toutes les interfaces pour l’API HTTPS. Réservez cet essai à un réseau privé et filtrez le port 8083 si nécessaire.
+Start the server and give the second member as the contact point. The profile turns HTTPS on. `LEGIO_BIND_ADDRESS` restricts the cluster transport, but the server listens on all interfaces for the HTTPS API. Keep this trial to a private network and filter port 8083 if needed.
 
 ```sh
 LEGIO_TRUST_DIR="$DEMO/node-03" LEGIO_BIND_ADDRESS=127.0.0.1 \
@@ -235,18 +239,18 @@ LEGIO_TRUST_DIR="$DEMO/node-03" LEGIO_BIND_ADDRESS=127.0.0.1 \
   legio-server
 ```
 
-### Vérifier les trois membres et lire une valeur par HTTPS
+### Check the three members and read a value over HTTPS
 
-Dans la première console Legio, attendez que `members` affiche les trois ports, puis écrivez une valeur.
+In the first Legio console, wait until `members` lists the three ports, then write a value.
 
 ```text
 members
 put test cle bonjour
 ```
 
-Dans la deuxième console, tapez `get test cle`. Vous devez lire `bonjour`.
+In the second console, type `get test cle`. You must read `bonjour`.
 
-Dans un autre terminal du Mac, reprenez la variable `DEMO`. Le navigateur peut signaler une autorité inconnue. Pour vérifier le certificat sans désactiver le contrôle TLS, convertissez le certificat public de l’autorité au format PEM et indiquez-le à `curl`. Le jeton passe par l’entrée standard.
+In another terminal of the Mac, set the `DEMO` variable again. The browser may report an unknown authority. To verify the certificate without disabling the TLS check, convert the public certificate of the authority to the PEM format and give it to `curl`. The token goes through standard input.
 
 ```sh
 openssl x509 -inform DER -in "$DEMO/node-03/ca.der" -out "$DEMO/node-03/ca.pem"
@@ -254,8 +258,8 @@ printf 'Authorization: Bearer %s\n' "$(cat "$DEMO/node-03/http.token")" |
   curl -fsS --cacert "$DEMO/node-03/ca.pem" -H @- https://127.0.0.1:8083/maps/test/cle
 ```
 
-Le serveur doit renvoyer **`bonjour`**. Une réponse `401` indique un problème de jeton. Si la connexion TLS échoue, vérifiez que le certificat vient de la bonne autorité et que l’adresse utilisée correspond à celle de l’invitation.
+The server must return **`bonjour`**. A `401` response points to a token problem. If the TLS connection fails, check that the certificate comes from the right authority and that the address you use matches the one of the invitation.
 
-### Arrêter et relancer
+### Stop and restart
 
-Arrêtez le serveur avec `Ctrl+C`, quittez les deux consoles avec `quit`, puis arrêtez l’autorité en dernier. Pour reprendre, restaurez les variables des terminaux et relancez uniquement `legio-console --trust-admin`, les deux consoles et `legio-server`, dans cet ordre. Conservez les profils et le jeton. Les invitations sont à usage unique et expirent au bout de dix minutes. Sans persistance configurée, réécrivez la valeur de test après un arrêt complet.
+Stop the server with `Ctrl+C`, leave both consoles with `quit`, then stop the authority last. To resume, restore the variables of the terminals and restart only `legio-console --trust-admin`, the two consoles and `legio-server`, in this order. Keep the profiles and the token. Invitations are single-use and expire after ten minutes. Without configured persistence, write the test value again after a full stop.

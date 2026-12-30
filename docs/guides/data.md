@@ -1,10 +1,12 @@
-[Guide de Legio](../README.md) / Données
+[Legio guides](../README.md) / Data · [Français](data.fr.md)
 
-# Choisir le niveau de cohérence d’une map
+<!-- Keep in sync with data.fr.md. -->
 
-Une clé détermine sa partition. Par défaut, Legio répartit 271 partitions et cherche à placer une copie de secours de chaque partition sur un autre membre. `LEGIO_BACKUP_COUNT` règle le nombre de secours. Les membres de données doivent partager ce réglage.
+# Choose the consistency level of a map
 
-Le choix se fait **par opération sur une clé**. Dans cet extrait, `legio` est une instance démarrée et `LegioMap` provient de `io.fginc.legio` et `Consistency` de `io.fginc.legio.api`.
+A key determines its partition. By default, Legio spreads 271 partitions and tries to place one backup copy of each partition on another member. `LEGIO_BACKUP_COUNT` sets the number of backups. The data members must share this setting.
+
+The choice is made **per operation on a key**. In this excerpt, `legio` is a started instance, `LegioMap` comes from `io.fginc.legio` and `Consistency` from `io.fginc.legio.api`.
 
 ```java
 LegioMap<String, String> commandes = legio.memberMap("commandes");
@@ -13,29 +15,29 @@ majorite.set("A", "payée");
 String etat = majorite.get("A");
 ```
 
-La vue `majorite` conserve le niveau demandé. La variable `commandes` garde ses réglages d’origine. Un parcours de la map ou un `clear` ne devient pas une transaction en utilisant cette vue.
+The view `majorite` keeps the requested level. The variable `commandes` keeps its original settings. Iterating over the map or calling `clear` through this view does not become a transaction.
 
-## Combien de membres doivent répondre ?
+## How many members must answer?
 
-| Choix | Avec un secours | Avec deux secours | Conséquence |
+| Choice | With one backup | With two backups | Consequence |
 | --- | --- | --- | --- |
-| Par défaut | Le primaire tolère un échec de réplication | Idem | Une lecture peut rendre une valeur ancienne en cas de coupure |
-| `ONE` | 1 | 1 | Le primaire réplique en arrière-plan |
-| `QUORUM` | 2 | 2 | La majorité stricte des copies configurées doit répondre |
-| `ALL` | 2 | 3 | L’absence d’une seule copie peut bloquer l’opération |
-| `AVAILABLE` | Jusqu’à 2 | Jusqu’à 3 | Toutes les copies possibles dans la vue actuelle doivent répondre |
+| Default | The primary tolerates a replication failure | Same | A read can return an old value during a network partition |
+| `ONE` | 1 | 1 | The primary replicates in the background |
+| `QUORUM` | 2 | 2 | The strict majority of the configured copies must answer |
+| `ALL` | 2 | 3 | A single missing copy can block the operation |
+| `AVAILABLE` | Up to 2 | Up to 3 | All the copies possible in the current view must answer |
 
-Avec deux membres et un secours, perdre un membre empêche d’atteindre `QUORUM`. Avec trois membres et deux secours, deux réponses suffisent encore pour ce niveau. Ces seuils comptent le primaire. La redondance `SAFE` indique le placement des copies. Elle ne garantit aucune transaction globale entre clés.
+With two members and one backup, losing a member makes `QUORUM` unreachable. With three members and two backups, two answers are still enough for this level. These thresholds count the primary. The `SAFE` redundancy describes where the copies are placed. It guarantees no global transaction across keys.
 
 ```bash
 ./gradlew demo -Pdemo=consistency
 ./gradlew demo -Pdemo=redundancy
 ```
 
-La première démo compare `QUORUM` et `ALL` pendant une indisponibilité. La seconde montre la reconstruction des copies après la perte d’un membre.
+The first demo compares `QUORUM` and `ALL` during an outage. The second shows how the copies are rebuilt after a member is lost.
 
-## Que faire si le résultat d’une écriture est inconnu ?
+## What to do if the outcome of a write is unknown?
 
-Un délai dépassé peut survenir **après** l’application de l’écriture. Si vous recevez `UnknownOutcomeException`, conservez l’identifiant de l’opération et vérifiez l’état métier avant de décider de réessayer. Par exemple, après un débit, recherchez son identifiant dans le journal des débits. Le seul solde courant ne permet pas de déduire si cette opération précise a réussi. Concevez les effets externes pour qu’un doublon reste sans conséquence.
+A timeout can occur **after** the write is applied. If you receive `UnknownOutcomeException`, keep the identifier of the operation and check the business state before you decide to retry. For example, after a debit, look for its identifier in the debit journal. The current balance alone does not tell you whether this particular operation succeeded. Design external effects so that a duplicate has no consequence.
 
-[Référence des niveaux](../reference/maps.md#cohérence-par-opération) · [Suite — calcul en Java](compute.md)
+[Reference of the levels](../reference/maps.md#consistency-per-operation) · [Next: compute in Java](compute.md)

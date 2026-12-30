@@ -27,4 +27,4 @@ les contrats de rapports et les formats échangés entre les lanceurs et le serv
 Le [rendu](../legio-render/README.md) reste une dépendance d’exécution facultative et demande Java 21.
 
 Pour construire un plan Java sur un membre léger, utilisez les
-[clients de soumission](../docs/reference/member-capabilities.md#soumission-à-distance).
+[clients de soumission](../docs/reference/member-capabilities.fr.md#soumission-à-distance).

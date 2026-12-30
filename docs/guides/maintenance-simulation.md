@@ -1,26 +1,28 @@
-[Guide de Legio](../README.md) / [Maintenance](maintenance.md)
+[Legio guides](../README.md) / [Maintenance](maintenance.md) · [Français](maintenance-simulation.fr.md)
 
-# Simuler le retrait d’un serveur
+<!-- Keep in sync with maintenance-simulation.fr.md. -->
 
-Avant de retirer un serveur, vérifiez quels membres reprendront ses primaires et
-sur lesquels le cluster devra créer des copies. La simulation laisse les écritures
-ouvertes. Elle ne modifie ni le placement ni le marqueur de maintenance.
+# Simulate the removal of a server
 
-## Depuis la console web
+Before you remove a server, check which members will take over its primaries and
+on which ones the cluster will have to create copies. The simulation leaves writes
+open. It changes neither the placement nor the maintenance marker.
 
-Ouvrez la [console de maintenance](maintenance.md#préparer-le-serveur) en local, avec Trusted Nodes ou avec un jeton explicite.
-Dans **Membres**, sélectionnez un serveur actif, ouvrez l’onglet **Maintenance** de son volet
-et cliquez sur **Simuler le retrait**. Le volet donne l’heure de la simulation, le premier
-motif de refus éventuel et, si le placement a pu être calculé, les destinations.
-La page servie par `legio-server` reste en lecture seule.
+## From the web console
 
-Pour agir après la simulation, utilisez séparément **Mettre en maintenance**.
-Une simulation réussie ne donne jamais le droit d’arrêter le serveur.
+Open the [maintenance console](maintenance.md#prepare-the-server) locally, with Trusted Nodes or with an explicit token.
+In **Membres** (Members), select an active server, open the **Maintenance** tab of its panel
+and click **Simuler le retrait** (Simulate the removal). The panel gives the time of the simulation, the first
+reason for refusal, if any, and, if the placement could be computed, the destinations.
+The page served by `legio-server` stays read-only.
 
-## Depuis le client
+To act after the simulation, use **Mettre en maintenance** (Put into maintenance) separately.
+A successful simulation never gives the right to stop the server.
 
-Ciblez le serveur à évacuer. Relevez son UUID et sa génération avec la première
-commande et remplacez les deux paramètres ci-dessous.
+## From the client
+
+Target the server to drain. Note its UUID and its generation with the first
+command and replace the two parameters below.
 
 ```bash
 export LEGIO_SERVER=http://127.0.0.1:8081
@@ -32,32 +34,32 @@ legio maintenance preview "$id" "$generation"
 legio maintenance preview "$id" "$generation" --json
 ```
 
-Le shell de la console accepte aussi `maintenance preview <uuid> <génération>`.
-L’API Java propose `LegioNode.previewMaintenance(uuid, generation)`. En HTTP, envoyez
-une requête GET authentifiée à `/cluster/maintenance?key=<uuid>%40<génération>&value=preview`.
+The console shell also accepts `maintenance preview <uuid> <génération>`.
+The Java API offers `LegioNode.previewMaintenance(uuid, generation)`. Over HTTP, send
+an authenticated GET request to `/cluster/maintenance?key=<uuid>%40<génération>&value=preview`.
 
-## Lire le résultat
+## Read the result
 
-Une simulation exécutée retourne un rapport même en cas de refus. Pour automatiser
-le contrôle, vérifiez le champ JSON `feasible` et consultez `reason` si sa valeur
-est fausse. Un UUID ou une génération périmés provoquent une erreur HTTP 409.
-Une destination pleine peut être affichée avec son estimation et un refus.
-Un échec de contrôle local peut laisser la liste vide.
+A simulation that ran returns a report even when it is refused. To automate
+the check, test the JSON field `feasible` and read `reason` if its value
+is false. An outdated UUID or generation causes an HTTP 409 error.
+A full destination can be shown with its estimate and a refusal.
+A failed local check can leave the list empty.
 
-| Champ par destination | Signification |
+| Field per destination | Meaning |
 | --- | --- |
-| `copies` | Nombre de nouvelles copies physiques, primaires ou de secours |
-| `primaries` | Nombre de rôles primaires repris, y compris les promotions de copies déjà présentes |
-| `liveBytes` | Octets des entrées vivantes des nouvelles copies, clés et blocs compris |
-| `blockBytes` | Estimation pour les blocs de fichiers |
-| `nativeBytes` | Estimation pour la mémoire hors tas |
+| `copies` | Number of new physical copies, primary or backup |
+| `primaries` | Number of primary roles taken over, including promotions of copies already present |
+| `liveBytes` | Bytes of the live entries of the new copies, keys and blocks included |
+| `blockBytes` | Estimate for file blocks |
+| `nativeBytes` | Estimate for off-heap memory |
 
-Ces volumes se recouvrent. Ne les additionnez pas. Une promotion peut ne nécessiter
-aucune nouvelle copie. Le trafic réel dépend aussi de la synchronisation, des
-métadonnées et des écritures en cours.
+These volumes overlap. Do not add them up. A promotion may need
+no new copy. The real traffic also depends on synchronization,
+metadata and writes in progress.
 
-La simulation utilise le placement et les contrôles du drain réel, dont les
-quorums, la topologie, l’état des copies et les budgets des destinations. Elle
-ne réserve aucune capacité et ne prédit pas la mémoire disponible dans le tas
-Java. Si l’état du cluster change, relancez-la. La commande `start` ferme
-l’admission locale puis refait les vérifications avant de publier le retrait.
+The simulation uses the placement and the checks of the real drain, including the
+quorums, the topology, the state of the copies and the budgets of the destinations. It
+reserves no capacity and does not predict the memory available in the Java
+heap. If the state of the cluster changes, run it again. The `start` command closes
+local admission, then redoes the checks before it publishes the removal.

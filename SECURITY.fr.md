@@ -35,6 +35,6 @@ anciennes ne reçoivent pas de correctif.
   API HTTP ne demande aucun jeton. N’exposez pas ses ports à une autre machine en l’état.
 - **Les clients HTTP** sont limités par des jetons et des droits par map quand le serveur est configuré avec.
 
-La [référence de sécurité](docs/reference/security.md) donne les réglages du secret du cluster, de TLS,
-des jetons HTTP et du chiffrement des valeurs. Le [guide Trusted Nodes](docs/guides/trusted-nodes.md)
+La [référence de sécurité](docs/reference/security.fr.md) donne les réglages du secret du cluster, de TLS,
+des jetons HTTP et du chiffrement des valeurs. Le [guide Trusted Nodes](docs/guides/trusted-nodes.fr.md)
 montre comment approuver et révoquer des membres.

@@ -56,7 +56,7 @@ lancez `docker compose -f quickstart.yaml down`.
 <summary>Sans Docker</summary>
 
 Téléchargez et décompressez [legio-server et legio-console 0.9.0](https://github.com/fg1nc/legio/releases/tag/v0.9.0).
-Java est inclus. Placez les [lanceurs de votre système](REFERENCE.md#paquets-avec-java-inclus)
+Java est inclus. Placez les [lanceurs de votre système](REFERENCE.fr.md#paquets-avec-java-inclus)
 dans le `PATH` ou utilisez leur chemin complet.
 
 Lancez chaque commande dans un terminal distinct. Attendez que le premier serveur soit prêt
@@ -151,7 +151,7 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 
 <a id="dépendance-gradle-et-publication"></a>
 
-[Autres dépôts Maven et publication](REFERENCE.md#dépendance-gradle-et-publication)
+[Autres dépôts Maven et publication](REFERENCE.fr.md#dépendance-gradle-et-publication)
 
 ## Ce que vous obtenez
 
@@ -168,12 +168,12 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | Je veux… | À lire |
 | --- | --- |
 | détailler chaque étape du premier cluster | [Premier cluster](docs/guides/getting-started.fr.md) |
-| suivre les guides | [docs.getlegio.dev](https://docs.getlegio.dev/) ou l’[index des guides](docs/README.md) |
+| suivre les guides | [docs.getlegio.dev](https://docs.getlegio.dev/) ou l’[index des guides](docs/README.fr.md) |
 | lancer les démos | [Exemples](docs/examples/demos.fr.md) |
-| choisir les modules de mon application | [Modules](docs/guides/modules.md) |
-| distribuer un calcul | [Calcul et streaming](docs/guides/compute.md) |
-| déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.md) et le [chart Helm](charts/legio/README.md) |
-| retrouver une option ou une commande | [Référence](REFERENCE.md) |
+| choisir les modules de mon application | [Modules](docs/guides/modules.fr.md) |
+| distribuer un calcul | [Calcul et streaming](docs/guides/compute.fr.md) |
+| déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.fr.md) et le [chart Helm](charts/legio/README.md) |
+| retrouver une option ou une commande | [Référence](REFERENCE.fr.md) |
 | comprendre la conception | [Architecture](ARCHITECTURE.md) |
 | voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
 | construire depuis les sources et contribuer | [Contribuer](CONTRIBUTING.fr.md) |

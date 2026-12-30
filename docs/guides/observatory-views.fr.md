@@ -1,0 +1,62 @@
+[Guide de Legio](../README.fr.md) · [English](observatory-views.md)
+
+<!-- À garder synchronisé avec observatory-views.md. -->
+
+# Ajouter une vue à Legio Observatory
+
+La page de `legio-console --ui` et celle de `legio-server` acceptent les mêmes modules locaux facultatifs.
+Sans configuration, aucune vue supplémentaire n’est chargée. Les fonctions natives restent indépendantes des modules.
+
+## Installation
+
+Définissez `LEGIO_OBSERVATORY_VIEWS` avec les chemins absolus des JAR autorisés, séparés par
+`:` sur Unix et `;` sous Windows. Redémarrez l’hôte concerné après ajout, remplacement ou retrait d’un JAR.
+
+**Installez uniquement des modules de confiance.** Le code Java s’exécute avec les permissions du processus,
+peut lire les requêtes de l’utilisateur, et son JavaScript s’exécute dans l’origine de la page.
+Protégez les JAR et leurs dossiers contre les modifications. Le chargeur distinct limite les conflits de classes
+sans isoler les permissions. Les fichiers ne sont pas téléchargés depuis un autre membre.
+
+La console utilise sa session locale. Le serveur requiert un opérateur authentifié, même sur la boucle locale.
+Un module absent, mal formé ou indisponible ne doit pas rendre le reste de l’interface inaccessible.
+
+## Contrat version 1
+
+Fournissez un JAR autonome sans entrée `Class-Path`, avec un manifeste comme celui-ci.
+
+```text
+Manifest-Version: 1.0
+Observatory-View: example
+Observatory-Handler: org.example.ViewHandler
+```
+
+L’identifiant commence par une lettre minuscule ASCII, puis accepte des minuscules, chiffres et tirets,
+sur 48 caractères au maximum. Le premier module valide pour un identifiant est retenu.
+Le gestionnaire public implémente `com.sun.net.httpserver.HttpHandler` avec un constructeur public sans argument.
+Le chargeur a pour parent le chargeur de plateforme. Utilisez les API du JDK. Prévoyez des requêtes concurrentes.
+
+- `GET /api/observatory/views` renvoie `{"version":1,"views":["example"]}`.
+- `GET /api/observatory/views/example/view.js` sert le module ES présent à la racine du JAR (512 Kio maximum).
+- `GET /api/observatory/views/example/<nom>` est transmis au gestionnaire. Le nom suit les règles d’identifiant.
+  Validez chaque chemin et paramètre, limitez les réponses et appliquez les droits requis sur chaque requête.
+
+Le fichier `view.js` exporte une fabrique synchrone. Exemple minimal utilisant les composants de la page.
+
+```js
+export function create({ h, page, request }) {
+  return {
+    section: "events",
+    title: "Exemple",
+    async available() { return (await request("status")).ready === true; },
+    view() { return page(null, h("p", {}, "Service disponible")); }
+  };
+}
+```
+
+La section est la première route du groupe (`cluster`, `members`, `partitions`, `maps`, `datasets`, `events`).
+Le fragment est `#view-example`. La fonction `request` lit le JSON d’une route du module via la session existante.
+Les fonctions `h`, `page` et `num` construisent un élément, une page et un nombre formaté. Conservez l’élément
+entre les appels à `view()` pour préserver les saisies lors des rafraîchissements.
+Le contrôle facultatif `available()` s’exécute au chargement et toutes les 30 secondes sur la page visible.
+Si le contrôle échoue, l’hôte retire l’onglet et appelle `dispose()` si fournie. Utilisez cette fonction
+pour annuler les requêtes et effacer les résultats. Le contrôle d’affichage ne remplace jamais l’autorisation côté serveur.

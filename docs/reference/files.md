@@ -1,39 +1,41 @@
-[Guide de Legio](../README.md) / [Référence](../../REFERENCE.md)
+[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](files.fr.md)
 
-# Fichiers
+<!-- Keep in sync with files.fr.md. -->
 
-Ajoutez [`legio-files`](../../legio-files/README.md) et activez
-`LegioConfig.builder().service(LegioFiles.SERVICE).build()` sur les membres qui
-ouvrent des fichiers. Les membres qui stockent les blocs peuvent se limiter au
-cœur et à son API. La configuration de stockage disque s’applique sur ces derniers.
+# Files
 
-> **Limite de la V1.** Si tous les membres s’arrêtent, le cluster perd l’arborescence et les
-> fichiers deviennent inaccessibles, même avec les [blocs sur disque](#blocs-sur-disque).
-> Conservez une copie externe des fichiers à récupérer après un arrêt complet.
+Add [`legio-files`](../../legio-files/README.md) and enable
+`LegioConfig.builder().service(LegioFiles.SERVICE).build()` on the members that
+open files. The members that store the blocks can limit themselves to the
+core and its API. The disk storage configuration applies to the latter.
 
-`LegioFiles.on(legio, "docs")` est une arborescence de fichiers partagée par tout le cluster. Le contenu est
-découpé en blocs de 4 Mio rangés comme des entrées de map (donc répliqués : `LEGIO_BACKUP_COUNT`) ;
-les flux n'ont jamais plus d'un bloc en mémoire, quelle que soit la taille du fichier.
+> **V1 limit.** If all the members stop, the cluster loses the tree and the
+> files become inaccessible, even with [blocks on disk](#blocks-on-disk).
+> Keep an external copy of the files that you need to recover after a full shutdown.
+
+`LegioFiles.on(legio, "docs")` is a file tree shared by the whole cluster. The content is
+split into 4 MiB blocks stored like map entries (so replicated: `LEGIO_BACKUP_COUNT`);
+the streams never have more than one block in memory, whatever the size of the file.
 
 ```java
 LegioFiles docs = LegioFiles.on(legio, "docs");
 docs.createDirectories("rapports/2026");
 try (OutputStream out = docs.newOutputStream("rapports/2026/q4.pdf")) {
-    source.transferTo(out);                         // publié à la fermeture du flux
+    source.transferTo(out);                         // published when the stream closes
 }
-docs.write("rapports/2026/q4.pdf", source);         // idem, mais rien n'est publié si source échoue
+docs.write("rapports/2026/q4.pdf", source);         // same, but nothing is published if source fails
 try (InputStream in = docs.newInputStream("rapports/2026/q4.pdf")) { ... }
 try (SeekableByteChannel ch = docs.newReadChannel("rapports/2026/q4.pdf")) {
-    long size = ch.size();                          // taille de la version ouverte, lue ensuite
+    long size = ch.size();                          // size of the opened version, read afterwards
 }
 docs.list("rapports/2026");                         // [q4.pdf]
 docs.move("rapports/2026/q4.pdf", "rapports/q4.pdf");
 docs.createDirectories("archives");
-docs.move("rapports", "archives/rapports");         // tout le répertoire, d'un coup
+docs.move("rapports", "archives/rapports");         // the whole directory, in one go
 docs.delete("archives/rapports/q4.pdf");
 ```
 
-Avec `java.nio.file`, tant qu'un nœud tourne dans la JVM :
+With `java.nio.file`, as long as a node runs in the JVM:
 
 ```java
 Path pdf = Path.of(URI.create("legio:/docs/rapports/q4.pdf"));
@@ -43,48 +45,48 @@ Files.size(pdf); Files.list(pdf.getParent()); Files.move(pdf, pdf.resolveSibling
 Files.move(pdf.getParent(), pdf.getParent().resolveSibling("archives-2026"), StandardCopyOption.ATOMIC_MOVE);
 ```
 
-`legio:/<arbre>/<chemin>` désigne le seul cluster qui a un système de fichiers ouvert dans la JVM ; avec plusieurs
-clusters, nommez-le : `legio://<cluster>/<arbre>/<chemin>`. `docs.path("q4.pdf")` et
-`LegioFiles.fileSystem(legio)` donnent les mêmes `Path` sans passer par l'URI.
+`legio:/<arbre>/<chemin>` designates the only cluster that has a file system open in the JVM; with several
+clusters, name it: `legio://<cluster>/<arbre>/<chemin>`. `docs.path("q4.pdf")` and
+`LegioFiles.fileSystem(legio)` give the same `Path` objects without going through the URI.
 
-- **Écriture atomique** : un fichier apparaît, ou remplace son contenu, d'un coup, quand le flux se
-  ferme. Deux écrivains du même fichier réussissent tous les deux : le dernier à fermer gagne.
-- **Lecture stable** : un lecteur continue de lire le contenu qu'il a ouvert même si le fichier est
-  remplacé ou supprimé entre-temps. Un lecteur inactif plus de 2 minutes peut le perdre.
-  `newReadChannel` donne la taille et les octets de cette même version : un téléchargement annonce
-  ainsi sa longueur sans risquer une réécriture entre les deux.
-- **Déplacement atomique** : `move` (et `Files.move`, `ATOMIC_MOVE` accepté) déplace un fichier ou
-  un répertoire avec tout son contenu en une seule étape : les lecteurs le voient à l'ancien chemin
-  jusqu'à un instant, au nouveau ensuite, jamais aux deux ni nulle part. Aucun bloc n'est copié,
-  aucune entrée sous le répertoire n'est réécrite : un répertoire d'un million de fichiers se
-  déplace aussi vite qu'un vide. Entre deux arborescences, `Files.move` copie puis supprime (un
-  fichier ou un répertoire vide) et refuse `ATOMIC_MOVE` ; un répertoire non vide y est refusé
-  (`DirectoryNotEmptyException`) avant toute écriture, la cible reste intacte.
-- **Listage par index** : chaque répertoire garde la liste de ses enfants dans une entrée de map ;
-  `list` et `Files.list` lisent cette entrée seule, sans parcourir l'arborescence (100 fichiers
-  listés en 0,5 ms dans une arborescence de 100 000 fichiers, contre 47 ms en parcourant toutes les
-  métadonnées). Résoudre un chemin lit l'index de chaque répertoire traversé.
-- **Nettoyage** : suppressions et remplacements libèrent les blocs tout de suite. Les restes d'une
-  panne (écrivain ou lecteur mort, déplacement ou suppression interrompus) partent avec
-  `docs.sweep()`, à lancer de temps en temps (toutes les heures suffit) ; un déplacement interrompu
-  est aussi terminé ou annulé par la première opération qu'il gêne.
-- Le dossier parent d'un fichier doit exister. `APPEND`, l'écriture ailleurs qu'en fin de fichier et
-  la surveillance (`WatchService`) ne sont pas pris en charge. Chaque création ou suppression réécrit
-  l'index de son répertoire : au-delà de quelques dizaines de milliers d'entrées dans un même
-  répertoire, préférez des sous-répertoires.
-- Les maps sous `__legio.binary:files` sont réservées au catalogue et aux arbres de fichiers.
-- **Déduplication** : dans une arborescence, un bloc de 4 Mio est stocké une fois quel que soit le
-  nombre de fichiers, de versions ou de positions qui le portent (voir
-  [Blocs dédupliqués](#blocs-dédupliqués)).
-- Les blocs restent par défaut dans le tas Java des nœuds de données. Avec `LEGIO_FILES_STORE=disk`,
-  ils vont sur leur disque : voir ci-dessous.
-- Une arborescence peut être chiffrée de bout en bout, chemins compris :
-  `LegioConfig.builder().service(LegioFiles.SERVICE).storagePolicy("coffre", FileTreeConfig.builder().encrypted(true).build())`, voir
-  [Chiffrement](security.md#chiffrement).
-## Blocs sur disque
+- **Atomic write**: a file appears, or replaces its content, all at once, when the stream
+  closes. Two writers of the same file both succeed: the last one to close wins.
+- **Stable read**: a reader keeps reading the content it opened even if the file is
+  replaced or deleted in the meantime. A reader that is idle for more than 2 minutes can lose it.
+  `newReadChannel` gives the size and the bytes of that same version: a download thus announces
+  its length without risking a rewrite between the two.
+- **Atomic move**: `move` (and `Files.move`, `ATOMIC_MOVE` accepted) moves a file or
+  a directory with all its content in a single step: the readers see it at the old path
+  up to one instant, at the new one afterwards, never at both and never nowhere. No block is copied,
+  no entry under the directory is rewritten: a directory of a million files moves
+  as fast as an empty one. Between two trees, `Files.move` copies then deletes (a
+  file or an empty directory) and refuses `ATOMIC_MOVE`; a non-empty directory is refused there
+  (`DirectoryNotEmptyException`) before any write, and the target stays intact.
+- **Listing by index**: each directory keeps the list of its children in a map entry;
+  `list` and `Files.list` read that entry alone, without walking the tree (100 files
+  listed in 0.5 ms in a tree of 100,000 files, against 47 ms when walking all the
+  metadata). Resolving a path reads the index of each directory it crosses.
+- **Cleanup**: deletions and replacements free the blocks right away. The leftovers of a
+  failure (dead writer or reader, interrupted move or deletion) go away with
+  `docs.sweep()`, to run from time to time (every hour is enough); an interrupted move
+  is also finished or canceled by the first operation that it hinders.
+- The parent folder of a file must exist. `APPEND`, writing anywhere but at the end of the file and
+  watching (`WatchService`) are not supported. Each creation or deletion rewrites
+  the index of its directory: beyond a few tens of thousands of entries in the same
+  directory, prefer subdirectories.
+- The maps under `__legio.binary:files` are reserved for the catalog and the file trees.
+- **Deduplication**: in a tree, a 4 MiB block is stored once whatever the
+  number of files, versions or positions that carry it (see
+  [Deduplicated blocks](#deduplicated-blocks)).
+- By default, the blocks stay in the Java heap of the data nodes. With `LEGIO_FILES_STORE=disk`,
+  they go to their disk: see below.
+- A tree can be encrypted end to end, paths included:
+  `LegioConfig.builder().service(LegioFiles.SERVICE).storagePolicy("coffre", FileTreeConfig.builder().encrypted(true).build())`, see
+  [Encryption](security.md#encryption).
+## Blocks on disk
 
-Le stockage local `LEGIO_FILES_STORE=disk` utilise [`legio-persistence`](../../legio-persistence/README.md)
-sur chaque membre de données. Le module `legio-files` fournit les opérations sur les fichiers.
+The local storage `LEGIO_FILES_STORE=disk` uses [`legio-persistence`](../../legio-persistence/README.md)
+on each data member. The `legio-files` module provides the operations on the files.
 
 ```java
 LegioNode.start(LegioConfig.builder()
@@ -94,141 +96,141 @@ LegioNode.start(LegioConfig.builder()
         .build());
 ```
 
-Chaque nœud de données garde alors les blocs dont il détient une copie dans
-`<data dir>/blocks/<partition>/<id>`, un fichier par bloc. Le tas ne garde qu'une référence de
-37 octets par bloc (longueur et SHA-256) : les fichiers du cluster peuvent dépasser sa mémoire
-(576 Mio écrits et relus par un nœud dont le tas fait 512 Mio, 8 Mio de tas occupés ensuite). Mêmes
-API, même réplication, même chiffrement : un bloc d'une arborescence chiffrée est écrit scellé.
+Each data node then keeps the blocks of which it holds a copy in
+`<data dir>/blocks/<partition>/<id>`, one file per block. The heap keeps only a reference of
+37 bytes per block (length and SHA-256): the files of the cluster can exceed its memory
+(576 MiB written and read back by a node whose heap is 512 MiB, 8 MiB of heap used afterwards). Same
+APIs, same replication, same encryption: a block of an encrypted tree is written sealed.
 
-- **Écriture confirmée**. Avec `LEGIO_FILES_SYNC=true`, le nœud synchronise le fichier
-  temporaire avant son renommage atomique. Sur POSIX, il synchronise aussi le parent du
-  répertoire de partition à la première écriture et le répertoire après chaque renommage.
-  Une erreur de synchronisation fait échouer l'écriture. Pour remplacer un bloc, le volume
-  POSIX doit accepter les liens physiques qui permettent de rétablir l'ancien bloc en cas
-  d'erreur. La résistance aux coupures dépend du respect de `fsync` par le volume et le
-  matériel. Sous Windows, Java ne synchronise que le fichier et la persistance du renommage
-  après coupure reste incertaine. Avec `LEGIO_FILES_SYNC=false`, le nœud laisse le système
-  planifier toutes les écritures. Voir aussi la [cohérence par opération](maps.md#cohérence-par-opération).
-- **Bloc abîmé ou perdu** : chaque fichier porte un CRC-32C. Un bloc tronqué, modifié ou effacé est
-  détecté à la lecture, ou par la relecture de fond (`LEGIO_FILES_SCRUB_RATE`). Le nœud le signale
-  (avertissement), range le fichier dans `blocks/corrupt/` et l'oublie : la lecture en cours le
-  demande aux autres copies, et la comparaison périodique des copies le recopie. Si aucune copie
-  saine ne reste, la lecture échoue avec une `FileSystemException` explicite.
-- **Disque plein** ou limite `LEGIO_FILES_MAX_BYTES` atteinte : l'écriture du fichier échoue
-  (`IOException` « Block store full ») sans nouvel essai, rien n'est publié, les blocs déjà écrits
-  sont supprimés et le contenu précédent du fichier reste.
-  L'API du serveur répond 507. Une copie de secours pleine suffit à refuser l'envoi, sauf si
-  `LEGIO_FILES_MIN_COPIES` accepte moins de copies : le bloc a alors une copie de moins jusqu'à ce
-  que ce nœud retrouve de la place (avertissement
-  « Backup copies refused here » dans son journal, une fois par minute au plus).
-- **Suppression** : un bloc est supprimé sur toutes ses copies à la fois ; si une copie ne répond pas,
-  le bloc reste noté à supprimer et le prochain `sweep()` termine. Un déplacement ne touche aucun
-  fichier de bloc.
-- **Redémarrage** : un nœud redémarré sur le même dossier avec la même identité retrouve ses blocs
-  (lus par leurs en-têtes, sans relire les données) ; ils comptent comme sa copie pendant qu'il
-  rattrape les autres, rien n'est réécrit. S'il est resté arrêté plus longtemps que `tombstoneTtl`
-  (10 min par défaut), il les jette et repart comme un nœud sans disque : les suppressions faites
-  pendant son absence pourraient être oubliées des autres membres, et ses blocs reviendraient.
-  Seuls les blocs partent : les entrées des [maps persistantes](maps.md#maps-persistantes) du nœud
-  restent, y compris quand tout le cluster redémarre.
-- **Arrêt de tout le cluster.** Les noms, les répertoires et les liens vers les blocs résident
-  en mémoire. Après un arrêt complet, même bref, les blocs encore présents sur disque ne suffisent
-  donc pas à retrouver les fichiers par leur nom. `LEGIO_PERSISTENT_MAPS=*` exclut les maps internes
-  de l’arborescence. Une sauvegarde `legio.backupMaps(...)` ne contient ni ces métadonnées ni les
-  blocs des fichiers.
+- **Confirmed write**. With `LEGIO_FILES_SYNC=true`, the node syncs the temporary
+  file before its atomic rename. On POSIX, it also syncs the parent of the
+  partition directory at the first write, and the directory after each rename.
+  A sync error makes the write fail. To replace a block, the POSIX
+  volume must accept the hard links that make it possible to restore the old block in case of
+  error. The resistance to power cuts depends on whether the volume and the
+  hardware honor `fsync`. On Windows, Java syncs only the file, and the persistence of the rename
+  after a power cut remains uncertain. With `LEGIO_FILES_SYNC=false`, the node lets the system
+  schedule all the writes. See also the [consistency per operation](maps.md#consistency-per-operation).
+- **Damaged or lost block**: each file carries a CRC-32C. A block that is truncated, modified or erased is
+  detected on read, or by the background scrub (`LEGIO_FILES_SCRUB_RATE`). The node reports it
+  (warning), puts the file in `blocks/corrupt/` and forgets it: the read in progress asks
+  the other copies for it, and the periodic comparison of the copies copies it back. If no healthy
+  copy is left, the read fails with an explicit `FileSystemException`.
+- **Disk full** or limit `LEGIO_FILES_MAX_BYTES` reached: the write of the file fails
+  (`IOException` “Block store full”) with no retry, nothing is published, the blocks already written
+  are deleted and the previous content of the file stays.
+  The server API answers 507. One full backup copy is enough to refuse the upload, unless
+  `LEGIO_FILES_MIN_COPIES` accepts fewer copies: the block then has one copy less until
+  that node has room again (warning
+  “Backup copies refused here” in its log, once a minute at most).
+- **Deletion**: a block is deleted on all its copies at once; if a copy does not answer,
+  the block stays marked for deletion and the next `sweep()` finishes. A move touches no
+  block file.
+- **Restart**: a node restarted on the same folder with the same identity finds its blocks again
+  (read by their headers, without re-reading the data); they count as its copy while it
+  catches up with the others, and nothing is rewritten. If it stayed stopped longer than `tombstoneTtl`
+  (10 min by default), it throws them away and starts again like a node with no disk: the deletions made
+  during its absence could have been forgotten by the other members, and its blocks would come back.
+  Only the blocks go: the entries of the node’s [persistent maps](maps.md#persistent-maps)
+  stay, including when the whole cluster restarts.
+- **Shutdown of the whole cluster.** The names, the directories and the links to the blocks live
+  in memory. After a full shutdown, even a brief one, the blocks still present on disk are therefore
+  not enough to find the files by their name. `LEGIO_PERSISTENT_MAPS=*` excludes the internal maps
+  of the tree. A backup `legio.backupMaps(...)` contains neither this metadata nor the
+  blocks of the files.
 
-Mesures sur un Apple M4 Pro (démo `files-on-disk`, 2 nœuds dans une JVM, 64 Mio, une copie de
-secours) : écriture 156 Mio/s en mémoire, 76 Mio/s sur disque avec `fsync` ; lecture sur l'autre
-nœud 723 et 693 Mio/s. Un nœud seul sans copie de secours : 229 Mio/s en écriture et 705 Mio/s en
-lecture sur disque (67 et 313 Mio/s pour une arborescence chiffrée).
+Measurements on an Apple M4 Pro (demo `files-on-disk`, 2 nodes in one JVM, 64 MiB, one backup
+copy): write 156 MiB/s in memory, 76 MiB/s on disk with `fsync`; read on the other
+node 723 and 693 MiB/s. A single node with no backup copy: 229 MiB/s for writes and 705 MiB/s for
+reads on disk (67 and 313 MiB/s for an encrypted tree).
 
-## Blocs dédupliqués
+## Deduplicated blocks
 
-Un bloc est nommé par le SHA-256 de ses octets : une copie d'un fichier, une nouvelle version qui ne
-change que quelques blocs, un fichier qui répète un bloc ne stockent que les blocs nouveaux, et un
-bloc déjà présent n'est même pas renvoyé sur le réseau. Six instantanés quotidiens de 16 Mio dont un
-bloc change chaque nuit (démo `files-dedup`) : 9 blocs stockés au lieu de 24 (ratio 2,7), écrits
-deux fois plus vite (208 Mio/s contre 98 Mio/s sur disque). Un bloc part avec le dernier fichier
-qui l'utilise.
+A block is named by the SHA-256 of its bytes: a copy of a file, a new version that
+changes only a few blocks, a file that repeats a block store only the new blocks, and a
+block already present is not even sent over the network again. Six daily snapshots of 16 MiB in which one
+block changes every night (demo `files-dedup`): 9 blocks stored instead of 24 (ratio 2.7), written
+twice as fast (208 MiB/s against 98 MiB/s on disk). A block goes away with the last file
+that uses it.
 
 ```java
 LegioConfig.builder()
         .service(LegioFiles.SERVICE)
-        .storagePolicy("brut", FileTreeConfig.builder().deduplicated(false).build())   // chaque bloc à part
+        .storagePolicy("brut", FileTreeConfig.builder().deduplicated(false).build())   // each block separately
         .storagePolicy("coffre", FileTreeConfig.builder().encrypted(true).deduplicated(true).build());
 ```
 
-- Actif par défaut pour une arborescence en clair, **inactif par défaut pour une arborescence
-  chiffrée**. Les blocs ne sont partagés qu'à l'intérieur d'une arborescence, jamais entre deux. Dans
-  une arborescence chiffrée, les membres ne voient qu'un HMAC du nom de chaque bloc, calculé avec la
-  clé de l'arborescence : ils ne peuvent le comparer ni à une autre arborescence ni à un fichier
-  connu. Ils voient en revanche que deux blocs de la même arborescence sont égaux (un bloc stocké au
-  lieu de deux), et un écrivain de l'arborescence peut apprendre si un bloc y existe déjà en
-  regardant le stockage grossir : c'est pourquoi il faut le demander.
-- Sûr face aux écrivains concurrents et aux pannes : le dernier détenteur qui part retire la
-  génération du bloc dans la même opération atomique, et un écrivain qui arrive ensuite écrit une
-  nouvelle génération ; supprimer l'ancienne ne peut pas emporter la nouvelle. Ce qu'une panne
-  laisse (détenteur sans fichier, génération à supprimer) part au `sweep()` suivant.
-- Coût : quelques petites opérations de plus par bloc écrit (détenteurs, marque « stocké »,
-  manifeste), une de plus par bloc lu (manifeste), négligeables devant 4 Mio d'octets. Un bloc très
-  partagé garde la liste de ses détenteurs dans une entrée : quelques dizaines d'octets par fichier
-  qui le porte.
+- Active by default for a tree in clear, **inactive by default for an encrypted
+  tree**. The blocks are shared only inside a tree, never between two. In
+  an encrypted tree, the members see only an HMAC of the name of each block, computed with the
+  key of the tree: they can compare it neither to another tree nor to a known
+  file. They do see, however, that two blocks of the same tree are equal (one block stored
+  instead of two), and a writer of the tree can learn whether a block already exists there by
+  watching the storage grow: that is why you have to ask for it.
+- Safe against concurrent writers and failures: the last holder that leaves removes the
+  generation of the block in the same atomic operation, and a writer that arrives afterwards writes a
+  new generation; deleting the old one cannot take the new one with it. What a failure
+  leaves (holder without a file, generation to delete) goes away at the next `sweep()`.
+- Cost: a few more small operations per block written (holders, “stored” mark,
+  manifest), one more per block read (manifest), negligible next to 4 MiB of bytes. A heavily
+  shared block keeps the list of its holders in one entry: a few tens of bytes per file
+  that carries it.
 
-## Copies d'un fichier
+## Copies of a file
 
-Un envoi n'est confirmé qu'une fois ses blocs et ses métadonnées écrits sur toutes les copies que les
-membres de données présents permettent : `LEGIO_BACKUP_COUNT + 1`, ou moins dans un cluster plus
-petit, jusqu'à une seule sur un nœud seul. Sinon l'envoi échoue avec une `IOException`, rien n'est publié
-et l'ancien contenu reste. Perdre ensuite un nœud ne perd donc aucun fichier confirmé, tant que
-chaque fichier avait au moins deux copies.
+An upload is confirmed only once its blocks and its metadata are written on all the copies that the
+data members present allow: `LEGIO_BACKUP_COUNT + 1`, or fewer in a smaller
+cluster, down to a single one on a lone node. Otherwise the upload fails with an `IOException`, nothing is published
+and the old content stays. Losing a node afterwards therefore loses no confirmed file, as long as
+each file had at least two copies.
 
-- **Copie de secours pleine** : refus immédiat, avec la raison.
-- **Nœud qui tombe pendant l'envoi** : l'écriture attend qu'il soit retiré du cluster
-  (`suspicionTimeout`, ou une seconde environ si son processus est tué), puis se contente des copies
-  restantes ; au-delà de `operationTimeout`, elle échoue.
-- **Au moins N copies** : `LEGIO_FILES_MIN_COPIES=N` (`.fileMinCopies(N)`) fixe un nombre ferme. Un
-  cluster de moins de N membres de données refuse alors les envois. Avec `1`, un envoi passe même si sa
-  copie de secours échoue ; elle est réessayée ensuite.
-- Si une copie manque au moment de publier, le nouveau contenu peut être visible un court instant
-  avant d'être retiré.
-- Un déplacement ou une suppression n'attend pas la confirmation de toutes les copies.
-- **Voir ce qui manque** : `clusterInfo()` compte les blocs sans toutes leurs copies
-  (`blocksAtRisk`) et passe à `AT_RISK` s'il y en a, même si les partitions sont complètes ; `SAFE`
-  revient quand les copies sont refaites. Même valeur dans `/info`, les consoles et la métrique
-  `legio_file_blocks_at_risk` (alerter sur `sum(legio_file_blocks_at_risk) > 0`). Un manque apparaît
-  en 4 secondes environ. Le nombre est un minimum : chaque nœud compare, partition par partition, son
-  nombre de blocs à celui des copies de secours, pas les blocs un à un.
-- Démo : `./gradlew demo -Pdemo=files-copies`.
+- **Full backup copy**: immediate refusal, with the reason.
+- **Node that goes down during the upload**: the write waits until it is removed from the cluster
+  (`suspicionTimeout`, or about one second if its process is killed), then settles for the remaining
+  copies; beyond `operationTimeout`, it fails.
+- **At least N copies**: `LEGIO_FILES_MIN_COPIES=N` (`.fileMinCopies(N)`) sets a firm number. A
+  cluster of fewer than N data members then refuses the uploads. With `1`, an upload goes through even if its
+  backup copy fails; it is retried afterwards.
+- If a copy is missing at the time of publishing, the new content can be visible for a short moment
+  before it is withdrawn.
+- A move or a deletion does not wait for the confirmation of all the copies.
+- **See what is missing**: `clusterInfo()` counts the blocks without all their copies
+  (`blocksAtRisk`) and switches to `AT_RISK` if there are any, even if the partitions are complete; `SAFE`
+  comes back when the copies are rebuilt. Same value in `/info`, the consoles and the metric
+  `legio_file_blocks_at_risk` (alert on `sum(legio_file_blocks_at_risk) > 0`). A missing copy shows up
+  in about 4 seconds. The number is a minimum: each node compares, partition by partition, its
+  number of blocks with that of the backup copies, not the blocks one by one.
+- Demo: `./gradlew demo -Pdemo=files-copies`.
 
-## Statistiques des blocs
+## Block statistics
 
 ```java
-FileTreeStats s = LegioFiles.on(legio, "rapports").stats();   // tout le cluster, pour une arborescence
-s.fileBlocks();          // 9 : positions de bloc des fichiers (un fichier de 10 Mio en a 3)
-s.storedBlocks();        // 4 : blocs distincts stockés (chacun sur backupCount + 1 membres)
-s.sharedBlocks();        // 3 : blocs utilisés par plusieurs contenus (fichiers ou versions)
-s.deduplicationRatio();  // 2,25 = fileBlocks / storedBlocks
-s.pendingGenerations();  // 0 : copies retirées pas encore effacées partout (voir sweep())
+FileTreeStats s = LegioFiles.on(legio, "rapports").stats();   // the whole cluster, for one tree
+s.fileBlocks();          // 9: block positions of the files (a 10 MiB file has 3)
+s.storedBlocks();        // 4: distinct blocks stored (each on backupCount + 1 members)
+s.sharedBlocks();        // 3: blocks used by several contents (files or versions)
+s.deduplicationRatio();  // 2.25 = fileBlocks / storedBlocks
+s.pendingGenerations();  // 0: removed copies not yet erased everywhere (see sweep())
 
-for (MemberInfo m : legio.clusterInfo().get().members()) {     // par membre
+for (MemberInfo m : legio.clusterInfo().get().members()) {     // per member
     m.storage().ifPresent(st -> log.info("{} : {} blocs, {} octets",
-            m.member(), st.blocks(), st.blockBytes()));         // copies primaires et de secours
+            m.member(), st.blocks(), st.blockBytes()));         // primary and backup copies
 }
 ```
 
-- **Par membre** : `MemberInfo.Storage.blocks()` et `blockBytes()` comptent les blocs que garde le
-  `BlockStore` du membre (sur disque avec `LEGIO_FILES_STORE=disk`, dans le tas sinon), copies
-  primaires et de secours, toutes arborescences confondues ; ils sont déjà inclus dans ses entrées et
-  ses octets. `legio.info()` les donne pour le nœud local, `clusterInfo()` pour chaque membre ; ce
-  sont aussi les jauges `legio_file_blocks` et `legio_file_block_bytes` de `/metrics`, et deux
-  colonnes de la console web (Cluster). Les octets comptent données et clé (environ 70 octets) ; sur
-  disque, chaque fichier de bloc ajoute un en-tête d'une centaine d'octets.
-- **Par arborescence** : `files.stats()` lit toutes les références de blocs de l'arborescence sur tous
-  les membres (comme un `sweep()`) : à appeler pour un rapport, pas à chaque requête. Le résultat est
-  un parcours, pas un instantané : une écriture en cours peut n'être comptée qu'en partie.
-  La console web l'affiche en tête de chaque arborescence (Fichiers), à l'ouverture et sur
-  « Actualiser ». Sans déduplication (arborescence chiffrée par défaut), le ratio reste 1.
-- `pendingGenerations` vaut normalement 0 : une suppression efface ses blocs tout de suite sur toutes
-  leurs copies. Il grandit quand un membre n'a pas répondu à un effacement ; le `sweep()` suivant les
-  reprend.
-- Démo : `./gradlew demo -Pdemo=files-stats`.
+- **Per member**: `MemberInfo.Storage.blocks()` and `blockBytes()` count the blocks kept by the
+  member’s `BlockStore` (on disk with `LEGIO_FILES_STORE=disk`, in the heap otherwise), primary
+  and backup copies, all trees together; they are already included in its entries and
+  its bytes. `legio.info()` gives them for the local node, `clusterInfo()` for each member; they
+  are also the gauges `legio_file_blocks` and `legio_file_block_bytes` of `/metrics`, and two
+  columns of the web console (Cluster). The bytes count data and key (about 70 bytes); on
+  disk, each block file adds a header of about a hundred bytes.
+- **Per tree**: `files.stats()` reads all the block references of the tree on all
+  the members (like a `sweep()`): call it for a report, not on every request. The result is
+  a scan, not a snapshot: a write in progress may be counted only in part.
+  The web console shows it at the top of each tree (Fichiers, meaning Files), on opening and on
+  “Actualiser” (Refresh). Without deduplication (encrypted tree by default), the ratio stays 1.
+- `pendingGenerations` is normally 0: a deletion erases its blocks right away on all
+  their copies. It grows when a member did not answer an erase; the next `sweep()` takes
+  them up again.
+- Demo: `./gradlew demo -Pdemo=files-stats`.

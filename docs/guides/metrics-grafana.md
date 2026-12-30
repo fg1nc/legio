@@ -1,57 +1,61 @@
-# Suivre les métriques dans Grafana
+[Legio guides](../README.md) · [Français](metrics-grafana.fr.md)
 
-Deux chemins mènent les mesures d'un `legio-server` à Prometheus, puis à Grafana. **Choisissez-en un seul**, sinon
-chaque valeur compte deux fois dans les sommes.
+<!-- Keep in sync with metrics-grafana.fr.md. -->
 
-| Chemin | À choisir quand |
+# Follow the metrics in Grafana
+
+Two paths take the measurements of a `legio-server` to Prometheus, then to Grafana. **Choose only one**, otherwise
+each value counts twice in the sums.
+
+| Path | Choose it when |
 |---|---|
-| Prometheus lit `GET /metrics` sur chaque nœud ([mode d'emploi](../reference/observability.md#métriques-et-traces)) | Prometheus peut joindre les nœuds |
-| Chaque nœud envoie ses mesures par OTLP, décrit ici | les nœuds sont derrière un pare-feu, ou un collecteur OpenTelemetry existe déjà |
+| Prometheus reads `GET /metrics` on each node ([instructions](../reference/observability.md#metrics-and-traces)) | Prometheus can reach the nodes |
+| Each node sends its measurements over OTLP, described here | the nodes are behind a firewall, or an OpenTelemetry collector already exists |
 
-Les noms et les valeurs sont les mêmes des deux côtés.
+The names and the values are the same on both sides.
 
-Pour essayer avec un tableau de bord prêt, voir [l'exemple complet](traces-grafana.md#essayer-avec-docker).
+To try it with a ready-made dashboard, see [the full example](traces-grafana.md#try-it-with-docker).
 
-## Envoyer par OTLP
+## Send over OTLP
 
-Démarrez Prometheus 3 avec `--web.enable-otlp-receiver`, puis donnez son adresse à chaque nœud :
+Start Prometheus 3 with `--web.enable-otlp-receiver`, then give its address to each node:
 
 ```bash
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus:9090/api/v1/otlp/v1/metrics
 ```
 
-Ce récepteur accepte tout sans mot de passe : gardez-le sur un réseau de confiance.
+This receiver accepts everything without a password: keep it on a trusted network.
 
-L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`.
+The Docker image already contains the module. For an installation without Docker, add the jars of
+[`legio-otlp`](../../legio-otlp/README.md#utilisation) to the `drivers` folder.
 
-Avec un collecteur qui reçoit à la fois les logs et les métriques :
+With a collector that receives both the logs and the metrics:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collecteur:4318
 export OTEL_METRICS_EXPORTER=otlp
 ```
 
-`OTEL_EXPORTER_OTLP_ENDPOINT` seule n'envoie que les [logs](logs-grafana.md) : cette adresse désigne souvent Loki, qui
-ne reçoit pas de métriques.
+`OTEL_EXPORTER_OTLP_ENDPOINT` alone sends only the [logs](logs-grafana.md): this address often points to Loki, which
+does not receive metrics.
 
-## Chercher
+## Search
 
-Prometheus range le cluster dans `job` et le membre dans `instance`.
+Prometheus puts the cluster in `job` and the member in `instance`.
 
 ```promql
-legio_ready{job="roma/legio-server"}                                   # membres prêts du cluster roma
-sum by (job) (legio_primary_entries)                                   # entrées de chaque cluster
+legio_ready{job="roma/legio-server"}                                   # ready members of the roma cluster
+sum by (job) (legio_primary_entries)                                   # entries of each cluster
 rate(legio_tcp_request_seconds_total[5m]) / rate(legio_tcp_responses_total[5m])
 ```
 
-Un membre arrêté n'envoie plus rien et ses séries disparaissent au bout de cinq minutes. Avec OTLP, il n'y a pas de
-série `up` : surveillez plutôt `legio_members_alive` sur les autres membres.
+A stopped member sends nothing more and its series disappear after five minutes. With OTLP, there is no
+`up` series: watch `legio_members_alive` on the other members instead.
 
-## Surveiller les lots durables
+## Monitor durable batches
 
-Deux situations méritent une alerte : les [lots durables](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque)
-n'ont plus de marge, ou un lot n'enregistre plus rien. Copiez ces règles dans un fichier cité par `rule_files` de Prometheus :
+Two situations deserve an alert: the [durable batches](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque)
+have no margin left, or a batch no longer records anything. Copy these rules into a file listed in `rule_files` of Prometheus:
 
 ```yaml
 groups:
@@ -68,21 +72,21 @@ groups:
           summary: "{{ $labels.job }} : un lot n'a rien enregistré depuis cinq minutes"
 ```
 
-| Alerte | Que faire |
+| Alert | What to do |
 |---|---|
-| `LegioLotsSansMarge` | Ouvrir **Calculs → Lots** : la page nomme la machine absente. La redémarrer. Une valeur négative signifie que les lots attendent déjà |
-| `LegioLotBloque` | Regarder d'abord la protection. Si elle est bonne, la fonction de calcul est lente ou bloquée : l'onglet **Tâches** montre sur quel membre |
+| `LegioLotsSansMarge` | Open **Calculs → Lots** (Compute → Batches): the page names the missing machine. Restart it. A negative value means that the batches are already waiting |
+| `LegioLotBloque` | Look at the protection first. If it is good, the computation function is slow or blocked: the **Tâches** (Tasks) tab shows on which member |
 
-Un enregistrement a lieu tous les 256 indices au plus. Si vos indices sont longs à calculer, remplacez 300 par une durée
-supérieure à celle de 256 indices. N'ajoutez la première règle que sur un cluster qui lance des lots durables : elle suppose
-qu'il en remplit les conditions, dont une machine déclarée par membre. Avec deux machines de données seulement, il n'y a jamais
-de marge et elle reste allumée.
+Recording takes place every 256 indexes at most. If your indexes take long to compute, replace 300 with a duration
+longer than that of 256 indexes. Add the first rule only on a cluster that runs durable batches: it assumes
+that the cluster meets their conditions, including one declared machine per member. With only two data machines, there is never
+any margin and the alert stays on.
 
-Le nom du lot n'est pas dans les métriques, pour ne pas créer une série par lot. Il se lit dans la console.
+The batch name is not in the metrics, so as not to create one series per batch. You can read it in the console.
 
-## Rien n'arrive
+## Nothing arrives
 
-- `Telemetry not started` dans la sortie d'erreur : la suite de la ligne donne le réglage en cause.
-- `Cannot send metrics by OTLP` : `HTTP 404` désigne une mauvaise adresse ou un Prometheus sans récepteur OTLP,
-  `ConnectException` une destination injoignable.
-- Aucun des deux : la première mesure part au bout d'une minute (`OTEL_METRIC_EXPORT_INTERVAL`).
+- `Telemetry not started` in the error output: the rest of the line gives the setting at fault.
+- `Cannot send metrics by OTLP`: `HTTP 404` means a wrong address or a Prometheus without an OTLP receiver,
+  `ConnectException` an unreachable destination.
+- Neither of the two: the first measurement leaves after one minute (`OTEL_METRIC_EXPORT_INTERVAL`).

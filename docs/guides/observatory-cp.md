@@ -1,54 +1,58 @@
-# Examiner le consensus et les verrous dans Observatory
+[Legio guides](../README.md) · [Français](observatory-cp.fr.md)
 
-Ouvrez **Membres → Consensus** dans `legio-console --ui` ou sur la page en lecture seule
-d’un serveur. Avec trois serveurs configurés avec `LEGIO_CP_MEMBERS=3`, la console
-lite peut suivre les élections sans devenir votante. L’observation fonctionne
-même si le service CP est désactivé sur la console.
+<!-- Keep in sync with observatory-cp.fr.md. -->
 
-## Lire les groupes
+# Examine consensus and locks in Observatory
 
-Chaque groupe Raft élit son propre leader. Pour une attente sur un verrou, examinez
-**cp-structures**. Repérez le mandat, les adresses des votants et leurs rôles.
-Un index appliqué inférieur à l’index validé indique des commandes restant à appliquer.
-Les colonnes montrent la vue de chaque votant au moment du relevé. Pendant une
-élection, plusieurs vues peuvent diverger. La synthèse privilégie le mandat le plus
-élevé observé puis le témoignage direct du leader.
+Open **Membres → Consensus** (Members → Consensus) in `legio-console --ui` or on the read-only page
+of a server. With three servers configured with `LEGIO_CP_MEMBERS=3`, the lite
+console can follow the elections without becoming a voter. The observation works
+even if the CP service is disabled on the console.
 
-| Indication | Interprétation |
+## Read the groups
+
+Each Raft group elects its own leader. For a wait on a lock, look at
+**cp-structures**. Find the term, the addresses of the voters and their roles.
+An applied index lower than the committed index means that commands are still to be applied.
+The columns show the view of each voter at the time of the sample. During an
+election, several views can diverge. The summary favors the highest term
+observed, then the direct testimony of the leader.
+
+| Indication | Meaning |
 |---|---|
-| Majorité contactée | Le leader a validé une entrée de son mandat et le contrôle de contact de Raft a vu une majorité récemment. |
-| Contact majoritaire perdu | Au moment du relevé, le leader ne constatait plus de majorité récente. Il peut déjà avoir cédé son rôle. |
-| Quorum inconnu | Aucun relevé exploitable du leader ou son mandat vient de commencer. |
-| Aucun leader observé | Les votants interrogés au mandat retenu ne connaissent pas de leader. |
-| Source indisponible | Aucune réponse exploitable d’un votant. Un membre `FAILED` a cessé de participer après une erreur de stockage. |
+| Majorité contactée (Majority contacted) | The leader has committed an entry of its term and the contact check of Raft saw a majority recently. |
+| Contact majoritaire perdu (Majority contact lost) | At the time of the sample, the leader no longer saw a recent majority. It may already have given up its role. |
+| Quorum inconnu (Quorum unknown) | No usable sample from the leader, or its term has just started. |
+| Aucun leader observé (No leader observed) | The voters queried at the retained term know no leader. |
+| Source indisponible (Source unavailable) | No usable answer from a voter. A `FAILED` member stopped participating after a storage error. |
 
-Cliquez sur **Voir les élections** pour retrouver les changements de mandat et de
-leader dans les [événements](incidents.md). La perte d’un relevé ne génère pas
-d’événement de perte de leader. Une élection très brève peut échapper aux relevés.
+Click **Voir les élections** (View the elections) to find the changes of term and of
+leader in the [events](incidents.md). The loss of a sample generates no
+leader-loss event. A very short election can escape the samples.
 
-## Vérifier les verrous
+## Check the locks
 
-Le tableau affiche les verrous détenus sur la copie appliquée du leader de
-`cp-structures` ayant eu un contact majoritaire récent. Une acquisition répétée
-par le même détenteur augmente le compteur. Une demande en file augmente le nombre
-en attente. Après la dernière libération, le verrou quitte la liste ou passe au
-premier demandeur. L’absence de télémétrie reste distincte d’une liste vide.
+The table shows the locks held on the applied copy of the leader of
+`cp-structures` that had a recent majority contact. A repeated acquisition
+by the same holder increases the counter. A queued request increases the number
+waiting. After the last release, the lock leaves the list or goes to the
+first requester. Missing telemetry stays distinct from an empty list.
 
-La vue présente les 100 premiers verrous par nom et le nombre total. Les noms
-sont abrégés après 128 caractères. Utilisez des noms applicatifs sans données
-sensibles. Les identifiants de session et de thread, secrets et jetons de clôture
-(*fencing tokens*) restent exclus. Les relevés ne créent aucune session, ne
-prolongent aucun bail et n’inscrivent aucune commande dans Raft. Pour entrer
-dans une section critique, utilisez toujours l’API du verrou.
+The view presents the first 100 locks by name and the total number. The names
+are shortened after 128 characters. Use application names without sensitive
+data. Session and thread identifiers, secrets and
+*fencing tokens* stay excluded. The samples create no session,
+extend no lease and write no command to Raft. To enter
+a critical section, always use the lock API.
 
-## Périmètre et accès
+## Scope and access
 
-- La console, lite ou `--data`, interroge jusqu’à 32 membres de données annonçant
-  CP, dans leur ordre d’arrivée, sur le transport du cluster. Le délai par membre
-  est d’une seconde. La couverture affichée inclut les membres CP non votants.
-- La page du serveur observe uniquement sa propre copie. Sur un suiveur,
-  utilisez la console pour consulter les verrous du leader et les rôles distants.
-- Le service relève les groupes environ toutes les cinq secondes, même après
-  fermeture du navigateur. Après 13 secondes sans relevé, la vue indique que
-  la mesure est périmée. L’API `GET /api/observatory/cp` lit le dernier relevé
-  en mémoire avec les droits opérateur du serveur ou la session de la console.
+- The console, lite or `--data`, queries up to 32 data members that announce
+  CP, in their order of arrival, over the cluster transport. The timeout per member
+  is one second. The coverage shown includes the non-voting CP members.
+- The page of the server observes only its own copy. On a follower,
+  use the console to see the locks of the leader and the remote roles.
+- The service samples the groups about every five seconds, even after
+  the browser is closed. After 13 seconds without a sample, the view says that
+  the measurement is stale. The API `GET /api/observatory/cp` reads the last sample
+  in memory with the operator rights of the server or the session of the console.
