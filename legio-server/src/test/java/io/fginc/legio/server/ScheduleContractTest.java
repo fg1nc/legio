@@ -15,6 +15,7 @@ import io.fginc.legio.api.Schedule;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.spi.Clock;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -87,6 +88,7 @@ class ScheduleContractTest {
                 .persistIdentity(false)
                 .liteMember(liteMember)
                 .computeWorker(!liteMember)
+                .service(new Capability("compute", 1))
                 .clock(new Manual())
                 .build());
     }
@@ -174,6 +176,14 @@ class ScheduleContractTest {
         return compute.runs(id);
     }
 
+    /** The registration with its kind and its times, which {@code job(id)} leaves out. */
+    private static Job listed(Compute compute, String id) throws Exception {
+        return compute.jobs().stream()
+                .filter(job -> job.id().equals(id))
+                .findFirst()
+                .orElseThrow();
+    }
+
     private static List<Long> due(List<ScheduledRun> runs) {
         return runs.stream().map(ScheduledRun::dueMillis).toList();
     }
@@ -199,7 +209,8 @@ class ScheduleContractTest {
             assertFalse(compute.schedule(id, Schedule.cron(cron), deployed(WHO)));
             assertFalse(compute.schedule(id, Schedule.fixedRate(Duration.ofSeconds(1)), deployed(WHO)));
             long next = (registered / length + 1) * length;
-            Job waiting = compute.job(id);
+            Job waiting = listed(compute, id);
+            assertEquals(compute.job(id).dueMillis(), waiting.dueMillis());
             assertEquals(Kind.CRON, waiting.kind());
             assertEquals(cron, waiting.cron());
             assertEquals(next, waiting.dueMillis());
@@ -233,10 +244,10 @@ class ScheduleContractTest {
         var minute = Duration.ofMinutes(1);
         assertTrue(compute.schedule(rate, Schedule.fixedRate(minute, minute), deployed(WHO)));
         assertTrue(compute.schedule(delay, Schedule.fixedDelay(minute, minute), deployed(WHO)));
-        assertEquals("@rate PT1M PT1M", compute.job(rate).cron());
+        assertEquals("@rate PT1M PT1M", listed(compute, rate).cron());
         assertEquals(
                 Schedule.fixedDelay(minute, minute),
-                Schedule.parse(compute.job(delay).cron()));
+                Schedule.parse(listed(compute, delay).cron()));
         advance(3 * MINUTE + 1);
         assertEquals(List.of(start + MINUTE, start + 2 * MINUTE, start + 3 * MINUTE), due(settled(compute, rate)));
         assertEquals(List.of(start + MINUTE), due(settled(compute, delay)));
@@ -255,7 +266,7 @@ class ScheduleContractTest {
         for (String each : List.of(id, cancelled))
             assertTrue(compute.schedule(each, Schedule.after(Duration.ofHours(1)), deployed(WHO)));
         assertFalse(compute.submit(id, deployed(WHO)), "jobs and schedules share their names");
-        Job waiting = compute.job(id);
+        Job waiting = listed(compute, id);
         assertEquals(List.of(Kind.JOB, "WAITING", due), List.of(waiting.kind(), waiting.state(), waiting.dueMillis()));
         assertTrue(compute.cancel(cancelled));
         advance(HOUR);

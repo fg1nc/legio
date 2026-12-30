@@ -153,7 +153,9 @@ public interface Compute {
     /**
      * A registration and its state.
      *
-     * @param cron for {@link Kind#CRON}, when it runs: read it with {@link Schedule#parse}
+     * @param kind what was registered, {@code null} from {@link #job}: read it in {@link #jobs}
+     * @param cron for {@link Kind#CRON}, when it runs: read it with {@link Schedule#parse}. {@code null} from
+     *     {@link #job}, as the kind
      * @param dueMillis next due time in epoch milliseconds, or the one being run. Zero for work without one
      * @param error last recorded error. For a recurring schedule, that of the previous run
      */
