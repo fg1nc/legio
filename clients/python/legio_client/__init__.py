@@ -1,7 +1,7 @@
 """Synchronous Legio clients using the Python standard library."""
 
 from ._http import LegioError, StaleReplica, UnsupportedCapability
-from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapPage
+from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
 from ._v1 import Legio
 from .compute import (
     BatchRow,
@@ -22,13 +22,22 @@ from .compute import (
     Task,
     Update,
 )
-from .nuntius import MAP_PUT_IF_ABSENT_TTL, MapView, Nuntius, ReplicatedMap
-from .services import COUNTER_SESSION, QUEUE_OFFER_WAIT, SET_CONTAINS, SET_SIZE, Event, Target
+from .nuntius import MAP_ENTRY_LISTENER, MAP_PUT_IF_ABSENT_TTL, MapView, Nuntius, ReplicatedMap
+from .services import (
+    COUNTER_SESSION,
+    QUEUE_OFFER_WAIT,
+    SET_CONTAINS,
+    SET_SIZE,
+    Event,
+    MapRegistration,
+    Target,
+)
 
 __all__ = [
     "COUNTER_SESSION",
     "INTEGER",
     "LONG",
+    "MAP_ENTRY_LISTENER",
     "MAP_PUT_IF_ABSENT_TTL",
     "QUEUE_OFFER_WAIT",
     "SET_CONTAINS",
@@ -46,7 +55,9 @@ __all__ = [
     "JobResult",
     "Legio",
     "LegioError",
+    "MapEvent",
     "MapPage",
+    "MapRegistration",
     "MapView",
     "Nuntius",
     "Pipeline",

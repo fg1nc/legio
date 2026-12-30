@@ -17,7 +17,10 @@ import io.fginc.legio.api.LegioQueue;
 import io.fginc.legio.api.LegioSet;
 import io.fginc.legio.api.LegioTopic;
 import io.fginc.legio.api.SessionMap;
+import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
+import io.fginc.legio.api.MapPredicate;
+import io.fginc.legio.api.MapRegistration;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
@@ -72,6 +75,8 @@ class Reference {
         if (type == io.fginc.legio.operations.DurableSubmissions.DurableRequest.class)
             return io.fginc.legio.operations.DurableForm.request(io.fginc.legio.operations.DurableForm.parse(value));
         if (type == List.class) return value.isEmpty() ? List.of() : List.of(value.split(","));
+        if (type == MapPredicate.class) return new MapPredicate(value);
+        if (type == MapListener.class) return (MapListener<String, String>) event -> events.add(event.toString());
         if (type == Consumer.class) return (Consumer<String>) events::add;
         throw new AssertionError(type);
     }
@@ -152,6 +157,9 @@ class Reference {
         if (!feed.keySet().equals(Set.of("feed.poll()","feed.close()"))) throw new AssertionError(feed);
         resources.add(LegioFeed.class);
         resources.add(LegioFeed.Message.class);
+        var registration = new TreeMap<String, Method>();
+        collect(registration,"registration",MapRegistration.class,null);
+        if (!registration.keySet().equals(Set.of("registration.close()"))) throw new AssertionError(registration);
         // A new resource must be covered itself, not just its factory method.
         for (var resource : resources) {
             for (var method : resource.getMethods()) {

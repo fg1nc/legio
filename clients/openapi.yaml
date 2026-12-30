@@ -407,6 +407,13 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Events'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/entries/{name}:
+    get:
+      summary: Écouter toute la map, une clé ou les entrées d’un prédicat, filtrées par les membres qui les détiennent
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Where'}, {$ref: '#/components/parameters/IncludeValues'}, {$ref: '#/components/parameters/CursorId'}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/topics/{name}:
     get:
       summary: Lire le journal du topic et ses futures publications
@@ -1219,6 +1226,18 @@ components:
       in: query
       required: false
       schema: {type: string}
+    Where:
+      name: where
+      in: query
+      required: false
+      description: Prédicat portable, sans key. Une entrée qui commence à le vérifier donne ADDED, une entrée qui cesse donne REMOVED.
+      schema: {type: string, minLength: 1, maxLength: 4096}
+    IncludeValues:
+      name: values
+      in: query
+      required: false
+      description: false pour des événements sans les valeurs.
+      schema: {type: boolean, default: true}
     CursorId:
       name: Last-Event-ID
       in: header

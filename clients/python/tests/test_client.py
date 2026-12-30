@@ -4,12 +4,13 @@ import tempfile
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 from legio_client import (
     COUNTER_SESSION,
     INTEGER,
     LONG,
+    MAP_ENTRY_LISTENER,
     MAP_PUT_IF_ABSENT_TTL,
     QUEUE_OFFER_WAIT,
     SET_CONTAINS,
@@ -19,6 +20,7 @@ from legio_client import (
     DurableRequest,
     Legio,
     LegioError,
+    MapEvent,
     Nuntius,
     StaleReplica,
     SubmissionUnknown,
@@ -554,6 +556,94 @@ class ClientTest(unittest.TestCase):
                 cities.put_if_absent("FR", "Paris", 1000)
         writes = [headers for method, _, headers, _ in self.server.requests if method == "PUT"]
         self.assertEqual(["1000"], [headers["X-Legio-Ttl-Millis"] for headers in writes])
+
+    def test_a_map_listener_decodes_changes_and_reports_losses(self):
+        from legio_client.compute import _record
+
+        def frame(*fields):
+            return b"data: " + _record(*fields).encode() + b"\n\n"
+
+        stream = {"Content-Type": "text/event-stream"}
+        self.server.replies = [
+            (429, b"", {}),
+            (
+                200,
+                b"".join(
+                    [
+                        frame(0, "ADDED", "7", None, "8", -1, 0),
+                        frame(0, "UPDATED", "seven", "8", "9", -1, 0),
+                        frame(0, "LOST", None, None, None, 5, 3),
+                        frame(0, "EXPIRED", "7", "8", None, -1, 0),
+                    ]
+                ),
+                stream,
+            ),
+            (429, b"", {}),
+            (200, frame(0, "REMOVED", "7", None, None, -1, 0), stream),
+            (403, b"", {}),
+        ]
+        seen, ended = [], Event()
+
+        def on_event(event):
+            seen.append(event)
+            raise ValueError("A failing callback does not stop the events")
+
+        with Nuntius(self.url) as client, self.assertLogs("legio_client", "ERROR"):
+            stock = client.map("stock", keys=INTEGER, values=LONG)
+            with stock.add_entry_listener(
+                on_event,
+                7,
+                include_value=False,
+                on_lost=lambda partition, count: seen.append((partition, count)),
+                on_end=lambda error: (seen.append(error.status), ended.set()),
+            ):
+                self.assertTrue(ended.wait(10))
+        self.assertEqual(
+            [
+                MapEvent("ADDED", 7, None, 8),
+                (-1, 1),
+                (5, 3),
+                MapEvent("EXPIRED", 7, 8, None),
+                MapEvent("REMOVED", 7, None, None),
+                403,
+            ],
+            seen,
+        )
+        self.assertEqual(
+            {"/events/entries/stock?format=fields&values=false&key=7"},
+            {request[1] for request in self.server.requests},
+        )
+
+    def test_a_map_listener_refuses_a_bad_filter_and_an_older_server(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            for bad in ({"key": "FR", "where": "*"}, {"where": " "}, {"where": "a" * 4097}):
+                with self.assertRaises(ValueError):
+                    cities.add_entry_listener(print, **bad)
+            self.assertEqual([], self.server.requests)
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                with self.assertRaises(UnsupportedCapability) as refused:
+                    cities.add_entry_listener(print, where="this = 'é'")
+                self.assertEqual(MAP_ENTRY_LISTENER, refused.exception.capability)
+        self.assertEqual(
+            "/events/entries/cities?format=fields&values=true&where=this%20%3D%20%27%C3%A9%27",
+            self.server.requests[-1][1],
+        )
+
+    def test_a_map_listener_reconnects_to_a_server_that_offers_it(self):
+        older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+        newer = 200, b"", {**older[2], "X-Legio-Capabilities": MAP_ENTRY_LISTENER}
+        stream = 200, b": ready\n\n", {"Content-Type": "text/event-stream"}
+        urls = [self.url, self.url.replace("127.0.0.1", "localhost")]
+        self.server.replies = [older, newer, stream, older, older, newer, stream, newer, (401, b"", {})]
+        ended = Event()
+        with (
+            Nuntius(urls) as client,
+            client.map("cities").add_entry_listener(print, on_end=lambda error: ended.set()),
+        ):
+            self.assertTrue(ended.wait(10))
+        self.assertEqual(3, sum("/events/" in request[1] for request in self.server.requests))
 
     def test_pool_rejects_bad_origins_and_rechecks_after_failure(self):
         for urls in ([], [self.url, "https://host"], ["http://u:p@host"], ["http://host/maps"]):

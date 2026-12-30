@@ -69,6 +69,16 @@ class MapPage(Generic[K, V]):
     next: str | None
 
 
+@dataclass(frozen=True)
+class MapEvent(Generic[K, V]):
+    """One change of an entry: `kind` is ADDED, UPDATED, REMOVED, EXPIRED or EVICTED."""
+
+    kind: str
+    key: K
+    old_value: V | None
+    value: V | None
+
+
 def field(text: str) -> str:
     return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
 

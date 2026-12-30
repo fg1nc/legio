@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import base64
+import logging
 import queue
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Generic, Literal
+from typing import TYPE_CHECKING, Any, Generic, Literal
 from urllib.parse import quote_plus
 
 from ._http import _encode, _option, _segment, _text
@@ -21,6 +23,7 @@ COUNTER_SESSION = "counter-session/1"
 QUEUE_OFFER_WAIT = "queue-offer-wait/1"
 SET_CONTAINS = "set-contains/1"
 SET_SIZE = "set-size/1"
+_LOG = logging.getLogger("legio_client")
 
 
 def _fields(line: str) -> list[str | None]:
@@ -525,6 +528,70 @@ class Feed(Generic[V]):
         self._client._feeds.discard(self)
 
     def __enter__(self) -> Feed[V]:  # noqa: PYI034 - Python 3.10
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class MapRegistration:
+    """A registered map listener. Close it, or use a with block, to stop its events."""
+
+    def __init__(
+        self,
+        client: Nuntius,
+        path: str,
+        capability: str,
+        receive: Callable[[Event[str]], None],
+        on_end: Callable[[Exception], None] | None,
+    ):
+        self.cursor = -1
+        self.stopped = threading.Event()
+        self.ready = threading.Event()
+        self._client = client
+        self._receive = receive
+        self._refusal: Exception | None = None
+        client._feeds.add(self)
+
+        def read() -> None:
+            try:
+                client._follow(path, self._line, self, capability)
+            except Exception as exc:  # noqa: BLE001 - raised by the constructor or given to on_end
+                if not self.ready.is_set():
+                    self._refusal = exc
+                elif not (self.stopped.is_set() or client._closed or on_end is None):
+                    self._call(on_end, exc)
+            finally:
+                self.ready.set()
+                client._feeds.discard(self)
+
+        threading.Thread(target=read, daemon=True).start()
+        try:
+            self.ready.wait()
+            if self._refusal:
+                raise self._refusal
+        except BaseException:
+            self.close()
+            raise
+
+    def _line(self, line: str) -> None:
+        event = Event._read(line)
+        if not self.stopped.is_set():
+            self._call(self._receive, event)
+
+    @staticmethod
+    def _call(callback: Callable[[Any], None], argument: object) -> None:
+        try:
+            callback(argument)
+        except Exception:
+            _LOG.exception("A map listener failed")
+
+    def close(self) -> None:
+        self.stopped.set()
+        self.ready.set()
+        self._client._feeds.discard(self)
+
+    def __enter__(self) -> MapRegistration:  # noqa: PYI034 - Python 3.10
         return self
 
     def __exit__(self, *exc: object) -> None:
