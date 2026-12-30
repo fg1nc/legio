@@ -12,6 +12,7 @@ import app.flow.Desk;
 import app.flow.FileRate;
 import app.flow.Gap;
 import app.flow.Joined;
+import app.flow.Lines;
 import app.flow.Position;
 import app.flow.Rate;
 import app.flow.Stamped;
@@ -68,6 +69,7 @@ abstract class WorkflowCluster {
             FileRate.class,
             Gap.class,
             Joined.class,
+            Lines.class,
             Position.class,
             Rate.class,
             Stamped.class,

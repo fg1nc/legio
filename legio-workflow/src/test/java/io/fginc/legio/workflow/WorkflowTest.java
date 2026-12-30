@@ -10,6 +10,7 @@ import app.flow.Counted;
 import app.flow.Exposure;
 import app.flow.Loss;
 import app.flow.Position;
+import app.flow.ReportRows;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.batch.Snapshot;
@@ -49,7 +50,7 @@ class WorkflowTest {
     void aDiamondMixesBatchAndDatasetSteps() {
         var steps = USUAL.build().steps();
         assertEquals(
-                List.of("positions", "exposure", "losses", "rates", "alone", "report"),
+                List.of("positions", "exposure", "losses", "rates", "alone", "report", "publish"),
                 steps.stream().map(Workflow.Step::name).toList());
         var byName = steps.stream().collect(Collectors.toMap(Workflow.Step::name, step -> step));
         assertEquals(Workflow.Kind.INPUT, byName.get("positions").kind());
@@ -58,6 +59,8 @@ class WorkflowTest {
         assertEquals(List.of("positions"), byName.get("losses").dependsOn());
         assertEquals(List.of("positions"), byName.get("exposure").dependsOn());
         assertEquals(List.of("exposure", "losses"), byName.get("report").dependsOn());
+        assertEquals(Workflow.Kind.EXPORT, byName.get("publish").kind());
+        assertEquals(List.of("report"), byName.get("publish").dependsOn());
     }
 
     @Test
@@ -83,22 +86,43 @@ class WorkflowTest {
     @Test
     void aChangeOnlyReachesItsDescendants() {
         assertChanged(
-                new Close(digest('c'), digest('3'), digest('2'), 42, "rates", 1.5, 100),
+                new Close(digest('c'), digest('3'), digest('2'), 42, "rates", 1.5, 100, "daily"),
                 "positions",
                 "losses",
                 "exposure",
-                "report");
-        assertChanged(new Close(digest('c'), digest('1'), digest('3'), 42, "rates", 1.5, 100), "rates", "alone");
-        assertChanged(new Close(digest('c'), digest('1'), digest('2'), 43, "rates", 1.5, 100), "losses", "report");
-        assertChanged(new Close(digest('c'), digest('1'), digest('2'), 42, "fx", 1.5, 100), "losses", "report");
-        assertChanged(new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 2, 100), "exposure", "report");
-        assertChanged(new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 1.5, 101), "losses", "report");
+                "report",
+                "publish");
         assertChanged(
-                new Close(digest('d'), digest('1'), digest('2'), 42, "rates", 1.5, 100),
+                new Close(digest('c'), digest('1'), digest('3'), 42, "rates", 1.5, 100, "daily"), "rates", "alone");
+        assertChanged(
+                new Close(digest('c'), digest('1'), digest('2'), 43, "rates", 1.5, 100, "daily"),
+                "losses",
+                "report",
+                "publish");
+        assertChanged(
+                new Close(digest('c'), digest('1'), digest('2'), 42, "fx", 1.5, 100, "daily"),
+                "losses",
+                "report",
+                "publish");
+        assertChanged(
+                new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 2, 100, "daily"),
+                "exposure",
+                "report",
+                "publish");
+        assertChanged(
+                new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 1.5, 101, "daily"),
+                "losses",
+                "report",
+                "publish");
+        assertChanged(
+                new Close(digest('d'), digest('1'), digest('2'), 42, "rates", 1.5, 100, "daily"),
                 "losses",
                 "exposure",
                 "report",
+                "publish",
                 "alone");
+        // The place where the rows go counts too.
+        assertChanged(new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 1.5, 100, "weekly"), "publish");
     }
 
     private static void assertChanged(Close other, String... expected) {
@@ -367,7 +391,7 @@ class WorkflowTest {
     @Test
     void aSourceOrASinkIsNeverKeptOnDisk() {
         var table = new Table("jdbc:somewhere", "s3cret");
-        String[] advice = {Table.class.getName(), "credentials", "read it as an input", "once the workflow succeeded"};
+        String[] advice = {Table.class.getName(), "credentials", "read it as an input", "declare an export"};
         refuseBatch(new Holder(table), advice);
         refuseBatch(new Holder(List.of(table)), advice);
         assertRefused(() -> workflow.dataset("step", new Reads(table)), "'step'", advice);
@@ -382,6 +406,41 @@ class WorkflowTest {
         Wrapper(Set<String> values) {
             this.values = values;
         }
+    }
+
+    @Test
+    void anExportOnlyNamesItsDestination() {
+        var report = workflow.dataset("report", new Exposure(1, positions));
+        assertRefused(
+                () -> workflow.export("step", in -> null, "reporting", "daily"),
+                "'step'",
+                "named record implementing ExportTask");
+        for (String name : List.of("", "Reporting", "a b", ".a", "a/b", "x".repeat(41))) {
+            assertRefused(
+                    () -> workflow.export("step", new ReportRows(report), name, "daily"),
+                    "'step'",
+                    "invalid destination '" + name + "'",
+                    "1 to 40 lower case letters");
+        }
+        for (String target : List.of(" ", "x".repeat(5000))) {
+            assertRefused(
+                    () -> workflow.export("step", new ReportRows(report), "reporting", target),
+                    "'step'",
+                    "blank target or one over 4000 characters");
+        }
+        workflow.export("step", new ReportRows(report), "x".repeat(40), "daily");
+        assertRefused(() -> workflow.dataset("step", new Copy(positions)), "'step'", "declared twice");
+        assertEquals("step", workflow.build().steps().getLast().name());
+    }
+
+    @Test
+    void theIdentifierOfAnExportFollowsFromTheWorkflowTheStepAndItsKey() {
+        String id = ExportSteps.writeId("close", "publish", digest('1'));
+        assertTrue(id.matches("wf-[0-9a-f]{32}"), id);
+        assertEquals(id, ExportSteps.writeId("close", "publish", digest('1')));
+        assertNotEquals(id, ExportSteps.writeId("other", "publish", digest('1')));
+        assertNotEquals(id, ExportSteps.writeId("close", "other", digest('1')));
+        assertNotEquals(id, ExportSteps.writeId("close", "publish", digest('2')));
     }
 
     // --- refused names and sizes

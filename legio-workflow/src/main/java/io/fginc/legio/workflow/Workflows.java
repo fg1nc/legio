@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /// Runs workflows of batch, Dataset and export steps to their end, whatever happens to the members.
@@ -160,14 +161,17 @@ public final class Workflows {
         return acceptance.receipt(entry.id(), false);
     }
 
-    /// A member that computes without this service would fail the first packet it receives, or could not take
+    /// A member that computes without this service or destination would fail the first packet it receives, or could not
+    /// take
     /// the workflow over.
-    private void requireService(String id, Capability service, String advice) throws InterruptedException {
+    private void requireService(String id, Capability needed, String advice) throws InterruptedException {
         var host = provider.host();
         long deadline = host.clock().nanos() + PATIENCE.toNanos();
         while (true) {
-            var ready =
-                    host.directory().targets(service).stream().map(Target::uuid).collect(Collectors.toSet());
+            // A destination alone answers no call: it is looked for beside this service.
+            var ready = host.directory().targets(COORDINATION, Set.of(needed)).stream()
+                    .map(Target::uuid)
+                    .collect(Collectors.toSet());
             var missing = host.directory().targets(ClusterExecutor.SERVICE).stream()
                     .map(Target::uuid)
                     .filter(member -> !ready.contains(member))

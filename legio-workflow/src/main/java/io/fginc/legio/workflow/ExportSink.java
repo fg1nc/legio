@@ -8,6 +8,7 @@ import io.fginc.legio.dataset.api.DataSink;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import io.fginc.legio.workflow.internal.WorkflowProvider;
+import java.io.Serializable;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -25,10 +26,21 @@ record ExportSink(
         String target,
         String workflow,
         String objects,
-        List<Snapshot> inputs,
+        List<Copy> inputs,
         Set<Capability> requirements,
         Set<Capability> localRequirements)
         implements DataSink<Row> {
+
+    /// A [Snapshot] that travels.
+    private record Copy(String name, String map, long entries, String digest) implements Serializable {
+        static Copy of(Snapshot snapshot) {
+            return new Copy(snapshot.name(), snapshot.map(), snapshot.entries(), snapshot.digest());
+        }
+
+        Snapshot snapshot() {
+            return new Snapshot(name, map, entries, digest);
+        }
+    }
 
     /// @throws DestinationException if this member cannot open it, or if it cannot be written again
     static ExportSink of(Definition.ExportStep step, String workflow, String objects, List<Snapshot> inputs)
@@ -46,7 +58,7 @@ record ExportSink(
                     step.target(),
                     workflow,
                     objects,
-                    inputs,
+                    inputs.stream().map(Copy::of).toList(),
                     with(destination, sink.requirements()),
                     with(destination, sink.localRequirements()));
         });
@@ -98,7 +110,7 @@ record ExportSink(
 
     /// A copy that lost entries gave wrong rows.
     private void requireWhole(ParentBatches batches) {
-        for (var input : inputs) batches.rows(input);
+        for (var input : inputs) batches.rows(input.snapshot());
     }
 
     // --- the code of the application
