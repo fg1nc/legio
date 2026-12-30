@@ -5,12 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioMap;
+import io.fginc.legio.MapConfig;
+import io.fginc.legio.NearCacheConfig;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.sim.SimulatedEntryListenerTest.Recorder;
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -19,6 +25,9 @@ import org.junit.jupiter.api.Test;
  * receives the changes again.
  */
 class EntryListenerAfterLossSimulationTest {
+
+    /** Type of the message that registers a subscription. */
+    private static final short SUBSCRIBE = 90;
 
     private static final int PARTITIONS = 8;
     private static final Duration SOON = Duration.ofSeconds(30);
@@ -75,14 +84,40 @@ class EntryListenerAfterLossSimulationTest {
             var listeners = listen(lite);
             LegioMap<Integer, Integer> map = data.map("m");
             for (int i = 0; i < 20; i++) map.put(0, i);
-            sim.await(
-                    "the first changes", () -> listeners.values().stream().allMatch(r -> r.size() == 20), SOON);
+            sim.await("the first changes", () -> listeners.values().stream().allMatch(r -> r.size() == 20), SOON);
             listeners.forEach((name, r) -> assertEquals(List.of(), r.lost(), name));
 
             data.crash();
             SimNode anew = sim.start();
             sim.awaitMembers(2, anew, lite);
             assertHears(sim, anew, listeners);
+        });
+    }
+
+    /** The new primary made as many changes before it knew the listeners: its place is the one they stand at. */
+    @Test
+    void changesMadeUpToTheSamePlaceAreReportedLost() {
+        Seeds.check(b -> b.nodes(c -> c.partitionCount(PARTITIONS)).node("node-2", c -> c.liteMember(true)), sim -> {
+            SimNode data = sim.start();
+            SimNode lite = sim.start();
+            sim.awaitMembers(2, data, lite);
+            Recorder<Integer, Integer> recorder = new Recorder<>();
+            lite.<Integer, Integer>map("m").addEntryListener(recorder, true);
+            for (int i = 0; i < 20; i++) data.<Integer, Integer>map("m").put(0, i);
+            sim.await("the first changes", () -> recorder.size() == 20, SOON);
+
+            data.crash();
+            sim.network().dropRequests((from, bytes) -> ByteBuffer.wrap(bytes).getShort() == SUBSCRIBE);
+            SimNode anew = sim.start();
+            sim.awaitMembers(2, anew, lite);
+            LegioMap<Integer, Integer> map = anew.map("m");
+            for (int i = 1000; i < 1020; i++) map.put(0, i);
+            assertEquals(20, recorder.size(), "the new primary does not know the listener yet");
+            sim.network().dropRequests((from, bytes) -> false);
+            sim.runFor(SOON);
+            assertTrue(recorder.lost().stream().anyMatch(l -> l.partition() == map.partitionOf(0)));
+            map.put(0, 2000);
+            sim.await("the next change", () -> written(recorder, 2000) == 1, SOON);
         });
     }
 
@@ -103,11 +138,9 @@ class EntryListenerAfterLossSimulationTest {
             sim.awaitMembers(3, second, third, lite);
             SimulatedClusterTest.awaitRedundancy(sim, second, Redundancy.SAFE);
             second.<Integer, Integer>map("m").put(0, 1);
-            sim.await(
-                    "the first changes",
-                    () -> listeners.values().stream().allMatch(r -> written(r, 1) == 1),
-                    SOON);
-            int losses = listeners.values().stream().mapToInt(r -> r.lost().size()).sum();
+            sim.await("the first changes", () -> listeners.values().stream().allMatch(r -> written(r, 1) == 1), SOON);
+            int losses =
+                    listeners.values().stream().mapToInt(r -> r.lost().size()).sum();
             assertEquals(0, losses, "nothing was lost so far");
 
             second.crash();
@@ -117,5 +150,98 @@ class EntryListenerAfterLossSimulationTest {
             assertFalse(anew.map("m").containsKey(0), "every copy was lost");
             assertHears(sim, anew, listeners);
         });
+    }
+
+    /**
+     * Without backups, members crash and others take their place, one after the other or together with a
+     * network split: whatever the epochs and numbers of the primaries that follow, the listeners hear each
+     * partition once the cluster is quiet, and know of each last change made before.
+     */
+    @Test
+    void noPartitionStaysUnheardAfterRandomLosses() {
+        Seeds.check(
+                b -> b.nodes(c -> c.partitionCount(PARTITIONS).backupCount(0)).node("node-1", c -> c.liteMember(true)),
+                sim -> {
+                    Random random = new Random(sim.seed());
+                    SimNode lite = sim.start();
+                    List<SimNode> data = new ArrayList<>(List.of(sim.start(), sim.start()));
+                    awaitAll(sim, lite, data);
+                    LegioMap<Integer, Integer> map = lite.map("m");
+                    Recorder<Integer, Integer> all = new Recorder<>();
+                    Recorder<Integer, Integer> matching = new Recorder<>();
+                    map.addEntryListener(all, true);
+                    map.addEntryListener((key, value) -> value >= 0, matching, true);
+                    int value = 0;
+                    for (int round = 0; round < 6; round++) {
+                        for (int i = random.nextInt(120); i > 0; i--) map.put(random.nextInt(40), value++);
+                        if (random.nextInt(3) == 0) {
+                            List<SimNode> away = List.of(data.removeFirst());
+                            List<SimNode> here = new ArrayList<>(data);
+                            here.add(lite);
+                            sim.partition(here, away);
+                            sim.runFor(Duration.ofSeconds(random.nextInt(20)));
+                            sim.heal();
+                            data.addAll(away);
+                        } else {
+                            for (int i = 1 + random.nextInt(data.size()); i > 0; i--) {
+                                data.remove(random.nextInt(data.size())).crash();
+                            }
+                            while (data.size() < 2) data.add(sim.start());
+                        }
+                        sim.runFor(Duration.ofMillis(random.nextInt(8000)));
+                        awaitAll(sim, lite, data);
+                    }
+                    sim.runFor(SOON);
+                    int from = value;
+                    for (int i = 0; i < 3; i++) {
+                        for (int key = 0; key < 40; key++) map.put(key, value++);
+                    }
+                    sim.runFor(SOON);
+                    for (var recorder : List.of(all, matching)) {
+                        List<Integer> heard = recorder.events().stream()
+                                .map(e -> e.newValue())
+                                .filter(v -> v != null && v >= from)
+                                .sorted()
+                                .toList();
+                        assertEquals(
+                                IntStream.range(from, from + 3 * 40).boxed().toList(), heard);
+                    }
+                });
+    }
+
+    private static void awaitAll(Simulation sim, SimNode lite, List<SimNode> data) {
+        List<SimNode> nodes = new ArrayList<>(data);
+        nodes.add(lite);
+        sim.awaitMembers(nodes.size(), nodes.toArray(SimNode[]::new));
+    }
+
+    /** A near cache drops what it read of the lost copies, and hears the changes of the new primary. */
+    @Test
+    void aNearCacheHearsTheNewPrimary() {
+        NearCacheConfig near =
+                NearCacheConfig.builder().timeToLive(Duration.ZERO).build();
+        Seeds.check(
+                b -> b.nodes(c -> c.partitionCount(PARTITIONS)
+                                .map("m", MapConfig.builder().nearCache(near).build()))
+                        .node("node-2", c -> c.liteMember(true)),
+                sim -> {
+                    SimNode data = sim.start();
+                    SimNode lite = sim.start();
+                    sim.awaitMembers(2, data, lite);
+                    LegioMap<Integer, Integer> read = lite.map("m");
+                    read.get(0);
+                    for (int i = 0; i < 20; i++) data.<Integer, Integer>map("m").put(0, i);
+                    sim.await("the last change", () -> Integer.valueOf(19).equals(read.get(0)), SOON);
+                    data.crash();
+                    SimNode anew = sim.start();
+                    sim.awaitMembers(2, anew, lite);
+                    LegioMap<Integer, Integer> map = anew.map("m");
+                    for (int i = 100; i < 106; i++) {
+                        map.put(0, i);
+                        int now = i;
+                        sim.await(
+                                "the change to " + i, () -> Integer.valueOf(now).equals(read.get(0)), SOON);
+                    }
+                });
     }
 }

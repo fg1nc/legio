@@ -1288,7 +1288,8 @@ public final class MapEvents implements MembershipListener, Handover {
                     item = item.asMark();
                 }
                 if (!stream.held.isEmpty()
-                        && item.mark().epoch() >= stream.held.getFirst().item().mark().epoch()) {
+                        && item.mark().epoch()
+                                >= stream.held.getFirst().item().mark().epoch()) {
                     hold(item.partition(), stream, item, origin);
                 } else {
                     accept(item.partition(), stream, item, origin);
