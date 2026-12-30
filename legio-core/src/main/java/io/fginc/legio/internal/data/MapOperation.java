@@ -141,7 +141,8 @@ public sealed interface MapOperation {
             case Set.CODE -> new Set(Wire.readBytes(in), in.readLong(), in.readLong());
             case Replace.CODE -> new Replace(Wire.readBytes(in));
             case ReplaceIf.CODE -> new ReplaceIf(Wire.readBytes(in), Wire.readBytes(in));
-            case ReplaceIf.TTL_CODE -> new ReplaceIf(Wire.readBytes(in), Wire.readBytes(in), in.readLong(), in.readLong());
+            case ReplaceIf.TTL_CODE ->
+                new ReplaceIf(Wire.readBytes(in), Wire.readBytes(in), in.readLong(), in.readLong());
             case SetTtl.CODE -> new SetTtl(in.readLong());
             case Remove.CODE -> new Remove();
             case RemoveIf.CODE -> new RemoveIf(Wire.readBytes(in));
@@ -389,8 +390,7 @@ public sealed interface MapOperation {
         public Outcome apply(Versioned current, Stamp stamp) {
             byte[] existing = live(current);
             return existing != null
-                    ? new Outcome(
-                            stamp.version(existing, ttl, current.expiry().maxIdleMillis()), null, true)
+                    ? new Outcome(stamp.version(existing, ttl, current.expiry().maxIdleMillis()), null, true)
                     : Outcome.read(null, false);
         }
 

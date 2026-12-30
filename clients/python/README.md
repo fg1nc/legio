@@ -54,7 +54,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Domaine | Méthodes |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear`, `add_entry_listener` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `page`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, ainsi que `next_id()` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size` et `topic(name, capacity)` avec `publish`, `subscribe`, ainsi que `watch` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
@@ -72,6 +72,10 @@ Les écritures conditionnelles et la durée de vie (`ttl_millis`) concernent les
 `put_if_absent(key, value, ttl_millis)` insère avec une durée de vie. Une valeur présente garde la sienne.
 Un serveur antérieur à la 0.10.0 ne connaît pas cette opération : l’appel lève `UnsupportedCapability` et rien
 n’est écrit. Pour le savoir avant, cherchez `MAP_PUT_IF_ABSENT_TTL` dans `client.capabilities()`.
+Avec `max_idle_millis`, `put` et `put_if_absent` fixent aussi l’inactivité admise pour cette entrée. Donnez les deux
+durées : l’entrée périme à la première atteinte et 0 désactive l’une ou l’autre. `set_ttl(key, ttl_millis)` change la
+durée de vie sans envoyer la valeur, renvoie `False` si l’entrée est absente ou périmée, et 0 retire l’échéance.
+Ces opérations demandent au serveur `MAP_MAX_IDLE` et `MAP_SET_TTL`, avec la même exception s’il ne les a pas.
 De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
 demandent `SET_CONTAINS` et `SET_SIZE`. L’attente d’une file va de 0 à 300 000 ms.
 `counter(name).session()` relit toujours ses propres changements et ne recule pas quand le client change de serveur.

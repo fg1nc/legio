@@ -279,7 +279,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         if (closed) throw new IllegalStateException("Client is closed");
         var timeout = Duration.ofMillis(30000L + wait);
         var response =
-                send(body == null ? "GET" : "POST", "/structures/" + path, body, timeout, null, null, capability);
+                send(body == null ? "GET" : "POST", "/structures/" + path, body, timeout, null, null, null, capability);
         checkCapability(response, capability);
         checkStatus(response);
         if (response.statusCode() == 204) return null;
@@ -464,7 +464,34 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                     key,
                     TextEntries.value(value),
                     TextEntries.ttlMillis(ttl),
+                    null,
                     Capabilities.MAP_PUT_IF_ABSENT_TTL);
+        }
+
+        public String put(String key, String value, Duration ttl, Duration maxIdle) {
+            return super.operation(
+                    "PUT",
+                    PUT_MAX_IDLE + segment(TextEntries.key(key)),
+                    TextEntries.value(value),
+                    true,
+                    false,
+                    TextEntries.ttlMillis(ttl),
+                    TextEntries.idleMillis(maxIdle),
+                    Capabilities.MAP_MAX_IDLE);
+        }
+
+        public boolean putIfAbsent(String key, String value, Duration ttl, Duration maxIdle) {
+            return super.flag(
+                    "putIfAbsentMaxIdle",
+                    key,
+                    TextEntries.value(value),
+                    TextEntries.ttlMillis(ttl),
+                    TextEntries.idleMillis(maxIdle),
+                    Capabilities.MAP_MAX_IDLE);
+        }
+
+        public boolean setTtl(String key, Duration ttl) {
+            return super.flag("setTtl", key, null, TextEntries.ttlMillis(ttl), null, Capabilities.MAP_SET_TTL);
         }
 
         public boolean replace(String key, String value) {
@@ -532,6 +559,9 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             return listen(name(), "&where=" + segment(predicate.where()), listener, includeValue);
         }
     }
+
+    /** The only map operation that answers 201: there was no previous value, not an empty one. */
+    private static final String PUT_MAX_IDLE = "putMaxIdle/";
 
     /** Operations common to partitioned and replicated maps. */
     private class MapView implements LegioEntries<String, String> {
@@ -610,7 +640,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         private String operation(String method, String path, String body, boolean scoped, boolean read) {
-            return operation(method, path, body, scoped, read, null, null);
+            return operation(method, path, body, scoped, read, null, null, null);
         }
 
         private String operation(
@@ -620,12 +650,20 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 boolean scoped,
                 boolean read,
                 Long ttlMillis,
+                Long idleMillis,
                 String capability) {
             if (closed) throw new IllegalStateException("Client is closed");
             String level = scoped ? consistency : null;
             try {
-                var response =
-                        send(method, base + "/" + path, body, Duration.ofSeconds(30), level, ttlMillis, capability);
+                var response = send(
+                        method,
+                        base + "/" + path,
+                        body,
+                        Duration.ofSeconds(30),
+                        level,
+                        ttlMillis,
+                        idleMillis,
+                        capability);
                 checkCapability(response, capability);
                 if (response.statusCode() == 409) {
                     var mismatch = new ClassCastException("Not a string in " + name);
@@ -635,12 +673,13 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 if (response.statusCode() == 400 && path.startsWith("page?"))
                     throw new IllegalArgumentException("Invalid cursor", new HttpStatusException(400, response.body()));
                 checkStatus(response);
-                if (response.statusCode() != 200) throw new IOException("Unexpected map response");
+                boolean absent = response.statusCode() == 201 && path.startsWith(PUT_MAX_IDLE);
+                if (response.statusCode() != 200 && !absent) throw new IOException("Unexpected map response");
                 if (level != null
                         && !level.equals(response.headers()
                                 .firstValue("X-Legio-Consistency")
                                 .orElse(null))) throw new IOException("Consistency not confirmed");
-                return text(response);
+                return absent ? null : text(response);
             } catch (IOException | InterruptedException error) {
                 throw failure(read ? "GET" : method, error);
             }
@@ -651,9 +690,10 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             return flag(method, action, operation(method, path, body, true, method.equals("GET")));
         }
 
-        private boolean flag(String action, String key, String body, long ttlMillis, String capability) {
+        private boolean flag(
+                String action, String key, String body, long ttlMillis, Long idleMillis, String capability) {
             String path = action + "/" + segment(TextEntries.key(key));
-            return flag("PUT", action, operation("PUT", path, body, true, false, ttlMillis, capability));
+            return flag("PUT", action, operation("PUT", path, body, true, false, ttlMillis, idleMillis, capability));
         }
 
         private boolean flag(String method, String action, String answer) {
@@ -714,7 +754,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private HttpResponse<String> send(
             String method, String path, String body, Duration timeout, String consistency, Long ttlMillis)
             throws IOException, InterruptedException {
-        return send(method, path, body, timeout, consistency, ttlMillis, null);
+        return send(method, path, body, timeout, consistency, ttlMillis, null, null);
     }
 
     private HttpResponse<String> send(
@@ -724,6 +764,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             Duration timeout,
             String consistency,
             Long ttlMillis,
+            Long idleMillis,
             String capability)
             throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(endpoint(capability).resolve(path))
@@ -732,6 +773,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                         method,
                         body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         if (ttlMillis != null) request.header("X-Legio-Ttl-Millis", ttlMillis.toString());
+        if (idleMillis != null) request.header("X-Legio-Max-Idle-Millis", idleMillis.toString());
         if (consistency != null) request.header("X-Legio-Consistency", consistency);
         if (token != null) request.header("Authorization", "Bearer " + token);
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

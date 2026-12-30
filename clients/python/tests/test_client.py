@@ -11,7 +11,9 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
+    MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_SET_TTL,
     QUEUE_OFFER_WAIT,
     SET_CONTAINS,
     SET_SIZE,
@@ -283,6 +285,7 @@ class ClientTest(unittest.TestCase):
                 "put_all",
                 "remove_all",
                 "put_if_absent",
+                "set_ttl",
                 "replace",
                 "page",
             ):
@@ -332,6 +335,17 @@ class ClientTest(unittest.TestCase):
                     client.map("cities").put("FR", "Paris", ttl)
                 with self.assertRaises(ValueError):
                     client.map("cities").put_if_absent("FR", "Paris", ttl)
+                with self.assertRaises(ValueError):
+                    client.map("cities").set_ttl("FR", ttl)
+                with self.assertRaises(ValueError):
+                    client.map("cities").put("FR", "Paris", 0, ttl)
+                with self.assertRaises(ValueError):
+                    client.map("cities").put_if_absent("FR", "Paris", 0, ttl)
+            with self.assertRaises(ValueError):
+                client.map("cities").set_ttl("FR", None)
+            for write in (client.map("cities").put, client.map("cities").put_if_absent):
+                with self.assertRaises(ValueError):
+                    write("FR", "Paris", max_idle_millis=10)
             with self.assertRaises(TypeError):
                 client.map("cities").replace("FR", None)
         self.assertEqual([], self.server.requests)
@@ -542,6 +556,35 @@ class ClientTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     jobs.offer(refused)
             self.assertEqual(sent, len(self.server.requests))
+
+    def test_an_older_server_refuses_an_idle_limit_and_a_new_lifetime(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for capability, call in (
+                    (MAP_MAX_IDLE, lambda: cities.put("FR", "Paris", 1000, 500)),
+                    (MAP_MAX_IDLE, lambda: cities.put_if_absent("FR", "Paris", 1000, 500)),
+                    (MAP_SET_TTL, lambda: cities.set_ttl("FR", 1000)),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(capability, refused.exception.capability)
+
+    def test_an_idle_limit_keeps_absent_and_empty_apart(self):
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            self.server.reply = 201, b"", {}
+            self.assertIsNone(cities.put("FR", "Paris", 0, 500))
+            self.server.reply = 200, b"\n", {}
+            self.assertEqual("", cities.put("FR", "Paris", 0, 500))
+            self.server.reply = 201, b"", {}
+            with self.assertRaises(LegioError):
+                client.map("cities", "ALL").put("FR", "Paris", 0, 500)
+            with self.assertRaises(LegioError):
+                cities.set_ttl("FR", 0)
+        sent = [(h["X-Legio-Ttl-Millis"], h.get("X-Legio-Max-Idle-Millis")) for _, _, h, _ in self.server.requests]
+        self.assertEqual([("0", "500")] * 3 + [("0", None)], sent)
 
     def test_pool_picks_a_server_that_offers_the_capability(self):
         older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}

@@ -274,7 +274,8 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     /// @param ttl lifetime from now, or `Duration.ZERO` to disable time-based expiry
     /// @return `true` if the entry was there; `false`, and nothing changes, if it is absent or expired
     public boolean setTtl(K key, Duration ttl) {
-        return measure(true, () -> invoke(key, new MapOperation.SetTtl(ttlMillis(ttl))).flag());
+        return measure(
+                true, () -> invoke(key, new MapOperation.SetTtl(ttlMillis(ttl))).flag());
     }
 
     /// Like [#put(Object, Object)], but stores the value only if the current one, if any, is a
@@ -336,7 +337,8 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
             byte[] current = result.value();
             V previous = TypeChecks.stored(serializer, current, type);
             // Compare the exact bytes checked, even if the serializer is not deterministic.
-            if (invoke(key, new MapOperation.ReplaceIf(current, next, ttl, idle)).flag()) return previous;
+            if (invoke(key, new MapOperation.ReplaceIf(current, next, ttl, idle))
+                    .flag()) return previous;
         }
         throw contended();
     }

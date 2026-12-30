@@ -90,20 +90,37 @@ public final class EncryptedMaps implements Maps {
         Binding binding = encryption.bind(key);
         MapOperation stored;
         switch (operation) {
-            case MapOperation.Get _, MapOperation.ContainsKey _, MapOperation.Remove _, MapOperation.Delete _,
-                    MapOperation.SetTtl _ ->
-                stored = operation;
-            case MapOperation.Put put -> stored = new MapOperation.Put(binding.seal(put.value()), put.ttl(), put.idle());
+            case MapOperation.Get _,
+                    MapOperation.ContainsKey _,
+                    MapOperation.Remove _,
+                    MapOperation.Delete _,
+                    MapOperation.SetTtl _ -> stored = operation;
+            case MapOperation.Put put ->
+                stored = new MapOperation.Put(binding.seal(put.value()), put.ttl(), put.idle());
             case MapOperation.PutIfAbsent put ->
                 stored = new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle());
-            case MapOperation.Set set -> stored = new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle());
+            case MapOperation.Set set ->
+                stored = new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle());
             case MapOperation.Replace replace -> stored = new MapOperation.Replace(binding.seal(replace.value()));
             case MapOperation.ReplaceIf replace -> {
                 return compareAndSet(
-                        level, map, binding, replace.expected(), binding.seal(replace.value()), replace.ttl(), replace.idle());
+                        level,
+                        map,
+                        binding,
+                        replace.expected(),
+                        binding.seal(replace.value()),
+                        replace.ttl(),
+                        replace.idle());
             }
             case MapOperation.RemoveIf remove -> {
-                return compareAndSet(level, map, binding, remove.expected(), null, MapOperation.DEFAULT_TTL, MapOperation.DEFAULT_IDLE);
+                return compareAndSet(
+                        level,
+                        map,
+                        binding,
+                        remove.expected(),
+                        null,
+                        MapOperation.DEFAULT_TTL,
+                        MapOperation.DEFAULT_IDLE);
             }
             case MapOperation.Process _ -> throw processorsRefused(map);
             case MapOperation.Extension _ ->

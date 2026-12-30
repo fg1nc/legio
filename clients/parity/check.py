@@ -168,6 +168,7 @@ class Fixture(BaseHTTPRequestHandler):
             "X-Legio-Consistency",
             "Last-Event-ID",
             "X-Legio-Ttl-Millis",
+            "X-Legio-Max-Idle-Millis",
             "X-Legio-Session",
         )
         headers = tuple(self.headers.get(key) for key in fields)
@@ -177,7 +178,7 @@ class Fixture(BaseHTTPRequestHandler):
         if headers[1]:
             extra["X-Legio-Consistency"] = headers[1]
         if self.path == "/health/ready":
-            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, later/2"
+            extra["X-Legio-Capabilities"] = "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, later/2"
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
@@ -224,9 +225,20 @@ class Fixture(BaseHTTPRequestHandler):
             extra["X-Legio-Job-State"] = "RUNNING"
         elif any(
             f"/{op}/" in self.path
-            for op in ("putIfAbsent", "putIfAbsentTtl", "replace", "contains", "replaceIf", "removeIf")
+            for op in (
+                "putIfAbsent",
+                "putIfAbsentTtl",
+                "putIfAbsentMaxIdle",
+                "setTtl",
+                "replace",
+                "contains",
+                "replaceIf",
+                "removeIf",
+            )
         ):
             content = b"true\n"
+        elif "/putMaxIdle/" in self.path:
+            status, content = (201, b"") if self.path.endswith("/created") else (200, b"Paris\n\n")
         elif "/peek?" in self.path:
             status, content = 204, b""
         elif "/download?" in self.path:
@@ -394,6 +406,11 @@ def cases(local):
     yield "map.putIfAbsent", name, "é"
     yield "map.putIfAbsent", name, "é", 0
     yield "map.putIfAbsent", name, "é", 1234
+    yield "map.putIfAbsent", name, "é", 1234, 0
+    yield "map.put", name, "é", 0, 1234
+    yield "map.put", "created", "é", 1234, 5678
+    yield "map.setTtl", name, 0
+    yield "map.setTtl", name, 1234
     yield "map.replace", name, "é"
     for action in ("list", "directory", "stat", "preview", "delete", "createDirectories"):
         yield "files." + action, "/a b"
@@ -534,6 +551,7 @@ def run(server, local):
                         "offer": "Duration",
                         "put": "Duration",
                         "putIfAbsent": "Duration",
+                        "setTtl": "Duration",
                     }.get(method, "int")
                 )
             elif dataclasses.is_dataclass(arg):

@@ -6,11 +6,18 @@ from ._http import _HEADER, Consistency, LegioError, Transport, _error_code, _se
 
 
 _TTL = "X-Legio-Ttl-Millis"
+_MAX_IDLE = "X-Legio-Max-Idle-Millis"
 
 
 def _ttl(millis: int) -> str:
     if type(millis) is not int or not 0 <= millis < 2**63:
         raise ValueError("Invalid TTL")
+    return str(millis)
+
+
+def _idle(millis: int) -> str:
+    if type(millis) is not int or not 0 <= millis < 2**63:
+        raise ValueError("Invalid max idle")
     return str(millis)
 
 
