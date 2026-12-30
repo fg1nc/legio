@@ -137,6 +137,11 @@ Une page écrite en deux langues, ce sont deux fichiers côte à côte : `nom.md
 une ancre ne mène nulle part, ou quand les deux fichiers d’une page n’ont plus les mêmes titres,
 blocs de code, lignes de tableau et liens.
 
+Le site de documentation lit les listes plus strictement que GitHub, et `build` échoue sur une liste
+que le site afficherait autrement. Dans un élément de liste, indentez de quatre espaces par niveau
+une liste imbriquée, un bloc de code ou un paragraphe qui suit une ligne vide. Laissez une ligne vide
+avant une liste, et avant l’élément qui suit un tel bloc.
+
 ```sh
 python3 scripts/ci/docs_links.py   # liens, ancres, anglais et français alignés
 python3 build_public_docs.py       # construit le site, demande mkdocs-material

@@ -88,16 +88,17 @@ long evens = Datasets.on(legio).range(0, 1_000_000, 8).filter(n -> n % 2 == 0).c
   `broadcastLeftJoin` garde aussi les entrées de `grande` sans correspondance, comme `leftJoin`. Aucune variante ne garde
   celles de `petite` : utilisez `leftJoin` ou `fullJoin`.
 
-  ```java
-  commandes.keyBy(Commande::pays).broadcastJoin(pays);                                   // 16 Mio au plus
-  commandes.keyBy(Commande::produit).broadcastJoin(produits, BroadcastLimit.bytes(100L << 20)); // 100 Mio
-  ```
+    ```java
+    commandes.keyBy(Commande::pays).broadcastJoin(pays);                                   // 16 Mio au plus
+    commandes.keyBy(Commande::produit).broadcastJoin(produits, BroadcastLimit.bytes(100L << 20)); // 100 Mio
+    ```
 
-  La limite porte sur les clés et les valeurs sérialisées, plus 8 octets par entrée. Elle est vérifiée avant toute
-  copie : au-delà, l’action échoue avec la taille trouvée, ou recommence en jointure ordinaire avec
-  `BroadcastLimit.withFallback(true)`. Prévoyez sur le tas de chaque membre cette taille, plus 20 octets par entrée au
-  plus, pour chaque jointure de chaque job en cours. La copie est libérée à la fin du job, même en cas d’échec ou
-  d’annulation.
+    La limite porte sur les clés et les valeurs sérialisées, plus 8 octets par entrée. Elle est vérifiée avant toute
+    copie : au-delà, l’action échoue avec la taille trouvée, ou recommence en jointure ordinaire avec
+    `BroadcastLimit.withFallback(true)`. Prévoyez sur le tas de chaque membre cette taille, plus 20 octets par entrée au
+    plus, pour chaque jointure de chaque job en cours. La copie est libérée à la fin du job, même en cas d’échec ou
+    d’annulation.
+
 - **Pannes.** Le membre qui lance l'action coordonne le job, dont l'état vit dans le cluster : si ce
   membre tombe, un autre reprend le job là où il en était. Les sorties de shuffle perdues avec un
   membre, ou dont le fichier ne se relit plus, sont recalculées depuis le plan (lignage). Chaque partition du résultat compte une fois,

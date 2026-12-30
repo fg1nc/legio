@@ -35,12 +35,12 @@ LegioConfig config = LegioConfig.builder()
   values already written unreadable; registering an identifier avoids that and saves the bytes of the name.
 - **Evolution of a record**: each component is written with its name and its length; the read
   matches by name and goes through the canonical constructor (which can complete or refuse values).
-  - component added since the write: `null`, `0` or `false`;
-  - component removed: ignored, even if its type no longer exists on the reader’s side;
-  - components reordered: no effect;
-  - component **renamed**: it is a removal plus an addition, the value is lost;
-  - component whose **type changes**: error on read that names the component (keep the old
-    name for the old type, give a new name to the new one).
+    - component added since the write: `null`, `0` or `false`;
+    - component removed: ignored, even if its type no longer exists on the reader’s side;
+    - components reordered: no effect;
+    - component **renamed**: it is a removal plus an addition, the value is lost;
+    - component whose **type changes**: error on read that names the component (keep the old
+      name for the old type, give a new name to the new one).
 - **Enums**: written by constant name; adding or reordering constants is safe,
   renaming or removing a constant that is still stored gives an error on read.
 - **Access**: in a modular application, a non-public record must be in a package opened

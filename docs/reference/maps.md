@@ -282,11 +282,12 @@ accounts.loadAll();         // loads all the keys of loadAllKeys(), in batches, 
   storage. Every operation of the partition waits for the call. Keep the storage fast or
   choose deferred writing.
 
-  **A write refused for lack of space may already be in the database.** If `store` succeeds and
-  the primary then cannot keep the new entry in memory, the call fails and the database keeps
-  the written value. A failure after `store` can also leave the database ahead. Once space is
-  available, a read that does not find the key in memory can load this value. So check
-  the database before you retry an operation that depends on the previous value.
+    **A write refused for lack of space may already be in the database.** If `store` succeeds and
+    the primary then cannot keep the new entry in memory, the call fails and the database keeps
+    the written value. A failure after `store` can also leave the database ahead. Once space is
+    available, a read that does not find the key in memory can load this value. So check
+    the database before you retry an operation that depends on the previous value.
+
 - **Deferred write (write-behind).** The write completes in memory at once and the key
   enters the queue of its partition with its new value; a later write of the same
   key replaces the pending value and keeps its place (coalescing). Each member stores the keys
