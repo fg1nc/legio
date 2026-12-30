@@ -242,6 +242,9 @@ The same task, registered at 10:00:20 with one minute in each mode. Its first ru
 The calendar keeps round minutes, the rate keeps the second of the registration, and the delay always leaves a minute of
 rest. To see it, run `./gradlew demo -Pdemo=schedules`.
 
+After a long stop, a short period leaves many due times to catch up, about three per second. When a missed run has no
+value, choose `fixedDelay`.
+
 What the cluster promises:
 
 - **No overlap.** While the members see each other, a registration never runs twice at once.

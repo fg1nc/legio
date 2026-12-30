@@ -243,6 +243,9 @@ La même tâche, inscrite à 10:00:20 avec une minute dans chaque mode. Sa premi
 Le calendrier garde les minutes rondes, la fréquence garde la seconde de l'inscription, et le délai laisse toujours une
 minute de repos. Pour le voir, lancez `./gradlew demo -Pdemo=schedules`.
 
+Après un long arrêt, une période courte laisse beaucoup d'échéances à rattraper, environ trois par seconde. Quand une
+exécution manquée n'a pas de valeur, choisissez `fixedDelay`.
+
 Ce que le cluster promet :
 
 - **Pas de chevauchement.** Tant que les membres se voient, une inscription ne s'exécute jamais deux fois en même temps.
