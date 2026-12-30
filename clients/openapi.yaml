@@ -590,7 +590,7 @@ paths:
         '200': {$ref: '#/components/responses/Service'}
         '404': {description: Serveur antérieur à `multimap/1`. Rien n’a changé}
         '414': {$ref: '#/components/responses/KeyTooLarge'}
-          default: {$ref: '#/components/responses/ServiceFailure'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /structures/topic/{name}/publishAll:
     post:
       summary: Publier jusqu’à 64 messages en une opération et retourner le premier numéro de séquence
