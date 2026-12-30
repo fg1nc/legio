@@ -93,6 +93,12 @@ la même adresse pendant une session CP. Si le serveur redémarre ou que le bail
 `Coordination.Lost` indique qu’il faut abandonner les jetons de verrouillage.
 La fermeture du client ferme aussi ses sessions.
 
+Une session donne accès aux [compteurs atomiques](../docs/reference/cluster.fr.md#compteurs-atomiques)
+par `get`, `set`, `addAndGet`, `getAndAdd` et `compareAndSet`. `getAndSet`, les fonctions (`alter`) et
+les variantes asynchrones ne sont accessibles que depuis un membre. Un changement qui échoue par une
+`IOException`, une `HttpStatusException` 503 ou `Coordination.Lost` a pu être appliqué : relisez la
+valeur avant de recommencer.
+
 Pour interroger une map, utilisez `compute().query(plan, curseur, limite)`.
 Pour compter ses entrées ou ses valeurs distinctes, appelez `compute().count(nom, action)`
 avec `Compute.Action.COUNT` ou `Compute.Action.DISTINCT`.

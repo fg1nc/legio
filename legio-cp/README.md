@@ -31,6 +31,27 @@ réplication du registre interne `legio.engines` avec votants fixes sont disponi
 avec `legio-raft` seul en complément du cœur. En l’absence du fournisseur, un appel à une structure utilisateur
 signale le module manquant. Les sessions restent fermées jusqu’au premier usage.
 
+## Compteurs atomiques
+
+```java
+CpAtomicLong stock = node.cp().atomicLong("stock");
+stock.set(100);
+long remplace = stock.getAndSet(80);                      // 100
+long reste = stock.alterAndGet(n -> Math.max(0, n - 30)); // 50
+stock.decrementAndGetAsync().thenAccept(n -> LOG.info("Reste {}", n));
+```
+
+Un changement confirmé est appliqué une seule fois, même si le leader tombe avant de répondre. Un
+changement envoyé et resté sans réponse lève `UnknownOutcomeException` : relisez la valeur avant de
+recommencer.
+
+La fonction de `alter`, `alterAndGet` ou `getAndAlter` reste dans la JVM de l’appelant, qui lit la valeur
+puis la remplace par `compareAndSet`. Elle peut donc tourner plusieurs fois et doit être sans effet de
+bord. Aucune copie du groupe ne l’exécute.
+
+La [référence](../docs/reference/cluster.fr.md#compteurs-atomiques) détaille le coût, les échecs, les
+bornes des appels asynchrones et l’accès par HTTP.
+
 ## Groupes et reprise
 
 Le fournisseur `MemberConsensus` enregistre `cp-structures` et `legio.cp.maps`
