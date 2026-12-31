@@ -17,6 +17,7 @@ include("legio-persistence")
 include("legio-trust")
 include("legio-pem")
 
+include("legio-ids")
 include("legio-cp")
 include("legio-raft")
 include("legio-query")

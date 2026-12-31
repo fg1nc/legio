@@ -47,6 +47,7 @@
     "legio-jcache": "Caches distribués accessibles avec l’API JCache (JSR-107)."
   },
   "Coordination et sécurité": {
+    "legio-ids": "Générateur de nombres entiers uniques sur 64 bits, par blocs réservés auprès du groupe CP.",
     "legio-coordination": "Attribution des mandats et validation de l’avancement des jobs.",
     "legio-raft": "Consensus Raft, journal et instantanés avec votants fixes.",
     "legio-cp": "Sessions, verrous à jeton, sémaphores, compteurs atomiques et maps CP.",

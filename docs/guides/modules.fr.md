@@ -58,6 +58,7 @@ Trois règles évitent la plupart des erreurs.
 | Pour utiliser… | Ajoutez | Sur quels membres |
 | --- | --- | --- |
 | Maps partitionnées, `nextId()` | Rien de plus | |
+| Identifiants numériques 64 bits | [`legio-ids`](../../legio-ids/README.md) | Application embarquée ou client Nuntius. Le cluster doit fournir les références CP |
 | Maps persistantes ou blocs de fichiers sur disque | [`legio-persistence`](../../legio-persistence/README.md) | Membres de données concernés |
 | Files, topics, journaux circulaires, compteurs, ensembles, multimaps, listes, maps répliquées | [`legio-collections`](../../legio-collections/README.md) | Tous |
 | Requêtes Java, agrégations et index sur les maps | [`legio-query`](../../legio-query/README.md) | Appelants et membres de données |
