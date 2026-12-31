@@ -10,6 +10,9 @@ import io.fginc.legio.Member;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.stream.api.MapChangeSource.Change;
+import java.io.IOException;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -162,6 +165,108 @@ class MapChangeSourceTest {
                             throw new IllegalStateException();
                         }));
                 assertEquals(1, source.consume(a, "test", partition, 1, e -> assertEquals(777, e.value())));
+            }
+        }
+    }
+
+    /** Reads what the subscriber has not seen of a partition, up to the end of an image. */
+    private static List<Change<Integer, Integer>> image(
+            MapChangeSource<Integer, Integer> source, LegioNode node, String name, int p) throws InterruptedException {
+        var events = new ArrayList<Change<Integer, Integer>>();
+        await(() -> {
+            source.consume(node, name, p, 10, events::add);
+            return !events.isEmpty() && events.getLast().kind() == READY;
+        });
+        return events;
+    }
+
+    @Test
+    void aLiveCaptureRepublishesAReadableImageWhenItsBoundaryOrItsLogIsLost() throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var other = new MapChangeSource<Integer, Integer>("other", 32);
+            var data = a.<Integer, Integer>memberMap("orders");
+            var images = a.<String, Object>memberMap("__legio.cdc.images");
+            int p = data.partitionOf(1);
+            var reset = new Change<Integer, Integer>(p, RESET, null, null);
+            var ready = new Change<Integer, Integer>(p, READY, null, null);
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                data.put(1, 1);
+                await(() -> source.progress(a, "live", p).end() == 3);
+                assertEquals(3, source.consume(a, "live", p, 10, e -> {}));
+
+                // The boundary is lost: the log goes on, for its subscribers and for new ones.
+                images.remove(p + "/orders");
+                data.clear();
+                await(() -> images.containsKey(p + "/orders"));
+                assertEquals(List.of(reset, ready), image(source, a, "live", p));
+                assertEquals(List.of(reset, ready), image(source, a, "new", p));
+
+                // Another collector's boundary won: the image goes where subscribers look for it.
+                try (var elsewhere = other.capture(a)) {
+                    elsewhere.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                }
+                var foreign = images.get(p + "/other");
+                images.put(p + "/orders", foreign);
+                data.clear();
+                await(() -> !foreign.equals(images.get(p + "/orders")));
+                assertEquals(List.of(reset, ready), image(source, a, "newer", p));
+                var changed =
+                        assertThrows(IllegalStateException.class, () -> source.consume(a, "live", p, 1, e -> fail()));
+                assertEquals("CDC log changed", changed.getMessage());
+
+                // The records are lost: a cursor on them must not end up among the new ones.
+                a.memberMap("__legio.topics").clear();
+                data.clear();
+                await(() -> {
+                    try {
+                        source.consume(a, "newer", p, 1, e -> fail());
+                        return false;
+                    } catch (IllegalStateException refused) {
+                        return refused.getMessage().equals("CDC log changed");
+                    }
+                });
+                assertEquals(List.of(reset, ready), image(source, a, "newest", p));
+                assertFalse(capture.completion().toCompletableFuture().isDone());
+            }
+        }
+    }
+
+    /** A value that a member can read but not send, while {@code refused} is set. */
+    private static final class Fragile implements Serializable {
+        static volatile boolean refused;
+
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            if (refused) throw new IOException("refused");
+            out.defaultWriteObject();
+        }
+    }
+
+    @Test
+    void aFailingCandidateWaitsLongerAndLongerBeforeAnotherImage() throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var data = a.<Integer, Fragile>memberMap("orders");
+            data.put(1, new Fragile());
+            int refusing = data.partitionOf(1);
+            Fragile.refused = true;
+            var source = new MapChangeSource<Integer, Fragile>("orders", 1024);
+            try (var candidate = source.autoCapture(a)) {
+                Thread.sleep(6000);
+                // Tries at 0, 250 ms, 750 ms, 1.75 s, 3.75 s: about twenty without the pause.
+                long images = source.progress(a, "reader", refusing).end();
+                assertTrue(images >= 2 && images <= 6, images + " images");
+                assertFalse(candidate.active());
+                assertFalse(candidate.completion().toCompletableFuture().isDone());
+                Fragile.refused = false;
+                candidate.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                assertTrue(candidate.active());
+            } finally {
+                Fragile.refused = false;
             }
         }
     }
