@@ -106,7 +106,7 @@ async function logged(log, words) {
 // ---------------------------------------------------------------- routing
 
 const VIEWS = ["cluster", "members", "network", "flux", "cp", "maintenance", "trust", "partitions", "balance", "transfers",
-  "maps", "files", "structures", "datasets", "tasks", "batches", "compute", "apps", "events", "logs", "sql", "jobs"];
+  "maps", "files", "structures", "datasets", "tasks", "batches", "workflows", "compute", "apps", "events", "logs", "sql", "jobs"];
 
 const selectPartition = id => { state.selectedPartition = id; render(); };
 
@@ -127,7 +127,7 @@ function render() {
     transfers: () => transfersView(info, state.selectedPartition, selectPartition) }[view];
   observatory.mount(cluster ? info ? cluster() : loading(null)
     : { logs: viewLogs, cp: cpMonitor.view, maintenance: rolling.view, maps: viewMaps, files: viewFiles, structures: viewStructures,
-      datasets: viewDatasets, tasks: viewTasks, batches: viewBatches, sql: () => sqlStudio.view(), jobs: () => jobs.view(), compute: viewCompute, apps: viewApps }[view]?.(args)
+      datasets: viewDatasets, tasks: viewTasks, batches: viewBatches, workflows: viewWorkflows, sql: () => sqlStudio.view(), jobs: () => jobs.view(), compute: viewCompute, apps: viewApps }[view]?.(args)
       ?? observatory.extra(view, networkView));
   renderHeader();
 }
@@ -748,17 +748,18 @@ async function refreshJobs() {
   if (["datasets", "tasks"].includes(route().view) && !document.activeElement?.matches(".job-search input")) render();
 }
 
-async function refreshBatches() {
-  if (state.quit || route().view !== "batches") return;
-  await durableBatches.refresh();
-  if (route().view === "batches") render();
+async function refreshDurable() {
+  const { view } = route(), monitor = { batches: durableBatches, workflows: workflowMonitor }[view];
+  if (state.quit || !monitor) return;
+  await monitor.refresh();
+  if (route().view === view) render();
 }
 
 window.addEventListener("hashchange", () => {
   if (route().view !== "datasets") clearJobLookup();
   render();
   refreshJobs();
-  refreshBatches();
+  refreshDurable();
   rolling.refresh();
 });
 async function sampleLocal() {
@@ -768,12 +769,12 @@ async function sampleLocal() {
 }
 setInterval(sampleLocal, 2000);
 setInterval(refreshJobs, 2000);
-setInterval(refreshBatches, 2000);
+setInterval(refreshDurable, 2000);
 setInterval(refreshTrustedNodes, 5000);
 refreshTrustedNodes();
 render();
 refreshJobs();
-refreshBatches();
+refreshDurable();
 connect();
 rolling.refresh();
 

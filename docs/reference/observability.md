@@ -191,7 +191,7 @@ The left menu has six entries, identical on the server and on the console.
 | **Membres** (Members) | Liste (List), Liaisons (Links), Flux (Flows), Consensus, and on the console Redémarrage (Restart) and Accès (Access) |
 | **Partitions** | Grille (Grid), Équilibre (Balance), Transferts (Transfers) |
 | **Données** (Data) | Maps, Fichiers (Files), and on the console Structures |
-| **Calculs** (Computations) | Jobs, Tâches (Tasks), Lots (Batches), and on the console Lancer (Launch) and Applications |
+| **Calculs** (Computations) | Jobs, Tâches (Tasks), Lots (Batches), Workflows, and on the console Lancer (Launch) and Applications |
 | **Journal** | Observed events, with search and export |
 
 In **Membres**, click a member to open its panel: **Résumé** (Summary), **Ressources** (Resources),
@@ -254,6 +254,7 @@ The current node carries the mention “ce nœud” (this node). Dead or departe
 - **Calculs**: the running jobs and those finished less than 10 minutes ago. Select
   a stage in the graph to see the retries and reach the slow partitions.
   The **Lots** tab shows, for each durable batch, [what is saved and what a stop would cost](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
+  The **Workflows** tab shows [the graph, the timeline and the waits of each workflow](../guides/workflows.md#see-the-run).
 
 In **Membres → Flux** (Members → Flows), enter the name of a map, the type and the key, then click
 **Suivre** (Follow). The diagram shows the partition, the primary and the planned backups. Start a

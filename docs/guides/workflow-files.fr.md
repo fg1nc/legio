@@ -71,6 +71,8 @@ Les chemins du fichier partent de son répertoire. Vous y trouvez ensuite :
 - `gros-v1/part-00000.csv` : `stylo` et `classeur`
 - `reste-v1/part-00000.csv` : `cahier`, et `gomme` dont la quantité manque
 
+Ajoutez `-Pserve=600` pour garder les [pages du workflow](workflows.fr.md) ouvertes dix minutes après le calcul. La démo affiche l’adresse à ouvrir dans le navigateur.
+
 Pour un second lancement, changez la version : un répertoire déjà écrit est refusé.
 
 ## 4. Corriger une faute

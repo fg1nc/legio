@@ -156,6 +156,8 @@ class MetricsAccessTest {
                 "/cluster/observe/jvm?uuid=x&generation=1",
                 "/api/observatory/jvm?member=x&generation=1",
                 "/api/observatory/batches",
+                "/api/observatory/workflows",
+                "/api/observatory/workflows?id=close",
                 "/api/observatory/views",
                 "/api/observatory/link",
                 "/api/observatory/key",

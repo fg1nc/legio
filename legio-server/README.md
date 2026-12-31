@@ -570,7 +570,8 @@ La CLI choisit le texte sans `--json`. Les autorisations opérateur restent néc
 
 ## Jobs Dataset et suivi des étapes
 
-[Suivre les lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) avec `GET /api/observatory/batches`, et
+[Suivre les lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) avec `GET /api/observatory/batches`,
+[comprendre l’exécution d’un workflow](../legio-workflow/README.md#comprendre-une-exécution) avec `GET /api/observatory/workflows`, et
 [suivre les tâches distribuées et leurs ressources](../docs/guides/compute-history.fr.md#suivre-les-tâches-et-mesurer-leurs-ressources) avec `GET /api/observatory/compute` lorsque l’interface web est activée.
 
 [Retrouver un calcul et lire un résultat publié](../docs/guides/compute-history.fr.md) depuis Observatory ou avec `GET /api/datasets/result?id=…`.

@@ -11,6 +11,8 @@ import io.fginc.legio.examples.DemoCluster;
 import io.fginc.legio.examples.DemoOutput;
 import io.fginc.legio.examples.Demos;
 import io.fginc.legio.examples.Expect;
+import io.fginc.legio.examples.web.WebConsole;
+import io.fginc.legio.server.HttpApi;
 import io.fginc.legio.workflow.WorkflowStatus;
 import io.fginc.legio.workflow.Workflows;
 import io.fginc.legio.workflow.yaml.WorkflowFile;
@@ -20,6 +22,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,7 +36,7 @@ import java.util.stream.Stream;
  * additionner par ville, écrire le résultat. Une faute dans le fichier est signalée avec sa ligne, avant tout calcul.
  *
  * <p>{@code ./gradlew demo -Pdemo=workflow-yaml -Pfile=mon.yaml -Pvalues=day=2026-12-31} lance votre fichier. Ses
- * chemins partent du répertoire où il se trouve.
+ * chemins partent du répertoire où il se trouve. Avec {@code -Pserve=600}, ses pages restent ouvertes 600 secondes.
  */
 public final class SalesFile {
     private static final String OBJECTS = "sales-objects";
@@ -71,13 +74,16 @@ public final class SalesFile {
             if (file != null) {
                 String files = Path.of(own).toAbsolutePath().getParent().toString();
                 System.setProperty(FILES, files);
-                execute(out, start(cluster, dir), file, values());
+                var node = start(cluster, dir);
+                String id = execute(out, node, file, values());
                 out.println("Les fichiers écrits sont sous " + files);
+                serve(out, node, id);
                 return;
             }
             Path files = Files.createDirectories(dir.resolve("files"));
             System.setProperty(FILES, files.toString());
-            example(out, start(cluster, dir), files);
+            var node = start(cluster, dir);
+            serve(out, node, example(out, node, files));
         } finally {
             if (before == null) System.clearProperty(FILES);
             else System.setProperty(FILES, before);
@@ -85,7 +91,7 @@ public final class SalesFile {
         }
     }
 
-    private static void example(DemoOutput out, LegioNode node, Path files) throws Exception {
+    private static String example(DemoOutput out, LegioNode node, Path files) throws Exception {
         var expected = sales(files.resolve("ventes/2026-12-31.csv"));
         String text;
         try (var in = SalesFile.class.getResourceAsStream("/workflows/ventes.yaml")) {
@@ -103,16 +109,18 @@ public final class SalesFile {
             refused.problems().forEach(out::println);
         }
 
-        execute(out, node, WorkflowFile.parse(text), Map.of("day", "2026-12-31"));
+        String id = execute(out, node, WorkflowFile.parse(text), Map.of("day", "2026-12-31"));
 
         out.step("Le rapport");
         var lines = Files.readAllLines(files.resolve("rapports/2026-12-31/part-00000.csv"));
         lines.forEach(out::println);
         Expect.that(lines.removeFirst().equals("ville,montant,ventes"), "les colonnes du fichier");
         Expect.that(lines.stream().sorted().toList().equals(expected), "les totaux du calcul séquentiel");
+        return id;
     }
 
-    private static void execute(DemoOutput out, LegioNode node, WorkflowFile file, Map<String, String> values)
+    /** Rend l'identifiant du workflow, réussi. */
+    private static String execute(DemoOutput out, LegioNode node, WorkflowFile file, Map<String, String> values)
             throws Exception {
         out.step("Lancer le fichier sur trois membres");
         var workflow = file.workflow(DurableBatches.on(node, OBJECTS), values);
@@ -125,7 +133,21 @@ public final class SalesFile {
         for (var step : status.steps()) {
             out.println(step.name() + "  " + step.state() + (step.error() == null ? "" : "  " + step.error()));
         }
+        if (status.state() != WorkflowStatus.State.SUCCEEDED)
+            serve(out, node, workflow.id()); // les pages disent pourquoi
         Expect.that(status.state() == WorkflowStatus.State.SUCCEEDED, "workflow réussi " + status);
+        return workflow.id();
+    }
+
+    /** Garde les pages web ouvertes avec {@code -Pserve=600}, en secondes. */
+    private static void serve(DemoOutput out, LegioNode node, String workflow) throws Exception {
+        long seconds = Long.getLong(WebConsole.SERVE_PROPERTY, 0);
+        if (seconds <= 0) return;
+        try (var api = HttpApi.local(node)) {
+            out.step("Voir le workflow dans le navigateur, pendant " + seconds + " s ou jusqu'à Ctrl+C");
+            out.println("http://127.0.0.1:" + api.port() + "/#workflows/" + workflow);
+            Thread.sleep(Duration.ofSeconds(seconds));
+        }
     }
 
     /** Les valeurs de {@code -Pvalues=day=2026-12-31,seuil=50}. */

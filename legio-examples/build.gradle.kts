@@ -92,7 +92,7 @@ tasks.withType<JavaExec>().configureEach {
 tasks.named<JavaExec>("run") {
     providers.gradleProperty("demo").orNull?.let { args(it) }
     providers.gradleProperty("logs").orNull?.let { systemProperty("legio.examples.logs", it) }
-    // -Pserve=600 keeps the web console of the web-console demo open for 600 seconds.
+    // -Pserve=600 keeps the web pages of the web-console and workflow-yaml demos open for 600 seconds.
     providers.gradleProperty("serve").orNull?.let { systemProperty("legio.examples.serve", it) }
     // -Pfile=<path> runs your own file with the workflow-yaml demo, and -Pvalues=day=2026-12-31,b=2 gives its
     // parameters.
