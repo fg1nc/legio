@@ -1,9 +1,11 @@
 package io.fginc.legio.backup;
 
 import io.fginc.legio.BackupInfo;
+import io.fginc.legio.LegioConfig;
 import io.fginc.legio.RestoreMode;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.engine.MapArchive;
+import io.fginc.legio.spi.Serializer;
 import io.fginc.legio.spi.StoredEntry;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
@@ -11,19 +13,50 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.BitSet;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 
 /// Directory archives of persistent maps. All partitions are verified before any is applied.
 public final class DirectoryArchive implements MapArchive {
     private static final System.Logger LOG = System.getLogger(DirectoryArchive.class.getName());
     /** Copies pulled, or partitions sent, at once. */
     private static final int WINDOW = 16;
+
+    private final Map<String, Catalog> catalogs;
+    private final Serializer serializer;
+    private final Predicate<String> persistent;
+
+    public DirectoryArchive() {
+        this(Map.of(), null, name -> false);
+    }
+
+    DirectoryArchive(Map<String, Catalog> catalogs, Serializer serializer, Predicate<String> persistent) {
+        this.catalogs = catalogs;
+        this.serializer = serializer;
+        this.persistent = persistent;
+    }
+
+    @Override
+    public MapArchive forMember(Serializer serializer, Predicate<String> persistent) {
+        var providers = new HashMap<String, Catalog>();
+        for (var catalog : ServiceLoader.load(Catalog.class, DirectoryArchive.class.getClassLoader())) {
+            String map = catalog.map();
+            if (!map.startsWith(LegioConfig.RESERVED_MAP_PREFIX) || providers.putIfAbsent(map, catalog) != null) {
+                throw new IllegalStateException("Expected a distinct internal catalogue map");
+            }
+        }
+        return new DirectoryArchive(Map.copyOf(providers), serializer, persistent);
+    }
 
     @Override
     public void prepare(Path dir) throws IOException {
@@ -54,7 +87,10 @@ public final class DirectoryArchive implements MapArchive {
                 }
             }
         }
-        return send(dir, manifest, target);
+        if (!catalogs.keySet().containsAll(manifest.catalogs())) {
+            throw new IllegalStateException("Missing catalogue provider for " + manifest.catalogs());
+        }
+        return send(dir, manifest, target, mode);
     }
 
     @Override
@@ -75,14 +111,28 @@ public final class DirectoryArchive implements MapArchive {
             List<StoredEntry> copy = await(pending.removeFirst(), p, "copy", timeout);
             for (StoredEntry e : copy) {
                 maps.add(e.map());
+                var catalog = catalogs.get(e.map());
+                if (catalog != null) {
+                    String backing = catalog.backingMap(e, serializer);
+                    if (backing != null && !persistent.test(backing)) {
+                        throw new IllegalStateException(
+                                "Cannot archive a managed table without its rows: configure persistence for "
+                                        + backing);
+                    }
+                }
             }
             entries += copy.size();
             bytes += BackupFiles.writePartition(dir, p, createdAt, copy);
         }
         BackupFiles.syncPartitions(dir, partitionCount);
         source.checkPassive().run(); // the copies were taken while no write was taken: the backup is a consistent cut
-        BackupFiles.Manifest manifest =
-                new BackupFiles.Manifest(partitionCount, createdAt, List.copyOf(maps), entries, bytes);
+        BackupFiles.Manifest manifest = new BackupFiles.Manifest(
+                partitionCount,
+                createdAt,
+                List.copyOf(maps),
+                entries,
+                bytes,
+                maps.stream().filter(catalogs::containsKey).toList());
         BackupFiles.writeManifest(dir, manifest);
         BackupInfo info = info(dir, manifest, started);
         LOG.log(
@@ -92,17 +142,34 @@ public final class DirectoryArchive implements MapArchive {
         return info;
     }
 
-    private BackupInfo send(Path dir, BackupFiles.Manifest manifest, Target target) throws IOException {
+    private BackupInfo send(Path dir, BackupFiles.Manifest manifest, Target target, RestoreMode mode)
+            throws IOException {
         int partitionCount = target.count();
         Duration timeout = target.timeout();
         long started = System.nanoTime();
-        BackupFiles.verify(dir, manifest);
+        BitSet definitions = new BitSet();
+        BackupFiles.verify(dir, manifest, (partition, entry) -> {
+            var catalog = catalogs.get(entry.map());
+            if (catalog == null) return;
+            definitions.set(partition);
+            String backing = catalog.backingMap(entry, serializer);
+            if (backing == null) return;
+            // Old backups did not distinguish an empty managed table from an omitted volatile one.
+            if (!manifest.catalogs().contains(entry.map()) && !manifest.maps().contains(backing)) {
+                throw new IOException("Backup lacks a verified backing map for " + backing);
+            }
+            if (target.requiresOptIn().test(backing)
+                    && (mode == RestoreMode.REQUIRE_PERSISTENCE || persistent.test(entry.map()))) {
+                throw new IllegalStateException("Cannot restore a managed table without persistent rows: " + backing);
+            }
+        });
         Deque<CompletableFuture<Void>> pending = new ArrayDeque<>();
         int confirmed = 0;
         int attempted = 0;
         try {
             for (int p = 0; p < partitionCount; p++) {
                 List<StoredEntry> entries = BackupFiles.readPartition(dir, p, manifest.createdAt());
+                if (definitions.get(p)) entries.removeIf(e -> catalogs.containsKey(e.map()));
                 attempted++;
                 pending.add(target.merge().apply(p, entries));
                 if (pending.size() == WINDOW) {
@@ -122,6 +189,20 @@ public final class DirectoryArchive implements MapArchive {
                     "Restore from " + dir + " failed. Confirmed partitions: " + done + ". Possibly applied partitions: "
                             + uncertain + ". " + e.getMessage(),
                     e);
+        }
+        // Publish definitions only after every replica acknowledged its rows.
+        // Re-read just the catalogue partitions, keeping memory bounded by a single partition.
+        for (int p = definitions.nextSetBit(0); p >= 0; p = definitions.nextSetBit(p + 1)) {
+            try {
+                var entries = BackupFiles.readPartition(dir, p, manifest.createdAt());
+                entries.removeIf(e -> !catalogs.containsKey(e.map()));
+                await(target.merge().apply(p, entries), p, "catalogue restore", timeout);
+            } catch (IOException | RuntimeException failure) {
+                throw new LegioException(
+                        "All data partitions confirmed. Catalogue restore may be partial at partition " + p
+                                + ". Retry with the same backup",
+                        failure);
+            }
         }
         BackupInfo info = info(dir, manifest, started);
         LOG.log(

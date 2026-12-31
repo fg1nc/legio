@@ -123,7 +123,9 @@ Pour les comptes nommés, utilisez uniquement le fichier de lecteurs et ajoutez 
 La persistance du catalogue s’active sur **tous** les membres de stockage, même sans écoute JDBC.
 Elle conserve les définitions de `SqlMaps`. Les données nécessitent aussi `--persistent-maps=customers`.
 Pour tester le redémarrage, arrêtez le serveur avant le DELETE, relancez la même commande et refaites le SELECT.
-Cette configuration ne sauvegarde pas le catalogue avec les archives de données.
+Avec ces deux options, [la sauvegarde des maps](../legio-backup/README.md#catalogue-sql) inclut
+les définitions SQL et les lignes. Activez la persistance de chaque table gérée, même vide,
+sur les clusters source et cible. Les droits et les mots de passe restent propres au serveur cible.
 
 ### Évolution et suppression des tables
 

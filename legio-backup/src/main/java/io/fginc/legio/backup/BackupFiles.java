@@ -53,10 +53,17 @@ public final class BackupFiles {
      * @param maps       the maps it holds entries of, sorted
      * @param entries    entries over all partitions, removal markers included
      * @param bytes      size of the partition files
+     * @param catalogs   catalogues whose backing maps were verified persistent, even when empty
      */
-    public record Manifest(int partitions, long createdAt, List<String> maps, long entries, long bytes) {
+    public record Manifest(
+            int partitions, long createdAt, List<String> maps, long entries, long bytes, List<String> catalogs) {
+        public Manifest(int partitions, long createdAt, List<String> maps, long entries, long bytes) {
+            this(partitions, createdAt, maps, entries, bytes, List.of());
+        }
+
         public Manifest {
             maps = List.copyOf(maps);
+            catalogs = List.copyOf(catalogs);
         }
     }
 
@@ -105,6 +112,15 @@ public final class BackupFiles {
 
     /** Checks the whole backup before applying anything, retaining only one partition at a time. */
     public static void verify(Path dir, Manifest manifest) throws IOException {
+        verify(dir, manifest, (partition, entry) -> {});
+    }
+
+    @FunctionalInterface
+    interface Check {
+        void accept(int partition, StoredEntry entry) throws IOException;
+    }
+
+    static void verify(Path dir, Manifest manifest, Check check) throws IOException {
         TreeSet<String> maps = new TreeSet<>();
         long entries = 0;
         long bytes = 0;
@@ -112,6 +128,7 @@ public final class BackupFiles {
             List<StoredEntry> partition = readPartition(dir, p, manifest.createdAt());
             for (StoredEntry entry : partition) {
                 maps.add(entry.map());
+                check.accept(p, entry);
             }
             entries += partition.size();
             bytes += Files.size(dir.resolve(PREFIX + p));
@@ -185,6 +202,10 @@ public final class BackupFiles {
                 properties.setProperty("map." + i, manifest.maps().get(i));
             }
         }
+        // An optional v1/v2 property, absent from pre-catalogue archives.
+        for (int i = 0; i < manifest.catalogs().size(); i++) {
+            properties.setProperty("catalog." + i, manifest.catalogs().get(i));
+        }
         StringWriter text = new StringWriter();
         properties.store(text, null);
         Path temp = dir.resolve(MANIFEST + ".tmp");
@@ -237,12 +258,20 @@ public final class BackupFiles {
             } else {
                 throw new IOException(file + ": unsupported backup format " + format);
             }
+            List<String> catalogs = new ArrayList<>();
+            while (p.containsKey("catalog." + catalogs.size())) {
+                String name = p.getProperty("catalog." + catalogs.size());
+                if (!maps.contains(name) || catalogs.contains(name))
+                    throw new IOException(file + ": invalid catalogue list");
+                catalogs.add(name);
+            }
             return new Manifest(
                     Integer.parseInt(p.getProperty("partitions", "")),
                     Long.parseLong(p.getProperty("createdAt", "")),
                     maps,
                     Long.parseLong(p.getProperty("entries", "")),
-                    Long.parseLong(p.getProperty("bytes", "")));
+                    Long.parseLong(p.getProperty("bytes", "")),
+                    catalogs);
         } catch (IllegalArgumentException e) {
             throw new IOException(file + " is not a backup manifest: " + e.getMessage(), e);
         }

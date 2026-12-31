@@ -325,6 +325,7 @@ public final class Node {
                 membership,
                 partitions,
                 map -> MapService.queueOwner(map) == null && config.persistent(map),
+                serializer,
                 config.persistence(),
                 partitionCount,
                 config.callTimeout().compareTo(Duration.ofSeconds(30)) > 0

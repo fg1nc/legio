@@ -39,3 +39,34 @@ versions 1 et 2. Elles excluent les files d’écriture différée et les arbres
 Pour une copie exacte, restaurez dans un cluster vide.
 Après la restauration, un appel de plus relance les
 [lots durables inachevés](../legio-batch/README.md#sur-des-machines-vierges).
+
+## Catalogue SQL
+
+Pour sauvegarder une table gérée et ses lignes ensemble, activez les deux options
+`--jdbc-persistent-catalog --persistent-maps=customers` sur tous les membres de stockage
+des deux clusters. Pour un membre embarqué, configurez
+`LegioConfig.builder().persistentMaps(SqlMaps.DECLARED, "customers")` et ajoutez
+`legio-sql` aux membres qui lancent les opérations. Utilisez ensuite les mêmes appels
+`node.backupMaps(dir)` et `node.restoreMaps(dir)` que pour les autres maps.
+
+La configuration explicite du catalogue est indépendante de l’ouverture du port JDBC.
+Le motif `*` ne sélectionne aucune map interne. La copie du catalogue comprend les
+déclarations Java et les définitions gérées avec leur identité, leurs types, leur clé
+et leurs contraintes. Les règles d’accès et les mots de passe JDBC restent dans
+la configuration de la cible. Une déclaration Java seule ne rend pas sa map persistante.
+
+Le fournisseur SQL vérifie que chaque table gérée repose sur une map persistante,
+même vide. Dans le cas contraire, la sauvegarde échoue avant la publication du manifeste.
+Les propriétés facultatives `catalog.N` des manifestes v1 et v2 identifient les catalogues
+ainsi vérifiés. Les sauvegardes antérieures restent lisibles. Si une ancienne définition
+gérée n’a aucune entrée de données dans l’archive, on ne peut pas distinguer une table vide
+d’une map volatile omise. La restauration refuse alors l’archive avant la première écriture.
+
+Restaurez une archive de confiance dans un cluster vide. Le membre cible vérifie les
+définitions avant de modifier les partitions. Il publie le catalogue après confirmation
+des données par toutes les répliques. Une panne réseau peut laisser une partie des
+lignes, ou une partie des définitions si toutes les lignes ont déjà été confirmées.
+Relancez la restauration avec la même archive avant de rouvrir l’accès JDBC.
+La fusion garde les versions les plus récentes, sans transaction globale.
+`RestoreMode.ALLOW_VOLATILE_MAPS` permet un import en mémoire mais ne permet pas
+de rendre le catalogue durable si les lignes d’une table gérée restent volatiles.
