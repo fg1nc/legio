@@ -335,10 +335,13 @@ const workflowMonitor = (() => {
     }
     if (e.kind === "CANCELLATION") return h("div", {}, "Annulation demandée à ", who(w, e.member), " à ", clock(e.until), ".", h("small", {}, link));
     if (e.kind === "WAIT") {
-      const failure = eventsOf(w, e.step).find(f => f.kind === "FAILURE" && f.cause === e.cause);
+      const own = eventsOf(w, e.step), during = (a, b) => a.cause === b.cause && a.from <= until(w, b) && until(w, a) >= b.from;
+      const failure = own.find(f => f.kind === "FAILURE" && during(f, e));
+      // Failures that follow each other are one fact, which may outlast this wait.
+      const total = failure?.count > 1 && own.some(o => o.kind === "WAIT" && o !== e && during(failure, o)) ? " en tout" : "";
       return h("div", {}, stepLink(w, e.step), e.until == null ? " est retenue : " : " a été retenue : ", WAITS[e.cause], ".",
         h("small", {}, `De ${clock(e.from)} à ${e.until == null ? "maintenant" : clock(e.until)}. `,
-          failure && `${plural(failure.count, "tentative a échoué", "tentatives ont échoué")}${failure.error ? " avec " + failure.error : ""}. `, link));
+          failure && `${plural(failure.count, "tentative a échoué", "tentatives ont échoué")}${total}${failure.error ? " avec " + failure.error : ""}. `, link));
     }
     const failed = step(w, e.step).usage?.failed;
     const text = effect !== "failed" ? ` : ${e.count > 1 ? `${num(e.count)} tentatives ont` : `la tentative ${num(e.attempt)} a`} échoué, l’étape a recommencé.`
@@ -498,7 +501,7 @@ const workflowMonitor = (() => {
       h("div", {}, badge(STEP[now.state]), " ", h("span", { class: "muted" }, [KIND[s.kind], now.cause && HELD[now.cause], critical(w).includes(name) && "sur le chemin critique"].filter(Boolean).join(" · "))),
       h("dl", {}, field("Début", s.startedAt == null ? "pas commencée" : clock(s.startedAt)),
         s.startedAt != null && [field("Fin", s.endedAt == null ? "—" : clock(s.endedAt)), field("Durée", span(last - s.startedAt)), held > 0 && field("dont retenue", span(held)),
-          field("Conduite par", [conductorAt(w, s.startedAt), ...taken.map(e => e.member)].map((m, i) => [i > 0 && ", puis ", who(w, m)]))],
+          field("Conduite par", [conductorAt(w, s.startedAt), ...taken.map(e => e.member)].filter((m, i, all) => m !== all[i - 1]).map((m, i) => [i > 0 && ", puis ", who(w, m)]))],
         field("Tentatives", s.attempts ? num(s.attempts) : "—"), field("Lit", s.dependsOn.join(", ")), field("Lue par", readers.join(", ") || "aucune étape")),
       story.length > 0 && h("section", {}, h("h3", {}, "Déroulé"), h("ol", { class: "wf-story" }, story.map(([t, title, more]) =>
         h("li", {}, h("time", {}, clock(t)), h("div", {}, title, more && h("small", {}, more)))))),
@@ -537,10 +540,16 @@ const workflowMonitor = (() => {
     const delta = d => h("span", { class: "delta" + (d > least ? " up" : d < -least ? " down" : "") }, d == null ? "—" : signed(d));
     const because = n => {
       const x = step(a, n), y = step(b, n), found = [];
+      const waits = new Map();
       for (const e of eventsOf(a, n)) {
-        if (e.kind === "WAIT") found.push(`${HELD[e.cause]}, ${span(until(a, e) - e.from)}`);
+        if (e.kind === "WAIT") waits.set(HELD[e.cause], (waits.get(HELD[e.cause]) ?? 0) + until(a, e) - e.from);
         else if (!eventsOf(a, n).some(o => o.kind === "WAIT" && o.cause === e.cause)) found.push(e.count > 1 ? num(e.count) + " tentatives en échec" : `tentative ${num(e.attempt)} en échec`);
       }
+      if (x?.startedAt != null) for (const e of a.events) {
+        const alone = e.kind === "TAKEOVER" ? Math.min(e.until, until(a, x)) - Math.max(e.from, x.startedAt) : 0;
+        if (alone > 0) waits.set("sans conducteur", (waits.get("sans conducteur") ?? 0) + alone);
+      }
+      found.unshift(...[...waits].filter(([, millis]) => millis >= 1000).map(([why, millis]) => `${why}, ${span(millis)}`));
       if (!x || !y) found.push(x ? "absente de la référence" : "seulement dans la référence");
       else {
         if (x.state !== y.state) found.push(`${STEP[x.state][1].toLowerCase()} au lieu de ${STEP[y.state][1].toLowerCase()}`);

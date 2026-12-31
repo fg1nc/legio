@@ -101,6 +101,8 @@ Pour la configuration des membres, voir [Exécuter un workflow](../../legio-work
 
 Ouvrez [la page web](../reference/observability.fr.md#console-web), puis **Calculs → Workflows**. Cliquez sur un workflow.
 
+![Le graphe, la chronologie et les attentes d’un workflow de neuf étapes](../images/workflow.png)
+
 - **Le graphe** montre les étapes et leurs liens. Cliquez sur une étape pour lire ses tentatives, ses attentes et ce
   qu’elle a consommé.
 - **La chronologie** montre qui conduisait le workflow, les attentes et les échecs. Un arrêt complet y apparaît aussi.

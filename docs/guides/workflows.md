@@ -102,6 +102,8 @@ For the configuration of the members, see [Run a workflow (French)](../../legio-
 Open [the web page](../reference/observability.md#web-console), then **Calculs → Workflows** (Computations → Workflows).
 Click a workflow.
 
+![The graph, the timeline and the waits of a workflow of nine steps](../images/workflow.png)
+
 - **The graph** shows the steps and their links. Click a step to read its attempts, its waits and what it consumed.
 - **The timeline** shows which member drove the workflow, the waits and the failures. A full stop shows there too.
 - **Ce qui a pris du temps** (What took time) names the steps and the waits that set the duration.

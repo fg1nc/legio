@@ -132,3 +132,22 @@ test("a workflow that ended without a history is shown without dates", async () 
   assert.match(text, /Durée —/);
   assert.match(text, /aaucune date enregistrée—/);
 });
+
+test("failures that outlast a wait are not counted once per wait", async () => {
+  const wait = (from, until) => event("WAIT", "c", from, until, { cause: "DESTINATION" });
+  const failures = (from, until, count) => event("FAILURE", "c", from, until, { cause: "DESTINATION", attempt: count, count, error: "java.sql.SQLException" });
+  const across = String(await shown(diamond([wait(60000, 70000), failures(60000, 90000, 15), wait(80000, 90000)])));
+  assert.equal(across.split("15 tentatives ont échoué en tout avec java.sql.SQLException").length, 3);
+  const apart = String(await shown(diamond([wait(60000, 70000), failures(60000, 69000, 4), wait(80000, 90000), failures(80000, 89000, 7)])));
+  assert.match(apart, /4 tentatives ont échoué avec/);
+  assert.match(apart, /7 tentatives ont échoué avec/);
+});
+
+test("the comparison adds up the waits of a step, and the time nobody conducted it", async () => {
+  const slow = diamond([event("WAIT", "c", 60000, 70000, { cause: "DESTINATION" }), event("TAKEOVER", null, 70000, 75000, { member: "B", cause: "LEFT" }),
+    event("WAIT", "c", 75000, 90000, { cause: "DESTINATION" })]);
+  const quick = { ...diamond(), id: "before", decidedAt: 65000, steps: [step("a", ["in"], 0, 20000), step("b", ["in"], 0, 60000), step("c", ["a", "b"], 60000, 65000)] };
+  const m = monitor(path => path.includes("history") ? { events: [] } : path.includes("before") ? quick : slow, ["close", "vs", "before"]);
+  await m.refresh();
+  assert.match(String(m.view(m.args)), /destination muette, 25 s ; sans conducteur, 5 s/);
+});
