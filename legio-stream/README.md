@@ -103,3 +103,61 @@ le réintègre et vérifie chaque élément publié et chaque compteur par clé.
 ./gradlew :legio-stream:test
 ./gradlew :legio-core:simTest --tests '*SimulatedStreamExactlyOnceTest.storageOnly*'
 ```
+
+## Reprendre un flux depuis un point de sauvegarde
+
+Un checkpoint permet au moteur de redémarrer le même job après une panne.
+Un point de sauvegarde (savepoint) est une copie indépendante du dernier checkpoint
+complet. Vous choisissez sa durée de conservation et vous pouvez lancer un nouveau job
+avec un autre parallélisme. Activez les checkpoints dès la soumission et exportez
+depuis un membre qui exécute le service de flux.
+
+```java
+var plan = Streams.on(node)
+        .from(TopicStreamSource.<String>of("orders", 4096), WatermarkStrategy.none())
+        .to(TopicStreamSink.<String>of("received", 4096));
+var job = plan.start("orders-v1", 1);
+var wait = java.time.Duration.ofSeconds(60);
+if (!job.awaitCheckpoint(1, wait)) throw new IllegalStateException("Checkpoint absent");
+var point = job.savepoint("orders-v1");
+var file = java.nio.file.Path.of("orders.lsp");
+java.nio.file.Files.write(file, point.toBytes(), java.nio.file.StandardOpenOption.CREATE_NEW);
+var verified = StreamSavepoint.fromBytes(java.nio.file.Files.readAllBytes(file));
+job.cancel();
+if (job.awaitTermination(wait) != StreamJob.Status.CANCELLED) {
+    throw new IllegalStateException("Ancien job encore actif");
+}
+var resumed = plan.startFrom("orders-replay", 3, "orders-v1", verified);
+```
+
+Le nom du nouveau job est libre. L’identifiant de schéma couvre les versions de vos
+fonctions, types et codecs. Utilisez le même plan sérialisé et des codecs compatibles.
+Une empreinte différente, un autre schéma, un fichier tronqué, une partition source
+manquante ou une destination incompatible font échouer la reprise. Un changement de
+checkpoint pendant la copie peut nécessiter un nouvel export. Tous les fragments lus
+appartiennent à une seule génération complète. La somme de contrôle détecte les
+altérations accidentelles. Réservez ces fichiers aux opérateurs de confiance. Ils
+peuvent contenir des valeurs métier et des informations sur les transactions préparées.
+
+- Les positions, la fin de chaque partition et les horodatages suivent les identifiants
+  de source. Le parallélisme de la source est limité au nombre de partitions. Un topic
+  n’en possède qu’une. Sur le job repris, une position de topic expirée arrête la lecture.
+- Les opérateurs après `keyBy` peuvent passer de 1 à 3 sous-tâches dans cet exemple si
+  vous en ajoutez au plan initial. Les clés, valeurs, minuteries et fenêtres de session
+  ouvertes sont redistribuées avec la même fonction de partitionnement que les événements.
+  Lors du redimensionnement, le moteur conserve le minimum des bornes de temps pour ne
+  pas fermer prématurément les fenêtres les plus lentes.
+- Conservez une capacité suffisante pour les entrées reçues pendant l’arrêt. Une source
+  personnalisée doit pouvoir rouvrir ses positions. Les [événements rejetés](../legio-stream-client/REJETS.md)
+  se rejouent par date et position, avec contrôle du retard et de la rétention.
+- L’export laisse le job d’origine actif. Attendez son arrêt propre et la fin des
+  écritures avant de reprendre. Les sorties postérieures au checkpoint peuvent être
+  répétées. Dédupliquez-les par identifiant métier. Le nouveau job utilise sa propre
+  numérotation et ne reprend aucune transaction de l’ancien. Les topics et la file de
+  rejets acceptent ce rejeu. Les destinations transactionnelles, dont les fichiers,
+  restent exclues par défaut. Leur protocole de validation en deux phases continue
+  de s’appliquer aux redémarrages automatiques du même job.
+- Le point de sauvegarde est transporté avec le plan du nouveau job. Leur taille cumulée
+  doit tenir dans les limites de transport et de stockage du plan. Au démarrage, chaque
+  nouvelle sous-tâche parcourt les anciens fragments de son opérateur. Les checkpoints
+  suivants prennent ensuite le relais.

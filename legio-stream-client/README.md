@@ -4,6 +4,9 @@ Ajoutez `io.fginc.legio:legio-stream-client` à la version du cluster. En JPMS, 
 `requires io.fginc.legio.stream.client;`. L’application rejoint le cluster comme
 membre de données ou membre léger. Le client apporte uniquement le cœur et son API.
 
+Consultez les guides pour [versionner les événements et rejouer les rejets](REJETS.md)
+et [reprendre un flux depuis un point de sauvegarde](../legio-stream/README.md#reprendre-un-flux-depuis-un-point-de-sauvegarde).
+
 Installez [`legio-stream`](../legio-stream/README.md) et activez
 `service(Streams.SERVICE)` sur les membres qui coordonnent et exécutent les flux.
 Pour les topics de l’exemple, ajoutez [`legio-collections`](../legio-collections/README.md)
@@ -40,5 +43,3 @@ Les appels de suivi recherchent un membre Streaming disponible à chaque lecture
 Le plan et les réponses doivent tenir dans le budget d’un message. Chaque appel
 est borné par `callTimeout`. Après une réponse perdue au démarrage, vérifiez
 `streams.jobs()` avant de relancer. Le premier flux peut avoir démarré.
-
-Voir aussi [Versionner les événements et rejouer les rejets](REJETS.md).

@@ -77,6 +77,8 @@ public record EventSchema<I, O>(int version, Migration<I, O> migration) implemen
     private record Result<I, O>(Event<O> value, DeadLetters.Failure<I> failure) {}
 
     private record RejectSink<I, O>(DeadLetters<I> errors) implements StreamSink<Result<I, O>> {
+    @Override public boolean supportsSavepointReplay() { return true; }
+
         @Override
         public Writer<Result<I, O>> open(int subtask, int parallelism, TaskContext task) {
             var log = errors.log(task.legio());

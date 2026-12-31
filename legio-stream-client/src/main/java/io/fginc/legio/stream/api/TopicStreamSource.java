@@ -123,6 +123,14 @@ public record TopicStreamSource<E>(String topic, int capacity, boolean newest)
 
     @Override
     public Reader<E> open(Log split, byte[] position, TaskContext task) {
+        return open(split,position,task,false);
+    }
+
+    @Override public Reader<E> openFromSavepoint(Log split,byte[] position,TaskContext task) {
+        return open(split,position,task,true);
+    }
+
+    private Reader<E> open(Log split,byte[] position,TaskContext task,boolean strict) {
         LegioNode legio = task.legio();
         ReliableTopic<E> log = legio.memberTopic(split.topic(), capacity);
         long next;
@@ -133,7 +141,7 @@ public record TopicStreamSource<E>(String topic, int capacity, boolean newest)
         } else {
             next = log.read(Long.MAX_VALUE, 0).oldest();
         }
-        return new TopicReader<>(split.topic(), log, MemberContext.of(legio), next);
+        return new TopicReader<>(split.topic(), log, MemberContext.of(legio), next,strict);
     }
 
     @Override
@@ -147,8 +155,10 @@ public record TopicStreamSource<E>(String topic, int capacity, boolean newest)
         private final ReliableTopic<E> log;
         private final MemberContext node;
         private long next;
+        private final boolean strict;
 
-        TopicReader(String name, ReliableTopic<E> log, MemberContext node, long next) {
+        TopicReader(String name, ReliableTopic<E> log, MemberContext node, long next,boolean strict) {
+            this.strict=strict;
             this.name = name;
             this.log = log;
             this.node = node;
@@ -160,6 +170,8 @@ public record TopicStreamSource<E>(String topic, int capacity, boolean newest)
             long deadline = node.clock().nanos() + maxWait.toNanos();
             while (true) {
                 ReliableTopic.Batch<E> batch = log.read(next, BATCH);
+                if(strict && (next<batch.start() || next<batch.oldest() || next>batch.next()))
+                    throw new IllegalStateException("Topic position no longer available for replay: "+next);
                 if (batch.next() < next) {
                     // The topic was destroyed and created again since the position was kept.
                     LOG.log(

@@ -74,6 +74,16 @@ final class StreamRescale {
         return target.encode();
     }
 
+    static void validateSplits(StreamPlan plan,List<StreamRuntime.Split> listed) throws IOException {
+        var saved=StreamSavepoint.fromBytes(plan.seed());
+        var steps=plan.operators().getFirst();
+        int sinks=(int)steps.stream().filter(StreamPlan.SinkStep.class::isInstance).count();
+        var target=new StreamRescale(Type.SOURCE,sinks,0,1);
+        for(byte[] state:saved.snapshots(0)) target.read(state,0,1);
+        for(var split:listed) target.splits.remove(split.id());
+        if(!target.splits.isEmpty()) throw new IOException("Missing saved source splits: "+target.splits.size());
+    }
+
     private void read(byte[] snapshot, int old, int previous) throws IOException {
         if (snapshot == null) throw new IOException("Missing subtask snapshot");
         try (var in = new BoundedInput(snapshot)) {
