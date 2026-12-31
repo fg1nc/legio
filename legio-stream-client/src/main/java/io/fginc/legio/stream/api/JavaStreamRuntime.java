@@ -42,7 +42,7 @@ final class JavaStreamRuntime implements StreamRuntime, TaskContext {
                         "Two splits with id " + splits.get(i).id());
             }
         }
-        if(decoded.seed()!=null) StreamRescale.validateSplits(decoded,splits);
+        if (decoded.seed() != null) StreamRescale.validateSplits(decoded, splits);
         return splits;
     }
 

@@ -29,7 +29,9 @@ public interface StreamSink<T> extends Serializable {
     /// Whether a new job can write after a clean stop, with fresh writer indices and
     /// checkpoint numbers, without recovering transactions from the previous job.
     /// @return true only when replay and rescaling are safe for this sink
-    default boolean supportsSavepointReplay() { return false; }
+    default boolean supportsSavepointReplay() {
+        return false;
+    }
 
     /// Exact connector and service versions required on a worker running this plan.
     /// Must be safe to inspect without opening the connector or listing its data.

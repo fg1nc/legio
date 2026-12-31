@@ -55,7 +55,10 @@ public record TopicStreamSink<E>(String topic, int capacity) implements StreamSi
         return new TopicStreamSink<>(topic, capacity);
     }
 
-    @Override public boolean supportsSavepointReplay() { return true; }
+    @Override
+    public boolean supportsSavepointReplay() {
+        return true;
+    }
 
     @Override
     public Writer<E> open(int subtask, int parallelism, TaskContext task) {

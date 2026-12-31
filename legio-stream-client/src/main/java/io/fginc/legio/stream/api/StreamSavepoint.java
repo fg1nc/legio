@@ -79,10 +79,11 @@ public final class StreamSavepoint {
             throw new IllegalArgumentException("Incompatible stream plan or state schema");
         if (plan.operators().size() != operators.size())
             throw new IllegalArgumentException("Incompatible operator count");
-        for(var step:plan.steps()) {
-            if((step instanceof StreamPlan.SinkStep sink && !sink.sink().supportsSavepointReplay())
-                || (step instanceof StreamPlan.WindowStep window && window.late()!=null
-                    && !window.late().supportsSavepointReplay())) {
+        for (var step : plan.steps()) {
+            if ((step instanceof StreamPlan.SinkStep sink && !sink.sink().supportsSavepointReplay())
+                    || (step instanceof StreamPlan.WindowStep window
+                            && window.late() != null
+                            && !window.late().supportsSavepointReplay())) {
                 throw new IllegalArgumentException("Destination does not support savepoint replay");
             }
         }

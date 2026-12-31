@@ -62,8 +62,8 @@ public interface StreamSource<T, S extends StreamSource.Split> extends Serializa
     /// @param task member facilities
     /// @return reader positioned for replay
     /// @throws Exception if the position cannot be used
-    default Reader<T> openFromSavepoint(S split,byte[] position,TaskContext task) throws Exception {
-        return open(split,position,task);
+    default Reader<T> openFromSavepoint(S split, byte[] position, TaskContext task) throws Exception {
+        return open(split, position, task);
     }
 
     /// {@return A few words on what is read, for the stream's description}
