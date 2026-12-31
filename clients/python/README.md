@@ -66,7 +66,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Liste ordonnée | `list(name)` avec `name`, `add`, `insert`, `get`, `set`, `remove`, `size`, `page` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
-| Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
+| Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `restart`, `datasets`, `outcome` |
 | Fichiers | `file_trees()`, `files(tree)` avec `list`, `directory`, `stat`, `preview`, `create_directories`, `move`, `delete`, `upload`, `download` |
 | Calcul | `compute`, `open_session` |
 | Opérations du serveur | `capabilities` |

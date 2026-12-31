@@ -12,6 +12,7 @@ import picocli.CommandLine.TypeConversionException;
 enum Option {
     MEMBER("Member UUID or unique prefix", "<id>", text -> text, "--member"),
     FOR("Duration, default 10m", "<duration>", text -> text, "--for"),
+    HEAP("Java heap of the restarted server, such as 8g", "<size>", Option::heap, "--heap"),
     JSON("JSON output", "--json"),
     REPLICATED("Local replica (no TTL, consistency, stats or conditional writes)", "--replicated"),
     CONSISTENCY("ONE, QUORUM or ALL members must answer", "<level>", Option::level, "--consistency"),
@@ -82,6 +83,11 @@ enum Option {
             }
             throw new TypeConversionException("expected an integer in " + min + ".." + max);
         };
+    }
+
+    private static String heap(String text) {
+        if (text.matches("[1-9][0-9]*[mMgG]")) return text;
+        throw new TypeConversionException("expected a size such as 512m or 8g");
     }
 
     private static String level(String text) {

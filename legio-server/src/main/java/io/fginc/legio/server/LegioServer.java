@@ -12,6 +12,7 @@ import io.fginc.legio.reports.WebTheme;
 import io.fginc.legio.reports.spi.Telemetry;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,7 +49,7 @@ public final class LegioServer {
     public static void main(String[] args) throws Exception {
         LauncherOptions options = ServerCommandLine.read(args);
         if (options.own().contains("--supervise")) {
-            System.exit(ServerSupervisor.run(args));
+            System.exit(ServerSupervisor.run(args, options));
             return;
         }
         // Logback and the banner look for this property before the variable: set it before the first logger.
@@ -99,7 +100,16 @@ public final class LegioServer {
         try {
             legio = join(config, env, telemetry, extensions);
             legio.setMemberAttribute("legio.type", "Server");
-            if (ServerSupervisor.supervised()) legio.setMemberAttribute("legio.supervised", "true");
+            if (ServerSupervisor.supervised()) {
+                legio.setMemberAttribute("legio.supervised", "true");
+                legio.setMemberAttribute(
+                        "legio.heap", Long.toString(Runtime.getRuntime().maxMemory()));
+                String refused = System.getenv(ServerHeap.REFUSED);
+                if (refused != null) {
+                    log.error("The server did not start with a heap of {}. Its previous size is back.", refused);
+                    legio.setMemberAttribute("legio.heap.refused", refused);
+                }
+            }
         } catch (LegioException e) {
             log.error("Not started: {}", options.explain(e.getMessage()), e.getCause());
             extensions.close();
@@ -138,6 +148,7 @@ public final class LegioServer {
             System.exit(1);
             return;
         }
+        keepHeap(log);
         NodeMetrics.Registration registration = jmx ? registerMetrics(legio, log) : null;
         Telemetry sent = telemetry.orElse(null);
         Extensions started = extensions;
@@ -172,6 +183,17 @@ public final class LegioServer {
             log.info("Web console: {}://localhost:{}/", security.tls() == null ? "http" : "https", api.port());
         }
         System.exit(api.awaitExit());
+    }
+
+    /** Tells the supervisor that this server works with the heap size it was given. */
+    private static void keepHeap(Logger log) {
+        String file = System.getenv(ServerHeap.FILE);
+        if (file == null || !ServerSupervisor.supervised()) return;
+        try {
+            new ServerHeap(Path.of(file)).keep();
+        } catch (IOException e) {
+            log.warn("The heap size is not kept for the next start: {}", e.toString());
+        }
     }
 
     private static LegioConfig config(

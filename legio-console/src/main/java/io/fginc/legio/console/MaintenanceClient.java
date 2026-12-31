@@ -30,13 +30,14 @@ final class MaintenanceClient {
         this.env = env;
     }
 
-    String call(String member, long generation, String url, String action, boolean json)
+    String call(String member, long generation, String url, String action, String heap, boolean json)
             throws IOException, InterruptedException {
         if (action != null
                 && !List.of("preview", "start", "resume", "stop", "restart").contains(action))
             throw new IOException("Unknown maintenance action");
         String key = action == null ? null : member + "@" + generation;
-        if (env.containsKey("LEGIO_MAINTENANCE_SERVERS")) return LegioClient.maintenance(env, url, key, action, json);
+        if (env.containsKey("LEGIO_MAINTENANCE_SERVERS"))
+            return LegioClient.maintenance(env, url, key, action, heap, json);
         if (url == null) throw new IOException("Ce membre ne publie aucune adresse d’administration.");
         var client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
@@ -67,6 +68,7 @@ final class MaintenanceClient {
         String query = "cluster/maintenance?format=" + (json ? "json" : "text");
         if (action != null) {
             query += "&key=" + URLEncoder.encode(key, StandardCharsets.UTF_8) + "&value=" + action;
+            if (heap != null) query += "&heap=" + URLEncoder.encode(heap, StandardCharsets.UTF_8);
             if (!action.equals("preview")) request.PUT(HttpRequest.BodyPublishers.noBody());
         }
         request.uri(URI.create(url + query));

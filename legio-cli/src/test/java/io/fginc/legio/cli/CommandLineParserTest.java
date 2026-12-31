@@ -142,6 +142,11 @@ class CommandLineParserTest {
             error("maintenance", action, "target", "abc");
         }
         error("maintenance", "force", "target", "123");
+        parse("maintenance", "restart", "target", "123", "--heap=8g");
+        parse("maintenance", "restart", "target", "123", "--heap", "512m", "--json");
+        for (String size : List.of("", "8", "8t", "-1g", "0g", "8g -XX:+UseZGC"))
+            error("maintenance", "restart", "target", "123", "--heap=" + size);
+        error("maintenance", "stop", "target", "123", "--heap=8g");
     }
 
     @Test
@@ -152,14 +157,14 @@ class CommandLineParserTest {
                 List.of("https://trusted.example.evil/", "http://lan.example/", "https://trusted.example@elsewhere/")) {
             for (String action : List.of("preview", "start", "stop", "restart", "resume")) {
                 var error = assertThrows(
-                        java.io.IOException.class, () -> LegioClient.maintenance(env, url, "id@1", action, true));
+                        java.io.IOException.class, () -> LegioClient.maintenance(env, url, "id@1", action, null, true));
                 assertTrue(error.getMessage().contains("HTTPS")
                         || error.getMessage().contains("trusted"));
             }
         }
         assertThrows(
                 java.io.IOException.class,
-                () -> LegioClient.maintenance(env, "https://trusted.example/", "id@1", "force", false));
+                () -> LegioClient.maintenance(env, "https://trusted.example/", "id@1", "force", null, false));
     }
 
     @Test

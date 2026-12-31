@@ -13,12 +13,13 @@ public interface LegioClient {
     /// @param advertised base URL published by the selected member
     /// @param key expected member identity, including generation for mutations
     /// @param action preview, start, resume, stop or restart, null for status
+    /// @param heap Java heap for a restart, null to leave it unchanged
     /// @param json whether to request JSON
     /// @return the operator response
     /// @throws IOException if the server is untrusted or unreachable
     /// @throws InterruptedException if interrupted during the request
     static String maintenance(
-            java.util.Map<String, String> env, String advertised, String key, String action, boolean json)
+            java.util.Map<String, String> env, String advertised, String key, String action, String heap, boolean json)
             throws IOException, InterruptedException {
         if (action != null
                 && !List.of("preview", "start", "resume", "stop", "restart").contains(action))
@@ -26,6 +27,10 @@ public interface LegioClient {
         var url = trustedServer(env, advertised);
         String token = operatorToken(env);
         try (var client = new HttpBackend(url, token)) {
+            var format = json
+                    ? io.fginc.legio.operations.OperatorReports.Format.JSON
+                    : io.fginc.legio.operations.OperatorReports.Format.TEXT;
+            if (heap != null) return client.reports().restart(key, heap, format);
             return client.reports()
                     .maintenance(
                             key,
@@ -33,9 +38,7 @@ public interface LegioClient {
                                     ? io.fginc.legio.operations.OperatorReports.MaintenanceAction.STATUS
                                     : io.fginc.legio.operations.OperatorReports.MaintenanceAction.valueOf(
                                             action.toUpperCase(java.util.Locale.ROOT)),
-                            json
-                                    ? io.fginc.legio.operations.OperatorReports.Format.JSON
-                                    : io.fginc.legio.operations.OperatorReports.Format.TEXT);
+                            format);
         }
     }
 

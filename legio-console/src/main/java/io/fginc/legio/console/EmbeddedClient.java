@@ -59,6 +59,16 @@ final class EmbeddedClient implements LegioClient, io.fginc.legio.operations.Ope
     @Override
     public String maintenance(String key, MaintenanceAction action, Format format)
             throws java.io.IOException, InterruptedException {
+        return maintenance(key, action, null, format);
+    }
+
+    @Override
+    public String restart(String key, String heap, Format format) throws java.io.IOException, InterruptedException {
+        return maintenance(key, MaintenanceAction.RESTART, java.util.Objects.requireNonNull(heap), format);
+    }
+
+    private String maintenance(String key, MaintenanceAction action, String heap, Format format)
+            throws java.io.IOException, InterruptedException {
         action.validateTarget(key);
         String value = action == MaintenanceAction.STATUS ? null : action.name().toLowerCase(java.util.Locale.ROOT);
         boolean json = format == Format.JSON;
@@ -76,7 +86,7 @@ final class EmbeddedClient implements LegioClient, io.fginc.legio.operations.Ope
         if ("stop".equals(value) || "restart".equals(value)) {
             requireReady(target.attributes(), value, System.currentTimeMillis());
         }
-        return maintenance.call(uuid, target.generation(), target.attributes().get("http.url"), value, json);
+        return maintenance.call(uuid, target.generation(), target.attributes().get("http.url"), value, heap, json);
     }
 
     @Override
