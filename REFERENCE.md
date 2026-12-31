@@ -133,6 +133,7 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-crypto`](legio-crypto/README.md) | Application-level encryption of maps and files |
 | [`legio-persistence`](legio-persistence/README.md) | Journals, map snapshots and file blocks on disk |
 | [`legio-nearcache`](legio-nearcache/README.md) | Local read cache and invalidations |
+| [`legio-query-cache`](legio-query-cache/README.md) | Java 17 local views of the entries that match a predicate, on a member or a client |
 | [`legio-trust`](legio-trust/README.md) | Reading of the managed profile and HTTPS authorization of members |
 | [`legio-pem`](legio-pem/README.md) | Reading of TLS certificates and keys in PEM format |
 | [`legio-offheap`](legio-offheap/README.md) | Map entries outside the Java heap (FFM API): large volumes without garbage collector pauses (see [Off-heap storage](docs/reference/maps.md#off-heap-storage)) |
@@ -146,9 +147,9 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-render`](legio-render/README.md) | Java 21 text and JSON renderings common to the CLI and the reports |
 | [`legio-reports`](legio-reports/README.md) | Text and JSON renderings of the server and the embedded console |
 | [`legio-raft`](legio-raft/README.md) | Consensus, log, snapshots and registry of the engines with fixed voters |
-| [`legio-cp`](legio-cp/README.md) | Sessions, locks with a token, semaphores, atomic counters and references, CP maps |
+| [`legio-cp`](legio-cp/README.md) | Sessions, locks with a token, semaphores, atomic counters and references, count down latches, CP maps |
 | [`legio-backup`](legio-backup/README.md) | Backup and restore of persistent maps |
-| [`legio-collections`](legio-collections/README.md) | Fully replicated maps, counters, sets, multimaps, queues, topics and ring buffers |
+| [`legio-collections`](legio-collections/README.md) | Fully replicated maps, counters, sets, multimaps, lists, queues, topics and ring buffers |
 | [`legio-query`](legio-query/README.md) | Java queries on maps, projections, aggregations and secondary indexes |
 | [`legio-compute`](legio-compute/README.md) | Distributed tasks, named jobs, Java applications and portable queries |
 | [`legio-batch`](legio-batch/README.md) | Adaptive, detached and durable batches of tasks |
@@ -191,6 +192,7 @@ The table presents the methods of `LegioNode`. Each structure has its demo in
 | `counter` | `legio.counter("ventes")` | Local increments and decrements, summed after reconnection |
 | `set` | `legio.memberSet("tags")` | Replicated Set, the add wins over a concurrent remove |
 | `multimap` | `legio.multiMap("orders")` | Several [distinct values under one key](docs/reference/multimap.md), in the order they were added |
+| `list` | `legio.list("steps")` | An [ordered list](docs/reference/list.md) with duplicates, read and changed by index |
 | `ids` | `legio.nextId()` | Unique sortable strings, strict order locally and approximate order between members |
 
 [Collections and services](docs/reference/services.md) compares these methods with the common contract, for code that
@@ -492,6 +494,7 @@ and the limits are complete there.
 | [Collections and services](docs/reference/services.md) | [The same code on a member and on a client](docs/reference/services.md#the-same-code-on-a-member-and-on-a-client) · [Typed elements](docs/reference/services.md#typed-elements) · [Counters and sessions](docs/reference/services.md#counters-and-sessions) · [Listen to a queue or a set](docs/reference/services.md#listen-to-a-queue-or-a-set) · [Waits and limits](docs/reference/services.md#waits-and-limits) · [Capabilities and errors](docs/reference/services.md#capabilities-and-errors) · [After a disconnection](docs/reference/services.md#after-a-disconnection) |
 | [MultiMap](docs/reference/multimap.md) | Several values under one key: order, duplicates, limits, cost and failures |
 | [RingBuffer](docs/reference/ring-buffer.md) | Bounded log read by sequence: capacity, expired positions, promise on sequences, cost and failures |
+| [List](docs/reference/list.md) | Ordered list read by index: limits, concurrent changes, reading by pages, cost and failures |
 | [Serializers](docs/reference/serialization.md) | Formats of keys and values, type serializers |
 | [Security and encryption](docs/reference/security.md) | [Encryption](docs/reference/security.md#encryption) · [Security](docs/reference/security.md#security) |
 | [Cluster](docs/reference/cluster.md) | [Background repair](docs/reference/cluster.md#background-repair) · [Split-brain protection](docs/reference/cluster.md#split-brain-protection) · [Conflicts between copies](docs/reference/cluster.md#conflicts-between-copies) · [Cluster state](docs/reference/cluster.md#cluster-state) · [Topology](docs/reference/cluster.md#topology) · [“Lite” member](docs/reference/cluster.md#lite-member) · [CP mode](docs/reference/cluster.md#cp-mode-raft) |

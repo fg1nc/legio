@@ -133,6 +133,7 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-crypto`](legio-crypto/README.md) | Chiffrement applicatif des maps et des fichiers |
 | [`legio-persistence`](legio-persistence/README.md) | Journaux, instantanés des maps et blocs de fichiers sur disque |
 | [`legio-nearcache`](legio-nearcache/README.md) | Cache de lecture local et invalidations |
+| [`legio-query-cache`](legio-query-cache/README.md) | Vues locales Java 17 des entrées qui vérifient un prédicat, sur un membre ou un client |
 | [`legio-trust`](legio-trust/README.md) | Lecture du profil administré et autorisation HTTPS des membres |
 | [`legio-pem`](legio-pem/README.md) | Lecture des certificats et des clés TLS au format PEM |
 | [`legio-offheap`](legio-offheap/README.md) | Entrées des maps hors du tas Java (API FFM) : gros volumes sans pauses du ramasse-miettes (voir [Stockage hors tas](docs/reference/maps.fr.md#stockage-hors-tas)) |
@@ -146,9 +147,9 @@ Les README des modules détaillent leurs dépendances, leur utilisation et leur 
 | [`legio-render`](legio-render/README.md) | Rendus texte et JSON Java 21 communs à la CLI et aux rapports |
 | [`legio-reports`](legio-reports/README.md) | Rendus texte et JSON du serveur et de la console embarquée |
 | [`legio-raft`](legio-raft/README.md) | Consensus, journal, instantanés et registre des moteurs avec votants fixes |
-| [`legio-cp`](legio-cp/README.md) | Sessions, verrous à jeton, sémaphores, compteurs et références atomiques, maps CP |
+| [`legio-cp`](legio-cp/README.md) | Sessions, verrous à jeton, sémaphores, compteurs et références atomiques, comptes à rebours, maps CP |
 | [`legio-backup`](legio-backup/README.md) | Sauvegarde et restauration des maps persistantes |
-| [`legio-collections`](legio-collections/README.md) | Maps répliquées intégralement, compteurs, ensembles, multimaps, files, topics et journaux circulaires |
+| [`legio-collections`](legio-collections/README.md) | Maps répliquées intégralement, compteurs, ensembles, multimaps, listes, files, topics et journaux circulaires |
 | [`legio-query`](legio-query/README.md) | Requêtes Java sur les maps, projections, agrégations et index secondaires |
 | [`legio-compute`](legio-compute/README.md) | Tâches distribuées, jobs nommés, applications Java et requêtes portables |
 | [`legio-batch`](legio-batch/README.md) | Lots de tâches adaptatifs, détachés et durables |
@@ -191,6 +192,7 @@ Le tableau présente les méthodes de `LegioNode`. Chaque structure a sa démo d
 | `counter` | `legio.counter("ventes")` | Incréments et décréments locaux, cumul après reconnexion |
 | `set` | `legio.memberSet("tags")` | Set répliqué, ajout prioritaire en cas de retrait concurrent |
 | `multimap` | `legio.multiMap("orders")` | Plusieurs [valeurs distinctes sous une clé](docs/reference/multimap.fr.md), dans leur ordre d’ajout |
+| `list` | `legio.list("steps")` | Une [liste ordonnée](docs/reference/list.fr.md) avec doublons, lue et modifiée par indice |
 | `ids` | `legio.nextId()` | Chaînes uniques triables, ordre strict local et approximatif entre membres |
 
 [Collections et services](docs/reference/services.fr.md) compare ces méthodes au contrat commun, pour du code qui
@@ -492,6 +494,7 @@ et les limites y sont complets.
 | [Collections et services](docs/reference/services.fr.md) | [Le même code sur un membre et sur un client](docs/reference/services.fr.md#le-même-code-sur-un-membre-et-sur-un-client) · [Éléments typés](docs/reference/services.fr.md#éléments-typés) · [Compteurs et sessions](docs/reference/services.fr.md#compteurs-et-sessions) · [Écouter une file ou un ensemble](docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble) · [Attentes et limites](docs/reference/services.fr.md#attentes-et-limites) · [Capacités et erreurs](docs/reference/services.fr.md#capacités-et-erreurs) · [Après une déconnexion](docs/reference/services.fr.md#après-une-déconnexion) |
 | [MultiMap](docs/reference/multimap.fr.md) | Plusieurs valeurs sous une clé : ordre, doublons, limites, coût et pannes |
 | [RingBuffer](docs/reference/ring-buffer.fr.md) | Journal borné lu par séquence : capacité, positions perdues, promesse sur les séquences, coût et pannes |
+| [List](docs/reference/list.fr.md) | Liste ordonnée lue par indice : limites, modifications concurrentes, lecture par pages, coût et pannes |
 | [Sérialiseurs](docs/reference/serialization.fr.md) | Formats des clés et des valeurs, sérialiseurs de types |
 | [Sécurité et chiffrement](docs/reference/security.fr.md) | [Chiffrement](docs/reference/security.fr.md#chiffrement) · [Sécurité](docs/reference/security.fr.md#sécurité) |
 | [Cluster](docs/reference/cluster.fr.md) | [Réparation en arrière-plan](docs/reference/cluster.fr.md#réparation-en-arrière-plan) · [Protection split brain](docs/reference/cluster.fr.md#protection-split-brain) · [Conflits entre copies](docs/reference/cluster.fr.md#conflits-entre-copies) · [État du cluster](docs/reference/cluster.fr.md#état-du-cluster) · [Topologie](docs/reference/cluster.fr.md#topologie) · [Membre « lite »](docs/reference/cluster.fr.md#membre--lite-) · [Mode CP](docs/reference/cluster.fr.md#mode-cp-raft) |

@@ -12,10 +12,9 @@ import java.io.UncheckedIOException;
  *
  * <p>There is one command, {@link #TRANSACTION}: an id, whether it is sent again after a lost
  * answer, the versions read (each must still be the key's version), the values expected (each must
- * still be the key's value), the writes, and whether the answer carries the values the writes
- * replaced. Every write of the CP maps is one, a single {@code put} included, so that the id makes
- * every write idempotent. Its answer starts with {@link #COMMITTED}, {@link #CONFLICT} or {@link
- * #UNKNOWN}.
+ * still be the key's value), the writes, and whether the answer carries values. Every write of the CP
+ * maps is one, a single {@code put} included, so that the id makes every write idempotent. Its answer
+ * starts with {@link #COMMITTED}, {@link #CONFLICT} or {@link #UNKNOWN}.
  *
  * <p>Byte arrays are written as their length then their bytes, {@code -1} standing for null (an
  * absent value, a removal).
@@ -37,9 +36,13 @@ final class CpMapProtocol {
     static final byte KEYS = 13;
 
     // Answer statuses of a transaction.
-    /** Applied; the values the writes replaced follow when asked for. */
+    /** Applied; the values the writes replaced follow when asked for, in the order of the writes. */
     static final byte COMMITTED = 0;
-    /** Not applied: a version read or a value expected changed since. */
+    /**
+     * Not applied: a version read or a value expected is no longer the key's. When values are asked
+     * for, those of the keys expected follow, in their order: {@code putIfAbsent} finds there the
+     * value that is present.
+     */
     static final byte CONFLICT = 1;
     /**
      * Not applied now: sent again, and its first answer may have been forgotten to keep the answers

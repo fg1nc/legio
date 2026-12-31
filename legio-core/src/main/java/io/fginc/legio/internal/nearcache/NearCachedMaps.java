@@ -17,8 +17,10 @@ import io.fginc.legio.spi.NearCacheProvider.Read;
 import io.fginc.legio.spi.NearCacheProvider.Write;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Near caches in front of the data layer: a {@link Maps} that answers single-key reads of the maps
@@ -132,22 +134,70 @@ public final class NearCachedMaps implements Maps {
             return maps.invoke(level, map, key, operation);
         }
         if (operation instanceof MapOperation.Get || operation instanceof MapOperation.ContainsKey) {
-            if (level != null && level != Consistency.ONE) {
+            if (!readsHere(level, map, local)) {
                 return maps.invoke(level, map, key, operation);
             }
-            if (local.quorumReads() && !maps.hasQuorum(map)) {
-                cache.resetAll(); // nothing served from here until the members are seen again
-                return maps.invoke(level, map, key, operation); // refused: QuorumException
-            }
-            Read read = cache.read(key, operation instanceof MapOperation.ContainsKey, () -> {
-                Result primary = maps.invoke(level, map, key, operation);
-                return new Read(primary.value(), primary.flag(), primary.epoch(), primary.cacheMillis());
-            });
-            return new Result(read.value(), read.present(), read.epoch(), read.cacheMillis());
+            return result(cache.read(
+                    key,
+                    operation instanceof MapOperation.ContainsKey,
+                    () -> read(maps.invoke(level, map, key, operation))));
         }
         try (var _ = cache.writing(visit -> visit.accept(key))) {
             return maps.invoke(level, map, key, operation);
         }
+    }
+
+    @Override
+    public CompletableFuture<Result> invokeAsync(Consistency level, String map, byte[] key, MapOperation operation) {
+        Local local = local(map);
+        Cache cache = local.cache();
+        if (cache == null) {
+            return maps.invokeAsync(level, map, key, operation);
+        }
+        if (operation instanceof MapOperation.Get || operation instanceof MapOperation.ContainsKey) {
+            if (!readsHere(level, map, local)) {
+                return maps.invokeAsync(level, map, key, operation);
+            }
+            return cache.readAsync(
+                            key,
+                            operation instanceof MapOperation.ContainsKey,
+                            () -> maps.invokeAsync(level, map, key, operation).thenApply(NearCachedMaps::read))
+                    .thenApply(NearCachedMaps::result);
+        }
+        return within(cache.writing(visit -> visit.accept(key)), () -> maps.invokeAsync(level, map, key, operation));
+    }
+
+    /** Whether the cache may answer this read. */
+    private boolean readsHere(Consistency level, String map, Local local) {
+        if (level != null && level != Consistency.ONE) {
+            return false;
+        }
+        if (local.quorumReads() && !maps.hasQuorum(map)) {
+            local.cache().resetAll(); // nothing served from here until the members are seen again
+            return false; // the data layer refuses it: QuorumException
+        }
+        return true;
+    }
+
+    private static Read read(Result primary) {
+        return new Read(primary.value(), primary.flag(), primary.epoch(), primary.cacheMillis());
+    }
+
+    private static Result result(Read read) {
+        return new Result(read.value(), read.present(), read.epoch(), read.cacheMillis());
+    }
+
+    /** Closes {@code scope} when the write ends, before anyone learns that it did. */
+    private static <T> CompletableFuture<T> within(Write scope, Supplier<CompletableFuture<T>> write) {
+        if (scope == null) return write.get();
+        CompletableFuture<T> written;
+        try {
+            written = write.get();
+        } catch (RuntimeException | Error failure) {
+            scope.close();
+            throw failure;
+        }
+        return written.whenComplete((result, failure) -> scope.close());
     }
 
     private Write writing(String map, Keys keys) {
@@ -164,6 +214,11 @@ public final class NearCachedMaps implements Maps {
     @Override
     public Result readPrimary(Consistency level, String map, byte[] key) {
         return maps.readPrimary(level, map, key);
+    }
+
+    @Override
+    public CompletableFuture<Result> readPrimaryAsync(Consistency level, String map, byte[] key) {
+        return maps.readPrimaryAsync(level, map, key);
     }
 
     @Override
@@ -185,6 +240,13 @@ public final class NearCachedMaps implements Maps {
         try (var _ = writing(map, visit -> entries.forEach(kv -> visit.accept(kv.key())))) {
             maps.setAll(level, map, entries);
         }
+    }
+
+    @Override
+    public CompletableFuture<Void> setAllAsync(Consistency level, String map, List<KeyValue> entries) {
+        return within(
+                writing(map, visit -> entries.forEach(kv -> visit.accept(kv.key()))),
+                () -> maps.setAllAsync(level, map, entries));
     }
 
     @Override
@@ -277,6 +339,11 @@ public final class NearCachedMaps implements Maps {
     @Override
     public Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
         return maps.subscribe(map, filter, includeValues, sink);
+    }
+
+    @Override
+    public Subscription follow(String map, EventFilter.Matching filter, FollowSink sink) {
+        return maps.follow(map, filter, sink);
     }
 
     @Override

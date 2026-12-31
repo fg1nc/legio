@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * One map in memory standing for the data layer: counts the operations that reach it, hands its
@@ -33,6 +34,9 @@ final class FakeMaps implements Maps {
     long epoch;
 
     long cacheMillis = Long.MAX_VALUE;
+    /** Keeps the answers of the asynchronous operations until it completes. */
+    CompletableFuture<Void> held;
+
     /** Whether this JVM sees the map's minimum cluster size; reads are refused without it. */
     volatile boolean quorum = true;
 
@@ -166,5 +170,22 @@ final class FakeMaps implements Maps {
     @Override
     public Member primary(int partition) {
         return null;
+    }
+
+    @Override
+    public CompletableFuture<Result> invokeAsync(Consistency level, String map, byte[] key, MapOperation operation) {
+        CompletableFuture<Result> answer;
+        try {
+            answer = CompletableFuture.completedFuture(invoke(level, map, key, operation));
+        } catch (LegioException failure) {
+            answer = CompletableFuture.failedFuture(failure);
+        }
+        return held == null ? answer : answer.thenCombine(held, (result, released) -> result);
+    }
+
+    @Override
+    public CompletableFuture<Void> setAllAsync(Consistency level, String map, List<KeyValue> entries) {
+        setAll(level, map, entries);
+        return held == null ? CompletableFuture.completedFuture(null) : held;
     }
 }

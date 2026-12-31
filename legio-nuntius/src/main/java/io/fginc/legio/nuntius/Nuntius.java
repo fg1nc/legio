@@ -6,11 +6,13 @@ import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.ItemEvent;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.Legio;
+import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -21,6 +23,7 @@ import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicMessage;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
+import io.fginc.legio.api.protocol.FollowWire;
 import io.fginc.legio.api.protocol.MapWire;
 import io.fginc.legio.api.protocol.OrderedCalls;
 import io.fginc.legio.api.protocol.ServiceWire;
@@ -36,7 +39,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * HTTP client without discovery, listening sockets or cluster membership.
@@ -93,13 +98,26 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new RemoteReference(this, TextEntries.mapName(name));
     }
 
-    /** One operation of {@link RemoteReference}, sent once to a server that offers the references. */
-    HttpResponse<String> reference(String operation, String body) throws IOException, InterruptedException {
-        String capability = Capabilities.ATOMIC_REFERENCE;
-        var response =
-                send("POST", "/portable/reference/" + operation, body, REFERENCE_TIMEOUT, null, null, null, capability);
+    /** Needs the operator token. The server refuses an invalid name at the first operation at the latest. */
+    @Override
+    public LegioCountDownLatch countDownLatch(String name) {
+        return new RemoteCountDownLatch(this, TextEntries.mapName(name));
+    }
+
+    /** One operation of {@link PortableCall}, which may wait {@code wait} ms, sent once to a server that offers it. */
+    HttpResponse<String> portableOnce(String path, String body, int wait, String capability)
+            throws IOException, InterruptedException {
+        var response = http.send(
+                portableRequest(path, body, wait, capability),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         checkCapability(response, capability);
         return response;
+    }
+
+    HttpRequest portableRequest(String path, String body, int wait, String capability)
+            throws IOException, InterruptedException {
+        var timeout = PORTABLE_TIMEOUT.plusMillis(wait);
+        return request("POST", "/portable/" + path, body, timeout, null, null, null, capability);
     }
 
     void forget(RemoteSession session) {
@@ -150,10 +168,13 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private final String token;
     private volatile boolean closed;
     private final ClientTransport http = new ClientTransport();
+    private final AsyncRequests async = new AsyncRequests();
 
     private static final Duration LONG_TIMEOUT = Duration.ofHours(1);
     /** Longer than the default operation timeout of a member, so that its own answer comes first. */
-    private static final Duration REFERENCE_TIMEOUT = Duration.ofMinutes(1);
+    private static final Duration PORTABLE_TIMEOUT = Duration.ofMinutes(1);
+
+    private static final Duration MAP_TIMEOUT = Duration.ofSeconds(30);
     /** Why a download without a length is refused, and what to do about it. */
     private static final String MISSING_LENGTH = "Cannot verify the download: the response has no Content-Length."
             + " The server is probably older than this client: update it."
@@ -248,16 +269,39 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                     capability,
                     event -> tell(listener, event),
                     listener::onEnd);
-        } catch (HttpStatusException refused) {
-            checkCapability(refused, capability);
-            if (refused.statusCode() == 400) throw new IllegalArgumentException("Invalid key or predicate", refused);
-            throw new LegioException(refused.getMessage(), refused);
-        } catch (IOException failure) {
-            throw new LegioException(failure.getMessage(), failure);
-        } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-            throw new LegioException("Interrupted", stopped);
+        } catch (IOException | InterruptedException failure) {
+            throw refusal(failure, capability);
         }
+    }
+
+    private Registration follow(String map, MapPredicate predicate, MapFollower<String, String> follower) {
+        java.util.Objects.requireNonNull(follower, "follower");
+        String path = "/events/follow/" + segment(map) + "?format=fields&where=" + segment(predicate.where());
+        try {
+            // a stream opened again gives everything again
+            return open(
+                    path,
+                    -1,
+                    Capabilities.MAP_FOLLOW,
+                    line -> FollowWire.read(line, follower),
+                    () -> follower.onStale(-1),
+                    follower::onEnd);
+        } catch (IOException | InterruptedException failure) {
+            throw refusal(failure, Capabilities.MAP_FOLLOW);
+        }
+    }
+
+    /** What the caller of a map gets when its stream cannot be opened. */
+    private static RuntimeException refusal(Exception failure, String capability) {
+        if (failure instanceof HttpStatusException refused) {
+            checkCapability(refused, capability);
+            if (refused.statusCode() == 400) return new IllegalArgumentException("Invalid key or predicate", refused);
+        }
+        if (failure instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+            return new LegioException("Interrupted", failure);
+        }
+        return new LegioException(failure.getMessage(), failure);
     }
 
     private static void tell(MapListener<String, String> listener, Event event) {
@@ -325,11 +369,32 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private Registration open(
             String path, long next, String capability, Consumer<Event> receiver, Consumer<LegioException> onEnd)
             throws IOException, InterruptedException {
+        return open(
+                path,
+                next,
+                capability,
+                line -> {
+                    Event event = ServiceWire.event(line);
+                    return () -> receiver.accept(event);
+                },
+                () -> {},
+                onEnd);
+    }
+
+    /** As the other {@code open}, for lines that are not events; see {@link RemoteListener}. */
+    private Registration open(
+            String path,
+            long next,
+            String capability,
+            Function<String, Runnable> calls,
+            Runnable broken,
+            Consumer<LegioException> onEnd)
+            throws IOException, InterruptedException {
         long deadline = System.nanoTime() + STREAM_PATIENCE.toNanos();
         while (true) {
             if (closed) throw new IllegalStateException("Client is closed");
-            var remote =
-                    new RemoteListener(http, new ListenerRequests(path, next, capability), receiver, onEnd, listeners);
+            var remote = new RemoteListener(
+                    http, new ListenerRequests(path, next, capability), calls, broken, onEnd, listeners);
             try {
                 remote.start();
                 if (!closed) return remote;
@@ -572,6 +637,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new RemoteRingBuffer(this, name, capacity);
     }
 
+    /** Its operations need the capability {@link Capabilities#LIST}. */
+    @Override
+    public io.fginc.legio.api.LegioList<String> list(String name) {
+        return new RemoteList(this, TextEntries.mapName(name));
+    }
+
     public String nextId() throws IOException, InterruptedException {
         return structure("id", null, 0);
     }
@@ -743,8 +814,42 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
 
         public void putAll(Map<String, String> entries) {
-            String result = super.operation("POST", "putAll", MapWire.encode(entries), true, false);
-            if (!result.isEmpty()) throw super.failure("putAll", new IOException("Unexpected batch reply"));
+            written(super.operation("POST", "putAll", MapWire.encode(entries), true, false));
+        }
+
+        private Void written(String reply) {
+            if (!reply.isEmpty()) throw super.failure("putAll", new IOException("Unexpected batch reply"));
+            return null;
+        }
+
+        @Override
+        public CompletableFuture<String> getAsync(String key) {
+            return super.entryAsync("GET", key, null, value -> value);
+        }
+
+        @Override
+        public CompletableFuture<String> putAsync(String key, String value) {
+            return super.entryAsync("PUT", key, TextEntries.value(value), previous -> previous);
+        }
+
+        @Override
+        public CompletableFuture<Void> setAsync(String key, String value) {
+            return super.entryAsync("PUT", key, TextEntries.value(value), previous -> null);
+        }
+
+        @Override
+        public CompletableFuture<String> removeAsync(String key) {
+            return super.entryAsync("DELETE", key, null, previous -> previous);
+        }
+
+        @Override
+        public CompletableFuture<Boolean> deleteAsync(String key) {
+            return super.entryAsync("DELETE", key, null, previous -> previous != null);
+        }
+
+        @Override
+        public CompletableFuture<Void> putAllAsync(Map<String, String> entries) {
+            return super.postAsync("putAll", MapWire.encode(entries), this::written);
         }
 
         public MapPage<Map.Entry<String, String>> page(String cursor, int limit) {
@@ -786,6 +891,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         @Override
         public String put(String key, String value, Duration ttl) {
             return super.entry("PUT", key, TextEntries.value(value), TextEntries.ttlMillis(ttl));
+        }
+
+        @Override
+        public Registration follow(MapPredicate predicate, MapFollower<String, String> follower) {
+            return Nuntius.this.follow(name(), predicate, follower);
         }
     }
 
@@ -852,35 +962,73 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
         private String entry(String method, String key, String body, Long ttlMillis) {
             if (closed) throw new IllegalStateException("Client is closed");
-            TextEntries.key(key);
-            String path = entries + (replicated ? segment(key) : v1Segment(key));
+            String path = entryPath(key);
             try {
-                var response = send(method, path, body, Duration.ofSeconds(30), consistency, ttlMillis);
-                int status = response.statusCode();
-                String raw = response.body();
-                if (status == 409) {
-                    var mismatch = new ClassCastException("Not a string in " + name);
-                    mismatch.initCause(new HttpStatusException(status, raw));
-                    throw mismatch;
-                }
-                if (status == 204) throw new IOException("Incompatible map protocol: expected 200 or 201");
-                if (status == 503 && raw.strip().equals("{\"error\":\"unknown_outcome\"}"))
-                    throw new UnknownOutcomeException(name, method, new HttpStatusException(status, raw));
-                boolean missing = status == 404
-                        && !method.equals("PUT")
-                        && (replicated || raw.strip().equals("{\"error\":\"not_found\"}"));
-                if (!missing && status != 200 && !(status == 201 && method.equals("PUT")))
-                    throw new HttpStatusException(status, raw);
-                if (consistency != null
-                        && !response.headers()
-                                .firstValue("X-Legio-Consistency")
-                                .orElse("")
-                                .equals(consistency)) throw new IOException("Consistency not confirmed");
-                if (missing || status == 201) return null;
-                return replicated ? text(response) : raw;
+                return entry(method, send(method, path, body, MAP_TIMEOUT, consistency, ttlMillis));
             } catch (IOException | InterruptedException error) {
                 throw failure(method, error);
             }
+        }
+
+        private String entryPath(String key) {
+            TextEntries.key(key);
+            return entries + (replicated ? segment(key) : v1Segment(key));
+        }
+
+        private String entry(String method, HttpResponse<String> response) throws IOException {
+            int status = response.statusCode();
+            String raw = response.body();
+            if (status == 409) {
+                var mismatch = new ClassCastException("Not a string in " + name);
+                mismatch.initCause(new HttpStatusException(status, raw));
+                throw mismatch;
+            }
+            if (status == 204) throw new IOException("Incompatible map protocol: expected 200 or 201");
+            if (status == 503 && raw.strip().equals("{\"error\":\"unknown_outcome\"}"))
+                throw new UnknownOutcomeException(name, method, new HttpStatusException(status, raw));
+            boolean missing = status == 404
+                    && !method.equals("PUT")
+                    && (replicated || raw.strip().equals("{\"error\":\"not_found\"}"));
+            if (!missing && status != 200 && !(status == 201 && method.equals("PUT")))
+                throw new HttpStatusException(status, raw);
+            if (consistency != null
+                    && !response.headers()
+                            .firstValue("X-Legio-Consistency")
+                            .orElse("")
+                            .equals(consistency)) throw new IOException("Consistency not confirmed");
+            if (missing || status == 201) return null;
+            return replicated ? text(response) : raw;
+        }
+
+        private <T> CompletableFuture<T> entryAsync(String method, String key, String body, Function<String, T> read) {
+            return sendAsync(method, entryPath(key), body, response -> read.apply(entry(method, response)));
+        }
+
+        private <T> CompletableFuture<T> postAsync(String action, String body, Function<String, T> read) {
+            return sendAsync(
+                    "POST",
+                    base + "/" + action,
+                    body,
+                    response -> read.apply(answer(response, action, consistency, null)));
+        }
+
+        /** The same request, answer and failures as the synchronous operations, without waiting. */
+        private <T> CompletableFuture<T> sendAsync(String method, String path, String body, Reader<T> reader) {
+            return async.submit(() -> {
+                if (closed) throw new IllegalStateException("Client is closed");
+                return target().thenCompose(server -> http.sendAsync(
+                                request(server, method, path, body, MAP_TIMEOUT, consistency, null, null),
+                                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)))
+                        .handle((response, error) -> {
+                            try {
+                                if (error == null) return reader.read(response);
+                            } catch (IOException unexpected) {
+                                throw failure(method, unexpected);
+                            }
+                            if (AsyncRequests.cause(error) instanceof IOException lost) throw failure(method, lost);
+                            throw new CompletionException(AsyncRequests.cause(error));
+                        });
+            });
         }
 
         private LegioException failure(String method, Exception error) {
@@ -903,8 +1051,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 Long ttlMillis,
                 Long idleMillis,
                 String capability) {
-            return operation(
-                    method, path, body, scoped, read, ttlMillis, idleMillis, capability, Duration.ofSeconds(30));
+            return operation(method, path, body, scoped, read, ttlMillis, idleMillis, capability, MAP_TIMEOUT);
         }
 
         private String operation(
@@ -921,22 +1068,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             String level = scoped ? consistency : null;
             try {
                 var response = send(method, base + "/" + path, body, timeout, level, ttlMillis, idleMillis, capability);
-                checkCapability(response, capability);
-                if (response.statusCode() == 409) {
-                    var mismatch = new ClassCastException("Not a string in " + name);
-                    mismatch.initCause(new HttpStatusException(409, response.body()));
-                    throw mismatch;
-                }
-                if (response.statusCode() == 400 && path.startsWith("page?"))
-                    throw new IllegalArgumentException("Invalid cursor", new HttpStatusException(400, response.body()));
-                checkStatus(response);
-                boolean absent = response.statusCode() == 201 && path.startsWith(PUT_MAX_IDLE);
-                if (response.statusCode() != 200 && !absent) throw new IOException("Unexpected map response");
-                if (level != null
-                        && !level.equals(response.headers()
-                                .firstValue("X-Legio-Consistency")
-                                .orElse(null))) throw new IOException("Consistency not confirmed");
-                return absent ? null : text(response);
+                return answer(response, path, level, capability);
             } catch (IOException | InterruptedException error) {
                 throw failure(read ? "GET" : method, error);
             }
@@ -952,6 +1084,26 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             } catch (IOException | InterruptedException error) {
                 throw failure(reported, error);
             }
+        }
+
+        private String answer(HttpResponse<String> response, String path, String level, String capability)
+                throws IOException {
+            checkCapability(response, capability);
+            if (response.statusCode() == 409) {
+                var mismatch = new ClassCastException("Not a string in " + name);
+                mismatch.initCause(new HttpStatusException(409, response.body()));
+                throw mismatch;
+            }
+            if (response.statusCode() == 400 && path.startsWith("page?"))
+                throw new IllegalArgumentException("Invalid cursor", new HttpStatusException(400, response.body()));
+            checkStatus(response);
+            boolean absent = response.statusCode() == 201 && path.startsWith(PUT_MAX_IDLE);
+            if (response.statusCode() != 200 && !absent) throw new IOException("Unexpected map response");
+            if (level != null
+                    && !level.equals(
+                            response.headers().firstValue("X-Legio-Consistency").orElse(null)))
+                throw new IOException("Consistency not confirmed");
+            return absent ? null : text(response);
         }
 
         private boolean flag(String method, String action, String key, String body) {
@@ -1036,7 +1188,42 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             Long idleMillis,
             String capability)
             throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(endpoint(capability).resolve(path))
+        var request = request(method, path, body, timeout, consistency, ttlMillis, idleMillis, capability);
+        return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest request(
+            String method,
+            String path,
+            String body,
+            Duration timeout,
+            String consistency,
+            Long ttlMillis,
+            Long idleMillis,
+            String capability)
+            throws IOException, InterruptedException {
+        return request(endpoint(capability), method, path, body, timeout, consistency, ttlMillis, idleMillis);
+    }
+
+    /** {@link #endpoint()} without waiting. */
+    private CompletableFuture<URI> target() {
+        return pool == null ? CompletableFuture.completedFuture(server) : pool.selectAsync(http, null);
+    }
+
+    private interface Reader<T> {
+        T read(HttpResponse<String> response) throws IOException;
+    }
+
+    private HttpRequest request(
+            URI target,
+            String method,
+            String path,
+            String body,
+            Duration timeout,
+            String consistency,
+            Long ttlMillis,
+            Long idleMillis) {
+        var request = HttpRequest.newBuilder(target.resolve(path))
                 .timeout(timeout)
                 .method(
                         method,
@@ -1045,7 +1232,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         if (idleMillis != null) request.header("X-Legio-Max-Idle-Millis", idleMillis.toString());
         if (consistency != null) request.header("X-Legio-Consistency", consistency);
         if (token != null) request.header("Authorization", "Bearer " + token);
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return request.build();
     }
 
     private static void checkStatus(HttpResponse<String> response) throws HttpStatusException {

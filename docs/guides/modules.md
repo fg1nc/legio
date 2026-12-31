@@ -60,9 +60,9 @@ Three rules avoid most mistakes.
 | --- | --- | --- |
 | Partitioned maps, `nextId()` | Nothing more | |
 | Persistent maps or file blocks on disk | [`legio-persistence`](../../legio-persistence/README.md) | Data members concerned |
-| Queues, topics, ring buffers, counters, sets, multimaps, replicated maps | [`legio-collections`](../../legio-collections/README.md) | All |
+| Queues, topics, ring buffers, counters, sets, multimaps, lists, replicated maps | [`legio-collections`](../../legio-collections/README.md) | All |
 | Java queries, aggregations and indexes on maps | [`legio-query`](../../legio-query/README.md) | Callers and data members |
-| CP locks, semaphores, counters, references and transactions | [`legio-cp`](../../legio-cp/README.md) | Callers and voters, current or future |
+| CP locks, semaphores, counters, references, count down latches and transactions | [`legio-cp`](../../legio-cp/README.md) | Callers and voters, current or future |
 | Backup and restore of persistent maps | [`legio-backup`](../../legio-backup/README.md) | The one that starts the operation |
 | `legio:` files | [`legio-files`](../../legio-files/README.md) and `service(LegioFiles.SERVICE)` | Those that open files |
 | Maps outside the Java heap | [`legio-offheap`](../../legio-offheap/README.md) | Data members |
@@ -92,6 +92,7 @@ Three rules avoid most mistakes.
 | PEM certificates (the TLS transport reads PKCS12 stores directly) | [`legio-pem`](../../legio-pem/README.md) | Those that read these files |
 | Managed members | [`legio-trust`](../../legio-trust/README.md) | Those that have a managed profile |
 | Local read cache | [`legio-nearcache`](../../legio-nearcache/README.md) | Those that enable the cache |
+| Local views of a predicate | [`legio-query-cache`](../../legio-query-cache/README.md) | None: the application, member or client, that opens them |
 | JVM and Prometheus metrics | [`legio-metrics`](../../legio-metrics/README.md) | Those to measure |
 | OpenTelemetry traces | [`legio-otel`](../../legio-otel/README.md) | Those to trace |
 | Cluster banner and table | [`legio-reports`](../../legio-reports/README.md) | Those that display them |

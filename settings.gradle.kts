@@ -20,6 +20,8 @@ include("legio-pem")
 include("legio-cp")
 include("legio-raft")
 include("legio-query")
+// Local views of a map kept up to date, on a member or a client.
+include("legio-query-cache")
 include("legio-batch")
 include("legio-workflow")
 include("legio-backup", "legio-collections", "legio-compute", "legio-coordination", "legio-dataset", "legio-files")

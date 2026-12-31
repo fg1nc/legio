@@ -216,6 +216,7 @@ legio-otlp       logs, métriques et traces de legio-server par OTLP   core, met
 legio-crypto     chiffrement côté application                    core
 legio-persistence  journaux, instantanés et blocs sur disque     core
 legio-nearcache  mémoire locale et invalidations                 core
+legio-query-cache  vues locales d'un prédicat, JDK 17            legio-api
 legio-trust      profil et autorisation des membres administrés  core
 legio-pem        certificats et clés PEM en mémoire              core
 legio-offheap    entrées des maps hors tas (FFM)                core
@@ -295,7 +296,8 @@ réinstalle l’écouteur de map avec un avertissement, ou reprend le topic à c
 solliciter les autres nœuds. Le MXBean expose un attribut composite et le serveur HTTP rend
 les mêmes jauges sur `/metrics` avec les droits opérateur ou le droit `metrics`. Le serveur retire le MXBean à l’arrêt.
 Le SPI facultatif `MapTracer` encadre le routage d’une opération mono-clé côté appelant,
-reprises comprises. Il reçoit uniquement le type d’opération et son succès. Les exceptions
+reprises comprises. Il reçoit uniquement le type d’opération et son succès. Une opération asynchrone
+passe par `startDetached`, dont le span ne suit aucun thread. Les exceptions
 d’exécution du traceur sont isolées du résultat. Seul l’adaptateur `legio-otel` dépend de l’API
 OpenTelemetry et le SDK reste à la charge de l’application, ou de `legio-otlp` dans `legio-server`.
 
@@ -1026,6 +1028,11 @@ application ──put(k,v)──► nœud local
   `UnknownOutcomeException` au lieu de compter deux fois. Pendant une coupure réseau,
   chaque côté a son primaire : la réconciliation garde alors la dernière écriture. Pour une
   garantie stricte même en cas de coupure, utilisez le mode CP (section 15).
+- **Opérations asynchrones.** `MapService.Route` et `Batch` coupent une tentative en deux : `send` envoie, `receive`
+  lit la réponse et décide d’une reprise. L’appel synchrone les enchaîne en attendant (`waitFor`). L’appel
+  asynchrone rend son thread entre les deux (`advance`) : la réponse lance un thread virtuel, qui termine le futur. Les
+  règles de reprise n’existent donc qu’une fois. `AsyncCalls` borne les opérations en cours d’un membre. Côté
+  Nuntius, `AsyncRequests` garde la même borne et n’envoie que 64 requêtes à la fois.
 
 ### Traitements sur le primaire (entry processors)
 
@@ -1245,6 +1252,16 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   écart de taille inconnue est possible (abonné oublié puis revenu). Un prédicat qui échoue consomme une place sans événement
   (`MARK`) : l'abonné signale une perte. `SubscribeRefused` arrête l'inscription d'un prédicat illisible sur un membre.
   L'abonné d'une clé écarte les autres clés reçues d'un membre de la génération précédente, qui ignore le filtre.
+- **Maps suivies** (`Maps.follow`, base des vues de `legio-query-cache`). Un abonnement filtré avec `Subscribe.follows` :
+  le primaire envoie ce que l'entrée est après chaque changement. L'état passe par le même flux que les changements, donc rien
+  ne manque entre les deux. L'abonné (`MapFollows`) demande au primaire d'énoncer une partition (`FollowMessages.Load`, 122). Le
+  primaire lit 100 clés ou 256 Kio à la fois et met chaque morceau en file sous le verrou de partition (`Item.STATED`, sans
+  numéro), derrière les changements déjà faits, puis `Item.LOADED` avec le numéro de la demande. Une remise à zéro, une
+  perte ou un `STATED` retiré d'une file pleine (envoyé comme `RESET`) font demander la partition à nouveau, au plus toutes les
+  500 ms. Une seule demande à la fois par primaire, 1 000 entrées ou 4 Mio par réponse. Chaque seconde, l'abonné met en
+  doute les partitions sans primaire, sans quorum de lecture, ou dont le primaire n'est plus celui qui les a énoncées. Si le
+  primaire interrogé répond d'une place antérieure à celle du flux (toutes les copies perdues, ou coupure réseau), le flux
+  repart de cette place et la partition est demandée à nouveau.
 - **Locaux.** Un écouteur local est appelé par son nœud quand il est primaire, sans réseau ni
   numérotation.
 - **Remises à zéro.** Ce que l'abonné sait d'une partition peut devenir faux sans trou visible : il
@@ -2353,7 +2370,7 @@ en deux phases, `commit` et `abort` idempotents et rejouables depuis les seuls o
   `BufferRead` et `BufferAppend` (codes 14 et 15 de `BufferCommands`) servent aussi `LegioQueue.offer`,
   `size` et `peek`. `BufferPoll` (code 16) retire la tête d'une file sur le primaire
   (`LegioQueue.poll`), en coupant les octets stockés sans décoder les autres éléments ; seul cet
-  élément revient au client. Le curseur d'un abonné de topic est une entrée à lui (8 octets) de la
+  élément revient au client. `BufferDrain` (code 22) en retire plusieurs de la même façon pour un lot. Le curseur d'un abonné de topic est une entrée à lui (8 octets) de la
   map réservée `__legio.service-data:collections/topics-cursors`, de clé « longueur du nom, nom du topic, nom de l'abonné » :
   `Subscription.poll` lit le curseur, lit le message à cette séquence (`BufferRead`), puis avance
   le curseur par comparaison et échange ; le topic n'est jamais réécrit par une lecture.
@@ -2805,11 +2822,18 @@ d’écriture. Le module interprète la capacité, les séquences et les écrase
 `ReplicatedBuffer` encode chaque file ou topic dans une entrée des maps réservées
 `__legio.service-data:collections/queues` et `__legio.service-data:collections/topics`, et les curseurs des abonnés dans `__legio.service-data:collections/topics-cursors`.
 Ajout, lecture et retrait de la tête s'exécutent sur le primaire (`BufferAppend`, `BufferRead`,
-`BufferPoll`) : seuls les éléments concernés voyagent entre client et primaire. Un ajout ou un
-retrait réécrit encore toute l'entrée sur le primaire et la réplique à ses sauvegardes ; avancer
-un curseur n'écrit que ses 8 octets. Les retraits plus rares (un élément au milieu par l'itérateur) relisent
+`BufferPoll`, `BufferDrain`) : seuls les éléments concernés voyagent entre client et primaire. Un ajout ou un
+retrait réécrit encore toute l'entrée sur le primaire et la réplique à ses sauvegardes, une fois par opération et
+non par élément ; avancer un curseur n'écrit que ses 8 octets. Les retraits plus rares (un élément au milieu par l'itérateur) relisent
 l'entrée et la remplacent si elle n'a pas changé ; après un conflit, le client relit. Après une
 réponse perdue, il signale un résultat incertain pour éviter de rejouer le retrait. Une partition réseau peut créer deux primaires comme pour les autres maps.
+
+`LegioQueue.drainTo` et `clear` retirent par lots de 128 éléments et 1 Mio au plus (`BufferDrain`), `addAll` ajoute par lots de la même taille
+(`BufferAppend`). La limite borne ce qu'une réponse perdue emporte et le temps passé sous le verrou de partition. La réponse porte les bornes de la file après le
+retrait, ce qui évite un dernier appel sur une file vide. Un lot n'est jamais rejoué. Une vue typée lit d'abord la tête sans la retirer (`peek`, une lecture, rejouable), vérifie les
+éléments, puis retire ceux dont les séquences se suivent à partir de la première vérifiée : ni un autre lecteur ni un retrait au milieu ne peuvent lui faire prendre un
+élément qu'elle n'a pas vu. `BufferPoll` et `BufferDrain` coupent l'entrée avec la même méthode, `BufferEntry.take`. Un primaire de la version précédente ne connaît pas le code 22 :
+il répond par une erreur sans rien retirer, et l'appelant reçoit une `UnknownOutcomeException`.
 
 `MultiMap` range les valeurs d’une clé dans une entrée de la map réservée
 `__legio.service-data:collections/multimaps`, commune à toutes les multimaps. La clé de l’entrée est la longueur du nom
@@ -2828,6 +2852,14 @@ aucun numéro. `RingCommands.Read` (type 31) accepte la séquence d’un éléme
 est un trou, que l’appelant reçoit en `SequenceGoneException`. Une série s’arrête aussi après les 65 536 numéros d’une
 milliseconde, ce qui garde les numéros derrière l’horloge. L’attente d’une lecture relit le primaire toutes les 10 à 200 ms.
 Un topic garde sa propre règle : après la perte de toutes les copies, ses séquences repartent de zéro.
+
+`SharedList` range chaque liste dans une entrée de la map réservée `__legio.service-data:collections/lists` : l’ordre, le terme de
+la dernière écriture, le nombre d’éléments, puis la longueur et les octets UTF-8 de chacun. `ListCommands.Insert`, `Set`, `Remove`
+et `Read` (types 40 à 43) s’exécutent sur le primaire. Une écriture recopie les octets autour de l’élément concerné, sans décoder
+les autres. L’ordre est un nombre qui nomme une disposition des éléments. Il est tiré de l’horloge hybride et du terme, et change à
+la création, à une insertion avant la fin, à un retrait et à la première écriture d’un autre terme. Un ajout à la fin et un
+remplacement le gardent. Le curseur d’un parcours porte l’indice suivant et l’ordre : `Read` refuse une page si l’ordre a changé,
+ou si la liste est devenue plus courte que l’indice, ce qui arrive quand un primaire en retard n’a encore rien écrit.
 
 La console passe le relevé du cluster à `CollectionCounts.from`. Le module compte
 les entrées des deux maps de stockage et exclut les curseurs. L’affichage ne
@@ -3100,12 +3132,13 @@ commandes et les instantanés. `RaftNode` gère les élections et le journal.
 - **Messages** 160 à 169 (`RaftMessages`) : vote (et pré-vote), `Append`, `InstallSnapshot`,
   `Submit`, `Query` et `Watch` (169) transférés, et leurs réponses.
 
-### Structures CP : sessions, verrous, compteurs, références, sémaphores
+### Structures CP : sessions, verrous, compteurs, références, sémaphores, comptes à rebours
 
-`legio.cp().lock(name)`, `atomicLong(name)`, `atomicReference(name, codec)` et `semaphore(name)` passent par un seul groupe Raft,
+`legio.cp().lock(name)`, `atomicLong(name)`, `atomicReference(name, codec)`, `semaphore(name)` et
+`countDownLatch(name)` passent par un seul groupe Raft,
 `cp-structures`, enregistré au démarrage de chaque membre par `ConsensusProvider`. Sa machine à
 états, `CpStructuresStateMachine` (`legio-cp`), tient les sessions, les verrous, les sémaphores,
-les compteurs et les références ; le client de chaque membre, `CpStructures`, tient sa session, rejoue les commandes
+les compteurs, les références et les comptes à rebours ; le client de chaque membre, `CpStructures`, tient sa session, rejoue les commandes
 et fait attendre les threads par le `ServiceScheduler`.
 
 - **Un seul groupe.** Une session qui expire libère dans la même entrée du journal tous ses verrous
@@ -3164,6 +3197,13 @@ et fait attendre les threads par le `ServiceScheduler`.
   qu'une référence a une valeur, et reste sinon en version 1. Le contrat est celui de `legio-api` : un client
   HTTP passe par `/portable/reference/`, où le serveur emploie la session CP de son membre. Le client n'a donc
   pas de session, et ne rejoue rien : le rejeu reste dans le cluster, où la séquence le rend sans effet.
+- **Comptes à rebours.** `LATCH_SET` ouvre un tour, nommé par l'index de son entrée au journal : aucun autre tour
+  n'a ce numéro. La machine ne garde un nom que tant que son compte est au-dessus de 0, donc un tour fini ne coûte rien.
+  `countDown` lit le tour ouvert, puis envoie `LATCH_COUNT_DOWN` avec son numéro : une commande en retard ne trouve
+  pas ce tour et ne change rien. `await` lit aussi le tour, puis observe sa fin sur le leader (`WATCH_LATCH`, sans
+  entrée de journal) : la réponse est la même que le tour soit fini, ou fini et suivi d'un autre. Une attente
+  n'a pas de session, et la fermeture du membre la termine. L'instantané passe en version 3 tant qu'un tour est
+  ouvert, et garde sinon la version 1 ou 2. Par HTTP, `/portable/latch/` suit les règles de `/portable/reference/`.
 - **Prises abandonnées.** Une prise dont l'appelant est parti (`lock()`/`acquire()` en échec sur
   `operationTimeout` alors que la commande a pu s'appliquer, thread interrompu pendant l'attente)
   est rendue par `CANCEL(séquence)`, renvoyée par le client jusqu'à réponse ou fin de la session :
@@ -3214,6 +3254,9 @@ la version 0.9.0), `CpSemaphoreTest` et `SimulatedCpSemaphoreTest` (réponses pe
 `CpAtomicReferenceTest` et `SimulatedCpAtomicReferenceTest` (mêmes pannes, octets comparés, un seul
 gagnant par valeur remplacée), `CommonReferenceContractTest` (`legio-server` : mêmes scénarios sur un membre, un
 membre lite et le client HTTP),
+`CpLatchStateTest` (machine pure : tours, rejeux, commandes en retard, versions d'instantané, journal de la version
+0.9.0), `CpCountDownLatchTest`, `SimulatedCpCountDownLatchTest` (leader tué avant sa réponse ou pendant les attentes,
+participant mort, redémarrage du cluster entier) et `CommonCountDownLatchContractTest` (`legio-server` : les quatre accès),
 `SimulatedCpStructuresTest` (vrai Raft, détenteur tué, détenteur isolé et fencé,
 compteur exact pendant la chute du leader, attentes servies dans l'ordre sans entrée de journal) ; `SimulatedCpRejectTest` (vrai Raft : commandes et requêtes malformées
 refusées par les groupes des structures et des maps, aucune copie cassée).
@@ -3224,8 +3267,11 @@ dans ce groupe : `TreeMap` des maps par nom, chacune `TreeMap` des clés par oct
 vers valeur et version, la version étant l'index du journal qui a écrit la clé (0 : absente). Tout
 est ordonné, le snapshot est donc le même partout. Le protocole (`CpMapProtocol`) n'a qu'une
 commande, `TRANSACTION` : identifiant, renvoi ou non, versions lues, valeurs attendues (pour `compareAndSet`),
-écritures (valeur ou suppression), et si la réponse rend les valeurs remplacées. `apply` vérifie
-toutes les versions et valeurs puis applique toutes les écritures, ou aucune (`CONFLICT`). Chaque
+écritures (valeur ou suppression), et si la réponse rend des valeurs. `apply` vérifie
+toutes les versions et valeurs puis applique toutes les écritures, ou aucune (`CONFLICT`). Une réponse
+avec valeurs porte celles que les écritures ont remplacées, ou, en conflit, celles des clés attendues :
+`putIfAbsent` est une telle commande (clé attendue absente, une écriture) et y trouve la valeur présente.
+`set` et `delete` ne demandent aucune valeur : leur réponse est l'octet de statut. Chaque
 écriture de l'API, un simple `put` compris, est une telle commande : la réponse est gardée sous
 l'identifiant 5 minutes de temps du journal (purge dans `apply`, par le temps de l'entrée, donc
 déterministe), et une commande soumise de nouveau après une réponse perdue reçoit la même réponse
@@ -3233,7 +3279,11 @@ sans être appliquée deux fois. Les réponses gardées sont bornées (`MAX_DONE
 `MAX_DONE_BYTES` = 4 Mio, la réponse d'un `put` portant la valeur remplacée) : au-delà, les plus
 anciennes sont oubliées et la machine retient le temps de la plus récente ainsi oubliée. Un renvoi
 dont la réponse est inconnue alors qu'une réponse de la période a été oubliée n'applique rien et
-répond `UNKNOWN` : le client lève l'exception « appliquée ou non ». Les requêtes (`READ` de plusieurs clés d'un coup, `VALIDATE`,
+répond `UNKNOWN` : le client lève `UnknownOutcomeException`. Pour que la machine reconnaisse tout renvoi,
+celui de `CpMaps` comme celui de la couche Raft portent la marque « renvoi » : `ConsensusGroup.submit(commande, renvoi)`
+reçoit les deux formes, et `RaftService` passe à la seconde dès qu'une tentative a pu être appliquée (délai dépassé,
+connexion perdue après l'envoi, leader déchu après l'ajout au journal). `NOT_LEADER` garantit que rien n'a été ajouté.
+`CpMaps` ne renvoie plus rien quand la réponse a pu dépasser sa durée de garde. Les requêtes (`READ` de plusieurs clés d'un coup, `VALIDATE`,
 `SIZE`, `KEYS`) passent par `query`. Les transactions sont optimistes, côté client : lectures
 mémorisées avec leur version, écritures en tampon, une commande à la fin ; en conflit la fonction
 recommence (pause aléatoire de 1 à 50 ms, 20 essais par défaut, puis `CpConflictException`). Une
@@ -3241,7 +3291,9 @@ transaction sans écriture se valide par `VALIDATE`, sans entrée de journal. La
 les versions lues au moment de l'application : chaque transaction est sérialisée à l'index de sa
 commande. Simulation : `SimulatedCpMapTest` (virements concurrents pendant un crash du leader, une
 coupure avec le leader du côté minoritaire, des pertes de messages : total exact et compteur égal
-aux virements acquittés).
+aux virements acquittés ; un seul créateur par clé pendant la mort du leader ; réponse oubliée avant le
+renvoi : issue inconnue, jamais sa propre valeur). `CpMapStateMachineTest` relit un journal et un
+instantané écrits par la 0.9.0.
 
 ## Passage depuis la 0.1
 

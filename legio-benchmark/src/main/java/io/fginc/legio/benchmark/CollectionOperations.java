@@ -1,7 +1,10 @@
 package io.fginc.legio.benchmark;
 
 import java.io.IOException;
-import java.util.Queue;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.*;
@@ -23,7 +26,7 @@ public class CollectionOperations {
 
         private Cluster cluster;
         final byte[] value = Data.value(BYTES);
-        Queue<byte[]> queue;
+        BlockingQueue<byte[]> queue;
         Grid.Journal journal;
 
         @Setup
@@ -54,6 +57,52 @@ public class CollectionOperations {
                 r.queue.add(r.value);
             }
         }
+    }
+
+    /** Elements that move together, in a queue that is empty before each addition and after each removal. */
+    @State(Scope.Benchmark)
+    public static class Batch {
+        @Param({"10", "100", "1000"})
+        public int size;
+
+        List<byte[]> values;
+
+        @Setup
+        public void fill(Running r) {
+            values = Collections.nCopies(size, r.value);
+        }
+    }
+
+    @State(Scope.Benchmark)
+    public static class Emptied {
+        @TearDown(Level.Invocation)
+        public void empty(Running r) {
+            r.queue.clear();
+        }
+    }
+
+    @State(Scope.Benchmark)
+    public static class Filled {
+        @Setup(Level.Invocation)
+        public void fill(Running r, Batch batch) {
+            if (!r.queue.addAll(batch.values)) throw new IllegalStateException("nothing added");
+        }
+    }
+
+    @Benchmark
+    @BenchmarkMode(Mode.SampleTime)
+    @OutputTimeUnit(TimeUnit.MICROSECONDS)
+    public boolean queueAddAll(Running r, Batch batch, Emptied after) {
+        return r.queue.addAll(batch.values);
+    }
+
+    @Benchmark
+    @BenchmarkMode(Mode.SampleTime)
+    @OutputTimeUnit(TimeUnit.MICROSECONDS)
+    public List<byte[]> queueDrainTo(Running r, Batch batch, Filled before) {
+        List<byte[]> taken = new ArrayList<>(batch.size);
+        if (r.queue.drainTo(taken) != batch.size) throw new IllegalStateException("missing elements: " + taken.size());
+        return taken;
     }
 
     /** One element added, then one taken. */

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from .nuntius import Nuntius
 
+CP_MAP_WRITES = "cp-map-writes/1"
 CP_SEMAPHORE_PERMITS = "cp-semaphore-permits/1"
 SCHEDULE = "schedule/1"
 SCHEDULE_RUNS = "schedule-runs/1"
@@ -824,6 +825,26 @@ class SessionMap(Generic[K, V]):
             self._map, self._keys.encode(key), self._value(expected), self._value(update)
         )
 
+    def put_if_absent(self, key: K, value: V) -> V | None:
+        """Return None if this call created the entry, else the value already there.
+
+        If the answer is lost, read the key before calling again.
+        Raises UnsupportedCapability without CP_MAP_WRITES, like set and delete.
+        """
+        return self._decode(
+            self._session.map_put_if_absent(
+                self._map, self._keys.encode(key), self._values.encode(value)
+            )
+        )
+
+    def set(self, key: K, value: V) -> None:
+        """Put without the previous value, neither read nor sent back."""
+        self._session.map_set(self._map, self._keys.encode(key), self._values.encode(value))
+
+    def delete(self, key: K) -> None:
+        """Remove without the previous value, neither read nor sent back."""
+        self._session.map_delete(self._map, self._keys.encode(key))
+
     def size(self) -> int:
         return self._session.map_size(self._map)
 
@@ -873,6 +894,15 @@ class Coordination:
         except LegioError as error:
             if error.status in (404, 405):
                 raise UnsupportedCapability(CP_SEMAPHORE_PERMITS) from error
+            raise
+
+    def _map_write(self, operation: str, body: str) -> str:
+        """An optional operation has a route of its own: a server that ignores it did nothing."""
+        try:
+            return self._send("cp-map/" + operation, body)
+        except LegioError as error:
+            if error.status in (404, 405):
+                raise UnsupportedCapability(CP_MAP_WRITES) from error
             raise
 
     def _send(self, path: str, body: str, timeout: float | None = None) -> str:
@@ -1015,6 +1045,29 @@ class Coordination:
         raw = self._call("map-compare-and-set", _record(name, key, expected, update))
         value = _read(raw, 1)[0]
         return _boolean(_required(value))
+
+    def map_put_if_absent(self, name: str, key: str, value: str) -> str | None:
+        """Write the value if the key is absent, in one atomic step of the CP group.
+
+        Return None if this call created the entry, else the value already there. If the answer is
+        lost, read the key before calling again: it may hold this value already.
+        Raises UnsupportedCapability without CP_MAP_WRITES.
+        """
+        return _read(self._map_write("put-if-absent", _record(name, key, value)), 1)[0]
+
+    def map_set(self, name: str, key: str, value: str) -> None:
+        """Put without the previous value. Replaces even a value that is not text.
+
+        Raises UnsupportedCapability without CP_MAP_WRITES.
+        """
+        self._map_write("set", _record(name, key, value))
+
+    def map_delete(self, name: str, key: str) -> None:
+        """Remove without the previous value. Removes even a value that is not text.
+
+        Raises UnsupportedCapability without CP_MAP_WRITES.
+        """
+        self._map_write("delete", _record(name, key))
 
     def map_size(self, name: str) -> int:
         raw = self._call("map-size", _record(name))

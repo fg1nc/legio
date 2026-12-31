@@ -48,6 +48,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     }
 
     @Override
+    public io.fginc.legio.api.LegioCountDownLatch countDownLatch(String name) {
+        return cp().countDownLatch(name);
+    }
+
+    @Override
     public io.fginc.legio.api.Observation observe() {
         return new MemberServices(this);
     }
@@ -69,6 +74,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     private final Node node;
     private final java.util.List<Object> localViews = new java.util.ArrayList<>();
     private final ConcurrentHashMap<String, LegioMap<?, ?>> maps = new ConcurrentHashMap<>();
+    private final AsyncCalls asyncCalls;
     private final CpSubsystem cp;
     private volatile Applications applications;
     private MemberStructures structures;
@@ -81,6 +87,9 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
 
     private LegioNode(Node node) {
         this.node = node;
+        this.asyncCalls = new AsyncCalls(
+                task -> node.scheduler().execute("map-async", task),
+                node.config().mapTracer());
         this.cp = new CpSubsystem(node);
     }
 
@@ -199,7 +208,9 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         Objects.requireNonNull(name, "name");
         if (ServiceMaps.reserved(name)) throw new IllegalArgumentException("Reserved map name: " + name);
         return (LegioMap<K, V>) maps.computeIfAbsent(
-                name, n -> new LegioMap<>(n, node.maps(), node.serializer(), node.serialFilter(), node.trafficMeter()));
+                name,
+                n -> new LegioMap<>(
+                        n, node.maps(), node.serializer(), node.serialFilter(), node.trafficMeter(), asyncCalls));
     }
 
     /// Names of partitioned maps opened here or configured here by exact name, even when empty.
@@ -416,6 +427,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     }
 
     @Override
+    public io.fginc.legio.api.LegioList<String> list(String name) {
+        return structures().list(io.fginc.legio.api.TextEntries.mapName(name));
+    }
+
+    @Override
     public Feed watch(String name, String key) {
         return LocalEvents.watch(memberMap(io.fginc.legio.api.TextEntries.mapName(name)), key, false);
     }
@@ -437,6 +453,11 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     }
 
     /// A FIFO with a fixed capacity shared by all producers and consumers.
+    ///
+    /// Each change copies the whole queue to the backups. `addAll`, `drainTo` and `clear` do it once for up
+    /// to 128 elements, or 1 MiB: prefer them when several elements are ready. When its answer is lost, a
+    /// `drainTo` fails with [io.fginc.legio.api.UnknownOutcomeException], and the batch in progress may have
+    /// left the queue. The batches before it are in the collection. A smaller maximum limits what can be lost.
     ///
     /// @param <E> type of elements exchanged through the structure
     /// @param name queue shared by producers and consumers

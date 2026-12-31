@@ -6,17 +6,22 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from queue import Full
 from threading import Event, Thread
+from unittest.mock import patch
 
 from legio_client import (
     ATOMIC_REFERENCE,
     COUNTER_SESSION,
+    COUNT_DOWN_LATCH,
+    CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
     INTEGER,
+    LIST,
     LONG,
     MAP_ENTRY_LISTENER,
     MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
     MAP_FLUSH,
+    MAP_FOLLOW,
     MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
@@ -33,6 +38,7 @@ from legio_client import (
     SET_CONTAINS,
     SET_ITEM_LISTENER,
     SET_SIZE,
+    TEXT,
     TOPIC_PUBLISH_ALL,
     UUID_TEXT,
     Codec,
@@ -833,6 +839,126 @@ class ClientTest(unittest.TestCase):
                         call()
                     self.assertEqual(RINGBUFFER, refused.exception.capability)
 
+    def test_a_session_writes_a_map_without_reading_it_first(self):
+        opened = 200, b"+MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAx\n", {}
+        with Nuntius(self.url) as client:
+            self.server.reply = opened
+            session = client.open_session()
+            settings = session.map("settings", TEXT, INTEGER)
+            self.server.reply = 200, b"~\n", {}
+            self.assertIsNone(settings.put_if_absent("day", 5))
+            self.server.reply = 200, b"+NQ\n", {}
+            self.assertEqual(5, settings.put_if_absent("day", 6))
+            self.assertEqual("5", session.map_put_if_absent("settings", "day", "6"))
+            self.server.reply = 200, b"", {}
+            settings.set("day", 7)
+            settings.delete("day")
+            session.map_set("settings", "day", "")
+            session.map_delete("settings", "day")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for call in (
+                    lambda: settings.put_if_absent("day", 1),
+                    lambda: settings.set("day", 1),
+                    lambda: settings.delete("day"),
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(CP_MAP_WRITES, refused.exception.capability)
+            self.server.reply = 503, b"", {}
+            with self.assertRaises(LegioError):
+                settings.set("day", 1)
+            self.server.reply = 410, b"", {}
+            with self.assertRaises(SessionLost):
+                settings.delete("day")
+        self.assertEqual(
+            [
+                ("/portable/cp-map/put-if-absent", b"+c2V0dGluZ3M.+ZGF5.+NQ"),
+                ("/portable/cp-map/put-if-absent", b"+c2V0dGluZ3M.+ZGF5.+Ng"),
+                ("/portable/cp-map/put-if-absent", b"+c2V0dGluZ3M.+ZGF5.+Ng"),
+                ("/portable/cp-map/set", b"+c2V0dGluZ3M.+ZGF5.+Nw"),
+                ("/portable/cp-map/delete", b"+c2V0dGluZ3M.+ZGF5"),
+                ("/portable/cp-map/set", b"+c2V0dGluZ3M.+ZGF5.+"),
+                ("/portable/cp-map/delete", b"+c2V0dGluZ3M.+ZGF5"),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests[1:8]],
+        )
+
+    def test_a_list_is_read_and_changed_by_index(self):
+        with Nuntius(self.url) as client:
+            steps = client.list("steps", INTEGER)
+            self.assertEqual("steps", steps.name())
+            replies = [b"4\n", b"2\n", b"-7\n", b"8\n", b"9\n", b"3\n"]
+            # "2.1f", "-7", "42", then the last page: null, "8"
+            replies += [b"+Mi4xZg.+LTc.+NDI\n", b"~.+OA\n", b"~\n"]
+            self.server.replies = [(200, reply, {}) for reply in replies]
+            self.assertEqual(4, steps.add(-7))
+            steps.insert(2, 8)
+            self.assertEqual((-7, 8, 9), (steps.get(0), steps.set(1, 5), steps.remove(2)))
+            self.assertEqual(3, steps.size())
+            first = steps.page(limit=2)
+            self.assertEqual(([-7, 42], "2.1f"), (first.elements, first.next))
+            last = steps.page(first.next, 10000)
+            self.assertEqual(([8], None), (last.elements, last.next))
+            empty = steps.page()
+            self.assertEqual(([], None), (empty.elements, empty.next))
+            for status, call in (
+                (416, lambda: steps.get(9)),
+                (409, lambda: steps.add(1)),
+                (409, lambda: steps.page("2.1f")),
+            ):
+                self.server.reply = status, b'{"error":"why"}', {}
+                with self.assertRaises(LegioError) as refused:
+                    call()
+                self.assertEqual((status, "why"), (refused.exception.status, refused.exception.code))
+            sent = len(self.server.requests)
+            for error, refused_here in (
+                (IndexError, lambda: steps.get(-1)),
+                (IndexError, lambda: steps.insert(-1, 5)),
+                (IndexError, lambda: steps.set(1 << 31, 5)),
+                (IndexError, lambda: steps.remove(-1)),
+                (ValueError, lambda: steps.page("")),
+                (ValueError, lambda: steps.page(limit=0)),
+                (ValueError, lambda: steps.page(limit=10001)),
+                (ValueError, lambda: steps.add("7")),
+                (ValueError, lambda: client.list("__legio.files")),
+            ):
+                with self.assertRaises(error):
+                    refused_here()
+            self.assertEqual(sent, len(self.server.requests))
+        base = "/structures/list/steps/"
+        self.assertEqual(
+            [
+                ("POST", base + "add", b"-7"),
+                ("POST", base + "insert?index=2", b"8"),
+                ("GET", base + "get?index=0", b""),
+                ("POST", base + "set?index=1", b"5"),
+                ("POST", base + "remove?index=2", b""),
+                ("GET", base + "size", b""),
+                ("GET", base + "page?limit=2&format=fields", b""),
+                ("GET", base + "page?limit=10000&format=fields&cursor=2.1f", b""),
+            ],
+            [(method, path, body) for method, path, _, body in self.server.requests[:8]],
+        )
+
+    def test_a_list_needs_a_server_that_offers_it(self):
+        with Nuntius(self.url) as client:
+            steps = client.list("steps")
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                for call in (
+                    lambda: steps.add("a"),
+                    lambda: steps.insert(0, "a"),
+                    lambda: steps.get(0),
+                    lambda: steps.set(0, "a"),
+                    lambda: steps.remove(0),
+                    steps.size,
+                    steps.page,
+                ):
+                    with self.assertRaises(UnsupportedCapability) as refused:
+                        call()
+                    self.assertEqual(LIST, refused.exception.capability)
+
     def test_codecs_translate_the_elements_of_services(self):
         with Nuntius(self.url) as client:
             jobs = client.queue("jobs", 2, codec=INTEGER)
@@ -1087,6 +1213,62 @@ class ClientTest(unittest.TestCase):
                 client.atomic_reference("r").get()
         self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
 
+    def test_a_count_down_latch_opens_rounds_and_waits(self):
+        with Nuntius(self.url, token="secret") as client:
+            latch = client.count_down_latch("été/r")
+            self.server.reply = 200, b"+dHJ1ZQ\n", {}
+            self.assertTrue(latch.try_set_count(2**31 - 1))
+            self.server.reply = 200, b"", {}
+            self.assertIsNone(latch.count_down())
+            self.server.reply = 200, b"+Nw\n", {}
+            self.assertEqual(7, latch.get_count())
+            self.server.reply = 200, b"+ZmFsc2U\n", {}
+            self.assertFalse(latch.wait(250))
+            for count in (0, -1, 2**31):
+                with self.assertRaises(ValueError):
+                    latch.try_set_count(count)
+            for millis in (-1, 300_001):
+                with self.assertRaises(ValueError):
+                    latch.wait(millis)
+            for name in ("", " ", "__legio.x", "a\nb"):
+                with self.assertRaises(ValueError):
+                    client.count_down_latch(name)
+        name = b"+w6l0w6kvcg"
+        self.assertEqual(
+            [
+                ("/portable/latch/try-set-count", name + b".+MjE0NzQ4MzY0Nw"),
+                ("/portable/latch/count-down", name),
+                ("/portable/latch/get-count", name),
+                ("/portable/latch/await", name + b".+MjUw"),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests],
+        )
+
+    def test_the_longest_wait_ends_before_its_request(self):
+        with Nuntius(self.url, timeout=5) as client:
+            with patch.object(client, "_request", return_value="+ZmFsc2U") as request:
+                self.assertFalse(client.count_down_latch("l").wait(300_000))
+        self.assertGreaterEqual(request.call_args.kwargs["timeout"], 330)
+
+    def test_a_count_down_is_never_sent_twice_and_needs_the_capability(self):
+        with Nuntius(self.url) as client:
+            latch = client.count_down_latch("l")
+            self.server.reply = 404, b"", {}
+            with self.assertRaises(UnsupportedCapability) as refused:
+                latch.count_down()
+            self.assertEqual(COUNT_DOWN_LATCH, refused.exception.capability)
+            self.server.reply = 503, b'{"error":"nothing_changed"}', {}
+            with self.assertRaises(LegioError) as certain:
+                latch.count_down()
+            self.assertEqual("nothing_changed", certain.exception.code)
+        self.assertEqual(2, len(self.server.requests))
+        self.server.requests.clear()
+        with Nuntius([self.url]) as client:
+            self.server.reply = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
+            with self.assertRaises(UnsupportedCapability):
+                client.count_down_latch("l").wait(0)
+        self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
+
     def test_pool_picks_a_server_that_offers_the_capability(self):
         older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}
         newer = 200, b"", {**older[2], "X-Legio-Capabilities": MAP_PUT_IF_ABSENT_TTL}
@@ -1246,6 +1428,96 @@ class ClientTest(unittest.TestCase):
         ):
             self.assertTrue(ended.wait(10))
         self.assertEqual(3, sum("/events/" in request[1] for request in self.server.requests))
+
+    def test_a_follower_decodes_its_calls_and_doubts_all_when_the_stream_breaks(self):
+        from legio_client.compute import _record
+
+        def frame(*fields):
+            return b"data: " + _record(*fields).encode() + b"\n\n"
+
+        stream = {"Content-Type": "text/event-stream"}
+        self.server.replies = [
+            (429, b"", {}),
+            (
+                200,
+                b"".join(
+                    [
+                        b": ready\n\n",
+                        frame("ENTRY", 4, "7", "8"),
+                        frame("LOADED", 4, 0),
+                        frame("ENTRY", 5, "seven", "8"),
+                        frame("ENTRY", 4, "7", "eight"),
+                        frame("REMOVED", 5, "seven"),
+                        frame("REMOVED", 4, "7"),
+                        frame("UNREADABLE", 6),
+                        frame("STALE", 4),
+                    ]
+                ),
+                stream,
+            ),
+            (429, b"", {}),
+            (200, frame("ENTRY", 4, "7", "9"), stream),
+            (403, b"", {}),
+        ]
+        seen, ended = [], Event()
+
+        def call(name):
+            return lambda *values: seen.append((name, *values))
+
+        with Nuntius(self.url) as client:
+            stock = client.map("stock", keys=INTEGER, values=LONG)
+            with stock.follow(
+                "this > 1",
+                on_entry=call("entry"),
+                on_removed=call("removed"),
+                on_stale=call("stale"),
+                on_loaded=call("loaded"),
+                on_unreadable=call("unreadable"),
+                on_end=lambda error: (seen.append(error.status), ended.set()),
+            ):
+                self.assertTrue(ended.wait(10))
+        self.assertEqual(
+            [
+                ("entry", 4, 7, 8),
+                ("loaded", 4, 0),
+                ("unreadable", 5),
+                ("removed", 4, 7),
+                ("unreadable", 4),
+                ("removed", 4, 7),
+                ("unreadable", 6),
+                ("stale", 4),
+                ("stale", -1),
+                ("entry", 4, 7, 9),
+                ("stale", -1),
+                403,
+            ],
+            seen,
+        )
+        self.assertEqual(
+            {"/events/follow/stock?format=fields&where=this%20%3E%201"},
+            {request[1] for request in self.server.requests},
+        )
+
+    def test_a_follower_refuses_a_bad_predicate_line_or_server(self):
+        from legio_client.compute import _record
+
+        stream = {"Content-Type": "text/event-stream"}
+        ended = Event()
+        calls = dict.fromkeys(("on_entry", "on_removed", "on_stale", "on_loaded"), print)
+        with Nuntius(self.url) as client:
+            cities = client.map("cities")
+            for bad in (" ", "", "a" * 4097):
+                with self.assertRaises(ValueError):
+                    cities.follow(bad, **calls)
+            self.assertEqual([], self.server.requests)
+            for status in (404, 405):
+                self.server.reply = status, b"", {}
+                with self.assertRaises(UnsupportedCapability) as refused:
+                    cities.follow("*", **calls)
+                self.assertEqual(MAP_FOLLOW, refused.exception.capability)
+            self.server.reply = 200, b"data: " + _record("LATER", 1).encode() + b"\n\n", stream
+            with cities.follow("*", **calls, on_end=lambda error: ended.set()):
+                self.assertTrue(ended.wait(10))
 
     def test_pool_rejects_bad_origins_and_rechecks_after_failure(self):
         for urls in ([], [self.url, "https://host"], ["http://u:p@host"], ["http://host/maps"]):

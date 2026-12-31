@@ -98,6 +98,21 @@ public final class Capabilities {
     /** {@link LegioMap#loadAll(java.util.Set, boolean)}. */
     public static final String MAP_LOAD_KEYS = "map-load-keys/1";
 
+    /**
+     * {@link SessionMap#putIfAbsent}, {@link SessionMap#set} and {@link SessionMap#delete}, with their
+     * {@code map…} forms in {@link Coordination}.
+     */
+    public static final String CP_MAP_WRITES = "cp-map-writes/1";
+
+    /** {@link LegioMap#follow}. */
+    public static final String MAP_FOLLOW = "map-follow/1";
+
+    /** {@link Legio#countDownLatch(String)} and every operation of {@link LegioCountDownLatch}. */
+    public static final String COUNT_DOWN_LATCH = "count-down-latch/1";
+
+    /** Every operation of {@link LegioList}. */
+    public static final String LIST = "list/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -123,5 +138,9 @@ public final class Capabilities {
             MAP_EVICT,
             MAP_PUT_TRANSIENT,
             MAP_FLUSH,
-            MAP_LOAD_KEYS);
+            MAP_LOAD_KEYS,
+            MAP_FOLLOW,
+            COUNT_DOWN_LATCH,
+            CP_MAP_WRITES,
+            LIST);
 }

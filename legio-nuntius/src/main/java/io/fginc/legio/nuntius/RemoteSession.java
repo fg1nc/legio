@@ -34,6 +34,11 @@ final class RemoteSession implements Coordination {
         return call("cp-semaphore/" + operation, body, Capabilities.CP_SEMAPHORE_PERMITS);
     }
 
+    /** One write of the CP maps that an older server does not have. */
+    private String map(String operation, String body) throws IOException, InterruptedException {
+        return call("cp-map/" + operation, body, Capabilities.CP_MAP_WRITES);
+    }
+
     private String call(String path, String body, String capability) throws IOException, InterruptedException {
         if (closed) throw new Coordination.Lost();
         try {
@@ -176,6 +181,22 @@ final class RemoteSession implements Coordination {
             throws IOException, InterruptedException {
         return ServiceWire.flag(ComputeWire.read(call("map-compare-and-set", fields(name, key, expected, update)), 1)
                 .get(0));
+    }
+
+    @Override
+    public String mapPutIfAbsent(String name, String key, String value) throws IOException, InterruptedException {
+        return ComputeWire.read(map("put-if-absent", fields(name, key, value)), 1)
+                .get(0);
+    }
+
+    @Override
+    public void mapSet(String name, String key, String value) throws IOException, InterruptedException {
+        map("set", fields(name, key, value));
+    }
+
+    @Override
+    public void mapDelete(String name, String key) throws IOException, InterruptedException {
+        map("delete", fields(name, key));
     }
 
     @Override

@@ -4,12 +4,15 @@ import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
+import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
+import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_ADD;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_CAS;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_SET;
 import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
@@ -29,6 +32,7 @@ import static io.fginc.legio.cp.CpStructuresProtocol.STALE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
+import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.drained;
 import static io.fginc.legio.cp.CpStructuresProtocol.ok;
 import static io.fginc.legio.cp.CpStructuresProtocol.okNullable;
@@ -47,8 +51,8 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
- * The replicated state of the CP structures: sessions, fenced locks, semaphores, atomic longs and references,
- * all in one group so that an expired session frees, in the same step, every lock and permit it
+ * The replicated state of the CP structures: sessions, fenced locks, semaphores, atomic longs, references
+ * and latches, all in one group so that an expired session frees, in the same step, every lock and permit it
  * held.
  *
  * <p><b>Sessions.</b> A session is opened by a command, which gives its id (the log index of that
@@ -88,6 +92,11 @@ import java.util.function.Supplier;
  * between 0 and {@link Integer#MAX_VALUE}. Only an init, an increase and a reduce change it. A reduce
  * takes nothing from a holder: when the free permits are too few, their number goes below 0, and what
  * is given back next brings it up again before anything is granted.
+ *
+ * <p><b>Latches.</b> Setting the count of a latch opens a round, named by the log index of that command:
+ * no other round has it. The latch is kept while its count is above 0 and dropped at 0, so the ones that
+ * are over cost nothing. A count down names the round it is for: a late one finds no such round and
+ * changes nothing. A waiter watches the end of its round by the same name.
  *
  * <p><b>Fencing.</b> A lock granted to a new owner takes the log index of the granting command as
  * its fencing token: indexes strictly increase, so tokens do across owners, leaders and restarts.
@@ -156,6 +165,9 @@ final class CpStructuresStateMachine implements StateMachine {
         }
     }
 
+    /** An open round of a latch; {@code count} is above 0. */
+    private record Latch(long round, int count) {}
+
     // Called with the Raft node monitor held. Never export session IDs, secrets, threads or fences.
     int heldCount() {
         return locks.size();
@@ -185,6 +197,8 @@ final class CpStructuresStateMachine implements StateMachine {
     private final TreeMap<String, Long> longs = new TreeMap<>();
     /** The references that hold a value; the bytes of a value never change. */
     private final TreeMap<String, byte[]> references = new TreeMap<>();
+    /** The latches with an open round. */
+    private final TreeMap<String, Latch> latches = new TreeMap<>();
     /** The time of the last entry applied; {@link Long#MIN_VALUE} before the first. */
     private long lastTime = Long.MIN_VALUE;
 
@@ -209,6 +223,8 @@ final class CpStructuresStateMachine implements StateMachine {
                     LONG_CAS,
                     REFERENCE_SET,
                     REFERENCE_CAS,
+                    LATCH_SET,
+                    LATCH_COUNT_DOWN,
                     SEMAPHORE_INIT,
                     SEMAPHORE_ACQUIRE,
                     SEMAPHORE_RELEASE,
@@ -248,7 +264,7 @@ final class CpStructuresStateMachine implements StateMachine {
                 in.readLong();
                 in.readBoolean();
             }
-            case UNLOCK, LONG_SET, LONG_ADD -> in.readLong();
+            case UNLOCK, LONG_SET, LONG_ADD, LATCH_COUNT_DOWN -> in.readLong();
             case LONG_CAS -> {
                 in.readLong();
                 in.readLong();
@@ -519,6 +535,22 @@ final class CpStructuresStateMachine implements StateMachine {
                 refer(name, in.readNullable());
                 yield ok(true);
             }
+            case LATCH_SET -> {
+                int count = in.readInt();
+                if (count < 1) {
+                    yield status(REFUSED);
+                }
+                yield ok(latches.putIfAbsent(name, new Latch(index, count)) == null);
+            }
+            case LATCH_COUNT_DOWN -> {
+                long round = in.readLong();
+                latches.computeIfPresent(
+                        name,
+                        (n, latch) -> latch.round() != round
+                                ? latch
+                                : latch.count() == 1 ? null : new Latch(round, latch.count() - 1));
+                yield status(OK);
+            }
             default -> throw new IllegalArgumentException("Unknown CP command " + type);
         };
     }
@@ -654,12 +686,18 @@ final class CpStructuresStateMachine implements StateMachine {
     /**
      * Answers {@link CpStructuresProtocol#WATCH_GRANT} (session, sequence) once the command no longer
      * waits: its grant ({@code OK}), {@code STALE} once cancelled or forgotten, {@code EXPIRED} once
-     * the session ended; null while it waits in a queue.
+     * the session ended; null while it waits in a queue. Answers {@link
+     * CpStructuresProtocol#WATCH_LATCH} (name, round) {@code OK} once the round is over, null before.
      */
     @Override
     public byte[] watch(byte[] query) {
         In in = new In(query);
-        if (in.readByte() != WATCH_GRANT) {
+        byte type = in.readByte();
+        if (type == WATCH_LATCH) {
+            Latch latch = latches.get(in.readString());
+            return latch != null && latch.round() == in.readLong() ? null : status(OK);
+        }
+        if (type != WATCH_GRANT) {
             throw new IllegalArgumentException("Unknown CP watch");
         }
         Session session = sessions.get(in.readLong());
@@ -703,13 +741,20 @@ final class CpStructuresStateMachine implements StateMachine {
             }
             case QUERY_LONG -> ok(longs.getOrDefault(name, 0L));
             case QUERY_REFERENCE -> okNullable(references.get(name));
+            case QUERY_LATCH -> {
+                Latch latch = latches.get(name);
+                yield new Out(OK)
+                        .writeLong(latch == null ? 0 : latch.round())
+                        .writeInt(latch == null ? 0 : latch.count())
+                        .toBytes();
+            }
             default -> throw new IllegalArgumentException("Unknown CP query " + type);
         };
     }
 
     @Override
     public Supplier<byte[]> captureSnapshot() {
-        // Waiters and answer bytes never change. The queues and every other mutable
+        // Waiters, latch rounds and answer bytes never change. The queues and every other mutable
         // object belong to one copy only, including grants and session retry floors.
         CpStructuresStateMachine frozen = new CpStructuresStateMachine();
         frozen.lastTime = lastTime;
@@ -724,6 +769,7 @@ final class CpStructuresStateMachine implements StateMachine {
         });
         frozen.longs.putAll(longs);
         frozen.references.putAll(references);
+        frozen.latches.putAll(latches);
         lockQueues.forEach((name, queue) -> frozen.lockQueues.put(name, new ArrayDeque<>(queue)));
         semaphoreQueues.forEach((name, queue) -> frozen.semaphoreQueues.put(name, new ArrayDeque<>(queue)));
         return frozen::snapshot;
@@ -739,12 +785,14 @@ final class CpStructuresStateMachine implements StateMachine {
     }
 
     /**
-     * Version 2 is version 1 followed by the references. A state without references stays in version 1,
-     * so that a CP member that does not know them can still restore it.
+     * Version 2 is version 1 followed by the references, version 3 is version 2 followed by the open
+     * latches. The lowest version that holds the state is written, so that a CP member that knows only
+     * that one can still restore it.
      */
     @Override
     public byte[] snapshot() {
-        Out out = new Out((byte) (references.isEmpty() ? 1 : 2));
+        int version = !latches.isEmpty() ? 3 : references.isEmpty() ? 1 : 2;
+        Out out = new Out((byte) version);
         out.writeLong(lastTime);
         writeSessions(out, sessions);
         writeSessions(out, expired);
@@ -767,9 +815,14 @@ final class CpStructuresStateMachine implements StateMachine {
         longs.forEach((name, value) -> out.writeString(name).writeLong(value));
         writeQueues(out, lockQueues);
         writeQueues(out, semaphoreQueues);
-        if (!references.isEmpty()) {
+        if (version >= 2) {
             out.writeInt(references.size());
             references.forEach((name, value) -> out.writeString(name).writeBytes(value));
+        }
+        if (version >= 3) {
+            out.writeInt(latches.size());
+            latches.forEach((name, latch) ->
+                    out.writeString(name).writeLong(latch.round()).writeInt(latch.count()));
         }
         return out.toBytes();
     }
@@ -782,11 +835,12 @@ final class CpStructuresStateMachine implements StateMachine {
         semaphores.clear();
         longs.clear();
         references.clear();
+        latches.clear();
         lockQueues.clear();
         semaphoreQueues.clear();
         In in = new In(snapshot);
         byte version = in.readByte();
-        if (version != 1 && version != 2) {
+        if (version < 1 || version > 3) {
             throw new IllegalArgumentException("Unknown CP snapshot version " + version);
         }
         lastTime = in.readLong();
@@ -809,9 +863,14 @@ final class CpStructuresStateMachine implements StateMachine {
         }
         readQueues(in, lockQueues);
         readQueues(in, semaphoreQueues);
-        if (version == 2) {
+        if (version >= 2) {
             for (int i = in.readInt(); i > 0; i--) {
                 references.put(in.readString(), in.readBytes());
+            }
+        }
+        if (version >= 3) {
+            for (int i = in.readInt(); i > 0; i--) {
+                latches.put(in.readString(), new Latch(in.readLong(), in.readInt()));
             }
         }
     }

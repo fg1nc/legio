@@ -772,6 +772,136 @@ paths:
         '200': {$ref: '#/components/responses/Service'}
         '400': {description: Le journal existe avec une autre capacité}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/add:
+    post:
+      summary: Ajouter un élément à la fin d’une liste et rendre son indice
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Une liste garde au plus 10 000 éléments et 1 Mio de texte UTF-8, doublons compris.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '409': {description: La liste est pleine. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/insert:
+    post:
+      summary: Insérer un élément avant celui d’un indice
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Les éléments suivants avancent d’un rang. L’indice égal à la taille ajoute à la fin.
+        Une liste garde au plus 10 000 éléments et 1 Mio de texte UTF-8, doublons compris.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice du nouvel élément, de 0 à la taille de la liste.
+          schema: {type: integer, minimum: 0, maximum: 10000}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '409': {description: La liste est pleine. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        '416': {description: La liste n’a pas cet indice. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/set:
+    post:
+      summary: Remplacer l’élément d’un indice et rendre le précédent
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Une liste garde au plus 10 000 éléments et 1 Mio de texte UTF-8, doublons compris.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice de l’élément, à partir de 0.
+          schema: {type: integer, minimum: 0, maximum: 9999}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '409': {description: La liste est pleine. Rien n’a changé}
+        '413': {description: Élément de plus de 1 Mio. Rien n’a changé}
+        '416': {description: La liste n’a pas cet indice. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/remove:
+    post:
+      summary: Retirer l’élément d’un indice et le rendre
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Les éléments suivants reculent d’un rang.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice de l’élément, à partir de 0.
+          schema: {type: integer, minimum: 0, maximum: 9999}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '416': {description: La liste n’a pas cet indice. Rien n’a changé}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/get:
+    get:
+      summary: Lire l’élément d’un indice
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - name: index
+          in: query
+          required: true
+          description: Indice de l’élément, à partir de 0.
+          schema: {type: integer, minimum: 0, maximum: 9999}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '416': {description: La liste n’a pas cet indice}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/size:
+    get:
+      summary: Compter les éléments d’une liste
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /structures/list/{name}/page:
+    get:
+      summary: Lire des éléments consécutifs et le curseur de la page suivante
+      description: >-
+        Proposée par un serveur qui annonce `list/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 405 sans rien exécuter.
+        Avec `format=fields`, la ligne porte le curseur de la page suivante, ou `~` après le dernier élément,
+        puis les éléments. Une page est lue en une fois : `limit=10000` donne toute la liste à un même instant.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/Fields'
+        - name: cursor
+          in: query
+          required: false
+          description: Curseur rendu par la page précédente, tel quel. Absent pour la première page.
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: false
+          description: Nombre maximal d’éléments. 64 par défaut.
+          schema: {type: integer, minimum: 1, maximum: 10000}
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '400': {description: Curseur illisible ou limite hors bornes}
+        '409': {description: "Des éléments ont changé de place depuis la page précédente : recommencez à la première"}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /events/maps/{name}:
     get:
       summary: Écouter les changements de la map
@@ -806,6 +936,20 @@ paths:
       parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {$ref: '#/components/parameters/IncludeValues'}, {$ref: '#/components/parameters/CursorId'}]
       responses:
         '200': {$ref: '#/components/responses/Events'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /events/follow/{name}:
+    get:
+      summary: Recevoir les entrées qui vérifient un prédicat, puis leurs changements
+      description: >-
+        Proposée par un serveur qui annonce `map-follow/1` dans l’en-tête `X-Legio-Capabilities`
+        de `GET /health/ready`. Un serveur plus ancien répond 404 sans rien exécuter.
+        Chaque ligne `data:` est un appel en champs : `ENTRY`, partition, clé, valeur ; `REMOVED`, partition, clé ;
+        `STALE`, partition ; `LOADED`, partition, nombre de partitions encore en doute ; `UNREADABLE`, partition.
+        Une nouvelle connexion redonne tout.
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Fields'}, {name: where, in: query, required: true, description: Prédicat portable., schema: {type: string, minLength: 1, maxLength: 4096}}]
+      responses:
+        '200': {$ref: '#/components/responses/Events'}
+        '400': {description: Nom ou prédicat invalide}
         default: {$ref: '#/components/responses/ServiceFailure'}
   /events/topics/{name}:
     get:
@@ -1700,6 +1844,90 @@ paths:
         '404': {description: Opération inconnue de ce serveur}
         '409': {description: Le cluster n’a pas de membres CP}
         '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/latch/{operation}:
+    post:
+      summary: Compter vers zéro et attendre zéro, avec le jeton opérateur
+      description: |
+        Capacité count-down-latch/1. Corps au format fields sans LF final. Aucune
+        session n’est nécessaire. Le compte vaut 0 tant que rien ne l’a fixé, et await
+        répond alors true aussitôt.
+
+        - try-set-count(String name, int count) → boolean. count va de 1 à 2147483647.
+          false si le compte n’est pas à 0 : rien ne change.
+        - count-down(String name) → void. Ne fait rien à 0.
+        - get-count(String name) → int
+        - await(String name, long timeoutMillis) → boolean. timeoutMillis va de 0 à
+          300000. La réponse arrive quand le compte est à 0, ou false une fois ce délai
+          passé. Donner au client HTTP un délai plus long.
+
+        Un changement qui reçoit une réponse 5xx, ou aucune réponse, a pu être appliqué,
+        une fois, sauf si le corps est {"error":"nothing_changed"}. Ne pas rejouer
+        count-down : il compterait pour un autre participant.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [try-set-count, count-down, get-count, await]
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '400': {description: 'Nom, compte, délai ou nombre de champs invalide'}
+        '404': {description: Opération inconnue de ce serveur}
+        '409': {description: Le cluster n’a pas de membres CP}
+        '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/cp-map/{operation}:
+    post:
+      summary: Écrire dans une map CP sans la lire d’abord
+      description: |
+        Capacité cp-map-writes/1. Même format, même jeton opérateur et même
+        session que /portable/cp/{operation}. Une opération void donne un corps vide.
+
+        - put-if-absent(String name, String key, String value) → String?
+        - set(String name, String key, String value) → void
+        - delete(String name, String key) → void
+
+        put-if-absent écrit en une étape atomique si la clé est absente : null
+        signifie que cet appel a créé l’entrée, sinon la réponse est la valeur présente.
+        set et delete ne lisent ni ne renvoient l’ancienne valeur, et remplacent
+        ou retirent aussi une valeur qui n’est pas du texte.
+        Après un 503 l’écriture a pu avoir lieu : relire la clé avant de recommencer.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema: {type: string, enum: [put-if-absent, set, delete]}
+        - name: X-Legio-Session
+          in: header
+          required: true
+          description: Identifiant renvoyé par /portable/cp/open.
+          schema: {type: string, format: uuid}
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '404': {description: 'Opération inconnue du serveur, rien n’a changé'}
+        '409': {description: 'Pour put-if-absent, la valeur présente n’est pas du texte, rien n’a changé'}
+        '410': {description: 'Session fermée, expirée ou inconnue sur ce serveur'}
+        '413': {description: Corps dépassant 4 Mio}
         default: {$ref: '#/components/responses/ServiceFailure'}
 components:
   parameters:

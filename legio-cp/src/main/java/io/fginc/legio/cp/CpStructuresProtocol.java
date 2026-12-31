@@ -63,6 +63,11 @@ final class CpStructuresProtocol {
     /** name, nullable expected, nullable update; answers whether the value was the one expected. */
     static final byte REFERENCE_CAS = 41;
 
+    /** name, count (int, at least 1); opens a round if none is open, answers whether it did. */
+    static final byte LATCH_SET = 42;
+    /** name, round; takes 1 from the count if this round is still open, changes nothing otherwise. */
+    static final byte LATCH_COUNT_DOWN = 43;
+
     // Queries.
     /** name; answers whether it is held, then its fencing token, its session and its holds (int). */
     static final byte QUERY_LOCK = 50;
@@ -71,10 +76,14 @@ final class CpStructuresProtocol {
     static final byte QUERY_LONG = 52;
     /** Answers a nullable value. */
     static final byte QUERY_REFERENCE = 53;
+    /** name; answers the open round and its count (int), 0 and 0 when none is open. */
+    static final byte QUERY_LATCH = 54;
 
     // Watches (ConsensusGroup#watch).
     /** session, sequence: the answer of a command that waits in a queue, once it no longer does. */
     static final byte WATCH_GRANT = 60;
+    /** name, round: {@link #OK} once this round is over, even if the next one is open already. */
+    static final byte WATCH_LATCH = 61;
 
     // Answer statuses.
     /** Done; the payload depends on the command. */
@@ -87,7 +96,7 @@ final class CpStructuresProtocol {
     static final byte STALE = 3;
     /**
      * Refused by the state (not the owner of the lock, fewer permits held than released, a total of
-     * permits out of bounds, permits changed before the init), or a command whose secret is not its
+     * permits out of bounds, permits changed before the init, a latch set to less than 1), or a command whose secret is not its
      * session's.
      */
     static final byte REFUSED = 4;

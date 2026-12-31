@@ -81,6 +81,8 @@ def service_reply(path):
         return fields("positions/v1", "positions", 3, "b" * 64)
     if path.startswith("/batches/submit?"):
         return fields("id", "a" * 64, stamp, "true")
+    if path.startswith("/structures/list/"):
+        return fields("7.1f", "é", "")
     if path.startswith("/structures/ringbuffer/"):
         return fields(9, 10, 2) if "/bounds?" in path else fields(11, 9, "é", 10, "")
     if path.startswith("/structures/set/typed/list?"):
@@ -109,7 +111,7 @@ def portable_reply(path):
     op = path.split("/")[-1]
     if op == "open":
         return fields("1a688fb0-772c-4799-a0db-ba3e04871741")
-    if op in ("renew", "close", "cancel-stream", "unlock", "release", "set"):
+    if op in ("renew", "close", "cancel-stream", "unlock", "release", "set", "count-down"):
         return b""
     if op == "query":
         return fields(nested("city"), nested(nested("TEXT", "Paris")), None)
@@ -166,9 +168,11 @@ def portable_reply(path):
         "get-and-add",
         "available-permits",
         "drain",
+        "put-if-absent",
+        "get-count",
     ):
         return fields(42)
-    if op in ("increase", "reduce"):
+    if op in ("increase", "reduce") or path.startswith("/portable/cp-map/"):
         return b""
     return fields("true")
 
@@ -195,10 +199,12 @@ class Fixture(BaseHTTPRequestHandler):
                 "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, "
                 "map-execute-on-entries/1, later/2, topic-publish-all/1, "
                 "replicated-entry-listener/1, queue-item-listener/1, set-item-listener/1, "
-                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1"
+                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1, map-follow/1"
             )
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
+        elif self.path.startswith("/structures/list/") and "/page?" in self.path:
+            content = service_reply(self.path) + b"\n"
         elif self.path.endswith(("/getAll", "/removeAll")) or "/page?" in self.path:
             content = b"YQ:MQ\nYg:\n"
             if "/page?" in self.path:
@@ -318,6 +324,7 @@ def cases(local):
     for kind in ("crdtSet", "queue", "typedSet", "typedQueue"):
         yield kind + ".addItemListener", True
         yield kind + ".addItemListener", False
+    yield "map.follow", "this = 'é' or __key >= 'a~*'"
     yield "counter", name
     yield "crdtSet", name
     yield "queue", name
@@ -403,6 +410,17 @@ def cases(local):
     yield "ringBuffer.readOne", 9
     yield "ringBuffer.readOne", 9, 0
     yield ("ringBuffer.bounds",)
+    yield "list", name
+    yield "list", name, "INTEGER"
+    yield ("list.name",)
+    yield "list.add", "é"
+    yield "list.add", 3, "é"
+    yield "list.get", 3
+    yield "list.set", 3, "é"
+    yield "list.remove", 3
+    yield ("list.size",)
+    yield "list.page", None, 64
+    yield "list.page", "7.1f", 10000
     yield "observe.jvmInfo", "uuid"
     yield "observe.stats", name
     yield "observe.route", name, "clé"
@@ -564,6 +582,12 @@ def cases(local):
         yield "reference.getAndSet", value
         yield "reference.compareAndSet", value, "after"
     yield "reference.compareAndSet", "before", None
+    yield "countDownLatch", name
+    yield "latch.trySetCount", 3
+    yield ("latch.countDown",)
+    yield ("latch.getCount",)
+    for millis in (0, 250):
+        yield "latch.await", millis
     yield "cp.tryLock", name, 650
     yield "cp.tryAcquire", name, 2, 500
     for op in ("unlock", "isLocked", "get", "availablePermits", "mapKeys", "mapSize"):
@@ -580,6 +604,9 @@ def cases(local):
     yield "cp.mapPut", name, "key", ""
     yield "cp.mapRemove", name, "key"
     yield "cp.mapCompareAndSet", name, "key", None, "after"
+    yield "cp.mapPutIfAbsent", name, "clé", ""
+    yield "cp.mapSet", name, "clé", ""
+    yield "cp.mapDelete", name, "clé"
     yield "cp.map", name, "INTEGER", "TEXT"
     yield "typedSessionMap.get", "clé"
     yield "typedSessionMap.put", "clé", -7
@@ -588,6 +615,9 @@ def cases(local):
         yield "typedSessionMap." + op, "clé", 42, -7
         yield "typedSessionMap." + op, "clé", None, 42
         yield "typedSessionMap." + op, "clé", 42, None
+    yield "typedSessionMap.putIfAbsent", "clé", -7
+    yield "typedSessionMap.set", "clé", -7
+    yield "typedSessionMap.delete", "clé"
     yield ("typedSessionMap.size",)
     yield ("typedSessionMap.keys",)
     yield "cp.transact", [Update(name, "key", None, "v"), Update("other", "clé", "value", None)]
@@ -644,6 +674,7 @@ def run(server, local):
                         "putIfAbsent": "Duration",
                         "setTtl": "Duration",
                         "putTransient": "Duration",
+                        "await": "Duration",
                     }.get(method, "int")
                 )
             elif dataclasses.is_dataclass(arg):
@@ -671,7 +702,7 @@ def run(server, local):
         if kind == "ringBuffer" and method in ("read", "readOne"):
             types = ["long"] + (["int"] if method == "read" else [])
             types += ["Duration"] * (len(args) - len(types))
-        if method in ("crdtSet", "queue", "topic", "ringBuffer") and args[-1] == "INTEGER":
+        if method in ("crdtSet", "queue", "topic", "ringBuffer", "list") and args[-1] == "INTEGER":
             types[-1] = "Codec"
         if kind == "observe" and method == "page":
             types[1:3] = ["MapKind", "Columns"]
@@ -731,6 +762,9 @@ def run(server, local):
         if method == "addItemListener":
             types = ["ItemListener", "boolean"]
             wire = ["listener", *args]
+        if method == "follow":
+            types = ["MapPredicate", "MapFollower"]
+            wire = [*args, "follower"]
         fields = [kind or "client", method + "(" + ",".join(types) + ")"]
         for arg in wire:
             if dataclasses.is_dataclass(arg):
@@ -764,8 +798,12 @@ def run(server, local):
                 target = client.multi_map("a /é")
             if kind == "reference":
                 target = client.atomic_reference("a /é")
+            if kind == "latch":
+                target = client.count_down_latch("a /é")
             if kind == "ringBuffer":
                 target = client.ring_buffer("a /é", 5)
+            if kind == "list":
+                target = client.list("a /é")
             if kind == "cp":
                 target = client.open_session(30000)
             if kind == "typedSet":
@@ -781,6 +819,9 @@ def run(server, local):
             if types == ["Target"]:
                 args = [Target(args[0], 7)]
             python_name = re.sub(r"[A-Z]", lambda m: "_" + m[0].lower(), method)
+            python_name = {"await": "wait"}.get(python_name, python_name)  # a Python keyword
+            if kind == "list" and method == "add" and len(args) == 2:
+                python_name = "insert"
             function = getattr(target, python_name)
             covered.setdefault(type(target), set()).add(python_name)
             try:
@@ -790,6 +831,9 @@ def run(server, local):
                     result = function(*args[:-1], codec=INTEGER)
                 elif method == "addEntryListener":
                     result = function(events.append, include_value=include, **selected)
+                elif method == "follow":
+                    told = ("on_entry", "on_removed", "on_stale", "on_loaded")
+                    result = function(*args, **dict.fromkeys(told, events.append))
                 elif method == "tryAcquire" and len(args) == 2:
                     result = function(args[0], timeout_millis=args[1])
                 elif method == "addMessageListener":
@@ -818,7 +862,9 @@ def run(server, local):
                     "crdtSet",
                     "multiMap",
                     "atomicReference",
+                    "countDownLatch",
                     "ringBuffer",
+                    "list",
                 ):
                     result = "ServiceView"
                 if method == "restart":

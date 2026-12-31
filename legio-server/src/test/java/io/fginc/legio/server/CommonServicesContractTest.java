@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Compute.Answer;
 import io.fginc.legio.api.Compute.Destination;
@@ -647,8 +648,16 @@ class CommonServicesContractTest {
             // What follows a publication may take its time: the next ones leave.
             var gate = new CountDownLatch(1);
             try {
-                var slow = topic.publishAsync(103).thenAccept(sequence -> awaitGate(gate));
-                assertEquals(104, topic.publishAsync(104).get(30, TimeUnit.SECONDS));
+                // A publication that is over too soon runs what follows on this thread: take the next one.
+                var caller = Thread.currentThread();
+                int next = 103;
+                CompletableFuture<Void> slow;
+                do {
+                    slow = topic.publishAsync(next++).thenAccept(sequence -> {
+                        if (Thread.currentThread() != caller) awaitGate(gate);
+                    });
+                } while (slow.isDone() && next < 500);
+                assertEquals(next, topic.publishAsync(next).get(30, TimeUnit.SECONDS));
                 assertFalse(slow.isDone());
             } finally {
                 gate.countDown();
@@ -995,6 +1004,79 @@ class CommonServicesContractTest {
             return session.tryAcquire(name, permits, LONG_ENOUGH);
         } catch (IOException | InterruptedException failure) {
             throw new IllegalStateException(failure);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void aSessionMapCreatesSetsAndDeletesWithoutReadingFirst(Mode mode) throws Exception {
+        String name = name();
+        try (var session = legio(mode).openSession(LEASE);
+                var other = third.openSession(LEASE)) {
+            var settings = session.map(name, Codec.TEXT, Codec.INTEGER);
+            assertNull(settings.putIfAbsent("clé", 1));
+            assertEquals(1, settings.putIfAbsent("clé", 2));
+            assertEquals("1", other.mapPutIfAbsent(name, "clé", "3"));
+            assertEquals("1", other.mapGet(name, "clé"));
+            settings.set("clé", 4);
+            settings.set("new", 5);
+            assertEquals(4, settings.get("clé"));
+            assertEquals("5", other.mapGet(name, "new"));
+            settings.delete("clé");
+            settings.delete("clé");
+            assertNull(other.mapPutIfAbsent(name, "clé", "6"));
+            assertEquals(6, settings.putIfAbsent("clé", 7));
+
+            var change = List.of(settings.update("clé", 6, 8));
+            session.mapSet(name, "clé", "");
+            assertFalse(session.transact(change), "the key changed since");
+            assertEquals("", session.mapPutIfAbsent(name, "clé", "x"));
+            session.mapDelete(name, "clé");
+            assertEquals(List.of("new"), session.mapKeys(name));
+
+            assertThrows(NullPointerException.class, () -> settings.putIfAbsent("k", null));
+            assertThrows(NullPointerException.class, () -> settings.set("k", null));
+            assertThrows(IllegalArgumentException.class, () -> settings.delete(""));
+
+            // Java objects of a member: set and delete replace them unread, the others refuse to read them.
+            third.cp().<String, Object>map(name).put("object", 12L);
+            if (mode == Mode.MEMBER || mode == Mode.LITE)
+                assertThrows(ClassCastException.class, () -> settings.putIfAbsent("object", 1));
+            else {
+                var refused = assertThrows(HttpStatusException.class, () -> settings.putIfAbsent("object", 1));
+                assertEquals(409, refused.statusCode());
+            }
+            assertEquals(12L, third.cp().map(name).get("object"));
+            settings.set("object", 13);
+            assertEquals(13, settings.get("object"));
+        }
+        assertTrue(legio(mode).capabilities().contains(Capabilities.CP_MAP_WRITES));
+    }
+
+    /** Callers of every kind compete for the same keys: one creates each, the others get its value. */
+    @Test
+    void membersAndClientsAgreeOnTheCreatorOfAKey() throws Exception {
+        String name = name();
+        int keys = 25;
+        List<CompletableFuture<List<String>>> found = new ArrayList<>();
+        for (Mode mode : Mode.values()) {
+            found.add(CompletableFuture.supplyAsync(() -> {
+                try (var session = legio(mode).openSession(LEASE)) {
+                    List<String> creators = new ArrayList<>();
+                    for (int k = 0; k < keys; k++) {
+                        String present = session.mapPutIfAbsent(name, "k" + k, mode.name());
+                        creators.add(present == null ? mode.name() : present);
+                    }
+                    return creators;
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }));
+        }
+        var first = found.getFirst().get(LONG_ENOUGH.toSeconds(), TimeUnit.SECONDS);
+        for (var other : found) assertEquals(first, other.get(LONG_ENOUGH.toSeconds(), TimeUnit.SECONDS));
+        try (var session = third.openSession(LEASE)) {
+            for (int k = 0; k < keys; k++) assertEquals(first.get(k), session.mapGet(name, "k" + k));
         }
     }
 

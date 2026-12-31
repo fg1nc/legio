@@ -13,8 +13,8 @@ import com.hazelcast.map.IMap;
 import com.hazelcast.ringbuffer.Ringbuffer;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -99,7 +99,7 @@ final class HazelcastGrid implements Grid {
     }
 
     @Override
-    public Queue<byte[]> queue() {
+    public BlockingQueue<byte[]> queue() {
         return node.getQueue(QUEUE);
     }
 

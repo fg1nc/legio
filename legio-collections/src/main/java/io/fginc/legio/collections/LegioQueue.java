@@ -4,11 +4,14 @@ import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
 import java.time.Duration;
 import java.util.AbstractQueue;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** A FIFO for small jobs. Blocking operations recheck the owner through the node scheduler. */
@@ -41,6 +44,38 @@ final class LegioQueue<E> extends AbstractQueue<E> implements BlockingQueue<E> {
     @Override
     public boolean offer(E value) {
         return buffer.append(checked(value), false) >= 0;
+    }
+
+    /**
+     * Adds the elements in their order, by batches. When the queue is full, those before the first one that does not
+     * fit are in it.
+     *
+     * @throws IllegalStateException when the queue is full
+     */
+    @Override
+    public boolean addAll(Collection<? extends E> values) {
+        if (Objects.requireNonNull(values) == this) throw new IllegalArgumentException("cannot add to self");
+        List<byte[]> batch = new ArrayList<>();
+        long bytes = 0;
+        for (E value : values) {
+            byte[] payload = buffer.encode(checked(value));
+            if (!batch.isEmpty()
+                    && (batch.size() == ReplicatedBuffer.BATCH
+                            || bytes + payload.length > ReplicatedBuffer.BATCH_BYTES)) {
+                append(batch);
+                batch.clear();
+                bytes = 0;
+            }
+            batch.add(payload);
+            bytes += payload.length;
+        }
+        if (batch.isEmpty()) return false;
+        append(batch);
+        return true;
+    }
+
+    private void append(List<byte[]> batch) {
+        if (buffer.append(batch, false).count() < batch.size()) throw new IllegalStateException("Queue full");
     }
 
     @Override
@@ -115,14 +150,60 @@ final class LegioQueue<E> extends AbstractQueue<E> implements BlockingQueue<E> {
         Objects.requireNonNull(target);
         if (target == this || target instanceof LegioQueue<?> other && buffer.sameQueue(other.buffer))
             throw new IllegalArgumentException("cannot drain to self");
+        return drain(target::add, max);
+    }
+
+    @Override
+    public void clear() {
+        drain(discarded -> {}, Integer.MAX_VALUE);
+    }
+
+    /** Takes the elements in batches, until {@code max} or until nothing is left. */
+    private int drain(Consumer<? super E> target, int max) {
         int count = 0;
         while (count < max) {
-            E value = poll();
-            if (value == null) break;
-            target.add(value);
-            count++;
+            BufferEntry.Slice taken = elementType == null
+                    ? hand(buffer.drain(-1, max - count), null, target)
+                    : drainChecked(target, max - count);
+            count += taken.payloads().size();
+            if (taken.oldest() == taken.next()) break;
         }
         return count;
+    }
+
+    /** One batch of elements of the right type: one of another type stays at the head of the queue. */
+    private BufferEntry.Slice drainChecked(Consumer<? super E> target, int max) {
+        BufferEntry.Slice head = buffer.peek(max);
+        List<E> values = new ArrayList<>();
+        for (byte[] payload : head.payloads()) {
+            try {
+                values.add(checked(buffer.decode(payload)));
+            } catch (RuntimeException | LinkageError e) {
+                if (values.isEmpty()) throw e;
+                break;
+            }
+        }
+        return values.isEmpty() ? head : hand(buffer.drain(head.first(), values.size()), values, target);
+    }
+
+    /**
+     * Gives the elements taken to {@code target}. One that cannot be decoded, or that {@code target} refuses, does
+     * not hold back the following ones, which have left the queue too: its exception is thrown after them.
+     *
+     * @param values the elements already decoded, or null
+     */
+    private BufferEntry.Slice hand(BufferEntry.Slice taken, List<E> values, Consumer<? super E> target) {
+        Throwable failure = null;
+        for (int i = 0; i < taken.payloads().size(); i++) {
+            try {
+                target.accept(values == null ? buffer.decode(taken.payloads().get(i)) : values.get(i));
+            } catch (RuntimeException | LinkageError e) {
+                if (failure == null) failure = e;
+            }
+        }
+        if (failure instanceof LinkageError error) throw error;
+        if (failure != null) throw (RuntimeException) failure;
+        return taken;
     }
 
     @Override

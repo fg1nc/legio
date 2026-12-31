@@ -2,6 +2,7 @@ package io.fginc.legio;
 
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Compute;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /** The common operations go through the same codec view as a client's; only the local ones are added. */
 record TypedMemberMap<K, V>(
@@ -175,6 +177,36 @@ record TypedMemberMap<K, V>(
     }
 
     @Override
+    public CompletableFuture<V> getAsync(K key) {
+        return common.getAsync(key);
+    }
+
+    @Override
+    public CompletableFuture<V> putAsync(K key, V value) {
+        return common.putAsync(key, value);
+    }
+
+    @Override
+    public CompletableFuture<Void> setAsync(K key, V value) {
+        return common.setAsync(key, value);
+    }
+
+    @Override
+    public CompletableFuture<V> removeAsync(K key) {
+        return common.removeAsync(key);
+    }
+
+    @Override
+    public CompletableFuture<Boolean> deleteAsync(K key) {
+        return common.deleteAsync(key);
+    }
+
+    @Override
+    public CompletableFuture<Void> putAllAsync(Map<K, V> entries) {
+        return common.putAllAsync(entries);
+    }
+
+    @Override
     public MapPage<Map.Entry<K, V>> page(String cursor, int limit) {
         return common.page(cursor, limit);
     }
@@ -232,5 +264,10 @@ record TypedMemberMap<K, V>(
     @Override
     public int loadAll(Set<K> keys, boolean replaceExisting) {
         return common.loadAll(keys, replaceExisting);
+    }
+
+    @Override
+    public Registration follow(MapPredicate predicate, MapFollower<K, V> follower) {
+        return common.follow(predicate, follower);
     }
 }

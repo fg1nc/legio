@@ -11,8 +11,10 @@ import io.fginc.legio.operations.OperatorReports;
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.CounterSession;
 import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioEntries;
 import io.fginc.legio.api.LegioFeed;
+import io.fginc.legio.api.LegioList;
 import io.fginc.legio.api.LegioQueue;
 import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.LegioSet;
@@ -23,6 +25,7 @@ import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.SessionMap;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.MapListener;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.LegioMap;
@@ -86,6 +89,12 @@ class Reference {
         if (type == MapPredicate.class) return new MapPredicate(value);
         if (type == MapListener.class) return (MapListener<String, String>) event -> events.add(event.toString());
         if (type == ItemListener.class) return (ItemListener<Object>) event -> events.add(event.toString());
+        if (type == MapFollower.class) return new MapFollower<String, String>() {
+            @Override public void onEntry(int partition, String key, String value) { events.add(key); }
+            @Override public void onRemoved(int partition, String key) { events.add(key); }
+            @Override public void onStale(int partition) { events.add("stale"); }
+            @Override public void onLoaded(int partition, int remaining) { events.add("loaded"); }
+        };
         if (type == Consumer.class) return (Consumer<String>) events::add;
         if (type == TopicListener.class) return (TopicListener<Object>) message -> events.add(message.toString());
         throw new AssertionError(type);
@@ -114,7 +123,7 @@ class Reference {
                 continue;
             Class<?>[] params = method.getParameterTypes();
             // The fixture uses the text variants of the typed contracts.
-            if (LegioEntries.class.isAssignableFrom(type) || type == LegioReference.class || Set.of("crdtSet", "queue", "topic", "multiMap", "ringBuffer").contains(kind))
+            if (LegioEntries.class.isAssignableFrom(type) || type == LegioReference.class || Set.of("crdtSet", "queue", "topic", "multiMap", "ringBuffer", "list").contains(kind))
                 Arrays.setAll(params, i -> params[i] == Object.class ? String.class : params[i]);
             if (kind.startsWith("typed"))
                 Arrays.setAll(params, i -> params[i] != Object.class ? params[i] : typed(kind, i));
@@ -132,6 +141,10 @@ class Reference {
         var methods = new HashMap<String, Method>();
         collect(methods, "client", Nuntius.class, Legio.class);
         collect(methods, "map", LegioMap.class, null);
+        // Java futures over the requests of the synchronous methods: Python calls those from a thread pool.
+        for (var name : Set.of("getAsync(String)", "putAsync(String,String)", "setAsync(String,String)",
+                "removeAsync(String)", "deleteAsync(String)", "putAllAsync(Map)"))
+            if (methods.remove("map." + name) == null) throw new AssertionError(name);
         collect(methods, "replicated", LegioEntries.class, null);
         collect(methods,"reports",OperatorReports.class,null);
         collect(methods,"compute",Compute.class,null);
@@ -148,6 +161,7 @@ class Reference {
         collect(methods,"reference",LegioReference.class,null);
         // Wraps a text reference in the caller's JVM. It is not a remote operation.
         methods.remove("reference.encoded(LegioReference,Codec)");
+        collect(methods,"latch",LegioCountDownLatch.class,null);
         collect(methods,"cp",Coordination.class,null);
         // leaseMillis validates the input to openSession. It is not a remote operation.
         methods.remove("cp.leaseMillis(Duration)");
@@ -158,6 +172,7 @@ class Reference {
         collect(methods,"queue",Services.Queue.class,null);
         collect(methods,"topic",Services.Topic.class,null);
         collect(methods,"ringBuffer",LegioRingBuffer.class,null);
+        collect(methods,"list",LegioList.class,null);
         collect(methods,"typedSet",LegioSet.class,null);
         collect(methods,"typedQueue",LegioQueue.class,null);
         collect(methods,"typedTopic",LegioTopic.class,null);
@@ -202,6 +217,7 @@ class Reference {
                     case "compute" -> client.compute();
                     case "cp" -> client.openSession(Duration.ofSeconds(30));
                     case "reference" -> client.atomicReference("a /é");
+                    case "latch" -> client.countDownLatch("a /é");
                     case "map" -> client.map("a /é", Consistency.AVAILABLE);
                     case "replicated" -> client.replicatedMap("a /é");
                     case "counter" -> client.counter("a /é");
@@ -210,6 +226,7 @@ class Reference {
                     case "queue" -> client.queue("a /é",5);
                     case "topic" -> client.topic("a /é",5);
                     case "ringBuffer" -> client.ringBuffer("a /é",5);
+                    case "list" -> client.list("a /é");
                     case "typedSet" -> client.crdtSet("typed", Codec.INTEGER);
                     case "typedQueue" -> client.queue("typed", 5, Codec.INTEGER);
                     case "typedTopic" -> client.topic("typed", 5, Codec.INTEGER);
@@ -252,9 +269,9 @@ class Reference {
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();
                     if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
-                            || result instanceof LegioTopic<?> || result instanceof LegioRingBuffer<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
+                            || result instanceof LegioTopic<?> || result instanceof LegioRingBuffer<?> || result instanceof LegioList<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
-                            || result instanceof LegioReference<?> || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
+                            || result instanceof LegioReference<?> || result instanceof LegioCountDownLatch || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
                     if (result instanceof Record && !(result instanceof MapPage<?>)) result = result.toString();
                     if (result instanceof Optional<?> optional) result = optional.orElse(null);
                     if (result instanceof LegioEntries<?,?>) result = "MapView";

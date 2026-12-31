@@ -194,6 +194,18 @@ final class MemberSession implements Coordination {
         return replace(name, key, null);
     }
 
+    public String mapPutIfAbsent(String name, String key, String value) {
+        return map(name).putIfAbsent(TextEntries.key(key), TextEntries.value(value));
+    }
+
+    public void mapSet(String name, String key, String value) {
+        map(name).set(TextEntries.key(key), TextEntries.value(value));
+    }
+
+    public void mapDelete(String name, String key) {
+        map(name).delete(TextEntries.key(key));
+    }
+
     private String replace(String name, String raw, String value) {
         String key = TextEntries.key(raw);
         // Decode inside the transaction so an incompatible stored value cannot be overwritten.

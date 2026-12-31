@@ -1,10 +1,14 @@
 package io.fginc.legio.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.CpMap;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.cp.CpMaps;
 import io.fginc.legio.raft.RaftGroup;
 import io.fginc.legio.raft.RaftProbe;
@@ -14,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +27,8 @@ import org.junit.jupiter.api.Test;
  * Clients on several members move money between accounts with multi-key transactions while the
  * leader of the group crashes, while the cluster is cut in two, or while messages get lost: the total
  * stays exact, and a counter that every transfer increments in the same transaction shows that no
- * acknowledged transfer was lost nor applied twice.
+ * acknowledged transfer was lost nor applied twice. Insertions compete for the same keys: each key has
+ * one creator, and no caller mistakes its own insertion for the one of another.
  */
 class SimulatedCpMapTest {
 
@@ -33,6 +39,10 @@ class SimulatedCpMapTest {
 
     private static final UnaryOperator<Simulation.Builder> CP =
             b -> b.nodes(n -> n.cpMemberCount(3).operationTimeout(Duration.ofSeconds(5)));
+
+    /** An election and its retries fit in one operation. */
+    private static final UnaryOperator<Simulation.Builder> PATIENT =
+            b -> b.nodes(n -> n.cpMemberCount(3).operationTimeout(Duration.ofSeconds(15)));
 
     /** What a client did: transfers acknowledged, and those whose outcome it could not know. */
     private record Tally(int committed, int unknown) {}
@@ -217,5 +227,148 @@ class SimulatedCpMapTest {
             sim.await("the clients end", () -> tallies.stream().allMatch(CompletableFuture::isDone), WITHIN);
             check(nodes.getFirst(), tallies);
         });
+    }
+
+    /** Runs {@code call} on {@code node}; a future of what it gives or throws. */
+    private static <T> CompletableFuture<T> start(SimNode node, Function<CpMap<String, String>, T> call) {
+        CompletableFuture<T> result = new CompletableFuture<>();
+        node.run("caller", () -> {
+            try {
+                result.complete(call.apply(node.cp().map("keys")));
+            } catch (RuntimeException e) {
+                result.completeExceptionally(e);
+            }
+        });
+        return result;
+    }
+
+    private static boolean copy(SimNode node, SimNode leader) {
+        return RaftProbe.peers(group(leader)).contains(RaftProbe.selfId(group(node)));
+    }
+
+    /** Starts {@code write} on a member without a copy, and returns once the leader applied it, unanswered. */
+    private static <T> CompletableFuture<T> appliedWithoutAnswer(
+            Simulation sim, SimNode leader, SimNode caller, Function<CpMap<String, String>, T> write) {
+        caller.cp().<String, String>map("keys").put("other", "v"); // it knows the leader
+        sim.runFor(Duration.ofMillis(100));
+        long before = RaftProbe.lastApplied(group(leader));
+        CompletableFuture<T> answer = start(caller, write);
+        sim.await("the leader applies the write", () -> RaftProbe.lastApplied(group(leader)) > before, WITHIN);
+        assertFalse(answer.isDone(), "the caller already has its answer");
+        return answer;
+    }
+
+    @Test
+    void anInsertionAppliedByALeaderThatDiesBeforeAnsweringIsStillTheOneOfItsCaller() {
+        Seeds.check(CP, sim -> {
+            List<SimNode> nodes = fiveNodes(sim);
+            SimNode leader = leader(nodes);
+            SimNode caller =
+                    nodes.stream().filter(n -> !copy(n, leader)).findFirst().orElseThrow();
+            CompletableFuture<List<String>> answer = appliedWithoutAnswer(sim, leader, caller, keys -> {
+                List<String> found = new ArrayList<>();
+                found.add(keys.putIfAbsent("k", "mine"));
+                found.add(keys.putIfAbsent("k", "again"));
+                return found;
+            });
+            leader.crash();
+            assertEquals(Arrays.asList(null, "mine"), sim.result(answer, WITHIN));
+            assertEquals("mine", caller.cp().<String, String>map("keys").get("k"));
+        });
+    }
+
+    /** Half of the clients insert with a transaction, half with {@code putIfAbsent}. */
+    @Test
+    void eachKeyHasOneCreatorWhileTheLeaderDies() {
+        Seeds.check(PATIENT, sim -> {
+            List<SimNode> nodes = fiveNodes(sim);
+            SimNode leader = leader(nodes);
+            List<SimNode> alive = nodes.stream().filter(n -> n != leader).toList();
+            int count = 12;
+            List<CompletableFuture<List<String>>> clients = new ArrayList<>();
+            for (int c = 0; c < alive.size() * 2; c++) {
+                String me = "client-" + c;
+                boolean transaction = c % 2 == 0;
+                clients.add(start(alive.get(c / 2), keys -> {
+                    List<String> found = new ArrayList<>();
+                    for (int i = 0; i < count; i++) {
+                        String key = "k" + i;
+                        String present = transaction
+                                ? keys.transactAndGet(tx -> {
+                                    String value = tx.get(key);
+                                    if (value == null) {
+                                        tx.put(key, me);
+                                    }
+                                    return value;
+                                })
+                                : keys.putIfAbsent(key, me);
+                        found.add(present == null ? me : present);
+                        if (present == null) {
+                            keys.set("created/" + key + "/" + me, "yes");
+                            keys.set("waste/" + me, key);
+                            keys.delete("waste/" + me);
+                        }
+                    }
+                    return found;
+                }));
+            }
+            sim.runFor(Duration.ofMillis(Math.floorMod(sim.seed() * 7919, 60)));
+            assertTrue(clients.stream().anyMatch(c -> !c.isDone()), "the crash comes while clients insert");
+            leader.crash();
+            List<List<String>> found = new ArrayList<>();
+            for (CompletableFuture<List<String>> client : clients) {
+                found.add(sim.result(client, WITHIN));
+            }
+            CpMap<String, String> keys = alive.getFirst().cp().map("keys");
+            for (int i = 0; i < count; i++) {
+                String creator = keys.get("k" + i);
+                for (List<String> seen : found) {
+                    assertEquals(creator, seen.get(i), "every client agrees on the creator of k" + i);
+                }
+                assertEquals("yes", keys.get("created/k" + i + "/" + creator));
+            }
+            assertEquals(2 * count, keys.size(), "one creator per key, and what was deleted is gone");
+            awaitConverged(sim, alive);
+        });
+    }
+
+    /**
+     * The caller is cut off after its write applied, and the group forgets the answer meanwhile, to
+     * make room for others: a write sent again must not apply again, nor find its own first attempt.
+     */
+    @Test
+    void aWriteWhoseAnswerIsForgottenBeforeItIsSentAgainHasAnUnknownOutcome() {
+        List<Function<CpMap<String, String>, Object>> writes = List.of(
+                keys -> "found " + keys.putIfAbsent("k", "x"),
+                keys -> keys.compareAndSet("k", null, "x"),
+                keys -> keys.transactAndGet(tx -> {
+                    String value = tx.containsKey("k") ? tx.get("k") + "x" : "x";
+                    tx.put("k", value);
+                    return value;
+                }));
+        writes.forEach(write -> Seeds.check(PATIENT, sim -> {
+            List<SimNode> nodes = fiveNodes(sim);
+            SimNode leader = leader(nodes);
+            SimNode caller =
+                    nodes.stream().filter(n -> !copy(n, leader)).findFirst().orElseThrow();
+            CompletableFuture<Object> answer = appliedWithoutAnswer(sim, leader, caller, write);
+            sim.network().isolate(caller.host());
+            CpMap<String, String> others = leader.cp().map("others");
+            String large = "v".repeat(256 * 1024);
+            for (int i = 0; i < 20; i++) {
+                others.put("large", large);
+            }
+            sim.heal();
+            sim.await("the call ends", answer::isDone, WITHIN);
+            assertEquals("x", leader.cp().<String, String>map("keys").get("k"));
+            assertTrue(answer.isCompletedExceptionally(), () -> "answered " + answer.join());
+            assertInstanceOf(UnknownOutcomeException.class, answer.exceptionNow());
+            // The other member without a copy asks the wrong ones first: they applied nothing, so it is certain.
+            SimNode newcomer = nodes.stream()
+                    .filter(n -> !copy(n, leader) && n != caller)
+                    .findFirst()
+                    .orElseThrow();
+            assertNull(newcomer.cp().<String, String>map("keys").putIfAbsent("new", "y"));
+        }));
     }
 }

@@ -9,6 +9,7 @@ import io.fginc.legio.FencedLock;
 import io.fginc.legio.MemberConsensus;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.Coordination;
+import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioReference;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.StateMachine;
@@ -41,7 +42,11 @@ public final class ConsensusProvider implements MemberConsensus {
         clients = () ->
                 new CpStructures(structures, member.scheduler(), member.clock(), sessionTtl, operationTimeout, random);
         maps = new CpMaps(
-                groups.apply(CpMaps.GROUP, CpMaps::stateMachine), member.scheduler(), operationTimeout, member::newId);
+                groups.apply(CpMaps.GROUP, CpMaps::stateMachine),
+                member.scheduler(),
+                member.clock(),
+                operationTimeout,
+                member::newId);
     }
 
     private static final class LockMonitor implements CpSnapshot.Monitor {
@@ -85,6 +90,11 @@ public final class ConsensusProvider implements MemberConsensus {
     @Override
     public LegioReference<String> atomicReference(String name) {
         return new RaftReference(name, structures());
+    }
+
+    @Override
+    public LegioCountDownLatch countDownLatch(String name) {
+        return new RaftCountDownLatch(name, structures());
     }
 
     @Override

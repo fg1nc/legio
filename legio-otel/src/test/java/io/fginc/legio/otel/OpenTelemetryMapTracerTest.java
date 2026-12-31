@@ -69,17 +69,65 @@ class OpenTelemetryMapTracerTest {
         assertEquals(context, telemetry.getSpans().getFirst().getSpanContext());
     }
 
+    /** One span per call, a batch included, from the caller's context to the end of the operation. */
+    @Test
+    @SuppressWarnings("try")
+    void anAsynchronousOperationHasItsSpanWithoutMakingItCurrent() throws Exception {
+        var otel = telemetry.getOpenTelemetry();
+        try (var node = start(new OpenTelemetryMapTracer(otel))) {
+            var map = node.map("hidden");
+            var parent = otel.getTracer("test").spanBuilder("outer").startSpan();
+            var operations = new java.util.ArrayList<java.util.concurrent.CompletableFuture<?>>();
+            try (var scope = parent.makeCurrent()) {
+                operations.add(map.putAsync("secret", "private"));
+                operations.add(map.putAllAsync(java.util.Map.of("a", "1", "b", "2")));
+                assertEquals(parent.getSpanContext(), Span.current().getSpanContext());
+            } finally {
+                parent.end();
+            }
+            for (var operation : operations) operation.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            var spans = telemetry.getSpans().stream()
+                    .filter(span -> span.getName().startsWith("legio.map."))
+                    .toList();
+            assertEquals(
+                    java.util.Set.of("legio.map.Put", "legio.map.PutAll"),
+                    spans.stream().map(span -> span.getName()).collect(java.util.stream.Collectors.toSet()));
+            assertEquals(2, spans.size());
+            for (var span : spans) {
+                assertEquals(parent.getSpanContext(), span.getParentSpanContext());
+                assertTrue(span.getAttributes().isEmpty());
+                assertEquals(StatusCode.UNSET, span.getStatus().getStatusCode());
+            }
+            node.shutdown();
+            assertThrows(
+                    java.util.concurrent.CompletionException.class,
+                    () -> map.getAsync("secret").join());
+            assertEquals(
+                    StatusCode.ERROR, telemetry.getSpans().getLast().getStatus().getStatusCode());
+        }
+    }
+
     @Test
     void brokenInstrumentationCannotChangeResults() throws Exception {
-        try (var node = start(operation -> {
-            if (operation.equals("Put")) throw new IllegalStateException();
-            return success -> {
-                throw new IllegalStateException();
-            };
+        try (var node = start(new MapTracer() {
+            @Override
+            public Span start(String operation) {
+                if (operation.equals("Put")) throw new IllegalStateException();
+                return success -> {
+                    throw new IllegalStateException();
+                };
+            }
+
+            @Override
+            public Span startDetached(String operation) {
+                return start(operation);
+            }
         })) {
             var map = node.memberMap("orders");
             assertNull(map.put("key", "value"));
             assertEquals("value", map.get("key"));
+            assertEquals("value", map.putAsync("key", "next").join());
+            assertEquals("next", map.getAsync("key").join());
         }
     }
 }

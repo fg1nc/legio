@@ -1,10 +1,12 @@
 """Synchronous Legio clients using the Python standard library."""
 
 from ._http import LegioError, StaleReplica, UnsupportedCapability
+from ._latch import COUNT_DOWN_LATCH, CountDownLatch
 from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
 from ._reference import ATOMIC_REFERENCE, AtomicReference
 from ._v1 import Legio
 from .compute import (
+    CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
     SCHEDULE,
     SCHEDULE_RUNS,
@@ -33,6 +35,7 @@ from .nuntius import (
     MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
     MAP_FLUSH,
+    MAP_FOLLOW,
     MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
@@ -46,6 +49,7 @@ from .nuntius import (
 )
 from .services import (
     COUNTER_SESSION,
+    LIST,
     MULTIMAP,
     QUEUE_ITEM_LISTENER,
     QUEUE_OFFER_WAIT,
@@ -60,6 +64,7 @@ from .services import (
     Registration,
     RingBuffer,
     SequenceGone,
+    SharedList,
     Target,
     TopicMessage,
 )
@@ -67,13 +72,17 @@ from .services import (
 __all__ = [
     "ATOMIC_REFERENCE",
     "COUNTER_SESSION",
+    "COUNT_DOWN_LATCH",
+    "CP_MAP_WRITES",
     "CP_SEMAPHORE_PERMITS",
     "INTEGER",
+    "LIST",
     "LONG",
     "MAP_ENTRY_LISTENER",
     "MAP_EVICT",
     "MAP_EXECUTE_ON_ENTRIES",
     "MAP_FLUSH",
+    "MAP_FOLLOW",
     "MAP_LOAD_KEYS",
     "MAP_MAX_IDLE",
     "MAP_PUT_IF_ABSENT_TTL",
@@ -97,6 +106,7 @@ __all__ = [
     "BatchRow",
     "BatchView",
     "Codec",
+    "CountDownLatch",
     "Destination",
     "DurableProgress",
     "DurableRequest",
@@ -124,6 +134,7 @@ __all__ = [
     "SequenceGone",
     "SessionLost",
     "SessionMap",
+    "SharedList",
     "StaleReplica",
     "SubmissionUnknown",
     "Target",

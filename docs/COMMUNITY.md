@@ -40,7 +40,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-nuntius-spring-boot-starter`](../legio-nuntius-spring-boot-starter) | Client HTTP dans Spring Boot | ✓ |
 | [`legio-nuntius-quarkus`](../legio-nuntius-quarkus) | Client HTTP dans Quarkus | ✓ |
 | [`legio-spring-boot-starter`](../legio-spring-boot-starter) | Membre dans Spring Boot | ✓ |
-| [`legio-collections`](../legio-collections) | Files, topics, journaux circulaires, compteurs, ensembles, multimaps | ✓ |
+| [`legio-collections`](../legio-collections) | Files, topics, journaux circulaires, compteurs, ensembles, multimaps, listes | ✓ |
 | [`legio-query`](../legio-query) | Requêtes et index | ✓ |
 | [`legio-raft`](../legio-raft) | Consensus | ✓ |
 | [`legio-cp`](../legio-cp) | Structures CP | ✓ |
@@ -49,6 +49,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-files`](../legio-files) | Fichiers `legio:` | ✓ |
 | [`legio-offheap`](../legio-offheap) | Stockage hors tas | ✓ |
 | [`legio-nearcache`](../legio-nearcache) | Cache local | ✓ |
+| [`legio-query-cache`](../legio-query-cache) | Vues locales d'un prédicat | ✓ |
 | [`legio-jcache`](../legio-jcache) | JCache (JSR-107) | ✓ |
 | [`legio-coordination`](../legio-coordination) | Coordination des calculs | ✓ |
 | [`legio-compute`](../legio-compute) | Tâches et jobs | ✓ |

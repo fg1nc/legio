@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,12 +13,17 @@ import io.fginc.legio.NearCacheConfig;
 import io.fginc.legio.NearCacheStats;
 import io.fginc.legio.QuorumException;
 import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.internal.data.MapOperation;
 import io.fginc.legio.internal.data.Maps;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.EvictionPolicy;
+import io.fginc.legio.spi.NearCacheProvider;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
 
 /** The near cache logic against a scripted data layer: hits, invalidations, races, limits. */
@@ -259,6 +265,113 @@ class NearCachedMapsTest {
         long reads = data.reads();
         assertArrayEquals(value(1), get(maps, untouched));
         assertEquals(reads, data.reads());
+    }
+
+    @Test
+    void anAsynchronousReadFillsTheCacheUnlessTheKeyChangedMeanwhile() {
+        NearCachedMaps maps = maps(NearCacheConfig.DEFAULT);
+        byte[] key = key(1, 1);
+        data.putBehind(key, value(1));
+        for (boolean changed : new boolean[] {true, false}) {
+            data.held = new CompletableFuture<>();
+            var read = maps.invokeAsync(null, MAP, key, new MapOperation.Get());
+            assertFalse(read.isDone());
+            if (changed) {
+                data.putBehind(key, value(2));
+                data.sink.event(new Maps.Event(Maps.EventType.UPDATED, key, null, null));
+            }
+            data.held.complete(null);
+            assertArrayEquals(value(changed ? 1 : 2), read.join().value());
+            assertEquals(changed ? 0 : 1, maps.nearCacheStats(MAP).entries());
+        }
+        long reads = data.reads();
+        data.held = new CompletableFuture<>(); // a hit does not wait for the members
+        assertArrayEquals(
+                value(2),
+                maps.invokeAsync(Consistency.ONE, MAP, key, new MapOperation.Get())
+                        .join()
+                        .value());
+        assertEquals(reads, data.reads());
+    }
+
+    @Test
+    void anAsynchronousReadThatFailsLeavesItsPlaceToTheNextOne() {
+        NearCachedMaps maps = maps(NearCacheConfig.DEFAULT);
+        byte[] key = key(1, 1);
+        data.putBehind(key, value(1));
+        data.held = new CompletableFuture<>();
+        var read = maps.invokeAsync(null, MAP, key, new MapOperation.Get());
+        data.held.completeExceptionally(new LegioException("lost"));
+        assertThrows(CompletionException.class, read::join);
+        data.held = null;
+        maps.invokeAsync(null, MAP, key, new MapOperation.Get()).join();
+        assertEquals(1, maps.nearCacheStats(MAP).entries());
+    }
+
+    /** A read that races with the write may bring the old value back: the key is dropped again at the end. */
+    @Test
+    void anAsynchronousWriteDropsItsKeyBeforeItAnswersWhateverItsOutcome() {
+        NearCachedMaps maps = maps(NearCacheConfig.DEFAULT);
+        byte[] key = key(1, 1);
+        for (boolean batch : new boolean[] {false, true}) {
+            for (boolean lost : new boolean[] {false, true}) {
+                data.held = new CompletableFuture<>();
+                var entriesAtTheEnd = new ArrayList<Long>();
+                CompletableFuture<?> write = batch
+                        ? maps.setAllAsync(null, MAP, List.of(new Maps.KeyValue(key, value(3))))
+                        : maps.invokeAsync(null, MAP, key, new MapOperation.Set(value(3), 0));
+                write.whenComplete((done, failure) ->
+                        entriesAtTheEnd.add(maps.nearCacheStats(MAP).entries()));
+                assertArrayEquals(value(3), get(maps, key));
+                assertEquals(1, maps.nearCacheStats(MAP).entries());
+                if (lost) data.held.completeExceptionally(new LegioException("lost"));
+                else data.held.complete(null);
+                assertEquals(List.of(0L), entriesAtTheEnd);
+            }
+        }
+    }
+
+    /** A cache that only knows how to wait still answers right. */
+    @Test
+    void aCacheWithoutAsynchronousReadsWaitsForThem() {
+        var cache = new NearCacheProvider.Cache() {
+            @Override
+            public NearCacheProvider.Read read(
+                    byte[] key, boolean contains, java.util.function.Supplier<NearCacheProvider.Read> load) {
+                return load.get();
+            }
+
+            @Override
+            public NearCacheProvider.Write writing(NearCacheProvider.Keys keys) {
+                return () -> {};
+            }
+
+            @Override
+            public NearCacheProvider.Write writingAll() {
+                return () -> {};
+            }
+
+            @Override
+            public void resetAll() {}
+
+            @Override
+            public NearCacheProvider.Stats stats() {
+                return null;
+            }
+
+            @Override
+            public void close() {}
+        };
+        var read = new NearCacheProvider.Read(value(1), true, 0, 0);
+        assertSame(
+                read,
+                cache.readAsync(key(1, 1), false, () -> CompletableFuture.completedFuture(read))
+                        .join());
+        var failure = new LegioException("lost");
+        assertSame(
+                failure,
+                cache.readAsync(key(1, 1), false, () -> CompletableFuture.failedFuture(failure))
+                        .exceptionNow());
     }
 
     @Test

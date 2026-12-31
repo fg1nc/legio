@@ -30,6 +30,9 @@ traceur `io.fginc.legio.otel`, rattaché au contexte courant, qui englobe le rou
 l'opération : les logs écrits pendant ce temps peuvent porter sa trace. Un échec le marque
 `ERROR`. Aucune clé, valeur, nom de map ni exception n'est exportée.
 
+Une opération asynchrone (`getAsync`, `putAllAsync`…) produit un seul span, lot compris, rattaché au contexte de
+l'appelant. Il n'est le span courant d'aucun thread : les fonctions de rappel ne portent pas sa trace.
+
 `legio-server` n'a pas besoin de ce code : [`legio-otlp`](../legio-otlp/README.md) branche cet adaptateur pour lui.
 
 ## Configuration

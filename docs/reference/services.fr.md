@@ -41,16 +41,19 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Topic : `publish`, `publishAsync`, `subscribe` et `addMessageListener` à un curseur | oui | oui | oui |
 | Topic : `publishAll`, `publishAllAsync` | oui | oui | capacité `topic-publish-all/1` |
 | [RingBuffer](ring-buffer.fr.md) : `add`, `read`, `readOne`, `bounds` | oui | oui | capacité `ringbuffer/1` |
+| [List](list.fr.md) : `add`, `get`, `set`, `remove`, `size`, `page` | oui | oui | capacité `list/1` |
 | `watch`, `nextId` | oui | oui | oui |
 | Vues typées des files, ensembles, topics et maps CP, par un `Codec` | oui | oui | oui |
 | Session CP : verrous, sémaphores, compteurs, maps, `transact` | oui | oui | oui, réservée à l'opérateur |
 | Session CP : `drainPermits`, `increasePermits`, `reducePermits` | oui | oui | capacité `cp-semaphore-permits/1`, réservée à l'opérateur |
+| Session CP : `putIfAbsent`, `set` et `delete` sur une map CP | oui | oui | capacité `cp-map-writes/1`, réservée à l'opérateur |
 | [Référence atomique](cluster.fr.md#références-atomiques), sans session | oui | oui | capacité `atomic-reference/1`, réservée à l'opérateur |
+| [Compte à rebours](cluster.fr.md#comptes-à-rebours), sans session | oui | oui | capacité `count-down-latch/1`, réservée à l'opérateur |
 | Tâches : `execute` sur un membre quelconque, sur tous, sur un membre ou sur une clé, `submit`, `submitDetached`, `schedule`, `service` | oui | oui | oui, réservées à l'opérateur |
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
 | Tâches : `schedule` avec un délai, une fréquence fixe ou un délai fixe, `cancel` d'une planification | oui | oui | capacité `schedule/1`, réservée à l'opérateur |
 | Tâches : `runs`, les dernières exécutions d'une planification | oui | oui | capacité `schedule-runs/1`, réservée à l'opérateur |
-| `memberQueue` : `put` et `take` sans limite, `drainTo`, parcours, `remainingCapacity` | oui | oui | non |
+| `memberQueue` : `put` et `take` sans limite, parcours, `remainingCapacity`, [lots](#lots-sur-une-file-ou-un-topic) avec `addAll`, `drainTo` et `clear` | oui | oui | non |
 | `memberSet` : vue `Set`, objets Java | oui | oui | non |
 | `memberTopic` : position gardée sous un nom d'abonné, pour `subscribe` et `addMessageListener`, `read` par séquence, objets Java | oui | oui | non, gardez vous-même le curseur |
 | `cp()` : [verrou tenu par un thread](cluster.fr.md#possession-et-interruption-dun-verrou), son inspection et `lockInterruptibly`, état des groupes, compteurs changés par une fonction ou sans bloquer, transactions écrites comme une fonction | oui | oui | non, voir `openSession` et `transact` |
@@ -228,7 +231,7 @@ node.<String>addSetListener("tags", e -> show(e.value()), true);
 
 - **Ce n'est pas une façon de consommer.** `ADDED` dit qu'un élément a été présent, pas que `poll` le rendra. Pour un travail, utilisez `poll`.
 - **Écouteur lent.** Il ne retarde ni les auteurs ni les autres écouteurs. Avec 10 000 changements ou 64 Mio en attente, certains
-  sont écartés et `onLost` donne leur nombre. Un changement peut porter plusieurs éléments avec `addAll`.
+  sont écartés et `onLost` donne leur nombre. Un changement peut porter plusieurs éléments avec `addAll` ou `drainTo`.
 - **Panne du membre qui détient une file.** Le suivant continue, et `onLost` signale un écart. Un changement qu'aucune copie n'avait reçu
   est perdu avec le membre : un élément annoncé comme retiré peut revenir et être annoncé encore, un élément annoncé comme ajouté peut avoir disparu.
 - **Coupure réseau.** Si les deux côtés ont changé une file, une version gagne au rétablissement. Ce que la fusion change dans une file n'est pas annoncé :
@@ -240,12 +243,70 @@ node.<String>addSetListener("tags", e -> show(e.value()), true);
 
 Pour garder les messages d'un lecteur qui arrive plus tard, utilisez un topic.
 
+## Lots sur une file ou un topic
+
+Une file ou un topic est une seule entrée de map partitionnée. Chaque changement réécrit cette entrée sur son primaire et l'envoie **entière** aux
+sauvegardes, quelle que soit la taille du changement. Un lot le fait une fois pour beaucoup d'éléments : utilisez-en un dès que plusieurs éléments sont prêts.
+
+```java
+BlockingQueue<Order> orders = node.memberQueue("orders", 10_000);
+orders.addAll(received);                    // batches of 128, in order
+
+List<Order> batch = new ArrayList<>();
+try {
+    orders.drainTo(batch, 100);             // at most 100, nothing waits
+} catch (UnknownOutcomeException lost) {
+    alert(lost);                            // up to 100 orders may be gone, those in batch are yours
+}
+batch.forEach(this::handle);
+
+LegioTopic<String> news = client.topic("news", 128);      // a member or a client
+news.publishAll(List.of("one", "two"));
+```
+
+Lancez `./gradlew demo -Pdemo=queue` pour voir une file remplie et vidée par lots.
+
+| Lot | Où | Limites | S'il ne tient pas |
+|---|---|---|---|
+| `drainTo`, `clear` d'une `memberQueue` | membres | 128 éléments et 1 Mio par opération, puis le lot suivant part de lui-même | prend ce qu'il y a, n'attend jamais |
+| `addAll` vers une `memberQueue` | membres | les mêmes | les premiers éléments sont dans la file, puis `IllegalStateException` |
+| `publishAll` vers un topic | membres et Nuntius, capacité `topic-publish-all/1` | 64 messages, et 4 Mio en HTTP. Aucune limite de nombre avec `memberTopic` | les messages les plus anciens partent |
+| `read` d'un RingBuffer | membres et Nuntius, capacité `ringbuffer/1` | voir [sa page](ring-buffer.fr.md) | rend ce qu'il y a |
+
+**Depuis Nuntius**, une file n'a pas de lot : `offer` et `poll` portent un élément par requête. Quand un client a beaucoup d'éléments à envoyer
+d'un coup, utilisez un topic ou un RingBuffer, ou soumettez une tâche qui appelle `drainTo` sur un membre.
+
+Éléments de 100 octets, une sauvegarde, opérations demandées par un membre sans données. Octets envoyés à la sauvegarde, mesurés dans le simulateur de cluster :
+
+| Opération | 10 éléments | 100 éléments | 1 000 éléments |
+|---|---|---|---|
+| Les ajouter avec `offer`, un par un | 10 requêtes, 8 ko | 100 requêtes, 592 ko | 1 000 requêtes, 57 Mo |
+| Les ajouter avec `addAll` | 1 requête, 1,3 ko | 1 requête, 12 ko | 8 requêtes, 524 ko |
+| Vider la file avec `poll` | 11 requêtes, 7 ko | 101 requêtes, 581 ko | 1 001 requêtes, 57 Mo |
+| Vider la file avec `drainTo` | 1 requête, 0,2 ko | 1 requête, 0,2 ko | 8 requêtes, 391 ko |
+| Un `offer`, `poll` ou `publish` sur une structure qui les contient | 1 requête, 1,4 ko | 1 requête, 12 ko | 1 requête, 114 ko |
+
+- **Ordre.** Un lot prend les premiers éléments de la file, ou ajoute les siens à la fin, sans autre élément entre eux. Deux membres
+  qui vident la file ensemble se partagent les éléments lot par lot. Donnez un maximum à `drainTo` pour laisser du travail aux autres.
+- **Réponse perdue.** Comme avec `poll`, le lot n'est jamais demandé deux fois. `drainTo` lève `UnknownOutcomeException` : les lots précédents sont dans
+  votre collection, et les éléments du lot en cours sont encore dans la file ou sont partis. La perte la plus grande est donc le plus petit
+  nombre entre votre maximum et 128, contre un avec `poll`. Après `addAll`, le lot en cours est dans la file
+  autant que la place le permet, ou absent.
+- **Panne du membre qui détient la file.** Le suivant continue avec ce que la sauvegarde a reçu. Un lot que vous avez reçu ne revient
+  pas, sauf si la sauvegarde a été trop lente à le confirmer, comme pour toute écriture de map.
+- **Élément illisible, ou refusé par votre collection.** Il est perdu, comme avec `poll`. Les autres éléments de son lot sont quand même ajoutés à
+  la collection, puis l'exception est levée et aucun autre lot ne part. Ne videz pas la file dans une collection bornée déjà pleine. Une file ouverte avec une
+  `Class` vérifie avant de retirer : un élément d'un autre type reste en tête.
+- **Écouteurs.** Ils reçoivent un événement par élément, dans l'ordre. Le primaire leur envoie les éléments du lot, pas la file. Un lot fait venir
+  les événements plus vite : un écouteur client en retard de plus de 256 événements en perd, et `onLost` le dit.
+
 ## Attentes et limites
 
 | Attente | Limite | Résultat à la fin |
 |---|---|---|
 | `queue.offer(value, timeout)` | 0 à 300 secondes | `false`, l'élément n'a pas été ajouté |
 | `queue.poll(timeout)` | 0 à 300 secondes | `null` |
+| `latch.await(timeout)` d'un [compte à rebours](cluster.fr.md#comptes-à-rebours) | 0 à 300 secondes | `false`, le compte n'est pas à zéro |
 | `session.tryLock`, `session.tryAcquire` | plus courte que le bail de la session | `0` ou `false` |
 | Bail de `openSession` | 1 à 300 secondes, renouvelé par chaque opération | `Coordination.Lost` |
 | `feed.poll()` | un temps court, choisi par Legio | `null`, rappelez-la |
@@ -259,7 +320,8 @@ Une attente occupe une requête HTTP du serveur. Nuntius laisse au réseau 30 se
 Les opérations qui ont une capacité ont été ajoutées après le protocole de base. Comme pour les
 [maps](maps.fr.md#capacités-dun-serveur), un serveur plus ancien les refuse sans rien exécuter, et un client
 avec plusieurs serveurs en choisit un qui les propose. Une session CP reste sur le serveur qui l'a ouverte : si ce serveur est
-plus ancien, les opérations sur les [permis des sémaphores](cluster.fr.md#permis-des-sémaphores) sont refusées, quoi que proposent les autres.
+plus ancien, les opérations sur les [permis des sémaphores](cluster.fr.md#permis-des-sémaphores) et les
+[écritures d'une map CP](cluster.fr.md#maps-cp-et-transactions) qui demandent une capacité sont refusées, quoi que proposent les autres.
 
 ```java
 boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
@@ -277,7 +339,8 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Session expirée | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrompu | `InterruptedException` ou `LegioException` | `InterruptedException` |
 
-La [référence atomique](cluster.fr.md#références-atomiques) lève les mêmes exceptions sur un membre et sur un client :
+La [référence atomique](cluster.fr.md#références-atomiques) et le [compte à rebours](cluster.fr.md#comptes-à-rebours)
+lèvent les mêmes exceptions sur un membre et sur un client :
 `UnknownOutcomeException` quand le résultat d'un changement est inconnu, une autre `LegioException` quand rien n'a changé.
 
 Un serveur plus ancien vérifie le droit d'écriture avant de regarder l'opération. Un client qui n'a que le droit `read` reçoit alors

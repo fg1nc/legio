@@ -93,11 +93,17 @@ une erreur de décodage de la valeur précédente après une écriture réussie.
 - `page(curseur, limite)` lit de 1 à 64 entrées au maximum, dans l’ordre du moteur.
   Un curseur est opaque, propre à la map et réutilisable sur un autre membre du cluster.
   Le contenu peut évoluer entre deux pages. `next() == null` indique la fin.
+- `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` et `putAllAsync` rendent un `CompletableFuture`, sans
+  retenir de thread pendant l’attente du réseau. 1 024 opérations au plus sont en cours par membre ou client. Voir
+  [les règles, l’annulation et un exemple](../docs/reference/maps.fr.md#opérations-asynchrones).
 - `addEntryListener` écoute la map, une clé ou les entrées d’un `MapPredicate`, filtrées par les membres
   qui les détiennent. C’est une opération facultative. Voir
   [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
   Une [map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) a les mêmes méthodes. Une file et un ensemble ont
   [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+- `follow(prédicat, suiveur)` donne les entrées qui vérifient un `MapPredicate`, puis chacun de leurs changements. C’est une
+  opération facultative. Pour lire le résultat comme une map locale, prenez `QueryCache`. Voir
+  [la vue locale par requête](../docs/reference/maps.fr.md#vue-locale-par-requête).
 - `evict(k)` et `evictAll()` retirent des entrées de la mémoire sans toucher à la base placée derrière la map.
   `putTransient(k,v)` écrit une valeur que cette base ne voit pas, `flush()` y fait écrire ce qui attend et
   `loadAll(clés, remplacer)` y relit 64 clés au plus. Ces opérations sont facultatives. Voir
@@ -187,6 +193,14 @@ porte sur le texte encodé, donc le codec doit être déterministe et commun à 
 [opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
 dans la [référence](../docs/reference/cluster.fr.md#références-atomiques).
 
+### Compte à rebours
+
+`legio.countDownLatch(nom)` renvoie un `LegioCountDownLatch`, un nombre tenu par les membres CP, avec `trySetCount`,
+`countDown`, `getCount` et `await`. Il vaut zéro tant que `trySetCount` ne l’a pas fixé. À zéro, il libère tous ceux qui
+attendent, puis peut resservir pour un autre tour. L’attente va de 0 à 300 secondes. C’est une
+[opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
+dans la [référence](../docs/reference/cluster.fr.md#comptes-à-rebours).
+
 ### Calcul détaché
 
 Déployer la classe sur le cluster et configurer des identifiants de membres stables.
@@ -270,6 +284,18 @@ static boolean virer(Coordination session, int de, int vers, long montant) throw
 }
 ```
 
+`putIfAbsent` écrit une clé absente en une étape atomique : `null` signifie que cet appel l’a créée, sinon la réponse
+est la valeur présente. `set` et `delete` écrivent sans lire ni renvoyer l’ancienne valeur. Ce sont des
+[opérations facultatives](../docs/reference/services.fr.md#capacités-et-erreurs), aussi présentes sur la session
+(`mapPutIfAbsent`, `mapSet`, `mapDelete`). La [référence](../docs/reference/cluster.fr.md#maps-cp-et-transactions) décrit
+les réponses perdues.
+
+```java
+var reglages = session.map("reglages", Codec.TEXT, Codec.INTEGER);
+Integer present = reglages.putIfAbsent("jour-de-cloture", 5);
+int jour = present == null ? 5 : present; // le même pour tous
+```
+
 ## Services
 
 Une application qui reçoit un `Legio` peut utiliser les mêmes opérations sur un membre complet,
@@ -286,6 +312,7 @@ Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec
 | `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
 | `topic(nom, capacité)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` et `addMessageListener` avec curseur facultatif |
 | `ringBuffer(nom, capacité)` | `add`, `read` et `readOne` immédiats ou avec une `Duration`, `bounds`. Voir [RingBuffer](../docs/reference/ring-buffer.fr.md) |
+| `list(nom)` | `add` à la fin ou à un indice, `get`, `set`, `remove`, `size`, `page`, avec un codec facultatif. Voir [List](../docs/reference/list.fr.md) |
 | `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |
 | `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
 | `observe()` | `info`, `clusterInfo`, `jvmInfo`, `persistence`, `maintenanceStatus`, `mapNames`, `maps`, `page`, `stats`, `route`, `indexes` |

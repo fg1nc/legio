@@ -5,11 +5,13 @@ import static io.fginc.legio.internal.crypto.MapCipherTest.utf8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.MapStats;
+import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.internal.data.MapOperation;
 import io.fginc.legio.internal.data.Maps;
@@ -24,6 +26,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -228,6 +231,18 @@ class EncryptedMapsTest {
             }
 
             @Override
+            public CompletableFuture<Result> invokeAsync(
+                    io.fginc.legio.api.Consistency level, String map, byte[] key, MapOperation operation) {
+                return CompletableFuture.completedFuture(invoke(level, map, key, operation));
+            }
+
+            @Override
+            public CompletableFuture<Void> setAllAsync(
+                    io.fginc.legio.api.Consistency level, String map, List<KeyValue> entries) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public Subscription subscribe(String map, boolean local, boolean includeValues, EventSink sink) {
                 throw new UnsupportedOperationException();
             }
@@ -305,6 +320,72 @@ class EncryptedMapsTest {
                 .flag());
         assertTrue(interfered.get());
         assertEquals("next", str(get("secret", "k")));
+
+        put("secret", "k", "same");
+        interfered.set(false);
+        assertTrue(
+                onRacing.invokeAsync(null, "secret", utf8("k"), new MapOperation.ReplaceIf(utf8("same"), utf8("async")))
+                        .join()
+                        .flag());
+        assertTrue(interfered.get());
+        assertEquals("async", str(get("secret", "k")));
+    }
+
+    @Test
+    void asynchronousOperationsSealAndOpenLikeTheOthers() {
+        for (String map : List.of("secret", "values", "plain")) {
+            maps.setAllAsync(null, map, List.of(new Maps.KeyValue(utf8("a"), utf8("1"))))
+                    .join();
+            assertEquals("1", str(get(map, "a")));
+            assertEquals(
+                    "1",
+                    str(maps.invokeAsync(null, map, utf8("a"), new MapOperation.Put(utf8("2"), 0))
+                            .join()
+                            .value()));
+            assertEquals(
+                    "2", str(maps.readPrimaryAsync(null, map, utf8("a")).join().value()));
+            assertFalse(maps.invokeAsync(null, map, utf8("a"), new MapOperation.RemoveIf(utf8("1")))
+                    .join()
+                    .flag());
+            assertTrue(maps.invokeAsync(null, map, utf8("a"), new MapOperation.RemoveIf(utf8("2")))
+                    .join()
+                    .flag());
+            assertNull(maps.readPrimaryAsync(null, map, utf8("a")).join().value());
+        }
+    }
+
+    /** A write kept out of the store stays so once sealed, whether the caller waits or not. */
+    @Test
+    void aTransientWriteReachesTheMembersAsOne() {
+        var writes = new ArrayList<MapOperation>();
+        var recording = new InMemoryMaps() {
+            @Override
+            public synchronized Result invoke(Consistency level, String map, byte[] key, MapOperation operation) {
+                if (!operation.isRead()) writes.add(operation);
+                return super.invoke(level, map, key, operation);
+            }
+        };
+        var sealing = new EncryptedMaps(recording, EncryptedMapsTest::protection, cipher);
+        for (String map : List.of("secret", "values")) {
+            for (boolean async : List.of(false, true)) {
+                byte[] key = utf8("k" + async);
+                for (var write : List.of(
+                        new MapOperation.PutIfAbsent(utf8("1"), 0),
+                        new MapOperation.ReplaceIf(utf8("1"), utf8("2"), 0),
+                        new MapOperation.Set(utf8("3"), 0))) {
+                    var operation = new MapOperation.Transient(write);
+                    if (async) sealing.invokeAsync(null, map, key, operation).join();
+                    else sealing.invoke(map, key, operation);
+                    var sent = assertInstanceOf(MapOperation.Transient.class, writes.getLast());
+                    assertEquals(write.getClass(), sent.write().getClass());
+                }
+                assertEquals("3", str(sealing.readPrimary(null, map, key).value()));
+                sealing.invoke(map, key, new MapOperation.Evict());
+                assertInstanceOf(MapOperation.Evict.class, writes.getLast());
+                assertNull(sealing.readPrimary(null, map, key).value());
+            }
+        }
+        assertEquals(16, writes.size());
     }
 
     @Test

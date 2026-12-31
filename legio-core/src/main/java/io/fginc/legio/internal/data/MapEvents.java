@@ -9,6 +9,7 @@ import io.fginc.legio.internal.cluster.MembershipListener;
 import io.fginc.legio.internal.data.EventMessages.Events;
 import io.fginc.legio.internal.data.EventMessages.EventsAck;
 import io.fginc.legio.internal.data.EventMessages.Item;
+import io.fginc.legio.internal.data.EventMessages.Origin;
 import io.fginc.legio.internal.data.EventMessages.Subscribe;
 import io.fginc.legio.internal.data.EventMessages.SubscribeRefused;
 import io.fginc.legio.internal.data.EventMessages.Unsubscribe;
@@ -44,6 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -68,6 +70,11 @@ import java.util.function.Supplier;
  * timeout, for the old primary's last events to arrive, then reports the loss. Nothing is lost
  * silently, except an event a primary gave out and never sent nor replicated before crashing,
  * whose write is lost with it.
+ *
+ * <p>When every copy of a partition is lost, or on the side of a network split that has none, the next
+ * primary starts from an earlier place: a lower epoch, or the same one with lower numbers. {@link Events}
+ * says which process numbers its items ({@link Origin}), so that such a primary is told from a late item:
+ * the stream goes back to its place, and events are reported lost.
  *
  * <p><b>Registration.</b> A subscription is sent to every data member, and sent again every second
  * ({@link #refresh}): a member that joins, restarts or dropped the subscription (it thought the
@@ -96,6 +103,14 @@ import java.util.function.Supplier;
  * never behind the subscription's own ({@link Item#START}); when the subscriber already counted on
  * its events, or when a new primary does not know how far the subscription's stream went, some may
  * have been missed, and the item says so ({@link Item#GAP}).
+ *
+ * <p><b>Followed</b> maps ({@link Maps#follow}) are filtered subscriptions whose subscriber keeps the
+ * entries. It gets what each selected entry is after a change ({@link Subscribe#follows}), and asks the
+ * primary to state the entries of a partition ({@link #state}): a stated entry goes through the same queue
+ * as the changes, under the partition lock, so that what comes last is always what is true. It takes no
+ * place in the stream, whose numbering is that of the changes alone. Read twice after a lost
+ * acknowledgement, it is dropped once the stream went past it. Dropped from a full queue, it leaves a
+ * {@link Item#RESET}. See {@link MapFollows} for the subscriber.
  *
  * <p><b>Local</b> subscriptions get the events of the partitions this member is primary for, in
  * the publishing order, without network nor numbering.
@@ -133,6 +148,8 @@ public final class MapEvents implements MembershipListener, Handover {
     private final PartitionService partitions;
     private final Messenger messenger;
     private final Supplier<String> ids;
+    /** Tells the events of this process from those of an earlier one of the same member. */
+    private final String process;
 
     /** Map-wide subscriptions of this member, by id. */
     private final ConcurrentHashMap<String, Listener> listeners = new ConcurrentHashMap<>();
@@ -165,6 +182,7 @@ public final class MapEvents implements MembershipListener, Handover {
         this.partitions = partitions;
         this.messenger = messenger;
         this.ids = ids;
+        this.process = ids.get();
     }
 
     public void registerHandlers() {
@@ -181,6 +199,9 @@ public final class MapEvents implements MembershipListener, Handover {
 
     public void stop() {
         running = false;
+        for (Listener listener : listeners.values()) {
+            listener.stopped();
+        }
     }
 
     /**
@@ -352,6 +373,64 @@ public final class MapEvents implements MembershipListener, Handover {
         return EventStamp.of(position.mark());
     }
 
+    /**
+     * Tells the followers of the map that an entry came from its store: such a load is no change, and makes
+     * no event. Called by the primary under the partition lock.
+     */
+    void fetched(int p, String map, byte[] key, byte[] value) {
+        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        if (remote == null) {
+            return;
+        }
+        for (Outbound out : remote) {
+            if (out.follows && out.open[p]) {
+                out.state(p, partitions.lastEvent(p, map).mark().epoch(), key, value);
+            }
+        }
+    }
+
+    /**
+     * Whether this member queues the changes of partition {@code p} for the followed map {@code id}, and
+     * its queue has room for a load. Caller holds the partition lock.
+     */
+    boolean loads(String id, int p) {
+        Outbound out = filtered.get(id);
+        if (out == null || !out.follows || !out.open[p]) {
+            return false;
+        }
+        synchronized (out) {
+            return !out.closed && out.queue.size() < QUEUE_LIMIT / 2 && out.queuedBytes < QUEUE_BYTES / 2;
+        }
+    }
+
+    /**
+     * States those of {@code entries} that match to the followed map {@code id}. Caller holds the lock of
+     * the partition, which this member serves, and read the entries under it.
+     *
+     * @return how many were stated
+     */
+    int state(String id, int p, List<Maps.KeyValue> entries) {
+        Outbound out = filtered.get(id);
+        if (out == null) {
+            return 0;
+        }
+        long epoch = partitions.lastEvent(p, out.map).mark().epoch();
+        int stated = 0;
+        for (Maps.KeyValue entry : entries) {
+            if (out.state(p, epoch, entry.key(), entry.value())) stated++;
+        }
+        return stated;
+    }
+
+    /** Ends the answer to a load, see {@link Item#LOADED}. Caller holds the lock of the partition. */
+    void loaded(String id, int p, byte[] last, long request) {
+        Outbound out = filtered.get(id);
+        if (out != null) {
+            long epoch = partitions.lastEvent(p, out.map).mark().epoch();
+            out.offer(p, Item.loaded(p, out.place(p).at(epoch), last, request));
+        }
+    }
+
     /** Listeners of the map registered in this JVM, map-wide and local. */
     int listeners(String map) {
         CopyOnWriteArrayList<Listener> local = locals.get(map);
@@ -477,7 +556,15 @@ public final class MapEvents implements MembershipListener, Handover {
                 }
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 try (DataOutputStream out = new DataOutputStream(bytes)) {
-                    new Subscribe(o.id, o.map, o.includeValues, o.subscriber, o.resets, o.filter, o.established)
+                    new Subscribe(
+                                    o.id,
+                                    o.map,
+                                    o.includeValues,
+                                    o.subscriber,
+                                    o.resets,
+                                    o.filter,
+                                    o.established,
+                                    o.follows)
                             .write(out);
                     if (o.filter != null) {
                         Place place = o.place(partition);
@@ -674,6 +761,8 @@ public final class MapEvents implements MembershipListener, Handover {
         final Maps.EventPredicate predicate;
         /** Every data member had registered the subscription once: its subscriber counts on it. */
         volatile boolean established;
+        /** The subscriber keeps the entries that match. */
+        final boolean follows;
         /** Partitions whose events go to the queue; each guarded by its partition lock. */
         final boolean[] open;
         /** With a filter, where its own stream stands; each guarded by its partition lock. */
@@ -705,6 +794,7 @@ public final class MapEvents implements MembershipListener, Handover {
             this.filter = s.filter();
             this.predicate = predicate;
             this.established = s.established();
+            this.follows = s.follows() && predicate != null;
             this.open = new boolean[partitionCount];
             this.places = filter == null ? null : new Place[partitionCount];
             this.droppedMarks = new Item[partitionCount];
@@ -722,6 +812,9 @@ public final class MapEvents implements MembershipListener, Handover {
          * {@code null} when the filter leaves the change out. Caller holds the partition lock.
          */
         Item select(int p, long epoch, Change change) {
+            if (follows) {
+                return followed(p, epoch, change);
+            }
             EventType type;
             if (filter instanceof Maps.EventFilter.Key one) {
                 if (!Arrays.equals(one.key(), change.key)) {
@@ -753,6 +846,49 @@ public final class MapEvents implements MembershipListener, Handover {
                     whole || type == EventType.ADDED ? change.newValue : null);
         }
 
+        /** {@link #select} for a followed map: what the entry is after the change. */
+        private Item followed(int p, long epoch, Change change) {
+            byte kind;
+            try {
+                kind = change.newMatches(predicate)
+                        ? (byte) EventType.ADDED.ordinal()
+                        : (byte) EventType.REMOVED.ordinal();
+            } catch (Exception | LinkageError | StackOverflowError | AssertionError e) {
+                failed(e);
+                kind = Item.UNREADABLE;
+            }
+            if (kind == EventType.REMOVED.ordinal()) {
+                try {
+                    if (!change.oldMatches(predicate)) return null;
+                } catch (Exception | LinkageError | StackOverflowError | AssertionError e) {
+                    // not known whether the subscriber holds it: it is told in any case
+                }
+            }
+            EventPosition at = place(p).next(epoch);
+            return new Item(
+                    p,
+                    at.mark(),
+                    at.prior(),
+                    kind,
+                    change.key,
+                    null,
+                    kind == EventType.ADDED.ordinal() ? change.newValue : null);
+        }
+
+        /** Queues a {@link Item#STATED} item, when the entry matches; caller holds the partition lock. */
+        boolean state(int p, long epoch, byte[] key, byte[] value) {
+            byte[] stated = value;
+            try {
+                if (!predicate.test(predicates.key(key), predicates.value(value))) return false;
+            } catch (Exception | LinkageError | StackOverflowError | AssertionError e) {
+                failed(e);
+                stated = null;
+            }
+            EventPosition at = place(p).at(epoch);
+            offer(p, new Item(p, at.mark(), at.prior(), Item.STATED, key, null, stated));
+            return true;
+        }
+
         /** What the change is to the set of entries that match the predicate; {@code null} for nothing. */
         private EventType transition(Change change) throws Exception {
             boolean before = change.oldMatches(predicate);
@@ -773,14 +909,20 @@ public final class MapEvents implements MembershipListener, Handover {
             }
             LOG.log(
                     System.Logger.Level.WARNING,
-                    () -> "The predicate of a listener of map '" + map + "' failed: the change is made, and reported"
-                            + " lost to the listener (logged once a minute at most)",
+                    () -> "The predicate of a listener of map '" + map + "' failed: "
+                            + (follows
+                                    ? "the entry is left out"
+                                    : "the change is made, and reported lost to the listener")
+                            + " (logged once a minute at most)",
                     error);
         }
 
         /** Keeps what the subscriber must learn of an item dropped from the queue; caller holds {@code this}. */
         void dropped(Item item) {
             int p = item.partition();
+            if (item.isStated()) {
+                item = item.asReset();
+            }
             if (item.isReset()) {
                 if (droppedResets[p] == null) dropped++;
                 droppedResets[p] = item;
@@ -882,7 +1024,7 @@ public final class MapEvents implements MembershipListener, Handover {
                 bytes += bytes(item);
             }
         }
-        Events events = new Events(out.id, batch);
+        Events events = new Events(out.id, batch, new Origin(membership.self().uuid(), process));
         if (isSelf(out.subscriber)) {
             Message answer = handleEvents(events);
             if (answer instanceof EventsAck) {
@@ -932,8 +1074,18 @@ public final class MapEvents implements MembershipListener, Handover {
 
     /** See {@link Maps#subscribe(String, Maps.EventFilter, boolean, EventSink)}; {@code null} filter for all changes. */
     Subscription subscribe(String map, Maps.EventFilter filter, boolean includeValues, EventSink sink) {
+        return subscribe(map, filter, includeValues, sink, l -> {});
+    }
+
+    private Subscription subscribe(
+            String map,
+            Maps.EventFilter filter,
+            boolean includeValues,
+            EventSink sink,
+            Consumer<? super Listener> started) {
         Listener listener =
                 new Listener(ids.get(), map, false, filter, includeValues, sink, partitions.partitionCount());
+        started.accept(listener);
         listeners.put(listener.id, listener);
         try {
             register(listener);
@@ -942,6 +1094,35 @@ public final class MapEvents implements MembershipListener, Handover {
             throw e;
         }
         return listener;
+    }
+
+    /** A followed map, on its subscriber. */
+    interface Following extends Subscription {
+        /** What the primaries know it as. */
+        String id();
+
+        /** Tells its sink that the partition is in doubt, in the order of its other calls. */
+        void doubt(int partition);
+    }
+
+    /** What the subscriber of a followed map is told besides the events, one call at a time. */
+    interface FollowingSink extends EventSink {
+        /** What the entry is now; {@code value} is {@code null} when the predicate failed on it. */
+        void stated(int partition, byte[] key, byte[] value);
+
+        /** See {@link Item#LOADED}. */
+        void loaded(int partition, byte[] last, long request);
+
+        /** Whether the partition waits for the end of this request. Called under the lock of the streams. */
+        boolean awaits(int partition, long request);
+
+        /** This member stops: nothing comes after. */
+        void stopped();
+    }
+
+    /** See {@link Maps#follow}; {@code started} gets the subscription before the sink is first called. */
+    Subscription follow(String map, Maps.EventFilter.Matching filter, FollowingSink sink, Consumer<Following> started) {
+        return subscribe(map, filter, true, sink, started);
     }
 
     /** Registers the subscription with every data member, waiting until each acknowledged. */
@@ -1002,7 +1183,8 @@ public final class MapEvents implements MembershipListener, Handover {
                 membership.self(),
                 true,
                 listener.filter,
-                listener.established);
+                listener.established,
+                listener.sink instanceof FollowingSink);
         return isSelf(member)
                 ? CompletableFuture.completedFuture(handleSubscribe(subscribe))
                 : messenger.request(member.address(), subscribe);
@@ -1017,6 +1199,7 @@ public final class MapEvents implements MembershipListener, Handover {
             return;
         }
         for (Listener listener : listeners.values()) {
+            listener.turnAll();
             for (Member m : membership.view().dataMembers()) {
                 subscribeAt(listener, m).whenComplete((answer, error) -> {
                     if (answer instanceof Ack && !listener.closed) {
@@ -1037,7 +1220,7 @@ public final class MapEvents implements MembershipListener, Handover {
             // limit tells this subscriber what it dropped
             return new Failure("The listener of map '" + listener.map + "' is behind");
         }
-        listener.receive(events.items());
+        listener.receive(events.items(), events.origin());
         return new EventsAck(true);
     }
 
@@ -1045,7 +1228,7 @@ public final class MapEvents implements MembershipListener, Handover {
     private record Call(Runnable run, long bytes) {}
 
     /** A subscription of this member. */
-    private final class Listener implements Subscription {
+    private final class Listener implements Following {
         final String id;
         final String map;
         final boolean local;
@@ -1094,11 +1277,11 @@ public final class MapEvents implements MembershipListener, Handover {
             }
         }
 
-        synchronized void receive(List<Item> items) {
+        synchronized void receive(List<Item> items, Origin origin) {
             for (Item item : items) {
                 Stream stream = streams[item.partition()];
                 if (item.isStart()) {
-                    start(item.partition(), stream, item);
+                    start(item.partition(), stream, item, origin);
                     continue;
                 }
                 if (item.isReset()) {
@@ -1110,19 +1293,23 @@ public final class MapEvents implements MembershipListener, Handover {
                     item = item.asMark();
                 }
                 if (!stream.held.isEmpty()
-                        && item.mark().epoch() >= stream.held.getFirst().mark().epoch()) {
-                    hold(item.partition(), stream, item);
+                        && item.mark().epoch()
+                                >= stream.held.getFirst().item().mark().epoch()) {
+                    hold(item.partition(), stream, item, origin);
                 } else {
-                    accept(item.partition(), stream, item);
+                    accept(item.partition(), stream, item, origin);
                 }
             }
         }
 
         /** Caller holds {@code this}. A primary opens the stream of this filtered subscription. */
-        private void start(int p, Stream stream, Item item) {
+        private void start(int p, Stream stream, Item item, Origin origin) {
             EventMark last = stream.last;
             if (last != null && item.mark().compareTo(last) <= 0) {
-                return; // sent again, or nothing changed since
+                // sent again, or nothing changed since; entries being stated went with the earlier stream
+                if (sink instanceof FollowingSink) reset(p);
+                behind(p, stream, item, origin);
+                return;
             }
             if (item.isGap()) {
                 lost(p, -1);
@@ -1131,19 +1318,32 @@ public final class MapEvents implements MembershipListener, Handover {
                 stream.previous = last;
             }
             stream.last = item.mark();
+            stream.stands(origin);
             reset(p);
             release(p, stream);
         }
 
         /** Caller holds {@code this}. */
-        private void accept(int p, Stream stream, Item item) {
+        private void accept(int p, Stream stream, Item item, Origin origin) {
             EventMark mark = item.mark();
             EventMark last = stream.last;
             if (last == null) {
                 stream.last = mark;
+                stream.stands(origin);
                 reset(p); // values read before the stream started may come from an earlier primary
                 emit(item);
                 return;
+            }
+            boolean followed = sink instanceof FollowingSink;
+            if (stream.isAnother(mark, origin) || followed && mark.compareTo(last) < 0) {
+                behind(p, stream, item, origin);
+                if (stream.last != last) {
+                    if (item.isNumbered()) emit(item);
+                    return;
+                }
+                if (followed || mark.epoch() == last.epoch()) {
+                    return;
+                }
             }
             if (mark.epoch() < last.epoch()) {
                 // An earlier primary, already left behind here: its events beyond what was seen or
@@ -1153,7 +1353,7 @@ public final class MapEvents implements MembershipListener, Handover {
                 // Late, or two members serve the partition (after a network split): what was
                 // learned of it may be wrong either way.
                 reset(p);
-                if (!item.isMark()
+                if (item.isNumbered()
                         && previous != null
                         && mark.epoch() == previous.epoch()
                         && mark.seq() > previous.seq()) {
@@ -1163,34 +1363,98 @@ public final class MapEvents implements MembershipListener, Handover {
                 return;
             }
             if (mark.epoch() == last.epoch()) {
-                if (mark.seq() <= last.seq()) {
+                if (mark.seq() < last.seq() || mark.seq() == last.seq() && !item.isStated()) {
                     return; // sent again
                 }
-                long missing = mark.seq() - last.seq() - (item.isMark() ? 0 : 1);
+                long missing = mark.seq() - last.seq() - (item.isNumbered() ? 1 : 0);
                 if (missing > 0) {
                     lost(p, missing);
                 }
                 stream.last = mark;
+                stream.stands(origin);
                 emit(item);
                 release(p, stream);
                 return;
             }
             if (item.prior().compareTo(last) > 0) {
                 // The earlier primary's last events may still be on their way: wait for them.
-                hold(p, stream, item);
+                hold(p, stream, item, origin);
                 return;
             }
-            enterEpoch(p, stream, item);
+            enterEpoch(p, stream, item, origin);
+        }
+
+        /**
+         * Caller holds {@code this}. An item that does not come after the place of the stream: late, or of a
+         * primary that knows nothing of the later places, as every copy was lost, or a split left it none.
+         * The stream goes back to such a primary ({@link #turn}), which it tells by the partition table, or,
+         * for a followed map, by the end of the request the partition waits for.
+         */
+        private void behind(int p, Stream stream, Item item, Origin origin) {
+            if (sink instanceof FollowingSink following
+                    && item.kind() == Item.LOADED
+                    && item.request() > stream.request
+                    && following.awaits(p, item.request())) {
+                stream.request = item.request();
+                turn(p, stream, item.mark(), origin);
+            } else if (stream.isAnother(item.mark(), origin)) {
+                stream.other = item.mark();
+                stream.otherOrigin = origin;
+                turnIfServed(p, stream);
+            }
+        }
+
+        /**
+         * Caller holds {@code this}. Goes back to {@link Stream#other} once its member is the primary. In a
+         * lower epoch it may only be late, the table not being up to date here: it waits until the member
+         * whose place is kept has left. An earlier process of the same member has.
+         */
+        private void turnIfServed(int p, Stream stream) {
+            Origin origin = stream.otherOrigin;
+            Member primary = partitions.table().primary(p);
+            if (primary == null || !primary.uuid().equals(origin.member())) {
+                return;
+            }
+            String left = stream.origin.member();
+            if (stream.other.epoch() == stream.last.epoch()
+                    || left.equals(origin.member())
+                    || !membership.view().contains(left)) {
+                turn(p, stream, stream.other, origin);
+            }
+        }
+
+        /** Tries again for the partitions where another primary was heard, the table or the view having changed. */
+        synchronized void turnAll() {
+            for (int p = 0; p < streams.length; p++) {
+                if (streams[p].other != null) {
+                    turnIfServed(p, streams[p]);
+                }
+            }
+        }
+
+        /**
+         * Caller holds {@code this}. The stream goes on from an earlier place. The subscriber may have missed
+         * events of the primaries it leaves, and those of the new one before that place.
+         */
+        private void turn(int p, Stream stream, EventMark mark, Origin origin) {
+            stream.last = mark;
+            stream.previous = null;
+            stream.stands(origin);
+            stream.held.clear();
+            stream.round++;
+            lost(p, -1);
+            reset(p);
         }
 
         /** Caller holds {@code this}; the item starts a new epoch whose prior this subscriber has seen. */
-        private void enterEpoch(int p, Stream stream, Item item) {
-            long missing = item.mark().seq() - (item.isMark() ? 0 : 1);
+        private void enterEpoch(int p, Stream stream, Item item, Origin origin) {
+            long missing = item.mark().seq() - (item.isNumbered() ? 1 : 0);
             if (missing > 0) {
                 lost(p, missing);
             }
             stream.previous = stream.last;
             stream.last = item.mark();
+            stream.stands(origin);
             // A new primary: it may not hold every change seen here (written by a primary that
             // crashed before replicating them), nor every value read from the earlier one.
             reset(p);
@@ -1202,16 +1466,16 @@ public final class MapEvents implements MembershipListener, Handover {
          * Caller holds {@code this}. Keeps an item of a later epoch, in the order of the marks; a new
          * head starts a new wait.
          */
-        private void hold(int p, Stream stream, Item item) {
-            List<Item> held = stream.held;
+        private void hold(int p, Stream stream, Item item, Origin origin) {
+            List<Held> held = stream.held;
             int i = 0;
-            while (i < held.size() && held.get(i).mark().compareTo(item.mark()) < 0) {
+            while (i < held.size() && held.get(i).item().mark().compareTo(item.mark()) < 0) {
                 i++;
             }
-            if (i < held.size() && held.get(i).mark().equals(item.mark())) {
+            if (i < held.size() && held.get(i).item().mark().equals(item.mark())) {
                 return; // sent again
             }
-            held.add(i, item);
+            held.add(i, new Held(item, origin));
             if (i == 0) {
                 long round = ++stream.round;
                 scheduler.schedule(config.callTimeout(), () -> giveUp(p, round));
@@ -1225,7 +1489,8 @@ public final class MapEvents implements MembershipListener, Handover {
         private void release(int p, Stream stream) {
             boolean released = false;
             while (!stream.held.isEmpty()) {
-                Item first = stream.held.getFirst();
+                Held head = stream.held.getFirst();
+                Item first = head.item();
                 if (first.mark().epoch() > stream.last.epoch() && first.prior().compareTo(stream.last) > 0) {
                     if (released) {
                         long round = ++stream.round; // a new head: a new wait
@@ -1236,7 +1501,7 @@ public final class MapEvents implements MembershipListener, Handover {
                 released = true;
                 stream.held.removeFirst();
                 stream.round++;
-                accept(p, stream, first);
+                accept(p, stream, first, head.origin());
             }
         }
 
@@ -1246,14 +1511,16 @@ public final class MapEvents implements MembershipListener, Handover {
             if (stream.round != round || stream.held.isEmpty()) {
                 return;
             }
-            EventMark prior = stream.held.getFirst().prior();
+            EventMark prior = stream.held.getFirst().item().prior();
             lost(p, prior.epoch() == stream.last.epoch() ? prior.seq() - stream.last.seq() : -1);
             stream.last = prior;
             release(p, stream);
         }
 
         private void emit(Item item) {
-            if (item.isCleared()) {
+            if (item.isStated() || item.kind() == Item.UNREADABLE) {
+                tell(item);
+            } else if (item.isCleared()) {
                 reset(item.partition());
             } else if (item.isSooner()) {
                 enqueue(() -> sink.expiresSooner(item.key()), bytes(item));
@@ -1261,6 +1528,46 @@ public final class MapEvents implements MembershipListener, Handover {
                 EventType type = EventType.values()[item.kind()];
                 deliver(new Event(type, item.key(), item.oldValue(), item.newValue()));
             }
+        }
+
+        private void tell(Item item) {
+            if (!(sink instanceof FollowingSink following)) {
+                return;
+            }
+            if (item.kind() == Item.LOADED) {
+                Stream stream = streams[item.partition()];
+                stream.request = Math.max(stream.request, item.request());
+                enqueue(() -> following.loaded(item.partition(), item.key(), item.request()));
+            } else {
+                enqueue(() -> following.stated(item.partition(), item.key(), item.newValue()), bytes(item));
+            }
+        }
+
+        @Override
+        public String id() {
+            return id;
+        }
+
+        @Override
+        public void doubt(int partition) {
+            enqueue(() -> sink.reset(partition, 0));
+        }
+
+        /** The last call, made at once or after the one in progress: this member's tasks end now. */
+        void stopped() {
+            if (!(sink instanceof FollowingSink following) || closed) {
+                return;
+            }
+            synchronized (pending) {
+                pending.clear();
+                pendingBytes = 0;
+                pending.addLast(new Call(following::stopped, 0));
+                if (dispatching) {
+                    return;
+                }
+                dispatching = true;
+            }
+            dispatch();
         }
 
         private void lost(int p, long count) {
@@ -1410,6 +1717,9 @@ public final class MapEvents implements MembershipListener, Handover {
         }
     }
 
+    /** An item that waits for the last events of an earlier epoch, and who sent it. */
+    private record Held(Item item, Origin origin) {}
+
     /** One partition's stream, as a subscriber sees it. */
     private static final class Stream {
         /** The last place seen; {@code null} before any. */
@@ -1417,9 +1727,32 @@ public final class MapEvents implements MembershipListener, Handover {
         /** The last place seen or reported lost in the epoch before {@link #last}'s. */
         EventMark previous;
         /** Items of a later epoch, waiting for the earlier epoch's last events. */
-        final List<Item> held = new ArrayList<>();
+        final List<Held> held = new ArrayList<>();
         /** Identifies the current wait, so that an old timer does nothing. */
         long round;
+        /** Of a followed map, the latest request whose end was read. */
+        long request;
+        /** Who gave {@link #last}; {@code null} for a member that does not say. */
+        Origin origin;
+        /**
+         * The latest place read from another member that does not come after {@link #last}, {@code null}
+         * when none was since the last item accepted.
+         */
+        EventMark other;
+
+        Origin otherOrigin;
+
+        /** {@link #last} was given by {@code origin}. */
+        void stands(Origin origin) {
+            this.origin = origin;
+            other = null;
+            otherOrigin = null;
+        }
+
+        /** Whether the place is of another member than {@link #last}, and not of a later epoch. */
+        boolean isAnother(EventMark mark, Origin by) {
+            return by != null && origin != null && mark.epoch() <= last.epoch() && !by.equals(origin);
+        }
     }
 
     // --- membership ---------------------------------------------------------------------------

@@ -10,15 +10,18 @@ import tempfile
 import time
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from legio_client import (
     INTEGER,
+    LIST,
     LONG,
     MAP_ENTRY_LISTENER,
     MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
     MAP_FLUSH,
+    MAP_FOLLOW,
     MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
@@ -285,6 +288,37 @@ class ServerTest(unittest.TestCase):
                 client.map("private").add_entry_listener(one.put)
             self.assertEqual(403, denied.exception.status)
 
+    def test_followed_map(self):
+        with Nuntius([self.url], token=self.writer) as client:
+            self.assertIn(MAP_FOLLOW, client.capabilities())
+            stock = client.map("ids", keys=INTEGER, values=LONG)
+            stock.put(1, 5)
+            stock.put(2, 50)
+            calls = queue.Queue()
+
+            def call(name):
+                return lambda partition, *values: calls.put((name, *values))
+
+            follower = {"on_" + name: call(name) for name in ("entry", "removed", "stale", "loaded")}
+            with stock.follow("this = '5' or this = '6'", **follower):
+                seen = [calls.get(timeout=20)]
+                while seen[-1] != ("loaded", 0):
+                    seen.append(calls.get(timeout=20))
+                self.assertEqual([("entry", 1, 5)], [c for c in seen if c[0] != "loaded"])
+                stock.put(2, 6)
+                stock.put(2, 7)
+                stock.remove(1)
+                self.assertEqual(("entry", 2, 6), calls.get(timeout=10))
+                self.assertEqual(("removed", 2), calls.get(timeout=10))
+                self.assertEqual(("removed", 1), calls.get(timeout=10))
+            stock.remove(2)
+            with self.assertRaises(LegioError) as invalid:
+                stock.follow("this =", **follower)
+            self.assertEqual(400, invalid.exception.status)
+            with self.assertRaises(LegioError) as denied:
+                client.map("private").follow("*", **follower)
+            self.assertEqual(403, denied.exception.status)
+
     def test_multimap(self):
         with Nuntius([self.url], token=self.writer) as client:
             self.assertIn(MULTIMAP, client.capabilities())
@@ -482,6 +516,17 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(7, reference.get_and_set(None))
             reference.set(-9)
             self.assertEqual(-9, reference.get())
+            latch = client.count_down_latch("été/étape")
+            self.assertTrue(latch.wait(0))
+            self.assertTrue(latch.try_set_count(2))
+            self.assertFalse(latch.try_set_count(5))
+            latch.count_down()
+            self.assertEqual(1, latch.get_count())
+            self.assertFalse(latch.wait(50))
+            with ThreadPoolExecutor() as threads:
+                waiting = threads.submit(latch.wait, 60_000)
+                client.count_down_latch("été/étape").count_down()
+                self.assertTrue(waiting.result(30))
             with client.open_session(lease_millis=2000) as owner:
                 fence = owner.try_lock("stock")
                 self.assertGreater(fence, 0)
@@ -510,6 +555,13 @@ class ServerTest(unittest.TestCase):
             self.assertFalse(other.transact(changes))
             self.assertEqual("", other.map_get("n", "clé"))
             self.assertEqual("Paris", other.map_remove("m", "k"))
+            settings = other.map("settings", TEXT, INTEGER)
+            self.assertIsNone(settings.put_if_absent("clé", 5))
+            self.assertEqual(5, settings.put_if_absent("clé", 6))
+            settings.set("clé", 7)
+            self.assertEqual("7", other.map_get("settings", "clé"))
+            settings.delete("clé")
+            self.assertEqual(0, settings.size())
 
     def test_structures_and_events(self):
         with Nuntius(self.url, token=self.operator) as client:
@@ -554,6 +606,26 @@ class ServerTest(unittest.TestCase):
             with self.assertRaises(LegioError) as capacity:
                 client.ring_buffer("ring", 3).bounds()
             self.assertEqual("Existing capacity is 2", capacity.exception.code)
+            steps = client.list("steps", INTEGER)
+            self.assertIn(LIST, client.capabilities())
+            self.assertEqual([0, 1, 2], [steps.add(n) for n in (7, 7, -8)])
+            steps.insert(1, 5)
+            self.assertEqual((4, 5), (steps.size(), steps.get(1)))
+            self.assertEqual(7, steps.set(0, 6))
+            first = steps.page(limit=3)
+            self.assertEqual([6, 5, 7], first.elements)
+            steps.add(9)
+            rest = steps.page(first.next)
+            self.assertEqual(([-8, 9], None), (rest.elements, rest.next))
+            self.assertEqual(5, steps.remove(1))
+            with self.assertRaises(LegioError) as moved:
+                steps.page(first.next)
+            self.assertEqual(409, moved.exception.status)
+            for outside in (lambda: steps.get(4), lambda: steps.insert(5, 1), lambda: steps.remove(4)):
+                with self.assertRaises(LegioError) as refused:
+                    outside()
+                self.assertEqual(416, refused.exception.status)
+            self.assertEqual(["6", "7", "-8", "9"], client.list("steps").page(limit=10000).elements)
             with client.topic("numbers", 4, codec=INTEGER).subscribe() as readings:
                 client.topic("numbers", 4).publish("42")
                 while (reading := readings.poll()) is None:

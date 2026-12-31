@@ -54,13 +54,15 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Domaine | Méthodes |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `follow`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
 | Sur une map répliquée | `name`, `get`, `put`, `remove`, `contains_key`, `size`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
+| Compte à rebours | `count_down_latch(name)` avec `try_set_count`, `count_down`, `get_count`, `wait` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size`, `add_item_listener` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
 | Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
+| Liste ordonnée | `list(name)` avec `name`, `add`, `insert`, `get`, `set`, `remove`, `size`, `page` |
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
 | Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `datasets`, `outcome` |
@@ -104,6 +106,10 @@ Voir [ses garanties](../../docs/reference/multimap.fr.md).
 `ring_buffer(name, capacity)` garde les derniers éléments et les rend par numéro de séquence. `read(position, limit)`
 renvoie un lot dont `next` est la position suivante, et lève `SequenceGone` si des éléments manquent à cette position.
 Il demande la capacité `RINGBUFFER`. Voir [ses garanties](../../docs/reference/ring-buffer.fr.md).
+`list(name)` garde des éléments dans l’ordre, doublons compris. `insert(index, element)` décale les suivants et `page(cursor, limit)`
+renvoie des éléments et `next`, le curseur de la page suivante, `None` à la fin. `LegioError` 416 signale un indice que la liste n’a pas,
+409 une liste pleine ou, pour `page`, des éléments qui ont changé de place : recommencez à la première page.
+Elle demande la capacité `LIST`. Voir [ses garanties](../../docs/reference/list.fr.md).
 Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
 le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
 
@@ -121,6 +127,25 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
     actif = client.atomic_reference("tarif-actif")
     print(actif.compare_and_set(None, "2026-12"))  # True pour un seul appelant
     print(actif.get())
+```
+
+Un compte à rebours garde un nombre sur les membres CP du cluster et libère tous ceux qui attendent
+quand il arrive à zéro. Il demande le jeton opérateur. Fixez ce nombre avec `try_set_count` avant d’attendre :
+sans cela il vaut zéro et `wait` rend `True` aussitôt. `wait(timeout_millis)`, l’équivalent de `await` en Java,
+va de 0 à 300 000 ms et rend `False` une fois ce délai passé. Un `count_down` en échec a pu compter, une fois,
+sauf si `error.code` vaut `nothing_changed` : ne le rejouez pas, il compterait pour quelqu’un d’autre.
+Un serveur sans `COUNT_DOWN_LATCH` lève `UnsupportedCapability`.
+Voir [ses garanties](../../docs/reference/cluster.fr.md#comptes-à-rebours).
+
+```python
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    chargement = client.count_down_latch("chargement-2026-12-31")
+    chargement.try_set_count(3)  # avant le départ des trois tâches
+    # chaque tâche, une fois, à la fin de son travail :
+    chargement.count_down()
+    # qui a besoin des trois résultats :
+    if not chargement.wait(timeout_millis=300_000):
+        print("une tâche est en retard")
 ```
 
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.
@@ -167,6 +192,36 @@ with client.queue("travaux", 1000).add_item_listener(lambda e: print(e.kind, e.v
 ```
 
 Voir [ce que ces événements garantissent](../../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+
+`follow` donne les entrées qui vérifient un prédicat, puis chacun de leurs changements. Gardez-les par partition :
+
+```python
+gardees, en_doute = {}, {}
+
+def entree(partition, cle, valeur):
+    gardees.setdefault(partition, {})[cle] = valeur
+
+def sortie(partition, cle):
+    for entrees in (gardees, en_doute):
+        entrees.get(partition, {}).pop(cle, None)
+
+def perimee(partition):  # -1 : toutes ; relues ensuite
+    for p in list(gardees) if partition < 0 else [partition]:
+        en_doute[p] = en_doute.get(p, {}) | gardees.pop(p, {})
+
+def chargee(partition, restantes):
+    en_doute.pop(partition, None)  # ce qui n’a pas été redonné ne vérifie plus le prédicat
+    if restantes == 0:
+        print("à jour")
+
+with client.map("orders").follow(
+    "this = 'late'", on_entry=entree, on_removed=sortie, on_stale=perimee, on_loaded=chargee
+):
+    attendre()
+```
+
+Après une coupure, `on_stale(-1)` est appelé, puis tout est redonné. Sans `MAP_FOLLOW` dans `client.capabilities()`, l’appel
+lève `UnsupportedCapability`. Voir [les limites](../../docs/reference/maps.fr.md#vue-locale-par-requête).
 
 `add_message_listener` appelle une fonction pour chaque message, dans l’ordre des séquences, sur un thread de
 l’inscription :
@@ -218,6 +273,18 @@ Tous les lecteurs et rédacteurs d’une map doivent employer le même format.
 `replace(key, expected, new_value)` et `remove(key, expected)` renvoient un booléen.
 Les lots et pages acceptent au plus 64 entrées. Le serveur limite les requêtes groupées à 4 Mio.
 Chaque écriture est atomique par clé. Un lot peut être appliqué en partie si une erreur survient.
+Les opérations asynchrones de Java (`getAsync`, `putAsync`…) n’ont pas d’équivalent : ce client est bloquant et
+s’emploie depuis plusieurs threads. Pour lancer plusieurs appels en même temps, utilisez les futurs de la bibliothèque
+standard. Le nombre de threads borne alors les requêtes en cours :
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(8) as pool:
+    lectures = [pool.submit(stock.get, produit) for produit in (12, 13)]
+    print([lecture.result() for lecture in lectures])
+```
+
 Pour parcourir les entrées, lisez la première page avec `stock.page(limit=32)`.
 Tant que `page.next` vaut autre chose que `None`, appelez `stock.page(page.next, 32)`
 pour lire la suite. Pour filtrer avec un décalage, utilisez
@@ -230,8 +297,8 @@ avec propagation asynchrone. Les opérations conditionnelles, les lots et les pa
 sont réservés aux maps partitionnées. La vue `ReplicatedMap` propose `name`, `get`, `put`,
 `remove`, `contains_key`, `size` et `clear`. Son interface exclut les méthodes de lot et le TTL.
 
-`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)`, `topic(nom, 128, codec=INTEGER)` et
-`ring_buffer(nom, 1000, codec=INTEGER)` utilisent les mêmes codecs.
+`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)`, `topic(nom, 128, codec=INTEGER)`,
+`ring_buffer(nom, 1000, codec=INTEGER)` et `list(nom, INTEGER)` utilisent les mêmes codecs.
 `poll()` retire l’élément même si le codec ne sait pas le lire.
 
 ### Calcul distant et coordination
@@ -266,6 +333,10 @@ Chaque session possède ses propres verrous et permis. Les durées sont en milli
 sont libres. Un changement hors bornes lève `LegioError` avec le statut 409. Un serveur sans `CP_SEMAPHORE_PERMITS` lève
 `UnsupportedCapability`. Voir [les bornes et les échecs](../../docs/reference/cluster.fr.md#permis-des-sémaphores).
 `session.map(nom, INTEGER, LONG)` donne une vue typée d’une map CP, dont `update` prépare une étape de `transact`.
+`put_if_absent(clé, valeur)` renvoie `None` si l’appel a créé l’entrée, ou la valeur déjà présente. `set` et `delete`
+écrivent sans lire ni renvoyer l’ancienne valeur. Les trois existent aussi sur la session (`map_put_if_absent`, `map_set`,
+`map_delete`), et un serveur sans `CP_MAP_WRITES` lève `UnsupportedCapability`.
+Voir [les écritures d’une map CP](../../docs/reference/cluster.fr.md#maps-cp-et-transactions).
 `try_lock` renvoie zéro en cas de délai dépassé. Fournir tout jeton positif à la
 ressource protégée, qui doit rejeter les jetons périmés. Appeler `renew()` avant la fin
 du bail pendant les pauses. Après `SessionLost`, abandonner les jetons et la session.

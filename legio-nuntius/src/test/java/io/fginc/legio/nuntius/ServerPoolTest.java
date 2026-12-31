@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
 import io.fginc.legio.api.Capabilities;
+import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapPredicate;
 import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.StaleReplicaException;
@@ -382,6 +384,39 @@ class ServerPoolTest {
     }
 
     @Test
+    void aFollowerGoesToAServerThatOffersThem() throws Exception {
+        var follower = new MapFollower<String, String>() {
+            @Override
+            public void onEntry(int partition, String key, String value) {}
+
+            @Override
+            public void onRemoved(int partition, String key) {}
+
+            @Override
+            public void onStale(int partition) {}
+
+            @Override
+            public void onLoaded(int partition, int remaining) {}
+        };
+        var all = new MapPredicate("*");
+        try (var older = new Node("Unknown event stream");
+                var newer = new Node("not a stream");
+                var one = Nuntius.connect(older.uri);
+                var pool = Nuntius.connect(List.of(older.uri, newer.uri), null)) {
+            older.status = 404;
+            var refused = assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> one.map("cities").follow(all, follower));
+            assertEquals(Capabilities.MAP_FOLLOW, refused.capability());
+            older.calls.clear();
+            newer.capabilities = Capabilities.MAP_FOLLOW;
+            assertThrows(LegioException.class, () -> pool.map("cities").follow(all, follower));
+            assertTrue(older.calls.isEmpty());
+            assertEquals(List.of("/events/follow/cities"), newer.calls);
+        }
+    }
+
+    @Test
     void theLimitsOfAnEntryAskForTheirOwnCapabilities() throws Exception {
         try (var older = new Node("true");
                 var newer = new Node("true");
@@ -590,6 +625,80 @@ class ServerPoolTest {
     }
 
     @Test
+    void aLatchIsUsedOnlyOnAServerThatOffersIt() throws Exception {
+        try (var older = new Node("");
+                var newer = new Node("");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.COUNT_DOWN_LATCH;
+            client.countDownLatch("l").countDown();
+            assertEquals(List.of("/portable/latch/count-down"), newer.calls);
+            newer.ready = 503;
+            var latch = client.countDownLatch("l");
+            for (Executable call : List.<Executable>of(
+                    () -> latch.trySetCount(1), latch::countDown, latch::getCount, () -> latch.await(Duration.ZERO))) {
+                var refused = assertThrows(UnsupportedCapabilityException.class, call);
+                assertEquals(Capabilities.COUNT_DOWN_LATCH, refused.capability());
+            }
+            assertTrue(older.calls.isEmpty(), "never sent");
+            // Alone, the older server is asked, and does not know the route.
+            older.status = 404;
+            var alone = single.countDownLatch("l");
+            assertThrows(UnsupportedCapabilityException.class, alone::countDown);
+            assertThrows(UnsupportedCapabilityException.class, () -> alone.await(Duration.ofMinutes(1)));
+        }
+    }
+
+    @Test
+    void aChangeOfALatchIsUncertainUnlessTheServerSaysOtherwise() throws Exception {
+        String certain = "{\"error\":\"nothing_changed\"}";
+        try (var a = new Node(certain);
+                var b = new Node("");
+                var client = Nuntius.connect(List.of(a.uri, b.uri), null)) {
+            a.capabilities = b.capabilities = Capabilities.COUNT_DOWN_LATCH;
+            var latch = client.countDownLatch("l");
+            a.status = 503;
+            var refused = assertThrows(LegioException.class, latch::countDown);
+            assertFalse(refused instanceof UnknownOutcomeException, refused.toString());
+            for (int status : new int[] {0, 500, 502, 504, 200}) {
+                a.status = status; // 200: an answer this client cannot read
+                assertThrows(UnknownOutcomeException.class, latch::countDown, "status " + status);
+                assertThrows(UnknownOutcomeException.class, () -> latch.trySetCount(2), "status " + status);
+                for (Executable read : List.<Executable>of(latch::getCount, () -> latch.await(Duration.ofMinutes(1)))) {
+                    var failure = assertThrows(LegioException.class, read, "status " + status);
+                    assertFalse(failure instanceof UnknownOutcomeException, failure.toString());
+                }
+            }
+            assertEquals(21, a.calls.size(), "each operation sent once");
+            assertTrue(b.calls.isEmpty(), "and to one server");
+        }
+    }
+
+    @Test
+    void theLongestWaitEndsBeforeItsRequest() throws Exception {
+        try (var a = new Node("");
+                var client = Nuntius.connect(a.uri)) {
+            var request = client.portableRequest("latch/await", "", 300_000, null);
+            assertTrue(request.timeout().orElseThrow().compareTo(Duration.ofSeconds(330)) >= 0);
+        }
+    }
+
+    @Test
+    void anInterruptedWaitThrowsAndAnInterruptedCountDownIsUncertain() throws Exception {
+        try (var a = new Node("");
+                var client = Nuntius.connect(a.uri)) {
+            var latch = client.countDownLatch("l");
+            Thread.currentThread().interrupt();
+            assertThrows(InterruptedException.class, () -> latch.await(Duration.ofMinutes(1)));
+            assertFalse(Thread.interrupted(), "cleared, as for every InterruptedException");
+            assertTrue(a.calls.isEmpty(), "nothing was sent");
+            Thread.currentThread().interrupt();
+            assertThrows(UnknownOutcomeException.class, latch::countDown);
+            assertTrue(Thread.interrupted());
+        }
+    }
+
+    @Test
     void aScheduleGoesToAServerThatOffersIt() throws Exception {
         var task = new Compute.Task("app", "example.Task");
         var after = Schedule.after(Duration.ofMinutes(1));
@@ -615,6 +724,47 @@ class ServerPoolTest {
                     assertEquals(Capabilities.SCHEDULE_RUNS, runs.capability());
                 }
             }
+        }
+    }
+
+    @Test
+    void aListOnlyTalksToAServerThatOffersIt() throws Exception {
+        try (var older = new Node("7");
+                var newer = new Node("7");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), null);
+                var single = Nuntius.connect(older.uri)) {
+            newer.capabilities = Capabilities.LIST;
+            assertEquals(7, client.list("a/b").add("x"));
+            assertEquals(List.of("/structures/list/a/b/add"), newer.calls);
+            newer.ready = 503;
+            assertThrows(
+                    UnsupportedCapabilityException.class,
+                    () -> client.list("a/b").add("x"));
+            assertTrue(older.calls.isEmpty());
+            var alone = single.list("steps");
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                for (Executable call : List.<Executable>of(
+                        () -> alone.add("x"),
+                        () -> alone.add(0, "x"),
+                        () -> alone.get(0),
+                        () -> alone.set(0, "x"),
+                        () -> alone.remove(0),
+                        alone::size,
+                        () -> alone.page(null, 1)))
+                    assertEquals(
+                            Capabilities.LIST,
+                            assertThrows(UnsupportedCapabilityException.class, call)
+                                    .capability());
+            }
+            older.status = 503;
+            assertThrows(UnknownOutcomeException.class, () -> alone.remove(0));
+            assertFalse(assertThrows(LegioException.class, () -> alone.get(0)) instanceof UnknownOutcomeException);
+        }
+        try (var strange = new Node("not a number");
+                var client = Nuntius.connect(strange.uri)) {
+            assertThrows(
+                    UnknownOutcomeException.class, () -> client.list("steps").add("x"));
         }
     }
 
@@ -678,6 +828,38 @@ class ServerPoolTest {
                     assertThrows(UnsupportedCapabilityException.class, () -> map.loadAll(Set.of("FR"), true))
                             .capability());
             assertTrue(older.calls.isEmpty());
+        }
+    }
+
+    @Test
+    void anOlderServerRefusesTheNewWritesOfTheMapsOfASession() throws Exception {
+        try (var older = new Node("Unknown operation");
+                var newer = new Node("true");
+                var client = Nuntius.connect(List.of(older.uri, newer.uri), "secret");
+                var session = client.openSession(Duration.ofSeconds(30))) {
+            newer.capabilities = String.join(",", Capabilities.CURRENT);
+            var map = session.map("settings", Codec.TEXT, Codec.INTEGER);
+            for (int status : new int[] {404, 405}) {
+                older.status = status;
+                var refused = List.of(
+                        assertThrows(UnsupportedCapabilityException.class, () -> map.putIfAbsent("k", 1)),
+                        assertThrows(UnsupportedCapabilityException.class, () -> map.set("k", 1)),
+                        assertThrows(UnsupportedCapabilityException.class, () -> map.delete("k")));
+                for (var failure : refused) assertEquals(Capabilities.CP_MAP_WRITES, failure.capability());
+                // Part of the base protocol: the refusal keeps its status.
+                assertThrows(HttpStatusException.class, () -> map.put("k", 1));
+            }
+            // A session stays with the server that opened it.
+            assertTrue(newer.calls.isEmpty());
+            assertEquals(
+                    List.of(
+                            "/portable/cp/open",
+                            "/portable/cp-map/put-if-absent",
+                            "/portable/cp-map/set",
+                            "/portable/cp-map/delete",
+                            "/portable/cp/map-put"),
+                    older.calls.subList(0, 5));
+            older.status = 200;
         }
     }
 

@@ -71,7 +71,7 @@ rend l’objet reçu.
 | `MapLifecycle.failure` | Un membre perdu sous charge, tué (`KILLED`) ou figé avec ses connexions ouvertes (`FROZEN`) : arrêt, reprise, écritures confirmées puis perdues |
 | `LocalCache.get`, `put`, `getOrLoad`, `concurrentMixed` | Un objet courant (record de cinq champs) parmi 100 000 |
 | `LocalCache.content` | Part de lectures servies par un cache dix fois plus petit que les données, et mémoire par entrée |
-| `CollectionOperations` | Files (vide, ou 1 000 éléments en attente) et journaux : un appelant, puis 64 |
+| `CollectionOperations` | Files (vide, ou 1 000 éléments en attente) et journaux : un appelant, puis 64. `queueAddAll` et `queueDrainTo` : des lots de 10, 100 et 1 000 éléments |
 | `CollectionCopies` | Maps répliquées, ensembles et compteurs : un appelant |
 
 ## Règles communes

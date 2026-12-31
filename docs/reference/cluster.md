@@ -336,7 +336,8 @@ Demo: `./gradlew demo -Pdemo=cp-raft`.
 
 With CP members (`cpMemberCount`), `legio.cp()` gives three structures held by Raft,
 usable from any member (CP member or not); without CP members, these methods throw
-`IllegalStateException`. A fourth one, the [atomic reference](#atomic-references), has its own section:
+`IllegalStateException`. Two others, the [atomic reference](#atomic-references) and the
+[count down latch](#count-down-latches), have their own sections:
 
 ```java
 CpSubsystem cp = legio.cp();
@@ -599,6 +600,63 @@ There is no variant with a function nor an asynchronous one: loop on `get` and `
 
 Demo: `./gradlew demo -Pdemo=cp-reference`.
 
+### Count down latches
+
+`legio.countDownLatch(name)` gives a `LegioCountDownLatch`: a count that all the cluster shares, and whose
+waiters go on together once it reaches zero. The same code runs on a member, a lite member and a
+[Nuntius client](../../legio-nuntius/README.md#compte-à-rebours). On a member,
+`legio.cp().countDownLatch(name)` gives the same latch.
+
+```java
+LegioCountDownLatch loads = legio.countDownLatch("loads-2026-12-31");
+loads.trySetCount(3);                               // before the three loads start
+
+// each load, once, when its work is done:
+loads.countDown();
+
+// whoever needs the three loads:
+if (!loads.await(Duration.ofMinutes(5))) {
+    // a load is late, or its member died before it counted: loads.getCount() are missing
+}
+```
+
+| Operation | Answer | What one call sends |
+|---|---|---|
+| `trySetCount(count)` | `true` if this call set the count, `false` if it was not zero | One Raft command |
+| `countDown()` | nothing | One linearizable read, then one Raft command if the count is not zero |
+| `getCount()` | what is left to count | One linearizable read, without a log entry |
+| `await(timeout)` | `true` at zero, `false` once the time has passed | One linearizable read, then a wait on the leader, without a log entry |
+
+- **Initial count.** The count is zero until `trySetCount`, and `await` then returns `true` at once: set the
+  count before anyone waits. It goes from 1 to `Integer.MAX_VALUE`, and `countDown` never takes it below zero.
+- **Rounds.** At zero, `trySetCount` can open another round under the same name. The rounds do not mix: a
+  caller waits for the end of the round it found open, even if the next one opens at once, and a
+  `countDown` delayed by a failure never counts in a later round than the one it found open. A call made after the
+  next round has opened belongs to that one: with parties that can be late, use one name per round, as the date above.
+- **Wait.** From 0 to 300 seconds, on every member and client. A change of leader does not end it. If no
+  majority answers for `operationTimeout`, `await` throws a `LegioException`, which can come later than its limit.
+  Beyond 300 seconds, call it again: with one name per round, no end can be missed.
+- **Failures.** The member sends a command again after a lost answer, for `operationTimeout`: it is applied
+  once and keeps its first answer. Without an answer from a majority, or if its thread is interrupted, a change
+  throws `UnknownOutcomeException`: it is applied once or not at all, possibly shortly after. Do not call
+  `countDown` again then: if the first call counted, the second would count for another party, and release the
+  callers too early. Any other `LegioException` means that the count was not changed.
+- **Dead members.** The count belongs to nobody. What a member counted stays when it dies, and nobody counts in its
+  place: always give `await` a limit that suits the work. A round nobody ends stays open, in memory, on every CP
+  member: to close it, call `countDown` until `getCount()` is zero, which releases its waiters.
+- **Restart.** With persistent CP groups an open round outlives a restart of the whole cluster. In memory only, it is
+  lost with the last CP member, and the count is zero again: a caller still waiting may then go on.
+- **From Nuntius.** The client needs the operator token and a server that offers
+  [`count-down-latch/1`](maps.md#capabilities-of-a-server). Otherwise the first operation throws
+  `UnsupportedCapabilityException` and changes nothing. A wait holds one HTTP request, which the client never sends
+  twice: if its server stops, `await` throws a `LegioException`.
+- **Without CP members**, the call throws `IllegalStateException`: at once on a member, at the
+  first operation on a client.
+- **Rolling upgrade.** Upgrade every CP member before the first use of a latch: a CP member of an
+  earlier version cannot apply it.
+
+Demo: `./gradlew demo -Pdemo=cp-latch`.
+
 ### CP maps and transactions
 
 `legio.cp().map(nom)` gives a `CpMap<K, V>`: a small map replicated by Raft, which all
@@ -615,11 +673,21 @@ comptes.transact(tx -> {                     // several keys, all or nothing
     tx.put("alice", a - 10);
     tx.put("bob", tx.get("bob") + 10);
 });
+
+Long deja = comptes.putIfAbsent("carol", 50L); // null: this call opened the account, otherwise its balance
+comptes.set("carol", 60L);                   // like put, without bringing back the old value
+comptes.delete("carol");                     // like remove, without bringing back the old value
 ```
 
 - **Operations.** `get`, `containsKey`, `size` and `keySet` are linearizable reads (ReadIndex,
-  without a log entry); `put`, `remove` and `compareAndSet` are writes. Keys and values
+  without a log entry); `put`, `putIfAbsent`, `set`, `remove`, `delete` and `compareAndSet` are writes,
+  one Raft command each. Keys and values
   go through the serializer of the node; two values are equal when their bytes are.
+- **One creator per key.** `putIfAbsent` writes only an absent key and returns `null`. If the key is present, it
+  changes nothing and returns the value it has. The group decides when it applies the command, there is no read before: among
+  concurrent calls, from any members, exactly one gets `null`. A removed key is absent again.
+- **Writes without an answer.** `set` and `delete` do what `put` and `remove` do, and the old value does not
+  travel: the group answers one byte. Prefer them when the values are large and the old one is of no use.
 - **Optimistic transactions.** Each read of a transaction brings back the value and the version of
   the key (the log index that wrote it); the writes stay in the transaction. At the end,
   a single command carries the versions read and the writes: the group applies it whole if
@@ -633,11 +701,19 @@ comptes.transact(tx -> {                     // several keys, all or nothing
 - **Several maps.** All CP maps live in the same Raft group (`legio.cp.maps`):
   `tx.on(autreMap)` extends the transaction to another map, validated with it.
 - **Idempotence.** Each write carries a transaction identifier. Without a response in time, it
-  is submitted again with the same identifier (3 times) and the group applies it only once;
-  it keeps the response for 5 minutes, within the limit of 10,000 responses and 4 MiB (the response of a `put`
+  is submitted again with the same identifier (3 times) and the group applies it only once, with the
+  response of the first time: a `putIfAbsent` whose response was lost still returns `null`, never its own value.
+  The group keeps the response for 5 minutes, within the limit of 10,000 responses and 4 MiB (the response of a `put`
   contains the replaced value). Beyond that, the oldest ones are forgotten: a repeated submission
-  whose response may have been forgotten applies nothing. In that case, and if no submission gets
-  a response, the `LegioException` says that the write may or may not have been applied: read again before
-  you retry.
+  whose response may have been forgotten applies nothing.
+- **Unknown outcome.** In that case, and if no submission gets a response, the write throws
+  `UnknownOutcomeException`: it is applied once or not at all, possibly shortly after. Read the key before you
+  call again: a second call is a new write, and a second `putIfAbsent` can find the value of the first.
+  A value of its own for each caller (a name, a UUID) tells them apart.
+- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+  reads and writes the maps that hold text, or a type that a `Codec` writes as text. `putIfAbsent`, `set` and `delete` need a server
+  with the capability `cp-map-writes/1`. A transaction is written as a list of expected and new values.
+- **Upgrade from 0.9.0.** The log and the snapshots on disk open unchanged. `putIfAbsent` needs this version on
+  every CP member, since an older one does not return the value present: upgrade them all before calling it.
 
 Demo: `./gradlew demo -Pdemo=cp-transactions`.

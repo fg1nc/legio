@@ -10,8 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.cp.CpMapProtocol.In;
 import io.fginc.legio.cp.CpMapProtocol.Out;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -308,6 +313,90 @@ class CpMapStateMachineTest {
         assertEquals(List.of("a", "b", "c"), keys);
         assertEquals(3, size(machine, "m"));
         assertEquals(0, size(machine, "none"));
+    }
+
+    /** The command of a {@code putIfAbsent}. */
+    private static byte[] insert(String id, boolean resent, String ref, String value) {
+        return tx(id, resent, Map.of(), Collections.singletonMap(ref, null), writes(ref, value));
+    }
+
+    /** What a {@code putIfAbsent} is answered: null when it created the key, else the value present. */
+    private static String present(byte[] answer) {
+        In in = new In(answer);
+        boolean created = in.readByte() == CpMapProtocol.COMMITTED;
+        assertEquals(1, in.readInt());
+        String value = s(in.readBytes());
+        in.end();
+        assertEquals(created, value == null);
+        return value;
+    }
+
+    @Test
+    void aRefusedInsertionAnswersTheValuePresentWhenItApplied() {
+        assertNull(present(apply(insert("one", false, "m/k", "1"))));
+        long version = read("m/k").version();
+        assertEquals("1", present(apply(insert("two", false, "m/k", "2"))));
+        assertEquals(new Read("1", version), read("m/k"), "neither the value nor the version changed");
+        commit(tx("later", Map.of(), Map.of(), writes("m/k", "3")));
+        assertNull(present(apply(insert("one", true, "m/k", "1"))), "sent again: it did create the key");
+        assertEquals("1", present(apply(insert("two", true, "m/k", "2"))), "sent again: what it found then");
+        assertEquals("3", read("m/k").value());
+        commit(tx("gone", Map.of(), Map.of(), writes("m/k", null)));
+        assertNull(present(apply(insert("three", false, "m/k", "4"))), "a removed key is absent");
+    }
+
+    @Test
+    void anInsertionSentAgainAfterItsAnswerWasForgottenIsUnknownNotPresent() {
+        assertNull(present(machine.apply(1, 1, insert("mine", false, "m/k", "1"))));
+        for (int i = 2; i <= CpMapStateMachine.MAX_DONE + 1; i++) {
+            machine.apply(i, i, tx("other-" + i, Map.of(), Map.of(), writes("m/other", "v")));
+        }
+        int next = CpMapStateMachine.MAX_DONE + 2;
+        assertArrayEquals(
+                new byte[] {CpMapProtocol.UNKNOWN}, machine.apply(next, next, insert("mine", true, "m/k", "1")));
+        assertEquals(new Read("1", 1), read("m/k"));
+    }
+
+    @Test
+    void aWriteThatAsksForNoValueIsAnsweredByItsStatusAlone() {
+        CpMaps.Key key = new CpMaps.Key("m", b("k"));
+        for (String value : Arrays.asList("x".repeat(10_000), "y", null)) {
+            byte[] write = CpMaps.transaction(
+                    "w" + index, false, Map.of(), Map.of(), List.of(new CpMaps.Write(key, b(value))), false);
+            assertArrayEquals(new byte[] {CpMapProtocol.COMMITTED}, apply(write));
+            assertEquals(value, read("m/k").value());
+        }
+    }
+
+    /**
+     * {@code maps-0.9.0.txt} was written by Legio 0.9.0: the time, the bytes and the answer of each
+     * command of a log, then the snapshot after the last one.
+     */
+    @Test
+    void aLogAndASnapshotOfLegio090StillLoad() throws Exception {
+        CpMapStateMachine restored = new CpMapStateMachine();
+        try (var in = new BufferedReader(new InputStreamReader(
+                CpMapStateMachineTest.class.getResourceAsStream("maps-0.9.0.txt"), StandardCharsets.UTF_8))) {
+            for (String line : in.lines().toList()) {
+                String[] parts = line.split(" ");
+                byte[] bytes = HexFormat.of().parseHex(parts[1]);
+                if (parts[0].equals("snapshot")) {
+                    restored.restore(bytes);
+                    assertArrayEquals(bytes, restored.snapshot(), "written back as it was");
+                    assertArrayEquals(bytes, machine.snapshot(), "the log gives the same state");
+                } else {
+                    machine.check(bytes);
+                    byte[] answer = machine.apply(++index, Long.parseLong(parts[0]), bytes);
+                    assertArrayEquals(HexFormat.of().parseHex(parts[2]), answer, "command " + index);
+                }
+            }
+        }
+        for (CpMapStateMachine m : List.of(machine, restored)) {
+            assertEquals("5", present(m.apply(index + 1, 1100, insert("new-1", false, "m/a", "9"))));
+            assertNull(present(m.apply(index + 2, 1110, insert("new-2", false, "m/b", "9"))));
+            assertEquals(3, size(m, "m"));
+        }
+        assertArrayEquals(machine.snapshot(), restored.snapshot());
     }
 
     @Test

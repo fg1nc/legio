@@ -61,6 +61,7 @@ class MetricsAccessTest {
         legio.<String, String>map("prices").put("bread", "2");
         legio.<String, String>replicatedMap("prices").put("bread", "2");
         legio.counter("prices").addAndGet(5);
+        legio.list("prices").add("2");
     }
 
     @AfterAll
@@ -110,6 +111,9 @@ class MetricsAccessTest {
                 "/structures/multimap/prices/values/bread",
                 "/structures/ringbuffer/prices/read?ringCapacity=4",
                 "/structures/ringbuffer/prices/bounds?ringCapacity=4",
+                "/structures/list/prices/get?index=0",
+                "/structures/list/prices/size",
+                "/structures/list/prices/page",
                 "/file-ops/trees",
                 "/api/files",
                 // The cluster, its logs and its administration.
@@ -204,6 +208,10 @@ class MetricsAccessTest {
                 "POST /structures/topic/prices/publish",
                 "POST /structures/topic/prices/publishAll",
                 "POST /structures/ringbuffer/prices/add?ringCapacity=4",
+                "POST /structures/list/prices/add",
+                "POST /structures/list/prices/insert?index=0",
+                "POST /structures/list/prices/set?index=0",
+                "POST /structures/list/prices/remove?index=0",
                 "POST /file-ops/mkdir?tree=docs&path=/a",
                 "POST /batches/cancel?id=nightly&revision=1",
                 "POST /batches/submit",
@@ -218,8 +226,11 @@ class MetricsAccessTest {
                 "POST /portable/schedule/runs",
                 "POST /portable/cp/open",
                 "POST /portable/cp-semaphore/drain",
+                "POST /portable/cp-map/set",
                 "POST /portable/reference/get",
                 "POST /portable/reference/compare-and-set",
+                "POST /portable/latch/await",
+                "POST /portable/latch/count-down",
                 "POST /portable/unknown",
                 "GET /portable/compute/query",
                 "POST /cluster/logs?level=debug",
@@ -255,6 +266,7 @@ class MetricsAccessTest {
         assertEquals("2", legio.<String, String>map("prices").get("bread"));
         assertEquals("2", legio.<String, String>replicatedMap("prices").get("bread"));
         assertEquals(5, legio.counter("prices").get());
+        assertEquals(1, legio.list("prices").size());
         assertEquals(ClusterState.ACTIVE, legio.clusterState());
         assertNull(legio.memberAttributes().get("a"));
     }

@@ -1,6 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.spi.Serializer;
 import java.util.Collection;
 import java.util.Map;
@@ -23,6 +24,22 @@ import java.util.function.Function;
  *
  * <p><b>Values.</b> Keys and values are stored as bytes by the node's {@link Serializer}; keys are
  * equal when their bytes are, as in a {@link LegioMap}. Null keys and values are refused.
+ *
+ * <p><b>Writes without an answer.</b> {@link #put} and {@link #remove} bring back the value they
+ * replace. {@link #set} and {@link #delete} do the same writes and bring back nothing: prefer them
+ * when the previous value is of no use, above all when values are large.
+ *
+ * <p><b>One creator per key.</b> {@link #putIfAbsent} writes only an absent key, and the group decides
+ * in the entry that writes: among several members, exactly one creates it. A losing caller gets the
+ * value of the winner:
+ *
+ * <pre>{@code
+ * CpMap<String, String> settings = legio.cp().map("settings");
+ * String first = settings.putIfAbsent("closing-day", proposal);
+ * String closingDay = first == null ? proposal : first; // the same on every member
+ * settings.set("closing-day", correction);              // whatever it was
+ * settings.delete("closing-day");                       // absent again: the next putIfAbsent creates it
+ * }</pre>
  *
  * <p><b>Transactions.</b> {@link #transact} runs a function that reads and writes any keys, then
  * applies its writes atomically, provided no key it read changed meanwhile:
@@ -52,8 +69,10 @@ import java.util.function.Function;
  *
  * <p><b>Failures.</b> A {@link LegioException} means no leader answered in time (fewer than a
  * majority of CP members reachable). Writes carry an id: one submitted again after a lost answer is
- * applied once. When no submit gets an answer, the exception says that the write may or may not be
- * applied; read before retrying.
+ * applied once, and gets its first answer. When that answer is lost for good, a write throws an {@link
+ * UnknownOutcomeException}: it is applied once or not at all, so read the key before trying again.
+ * A new call is a new write, with a new id: a {@code putIfAbsent} called again after this exception
+ * may find the value the first call wrote. Give each caller a value of its own to recognize it.
  */
 public abstract class CpMap<K, V> {
 
@@ -90,11 +109,35 @@ public abstract class CpMap<K, V> {
     /// @return the previous value, or `null` for a new key
     public abstract V put(K key, V value);
 
+    /// Sets `key` to `value` if it is absent, atomically; returns the value it has otherwise. The check
+    /// and the write are one command of the group, so among concurrent calls exactly one gets null. A
+    /// removed key is absent again. A present key keeps its value, and a transaction that read it does
+    /// not conflict.
+    ///
+    /// @param key key identifying the mapping
+    /// @param value value to associate with an absent key
+    /// @return `null` if this call created the mapping, or the value that was already there
+    /// @throws UnknownOutcomeException when the answer was lost: the key may hold `value`
+    public abstract V putIfAbsent(K key, V value);
+
+    /// Sets `key` to `value`, present or absent, without reading or bringing back the value it replaces.
+    ///
+    /// @param key key identifying the mapping
+    /// @param value value to associate with the key
+    /// @throws UnknownOutcomeException when the answer was lost: the key may hold `value`
+    public abstract void set(K key, V value);
+
     /// Removes `key`; returns the value it had, or null.
     ///
     /// @param key key identifying the mapping
     /// @return the previous value, or `null` if absent
     public abstract V remove(K key);
+
+    /// Removes `key` without reading or bringing back the value it had. Does nothing when it is absent.
+    ///
+    /// @param key key identifying the mapping
+    /// @throws UnknownOutcomeException when the answer was lost: the key may be removed
+    public abstract void delete(K key);
 
     /// Sets `key` to `value` if its value is `expected`, atomically. Values are compared by their
     /// serialized bytes.

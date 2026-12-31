@@ -20,6 +20,34 @@ public interface SessionMap<K, V> {
     /** Compares the encoded text. A null {@code expected} is an absent key, a null {@code update} removes it. */
     boolean compareAndSet(K key, V expected, V update) throws IOException, InterruptedException;
 
+    /**
+     * Writes {@code value} if the key is absent, in one atomic step. Returns null if this call created the
+     * entry, or the value that was already there. If the answer is lost, read the key before calling again.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_MAP_WRITES}
+     */
+    default V putIfAbsent(K key, V value) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_MAP_WRITES, null);
+    }
+
+    /**
+     * {@link #put} without the previous value: it is neither read nor sent back.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_MAP_WRITES}
+     */
+    default void set(K key, V value) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_MAP_WRITES, null);
+    }
+
+    /**
+     * {@link #remove} without the previous value: it is neither read nor sent back.
+     *
+     * @throws UnsupportedCapabilityException without {@link Capabilities#CP_MAP_WRITES}
+     */
+    default void delete(K key) throws IOException, InterruptedException {
+        throw new UnsupportedCapabilityException(Capabilities.CP_MAP_WRITES, null);
+    }
+
     int size() throws IOException, InterruptedException;
 
     /** Every key, sorted by its text. */

@@ -41,16 +41,19 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Topic: `publish`, `publishAsync`, `subscribe` and `addMessageListener` at a cursor | yes | yes | yes |
 | Topic: `publishAll`, `publishAllAsync` | yes | yes | capability `topic-publish-all/1` |
 | [Ring buffer](ring-buffer.md): `add`, `read`, `readOne`, `bounds` | yes | yes | capability `ringbuffer/1` |
+| [List](list.md): `add`, `get`, `set`, `remove`, `size`, `page` | yes | yes | capability `list/1` |
 | `watch`, `nextId` | yes | yes | yes |
 | Typed views of queues, sets, topics and CP maps, through a `Codec` | yes | yes | yes |
 | CP session: locks, semaphores, counters, maps, `transact` | yes | yes | yes, for the operator only |
 | CP session: `drainPermits`, `increasePermits`, `reducePermits` | yes | yes | capability `cp-semaphore-permits/1`, for the operator only |
+| CP session: `putIfAbsent`, `set` and `delete` on a CP map | yes | yes | capability `cp-map-writes/1`, for the operator only |
 | [Atomic reference](cluster.md#atomic-references), without a session | yes | yes | capability `atomic-reference/1`, for the operator only |
+| [Count down latch](cluster.md#count-down-latches), without a session | yes | yes | capability `count-down-latch/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | Tasks: `schedule` with a delay, a fixed rate or a fixed delay, `cancel` of a schedule | yes | yes | capability `schedule/1`, for the operator only |
 | Tasks: `runs`, the last runs of a schedule | yes | yes | capability `schedule-runs/1`, for the operator only |
-| `memberQueue`: `put` and `take` without a limit, `drainTo`, iteration, `remainingCapacity` | yes | yes | no |
+| `memberQueue`: `put` and `take` without a limit, iteration, `remainingCapacity`, [batches](#batches-on-a-queue-or-a-topic) with `addAll`, `drainTo` and `clear` | yes | yes | no |
 | `memberSet`: `Set` view, Java objects | yes | yes | no |
 | `memberTopic`: position kept under a subscriber name, for `subscribe` and `addMessageListener`, `read` by sequence, Java objects | yes | yes | no, keep the cursor yourself |
 | `cp()`: [lock owned by a thread](cluster.md#lock-ownership-and-interruption), its inspection and `lockInterruptibly`, state of the groups, counters changed by a function or without blocking, transactions written as a function | yes | yes | no, see `openSession` and `transact` |
@@ -228,7 +231,7 @@ node.<String>addSetListener("tags", e -> show(e.value()), true);
 
 - **It is not a way to consume.** `ADDED` says that an element was there, not that `poll` will return it. For work, use `poll`.
 - **Slow listener.** It delays neither the writers nor the other listeners. With 10,000 changes or 64 MiB waiting, some
-  are dropped and `onLost` gives their number. One change can hold several elements when `addAll` is used.
+  are dropped and `onLost` gives their number. One change can hold several elements when `addAll` or `drainTo` is used.
 - **Failure of the member that holds a queue.** The next one goes on, and `onLost` reports a gap. A change that no copy had received
   is lost with the member: an element told as taken can come back and be told again, an element told as added can be gone.
 - **Network cut.** If both sides changed a queue, one version wins when the cut heals. What the merge changes in a queue is not told:
@@ -240,12 +243,70 @@ node.<String>addSetListener("tags", e -> show(e.value()), true);
 
 To keep the messages for a reader that comes later, use a topic.
 
+## Batches on a queue or a topic
+
+A queue or a topic is one entry of a partitioned map. Each change rewrites that entry on its primary and sends **the whole of it** to the
+backups, whatever the size of the change. A batch does it once for many elements: use one as soon as several elements are ready.
+
+```java
+BlockingQueue<Order> orders = node.memberQueue("orders", 10_000);
+orders.addAll(received);                    // batches of 128, in order
+
+List<Order> batch = new ArrayList<>();
+try {
+    orders.drainTo(batch, 100);             // at most 100, nothing waits
+} catch (UnknownOutcomeException lost) {
+    alert(lost);                            // up to 100 orders may be gone, those in batch are yours
+}
+batch.forEach(this::handle);
+
+LegioTopic<String> news = client.topic("news", 128);      // a member or a client
+news.publishAll(List.of("one", "two"));
+```
+
+Run `./gradlew demo -Pdemo=queue` to see a queue filled and emptied by batches.
+
+| Batch | Where | Limits | If it does not fit |
+|---|---|---|---|
+| `drainTo`, `clear` of a `memberQueue` | members | 128 elements and 1 MiB per operation, then the next batch follows by itself | takes what there is, never waits |
+| `addAll` to a `memberQueue` | members | the same | the first elements are in the queue, then `IllegalStateException` |
+| `publishAll` to a topic | members and Nuntius, capability `topic-publish-all/1` | 64 messages, and 4 MiB over HTTP. No number limit with `memberTopic` | the oldest messages leave |
+| `read` of a ring buffer | members and Nuntius, capability `ringbuffer/1` | see [its page](ring-buffer.md) | returns what there is |
+
+**From Nuntius**, a queue has no batch: `offer` and `poll` carry one element per request. When a client has many elements to send at once,
+use a topic or a ring buffer, or submit a task that calls `drainTo` on a member.
+
+Elements of 100 bytes, one backup, asked by a member without data. Bytes sent to the backup, measured in the cluster simulator:
+
+| Operation | 10 elements | 100 elements | 1,000 elements |
+|---|---|---|---|
+| Add them with `offer`, one by one | 10 requests, 8 kB | 100 requests, 592 kB | 1,000 requests, 57 MB |
+| Add them with `addAll` | 1 request, 1.3 kB | 1 request, 12 kB | 8 requests, 524 kB |
+| Empty the queue with `poll` | 11 requests, 7 kB | 101 requests, 581 kB | 1,001 requests, 57 MB |
+| Empty the queue with `drainTo` | 1 request, 0.2 kB | 1 request, 0.2 kB | 8 requests, 391 kB |
+| One `offer`, `poll` or `publish` on a structure that holds them | 1 request, 1.4 kB | 1 request, 12 kB | 1 request, 114 kB |
+
+- **Order.** A batch takes the first elements of the queue, or adds its own at the end, without any other element between them. Two members
+  that drain together share the elements batch by batch. Pass a maximum to `drainTo` to leave some work for the others.
+- **Lost answer.** As with `poll`, the batch is never asked twice. `drainTo` throws `UnknownOutcomeException`: the earlier batches are in your
+  collection, and the elements of the batch in progress are either still in the queue or gone. The most that can be lost is therefore the
+  smaller of your maximum and 128, against one with `poll`. After `addAll`, the batch in progress is in the queue
+  as far as it fits, or absent.
+- **Failure of the member that holds the queue.** The next one continues with what the backup received. A batch that you received does not come
+  back, unless the backup was too slow to confirm it, as for any write of a map.
+- **Element that cannot be read, or that your collection refuses.** It is lost, as with `poll`. The others of its batch are still added to
+  the collection, then the exception is thrown and no other batch leaves. Do not drain into a full bounded collection. A queue opened with a
+  `Class` checks before it takes: an element of another type stays at the head.
+- **Listeners.** They receive one event per element, in order. The primary sends them the elements of the batch, not the queue. A batch
+  makes the events come faster: a client listener more than 256 events behind loses some, and `onLost` says so.
+
 ## Waits and limits
 
 | Wait | Limit | Result at the end |
 |---|---|---|
 | `queue.offer(value, timeout)` | 0 to 300 seconds | `false`, the element was not added |
 | `queue.poll(timeout)` | 0 to 300 seconds | `null` |
+| `latch.await(timeout)` of a [count down latch](cluster.md#count-down-latches) | 0 to 300 seconds | `false`, the count is not zero |
 | `session.tryLock`, `session.tryAcquire` | shorter than the lease of the session | `0` or `false` |
 | Lease of `openSession` | 1 to 300 seconds, renewed by each operation | `Coordination.Lost` |
 | `feed.poll()` | a short time, chosen by Legio | `null`, call it again |
@@ -259,7 +320,8 @@ A wait holds one HTTP request on the server. Nuntius gives the network 30 more s
 The operations with a capability were added after the base protocol. As for the
 [maps](maps.md#capabilities-of-a-server), an older server refuses them without running anything, and a client
 with several servers picks one that offers them. A CP session stays with the server that opened it: if that server is
-older, the operations on [semaphore permits](cluster.md#semaphore-permits) are refused, whatever the others offer.
+older, the operations on [semaphore permits](cluster.md#semaphore-permits) and the
+[writes of a CP map](cluster.md#cp-maps-and-transactions) that need a capability are refused, whatever the others offer.
 
 ```java
 boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
@@ -277,7 +339,8 @@ boolean known = legio.capabilities().contains(Capabilities.SET_CONTAINS)
 | Session expired | `Coordination.Lost` | `Coordination.Lost` |
 | Thread interrupted | `InterruptedException` or `LegioException` | `InterruptedException` |
 
-The [atomic reference](cluster.md#atomic-references) throws the same exceptions on a member and on a client:
+The [atomic reference](cluster.md#atomic-references) and the [count down latch](cluster.md#count-down-latches)
+throw the same exceptions on a member and on a client:
 `UnknownOutcomeException` when the outcome of a change is unknown, another `LegioException` when nothing has changed.
 
 An older server checks the write right before it looks at the operation. A client with the `read` right only then gets

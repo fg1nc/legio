@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit;
 final class EventsApi {
     static final String PATH = "/events/";
 
-    private static final Set<String> KINDS = Set.of("maps", "entries", "topics", "replicated", "queues", "sets");
+    private static final Set<String> KINDS =
+            Set.of("maps", "entries", "topics", "replicated", "queues", "sets", "follow");
 
     /** Streams one identity may hold open at once. */
     static final int MAX_STREAMS_PER_CALLER = 8;
@@ -81,7 +82,11 @@ final class EventsApi {
             return;
         }
         try {
-            stream(ex, parts);
+            if (parts[2].equals("follow")) {
+                follow(ex, parts[3]);
+            } else {
+                stream(ex, parts);
+            }
         } finally {
             leave(caller);
         }
@@ -156,13 +161,7 @@ final class EventsApi {
         }
         try (ex;
                 source) {
-            var headers = ex.getResponseHeaders();
-            headers.set("Content-Type", "text/event-stream; charset=utf-8");
-            headers.set("Cache-Control", "no-store");
-            headers.set("X-Accel-Buffering", "no");
-            AdminAudit.answering(200);
-            ex.sendResponseHeaders(200, 0);
-            OutputStream out = ex.getResponseBody();
+            OutputStream out = answer(ex);
             write(out, "id: " + cursor + "\n: ready");
             long last = System.nanoTime();
             while (!Thread.currentThread().isInterrupted()) {
@@ -188,6 +187,48 @@ final class EventsApi {
             case "false" -> false;
             default -> throw new IllegalArgumentException();
         };
+    }
+
+    /** The entries that match a predicate, then their changes: see {@link io.fginc.legio.api.LegioMap#follow}. */
+    private void follow(HttpExchange ex, String map) throws IOException {
+        FollowedMap source;
+        try {
+            String name = ClientApi.segment(map);
+            if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
+                throw new IllegalArgumentException();
+            if (!MapAccess.allow(ex, name, false)) return;
+            String where = Http.queryParameter(ex, "where");
+            if (where == null || !"fields".equals(Http.queryParameter(ex, "format")))
+                throw new IllegalArgumentException();
+            source = FollowedMap.open(node, name, new MapPredicate(where));
+        } catch (IllegalArgumentException | CharacterCodingException e) {
+            Http.sendError(ex, 400, "Invalid name, predicate or format");
+            return;
+        } catch (LegioException e) {
+            Http.sendError(ex, 503, "Unavailable");
+            return;
+        }
+        try (ex;
+                source) {
+            OutputStream out = answer(ex);
+            write(out, ": ready");
+            while (!Thread.currentThread().isInterrupted() && !source.ended()) {
+                String line = source.poll(2, TimeUnit.SECONDS);
+                write(out, line == null ? ": keep-alive" : "data: " + line);
+            }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static OutputStream answer(HttpExchange ex) throws IOException {
+        var headers = ex.getResponseHeaders();
+        headers.set("Content-Type", "text/event-stream; charset=utf-8");
+        headers.set("Cache-Control", "no-store");
+        headers.set("X-Accel-Buffering", "no");
+        AdminAudit.answering(200);
+        ex.sendResponseHeaders(200, 0);
+        return ex.getResponseBody();
     }
 
     private static void write(OutputStream out, String frame) throws IOException {

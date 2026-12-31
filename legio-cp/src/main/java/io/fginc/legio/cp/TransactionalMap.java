@@ -47,10 +47,28 @@ public final class TransactionalMap<K, V> extends CpMap<K, V> {
     }
 
     @Override
+    public V putIfAbsent(K key, V value) {
+        CpMaps.Key k = key(key);
+        CpMaps.Outcome outcome = maps.commit(
+                Map.of(), Collections.singletonMap(k, null), List.of(new CpMaps.Write(k, encode(value))), true);
+        return decode(outcome.previous().getFirst());
+    }
+
+    @Override
+    public void set(K key, V value) {
+        maps.commit(Map.of(), Map.of(), List.of(new CpMaps.Write(key(key), encode(value))), false);
+    }
+
+    @Override
     public V remove(K key) {
         CpMaps.Write write = new CpMaps.Write(key(key), null);
         return decode(
                 maps.commit(Map.of(), Map.of(), List.of(write), true).previous().getFirst());
+    }
+
+    @Override
+    public void delete(K key) {
+        maps.commit(Map.of(), Map.of(), List.of(new CpMaps.Write(key(key), null)), false);
     }
 
     @Override

@@ -431,6 +431,44 @@ class SimulatedCollectionListenerTest {
         assertTrue(bytes.get() > 20 * 1024 && bytes.get() < 40 * 1024, bytes + " bytes of events");
     }
 
+    @Test
+    void aBatchOnAQueueIsToldElementByElement() {
+        var bytes = new AtomicLong();
+        Seeds.runOne(19, SimulatedCollectionListenerTest::queues, sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode lite = sim.start();
+            sim.awaitMembers(3, a, b, lite);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            var queue = a.memberApi().<String>memberQueue("jobs", 1000);
+            queue.addAll(java.util.Collections.nCopies(500, "x".repeat(1024)));
+            queue.offer("last");
+            var items = new Items();
+            lite.memberApi().addQueueListener("jobs", items, true);
+            sim.network().observeRequests(sent -> {
+                if (ByteBuffer.wrap(sent).getShort() == io.fginc.legio.internal.data.EventMessages.Events.TYPE.id())
+                    bytes.addAndGet(sent.length);
+            });
+            var taken = new ArrayList<String>();
+            queue.drainTo(taken, 10);
+            sim.await("the first events", () -> items.seen.size() == 10, SOON);
+            assertTrue(bytes.get() > 10 * 1024 && bytes.get() < 15 * 1024, bytes + " bytes: not the whole queue");
+
+            var added = java.util.stream.IntStream.range(0, 300)
+                    .mapToObj(Integer::toString)
+                    .toList();
+            queue.addAll(added);
+            queue.drainTo(taken);
+            sim.await("the events", () -> items.seen.size() == 801 + 300, SOON);
+            var expected = new ArrayList<String>();
+            taken.subList(0, 10).forEach(v -> expected.add("-" + v));
+            added.forEach(v -> expected.add("+" + v));
+            taken.subList(10, taken.size()).forEach(v -> expected.add("-" + v));
+            assertEquals(expected, items.seen);
+            assertTrue(items.lost.isEmpty());
+        });
+    }
+
     /** Each acknowledged change is told, or a loss is; what the listener was told adds up when nothing was lost. */
     @Test
     void theLossOfThePrimaryOfAQueueIsNeverSilent() {

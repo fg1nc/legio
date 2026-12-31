@@ -690,6 +690,7 @@ public final class Node {
         scheduler.repeat(Duration.ofSeconds(1), guard(partitions::handOff));
         scheduler.repeat(BlockCopies.PERIOD, guard(blockCopies::compare));
         scheduler.repeat(Duration.ofSeconds(1), guard(events::refresh));
+        scheduler.repeat(Duration.ofSeconds(1), guard(maps::refreshFollows));
 
         boolean kept = config.blockStore() != null || config.fileStorage() == LegioConfig.FileStorage.DISK;
         if (config.fileStorageScrubRate() > 0 && kept && !self.lite()) {

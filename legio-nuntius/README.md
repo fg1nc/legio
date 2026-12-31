@@ -75,6 +75,8 @@ ainsi que `removeAll` et `executeOnEntries` avec un prédicat (opérateur).
 Devant une base de données, elles ont `evict`, `putTransient` et `loadAll(clés, remplacer)`, ainsi que
 `evictAll` et `flush` (opérateur). `flush` et `evictAll` attendent la réponse du serveur une heure au plus. Voir
 [leurs garanties](../docs/reference/maps.fr.md#agir-sur-la-mémoire-ou-sur-le-stockage-seulement).
+`getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` et `putAllAsync` envoient au plus 64 requêtes à la
+fois et en acceptent 1 024. Voir [les opérations asynchrones](../docs/reference/maps.fr.md#opérations-asynchrones).
 Pour la pagination filtrée avec décalage, voir [l’inspection des maps](../legio-api/README.md#inspection-des-maps).
 
 Utilisez `observe().info()` pour lire l’état du membre et `observe().persistence()` pour
@@ -113,6 +115,11 @@ Elle change aussi les [permis d’un sémaphore](../docs/reference/cluster.fr.md
 `UnsupportedCapabilityException`, et rien ne change. Un changement hors bornes donne une `HttpStatusException` 409.
 Après une réponse perdue, relisez `availablePermits`, ou fermez la session s’il s’agissait de `drainPermits`.
 
+Elle écrit aussi dans les [maps CP](../docs/reference/cluster.fr.md#maps-cp-et-transactions) sans les lire d’abord, par
+`putIfAbsent`, `set` et `delete` sur `session.map(…)`. Un serveur sans la capacité `cp-map-writes/1` fait lever
+`UnsupportedCapabilityException`, et rien ne change. Après une réponse perdue, relisez la clé : un second `putIfAbsent`
+peut trouver la valeur du premier.
+
 ### Référence atomique
 
 `client.atomicReference(nom, codec)` donne la même [référence atomique](../docs/reference/cluster.fr.md#références-atomiques)
@@ -126,6 +133,20 @@ if (actif.compareAndSet("2026-12", "2027-01")) System.out.println("Tarif 2027-01
 Le client n’envoie jamais deux fois une opération. Si la réponse à un changement se perd,
 `UnknownOutcomeException` demande de relire la valeur avant de recommencer. Un serveur sans la capacité
 `atomic-reference/1` fait lever `UnsupportedCapabilityException`, et rien ne change.
+
+### Compte à rebours
+
+`client.countDownLatch(nom)` donne le même [compte à rebours](../docs/reference/cluster.fr.md#comptes-à-rebours)
+que sur un membre, avec `trySetCount`, `countDown`, `getCount` et `await`, sans session. Utilisez le jeton opérateur.
+
+```java
+var chargements = client.countDownLatch("chargements-2026-12-31");
+if (!chargements.await(Duration.ofMinutes(5))) System.out.println("Il en manque " + chargements.getCount());
+```
+
+Une attente occupe une requête HTTP, 300 secondes au plus. Le client n’envoie jamais deux fois une opération. Si la
+réponse à un `countDown` se perd, il lève `UnknownOutcomeException` : ne le rappelez pas, il compterait peut-être pour un
+autre participant. Un serveur sans la capacité `count-down-latch/1` fait lever `UnsupportedCapabilityException`, et rien ne change.
 
 ### Requêtes et tâches
 
@@ -190,6 +211,9 @@ des maps. C’est une opération facultative du serveur. Voir [MultiMap](../docs
 `client.ringBuffer("mesures", 1000)` lit et relit les derniers éléments par numéro de séquence, avec les exceptions non
 déclarées des maps. C’est aussi une opération facultative du serveur. Voir [RingBuffer](../docs/reference/ring-buffer.fr.md).
 
+`client.list("étapes")` lit et modifie une liste ordonnée par indice, et la parcourt page par page. C’est aussi une opération
+facultative du serveur. Voir [List](../docs/reference/list.fr.md).
+
 Une file vide donne `null` après le délai demandé. Une chaîne vide reste une valeur.
 Le délai maximal est de cinq minutes. En cas d’interruption après l’envoi, le serveur
 peut déjà avoir retiré un élément. Évitez les relances automatiques des écritures.
@@ -226,6 +250,10 @@ dernière trame complète.
 [Écouter depuis un client](../docs/reference/maps.fr.md#écouter-depuis-un-client). `replicatedMap(...)` a les mêmes méthodes,
 `queue(...)` et `crdtSet(...)` ont [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble). Chaque écouteur occupe
 un flux et un thread jusqu’à `close()`, ou jusqu’à la fermeture du client. Voir aussi [le protocole et les pertes possibles](../legio-server/README.md#événements-en-direct).
+
+`client.map("orders").follow(prédicat, suiveur)` donne les entrées choisies puis leurs changements. Le module
+[`legio-query-cache`](../legio-query-cache/README.md) en fait une copie locale à lire. Quand le flux se coupe, tout est en doute
+jusqu’au rechargement depuis un serveur prêt.
 
 Pour être appelé à chaque message, inscrivez un écouteur :
 

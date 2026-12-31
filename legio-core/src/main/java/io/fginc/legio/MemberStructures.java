@@ -24,6 +24,8 @@ public interface MemberStructures {
 
     io.fginc.legio.api.LegioRingBuffer<String> ringBuffer(String name, int capacity);
 
+    io.fginc.legio.api.LegioList<String> list(String name);
+
     <E> Registration listenSet(String name, ItemListener<E> listener, boolean includeValue);
 
     <E> Registration listenQueue(String name, ItemListener<E> listener, boolean includeValue);

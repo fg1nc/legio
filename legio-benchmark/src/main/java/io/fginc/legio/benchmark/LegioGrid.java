@@ -7,8 +7,8 @@ import io.fginc.legio.MapConfig;
 import io.fginc.legio.ReliableTopic;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 
@@ -78,7 +78,7 @@ final class LegioGrid implements Grid {
     }
 
     @Override
-    public Queue<byte[]> queue() {
+    public BlockingQueue<byte[]> queue() {
         return node.memberQueue(QUEUE, QUEUE_CAPACITY);
     }
 

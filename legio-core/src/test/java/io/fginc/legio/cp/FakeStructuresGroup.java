@@ -51,6 +51,11 @@ final class FakeStructuresGroup {
         return watches.add(machine, query, wait, this);
     }
 
+    /** How many watches wait for a state that is not reached. */
+    synchronized int watching() {
+        return watches.size();
+    }
+
     synchronized byte[] query(byte[] query) {
         return machine.query(query);
     }

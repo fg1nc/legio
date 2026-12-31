@@ -2,13 +2,13 @@ package io.fginc.legio.nuntius;
 
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.Registration;
-import io.fginc.legio.api.Services.Event;
-import io.fginc.legio.api.protocol.ServiceWire;
 import java.io.IOException;
+import java.net.http.HttpRequest;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * One listener: a thread reads its event stream and calls it, so a slow listener slows the stream down until
@@ -18,30 +18,39 @@ import java.util.function.Consumer;
 final class RemoteListener implements Registration {
     private static final System.Logger LOG = System.getLogger(RemoteListener.class.getName());
 
-    private final Consumer<Event> receiver;
+    private final Function<String, Runnable> calls;
+    private final Runnable broken;
     private final Consumer<LegioException> onEnd;
     private final Set<RemoteListener> active;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
     private final Thread reader;
     private volatile boolean closed;
     private boolean calling;
+    /** Since the last request; only used by the reader. */
+    private boolean connected;
 
     /**
-     * @param receiver reads each event and calls the listener
-     * @param onEnd    told why the stream ended for good
+     * @param calls  the call to the listener that a line stands for
+     * @param broken called each time a stream that had started is about to be opened again
+     * @param onEnd  told why the stream ended for good
      */
     RemoteListener(
             ClientTransport http,
             EventStream.Requests requests,
-            Consumer<Event> receiver,
+            Function<String, Runnable> calls,
+            Runnable broken,
             Consumer<LegioException> onEnd,
             Set<RemoteListener> active) {
-        this.receiver = receiver;
+        this.calls = calls;
+        this.broken = broken;
         this.onEnd = onEnd;
         this.active = active;
         reader = ClientTransport.thread(() -> {
             try {
-                new EventStream(this::receive).follow(http, requests, () -> closed, () -> ready.complete(null));
+                new EventStream(this::receive).follow(http, () -> next(requests), () -> closed, () -> {
+                    connected = true;
+                    ready.complete(null);
+                });
             } catch (InterruptedException stopped) {
                 // closed
             } catch (IOException | RuntimeException failure) {
@@ -69,9 +78,14 @@ final class RemoteListener implements Registration {
         }
     }
 
+    private HttpRequest.Builder next(EventStream.Requests requests) throws IOException, InterruptedException {
+        if (connected && !closed) call(broken);
+        connected = false;
+        return requests.next();
+    }
+
     private void receive(String line) throws InterruptedException {
-        Event event = ServiceWire.event(line);
-        call(() -> receiver.accept(event));
+        call(calls.apply(line));
         if (closed) throw new InterruptedException();
     }
 

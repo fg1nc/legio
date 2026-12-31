@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -88,69 +89,82 @@ public final class EncryptedMaps implements Maps {
             return maps.invoke(level, map, key, operation);
         }
         Binding binding = encryption.bind(key);
-        MapOperation stored;
-        switch (operation) {
+        Swap swap = swap(binding, operation);
+        if (swap == null) {
+            return opened(binding, maps.invoke(level, map, binding.storedKey(), sealed(map, binding, operation)));
+        }
+        while (true) {
+            Result current = maps.readPrimary(level, map, binding.storedKey());
+            Result refused = swap.refusal(current);
+            if (refused != null) return refused;
+            if (maps.invoke(level, map, binding.storedKey(), swap.on(current)).flag()) {
+                return new Result(null, true);
+            }
+        }
+    }
+
+    @Override
+    public CompletableFuture<Result> invokeAsync(Consistency level, String map, byte[] key, MapOperation operation) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return maps.invokeAsync(level, map, key, operation);
+        }
+        Binding binding = encryption.bind(key);
+        Swap swap = swap(binding, operation);
+        return swap != null
+                ? swapAsync(level, map, binding, swap)
+                : maps.invokeAsync(level, map, binding.storedKey(), sealed(map, binding, operation))
+                        .thenApply(result -> opened(binding, result));
+    }
+
+    private CompletableFuture<Result> swapAsync(Consistency level, String map, Binding binding, Swap swap) {
+        return maps.readPrimaryAsync(level, map, binding.storedKey()).thenCompose(current -> {
+            Result refused = swap.refusal(current);
+            if (refused != null) return CompletableFuture.completedFuture(refused);
+            return maps.invokeAsync(level, map, binding.storedKey(), swap.on(current))
+                    .thenCompose(swapped -> swapped.flag()
+                            ? CompletableFuture.completedFuture(new Result(null, true))
+                            : swapAsync(level, map, binding, swap));
+        });
+    }
+
+    @Override
+    public CompletableFuture<Result> readPrimaryAsync(Consistency level, String map, byte[] key) {
+        Entries encryption = encryption(map);
+        if (encryption == null) {
+            return maps.readPrimaryAsync(level, map, key);
+        }
+        Binding binding = encryption.bind(key);
+        return maps.readPrimaryAsync(level, map, binding.storedKey()).thenApply(result -> opened(binding, result));
+    }
+
+    /** What the members run for an operation that compares nothing. */
+    private static MapOperation sealed(String map, Binding binding, MapOperation operation) {
+        return switch (operation) {
             case MapOperation.Get _,
                     MapOperation.ContainsKey _,
                     MapOperation.Remove _,
                     MapOperation.Delete _,
                     MapOperation.SetTtl _,
                     MapOperation.Evict _,
-                    MapOperation.Load _ -> stored = operation;
-            case MapOperation.Put put ->
-                stored = new MapOperation.Put(binding.seal(put.value()), put.ttl(), put.idle());
+                    MapOperation.Load _ -> operation;
+            case MapOperation.Put put -> new MapOperation.Put(binding.seal(put.value()), put.ttl(), put.idle());
             case MapOperation.PutIfAbsent put ->
-                stored = new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle());
-            case MapOperation.Set set ->
-                stored = new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle());
-            case MapOperation.Replace replace -> stored = new MapOperation.Replace(binding.seal(replace.value()));
-            case MapOperation.ReplaceIf replace -> {
-                return compareAndSet(
-                        level,
-                        map,
-                        binding,
-                        replace.expected(),
-                        binding.seal(replace.value()),
-                        replace.ttl(),
-                        replace.idle(),
-                        false);
-            }
-            case MapOperation.Transient(MapOperation.Set set) ->
-                stored = new MapOperation.Transient(
-                        new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle()));
+                new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle());
+            case MapOperation.Set set -> new MapOperation.Set(binding.seal(set.value()), set.ttl(), set.idle());
+            case MapOperation.Replace replace -> new MapOperation.Replace(binding.seal(replace.value()));
+            case MapOperation.Transient(MapOperation.Set set) -> new MapOperation.Transient(sealed(map, binding, set));
             case MapOperation.Transient(MapOperation.PutIfAbsent put) ->
-                stored = new MapOperation.Transient(
-                        new MapOperation.PutIfAbsent(binding.seal(put.value()), put.ttl(), put.idle()));
-            case MapOperation.Transient(MapOperation.ReplaceIf replace) -> {
-                return compareAndSet(
-                        level,
-                        map,
-                        binding,
-                        replace.expected(),
-                        binding.seal(replace.value()),
-                        replace.ttl(),
-                        replace.idle(),
-                        true);
-            }
+                new MapOperation.Transient(sealed(map, binding, put));
             case MapOperation.Transient other ->
                 throw new IllegalArgumentException(
                         "Not a transient write: " + other.write().label());
-            case MapOperation.RemoveIf remove -> {
-                return compareAndSet(
-                        level,
-                        map,
-                        binding,
-                        remove.expected(),
-                        null,
-                        MapOperation.DEFAULT_TTL,
-                        MapOperation.DEFAULT_IDLE,
-                        false);
-            }
+            case MapOperation.ReplaceIf _, MapOperation.RemoveIf _ ->
+                throw new IllegalArgumentException("Compared here: " + operation.label());
             case MapOperation.Process _ -> throw processorsRefused(map);
             case MapOperation.Extension _ ->
                 throw new LegioException("Service operations do not support map encryption: " + map);
-        }
-        return opened(binding, maps.invoke(level, map, binding.storedKey(), stored));
+        };
     }
 
     /** Runs on the members only for maps without protection: processors never see sealed values. */
@@ -211,29 +225,37 @@ public final class EncryptedMaps implements Maps {
      * swaps on the exact stored bytes, again until the bytes read are still there or the value differs.
      * With {@code memoryOnly}, the new value does not reach the external store.
      */
-    private Result compareAndSet(
-            Consistency level,
-            String map,
-            Binding binding,
-            byte[] expected,
-            byte[] sealedNext,
-            long ttl,
-            long idle,
-            boolean memoryOnly) {
-        while (true) {
-            Result current = maps.readPrimary(level, map, binding.storedKey());
+    private record Swap(Binding binding, byte[] expected, byte[] sealedNext, long ttl, long idle, boolean memoryOnly) {
+
+        /** The answer to give when {@code current} does not hold the expected value; null when it does. */
+        Result refusal(Result current) {
             byte[] plain = current.value() == null ? null : binding.open(current.value());
-            if (plain == null || !Arrays.equals(plain, expected)) {
-                return new Result(plain, false);
-            }
-            MapOperation swap = sealedNext == null
+            return plain == null || !Arrays.equals(plain, expected) ? new Result(plain, false) : null;
+        }
+
+        /** The write that applies only if the stored bytes are still those of {@code current}. */
+        MapOperation on(Result current) {
+            MapOperation write = sealedNext == null
                     ? new MapOperation.RemoveIf(current.value())
                     : new MapOperation.ReplaceIf(current.value(), sealedNext, ttl, idle);
-            if (memoryOnly) swap = new MapOperation.Transient(swap);
-            if (maps.invoke(level, map, binding.storedKey(), swap).flag()) {
-                return new Result(null, true);
-            }
+            return memoryOnly ? new MapOperation.Transient(write) : write;
         }
+    }
+
+    /** Null for an operation that compares nothing. */
+    private static Swap swap(Binding binding, MapOperation operation) {
+        return switch (operation) {
+            case MapOperation.ReplaceIf replace -> swap(binding, replace, false);
+            case MapOperation.Transient(MapOperation.ReplaceIf replace) -> swap(binding, replace, true);
+            case MapOperation.RemoveIf remove ->
+                new Swap(binding, remove.expected(), null, MapOperation.DEFAULT_TTL, MapOperation.DEFAULT_IDLE, false);
+            default -> null;
+        };
+    }
+
+    private static Swap swap(Binding binding, MapOperation.ReplaceIf replace, boolean memoryOnly) {
+        return new Swap(
+                binding, replace.expected(), binding.seal(replace.value()), replace.ttl(), replace.idle(), memoryOnly);
     }
 
     @Override
@@ -261,12 +283,22 @@ public final class EncryptedMaps implements Maps {
             maps.setAll(level, map, entries);
             return;
         }
+        maps.setAll(level, map, sealed(encryption, entries));
+    }
+
+    @Override
+    public CompletableFuture<Void> setAllAsync(Consistency level, String map, List<KeyValue> entries) {
+        Entries encryption = encryption(map);
+        return maps.setAllAsync(level, map, encryption == null ? entries : sealed(encryption, entries));
+    }
+
+    private static List<KeyValue> sealed(Entries encryption, List<KeyValue> entries) {
         List<KeyValue> sealed = new ArrayList<>(entries.size());
         for (KeyValue kv : entries) {
             Binding binding = encryption.bind(kv.key());
             sealed.add(new KeyValue(binding.storedKey(), binding.seal(kv.value())));
         }
-        maps.setAll(level, map, sealed);
+        return sealed;
     }
 
     private List<KeyValue> opened(String map, List<KeyValue> entries) {
@@ -350,6 +382,16 @@ public final class EncryptedMaps implements Maps {
                 new EventFilter.Key(encryption.bind(one.key()).storedKey()),
                 includeValues || encryption.protectsKeys(),
                 opening(encryption, includeValues, sink));
+    }
+
+    /** The members test the predicate, and only hold sealed values. */
+    @Override
+    public Subscription follow(String map, EventFilter.Matching filter, FollowSink sink) {
+        if (encryption(map) != null) {
+            throw new LegioException("Map '" + map + "' is encrypted: the predicate runs on the members, which only"
+                    + " hold sealed values; it cannot be followed. Listen to the map and filter in this JVM.");
+        }
+        return maps.follow(map, filter, sink);
     }
 
     /** The store's keys are already in their stored form (HMAC or serialized key) and its values sealed: nothing to protect. */

@@ -165,6 +165,7 @@ public final class MapService implements Maps, LocalPartitions {
     private final MapEvents events;
     private final MapQueries queries;
     private final MatchingEntries matching;
+    private final MapFollows follows;
     private final Quorums quorums;
     private final Ownership[] ownership;
     private final ConcurrentHashMap<String, MapConfig> settings = new ConcurrentHashMap<>();
@@ -297,6 +298,7 @@ public final class MapService implements Maps, LocalPartitions {
                 () -> membership.self().uuid());
         this.queries = new MapQueries(config, clock, scheduler, membership, partitions, indexes, messenger, this);
         this.matching = new MatchingEntries(config, clock, hybridClock, membership, partitions, messenger, this);
+        this.follows = new MapFollows(config, clock, scheduler, membership, partitions, messenger, events, this);
         this.ownership = new Ownership[config.partitionCount()];
         // Past this, no caller sends an attempt again: it gave up.
         long retention = config.operationTimeout()
@@ -358,6 +360,7 @@ public final class MapService implements Maps, LocalPartitions {
         messenger.register(StatsRequest.TYPE, r -> new StatsResult(localStats(r.map())));
         queries.registerHandlers();
         matching.registerHandlers();
+        follows.registerHandlers();
     }
 
     /** The split-brain protection of the maps, as this member sees it. */
@@ -701,18 +704,126 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     private Result route(Consistency level, String map, byte[] key, MapOperation operation, boolean retryOnFailure) {
-        long now = clock.nanos();
-        long deadline = now + config.operationTimeout().toNanos();
+        return waitFor(new Route(level, map, key, operation, retryOnFailure));
+    }
+
+    /**
+     * An operation as its caller sees it: attempts, one after the other, until one gives the result. Every
+     * rule of a retry is here, once, for the callers that wait ({@link #waitFor}) and for those that do
+     * not ({@link #advance}).
+     */
+    private interface Attempts<T> {
+
+        /** Starts an attempt: sends its requests. Throws to give up. */
+        void send();
+
+        /** Completes, whatever the answers, when {@link #receive} has none left to wait for; null for no request. */
+        CompletableFuture<?> sent();
+
+        /** Ends the attempt: the result, or null to make another. Waits for the answers. Throws to give up. */
+        T receive();
+
+        /** Waits before the next attempt. */
+        void pause();
+    }
+
+    private static <T> T waitFor(Attempts<T> attempts) {
+        while (true) {
+            attempts.send();
+            T result = attempts.receive();
+            if (result != null) return result;
+            attempts.pause();
+        }
+    }
+
+    /**
+     * {@link #waitFor} without a thread while the other members work: the end of the requests starts one
+     * for the next step. Goes on from the end of an attempt already sent when {@code answered}.
+     */
+    private <T> void advance(Attempts<T> attempts, boolean answered, CompletableFuture<T> result) {
+        T value;
+        try {
+            while (true) {
+                if (!answered) attempts.send();
+                CompletableFuture<?> sent = attempts.sent();
+                if (sent != null && !sent.isDone()) {
+                    // Completed by a thread of the transport, that must not wait.
+                    sent.whenComplete(
+                            (answer, failure) -> scheduler.execute("map-async", () -> advance(attempts, true, result)));
+                    return;
+                }
+                value = attempts.receive();
+                if (value != null) break;
+                attempts.pause();
+                answered = false;
+            }
+        } catch (RuntimeException | Error failure) {
+            result.completeExceptionally(failure);
+            return;
+        }
+        result.complete(value);
+    }
+
+    @Override
+    public CompletableFuture<Result> invokeAsync(Consistency level, String map, byte[] key, MapOperation operation) {
+        var result = new CompletableFuture<Result>();
+        try {
+            if (!operation.isRead()) requireClientWrite(map);
+            advance(new Route(level, map, key, operation, true), false, result);
+        } catch (RuntimeException | Error refused) {
+            result.completeExceptionally(refused);
+        }
+        return result;
+    }
+
+    /** One operation on one key, by its primary. */
+    private final class Route implements Attempts<Result> {
+        private final Consistency level;
+        private final String map;
+        private final byte[] key;
+        private final MapOperation operation;
+        private final boolean retryOnFailure;
+        private final long deadline;
+        private final int partition;
+        private long now = clock.nanos();
         // With a level, keep the original issue time across redirects. A TCP request can arrive long
         // after its caller timed out and successfully submitted a newer value to another primary.
         // Without one, each attempt carries its own date and, sent again after a lost answer, the date
         // of that lost attempt, which names the write on every copy of the partition.
-        long issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
-        long resentSince = Long.MAX_VALUE;
-        Writer writer = null;
-        int partition = partitions.partitionOf(key);
-        Exception lastError = null;
-        while (true) {
+        private long issuedAt;
+        private long resentSince = Long.MAX_VALUE;
+        private Writer writer;
+        private Exception lastError;
+        // Of the attempt in progress. No request when this member is the primary, or nobody is.
+        private Member primary;
+        private long sentAt;
+        private CompletableFuture<Message> request;
+
+        Route(Consistency level, String map, byte[] key, MapOperation operation, boolean retryOnFailure) {
+            this.level = level;
+            this.map = map;
+            this.key = key;
+            this.operation = operation;
+            this.retryOnFailure = retryOnFailure;
+            this.deadline = now + config.operationTimeout().toNanos();
+            this.issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
+            this.partition = partitions.partitionOf(key);
+        }
+
+        @Override
+        public CompletableFuture<?> sent() {
+            return request;
+        }
+
+        @Override
+        public void pause() {
+            sleep(50);
+            now = clock.nanos();
+        }
+
+        @Override
+        public void send() {
+            request = null;
             if (!running) {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "Set", lastError);
                 throw new LegioException("Legio node is stopped");
@@ -723,17 +834,28 @@ public final class MapService implements Maps, LocalPartitions {
                 throw pausedRefusal();
             }
             quorums.check(map, operation.isRead());
-            Member primary = membership.joined() ? partitions.table().primary(partition) : null;
+            primary = membership.joined() ? partitions.table().primary(partition) : null;
+            if (primary == null) return;
+            sentAt = level == null && !operation.isRead() ? hybridClock.now() : issuedAt;
+            if (isSelf(primary)) return;
+            // Only an answer from another member can be lost: a local attempt records nothing,
+            // unless it sends again a remote one.
+            if (writer == null && level == null && operation instanceof MapOperation.Set) {
+                writer = writer();
+            }
+            request = messenger.request(
+                    primary.address(),
+                    level == null
+                            ? new MapRequest(map, key, operation, true, sentAt, resentSince, writer)
+                            : new ConsistentRequest(level, issuedAt, new MapRequest(map, key, operation)));
+        }
+
+        @Override
+        public Result receive() {
             if (primary != null) {
-                long sentAt = level == null && !operation.isRead() ? hybridClock.now() : issuedAt;
-                // Only an answer from another member can be lost: a local attempt records nothing,
-                // unless it sends again a remote one.
-                if (writer == null && level == null && operation instanceof MapOperation.Set && !isSelf(primary)) {
-                    writer = writer();
-                }
                 try {
                     Maps.NotEnoughCopiesException missing = null;
-                    Message answer = isSelf(primary)
+                    Message answer = request == null
                             ? serve(
                                     level,
                                     sentAt,
@@ -741,12 +863,7 @@ public final class MapService implements Maps, LocalPartitions {
                                     map,
                                     key,
                                     operation)
-                            : messenger.call(
-                                    primary.address(),
-                                    level == null
-                                            ? new MapRequest(map, key, operation, true, sentAt, resentSince, writer)
-                                            : new ConsistentRequest(
-                                                    level, issuedAt, new MapRequest(map, key, operation)));
+                            : messenger.await(primary.address(), request);
                     if (answer instanceof Superseded) {
                         if (level == null && operation instanceof MapOperation.Set) {
                             throw new UnknownOutcomeException(map, "Set", new IOException(UNKNOWN_WRITE));
@@ -767,9 +884,7 @@ public final class MapService implements Maps, LocalPartitions {
                                 && (!missing.applied() || operation instanceof MapOperation.Set);
                         if (!again || clock.nanos() > deadline) throw missing;
                         issuedAt = hybridClock.now(); // a new try, answered: nothing of the last one is on its way
-                        sleep(50);
-                        now = clock.nanos();
-                        continue;
+                        return null;
                     }
                     MapResponse response = (MapResponse) answer;
                     if (response.primary()) {
@@ -803,8 +918,7 @@ public final class MapService implements Maps, LocalPartitions {
                         "No owner of partition " + partition + " answered within " + config.operationTimeout(),
                         lastError);
             }
-            sleep(50);
-            now = clock.nanos();
+            return null;
         }
     }
 
@@ -816,6 +930,16 @@ public final class MapService implements Maps, LocalPartitions {
     @Override
     public Subscription subscribe(String map, EventFilter filter, boolean includeValues, EventSink sink) {
         return events.subscribe(map, filter, includeValues, sink);
+    }
+
+    @Override
+    public Subscription follow(String map, EventFilter.Matching filter, FollowSink sink) {
+        return follows.follow(map, filter, sink);
+    }
+
+    /** Tells the followed maps which partitions nobody serves any more; meant to run every second. */
+    public void refreshFollows() {
+        follows.refresh();
     }
 
     /** Installs the runtime of the listeners' predicates; set once, before the node starts. */
@@ -856,25 +980,67 @@ public final class MapService implements Maps, LocalPartitions {
      */
     private List<KeyResult> batch(Consistency level, String map, MapOperation operation, List<Slice> slices) {
         if (!operation.isRead()) requireClientWrite(map);
-        long deadline = clock.nanos() + config.operationTimeout().toNanos();
-        boolean datedSet = level == null && operation instanceof MapOperation.Set;
+        return slices.isEmpty() ? new ArrayList<>() : waitFor(new Batch(level, map, operation, slices));
+    }
+
+    /** One {@link #batch}: an attempt sends one request to each member concerned. */
+    private final class Batch implements Attempts<List<KeyResult>> {
+        private final Consistency level;
+        private final String map;
+        private final MapOperation operation;
+        private final boolean datedSet;
         // As for a single key: with a level, the first date across redirects; without one, each
         // request dated when it leaves, so that a primary reading it callTimeout late can tell.
         // Only a set names its writer (write receipts).
-        boolean dated = level == null && !operation.isRead();
-        long issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
-        List<KeyResult> results = new ArrayList<>();
+        private final boolean dated;
+        private final long issuedAt;
+        private final Writer writer;
+        private final List<KeyResult> results = new ArrayList<>();
         // Each request carries one retry date. Keep the keys of an unanswered request together
         // across redirects, separate from the rest of the batch that has not run yet.
-        record Pending(long resentSince, List<Slice> slices) {}
-        var queue = new ArrayDeque<Pending>();
-        if (!slices.isEmpty()) queue.add(new Pending(Long.MAX_VALUE, slices));
-        Writer writer = datedSet ? writer() : null;
-        Throwable lastError = null;
-        while (!queue.isEmpty()) {
+        private record Pending(long resentSince, List<Slice> slices) {}
+
+        private final ArrayDeque<Pending> queue = new ArrayDeque<>();
+        private long deadline = clock.nanos() + config.operationTimeout().toNanos();
+        private Throwable lastError;
+        // Of the attempt in progress.
+        private long resentSince;
+        private long sentAt;
+        private int before;
+        private List<Slice> pending;
+        private Map<Member, List<Slice>> byPrimary;
+        private Map<Member, CompletableFuture<Message>> calls;
+        private List<BatchResponse> answers;
+
+        Batch(Consistency level, String map, MapOperation operation, List<Slice> slices) {
+            this.level = level;
+            this.map = map;
+            this.operation = operation;
+            this.datedSet = level == null && operation instanceof MapOperation.Set;
+            this.dated = level == null && !operation.isRead();
+            this.issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
+            this.writer = datedSet ? writer() : null;
+            queue.add(new Pending(Long.MAX_VALUE, slices));
+        }
+
+        @Override
+        public CompletableFuture<?> sent() {
+            return calls.isEmpty()
+                    ? null
+                    : CompletableFuture.allOf(calls.values().toArray(CompletableFuture[]::new));
+        }
+
+        /** A long batch answered in parts goes on at once. */
+        @Override
+        public void pause() {
+            if (results.size() == before) sleep(50);
+        }
+
+        @Override
+        public void send() {
             Pending group = queue.removeFirst();
-            long resentSince = group.resentSince();
-            int before = results.size();
+            resentSince = group.resentSince();
+            before = results.size();
             if (!running) {
                 if (resentSince != Long.MAX_VALUE) throw new UnknownOutcomeException(map, "batch Set", lastError);
                 throw new LegioException("Legio node is stopped");
@@ -886,8 +1052,8 @@ public final class MapService implements Maps, LocalPartitions {
                 throw pausedRefusal();
             }
             quorums.check(map, operation.isRead());
-            Map<Member, List<Slice>> byPrimary = new LinkedHashMap<>();
-            List<Slice> pending = new ArrayList<>();
+            byPrimary = new LinkedHashMap<>();
+            pending = new ArrayList<>();
             PartitionTable table = membership.joined() ? partitions.table() : null;
             for (Slice slice : group.slices()) {
                 Member primary = table == null ? null : table.primary(slice.partition());
@@ -897,8 +1063,8 @@ public final class MapService implements Maps, LocalPartitions {
                     byPrimary.computeIfAbsent(primary, m -> new ArrayList<>()).add(slice);
                 }
             }
-            long sentAt = dated ? hybridClock.now() : issuedAt;
-            Map<Member, CompletableFuture<Message>> calls = new LinkedHashMap<>();
+            sentAt = dated ? hybridClock.now() : issuedAt;
+            calls = new LinkedHashMap<>();
             Map<Member, List<Slice>> local = new LinkedHashMap<>();
             byPrimary.replaceAll((member, all) -> firstPiece(all, pending));
             byPrimary.forEach((member, part) -> {
@@ -912,11 +1078,15 @@ public final class MapService implements Maps, LocalPartitions {
                                     new BatchRequest(level, sentAt, resentSince, map, operation, part, writer)));
                 }
             });
-            List<BatchResponse> answers = new ArrayList<>();
+            answers = new ArrayList<>();
             // A local request cannot lose its answer: it records nothing, unless it sends again a remote one.
             Writer localWriter = resentSince == Long.MAX_VALUE ? null : writer;
             local.forEach((member, part) -> answers.add(
                     handleBatch(new BatchRequest(level, sentAt, resentSince, map, operation, part, localWriter))));
+        }
+
+        @Override
+        public List<KeyResult> receive() {
             for (Map.Entry<Member, CompletableFuture<Message>> call : calls.entrySet()) {
                 try {
                     Message answer = messenger.await(call.getKey().address(), call.getValue());
@@ -966,12 +1136,12 @@ public final class MapService implements Maps, LocalPartitions {
             }
             if (!pending.isEmpty()) queue.addLast(new Pending(resentSince, pending));
             if (queue.isEmpty()) {
-                break;
+                return results;
             }
             if (results.size() > before) {
-                // a long batch answered in parts: go on at once, with a full delay for the rest
+                // a long batch answered in parts: a full delay for the rest
                 deadline = clock.nanos() + config.operationTimeout().toNanos();
-                continue;
+                return null;
             }
             if (clock.nanos() > deadline) {
                 if (queue.stream().anyMatch(g -> g.resentSince() != Long.MAX_VALUE)) {
@@ -991,9 +1161,8 @@ public final class MapService implements Maps, LocalPartitions {
                                 + config.operationTimeout(),
                         lastError);
             }
-            sleep(50);
+            return null;
         }
-        return results;
     }
 
     /**
@@ -1546,13 +1715,29 @@ public final class MapService implements Maps, LocalPartitions {
     @Override
     public void setAll(Consistency level, String map, List<KeyValue> entries) {
         requireClientWrite(map);
+        if (!entries.isEmpty()) waitFor(sets(level, map, entries));
+    }
+
+    @Override
+    public CompletableFuture<Void> setAllAsync(Consistency level, String map, List<KeyValue> entries) {
+        var results = new CompletableFuture<List<KeyResult>>();
+        try {
+            requireClientWrite(map);
+            if (entries.isEmpty()) return CompletableFuture.completedFuture(null);
+            advance(sets(level, map, entries), false, results);
+        } catch (RuntimeException | Error refused) {
+            return CompletableFuture.failedFuture(refused);
+        }
+        return results.thenApply(written -> null);
+    }
+
+    private Batch sets(Consistency level, String map, List<KeyValue> entries) {
         Map<ByteBuffer, KeyValue> distinct = new LinkedHashMap<>();
         for (KeyValue kv : entries) {
             distinct.put(ByteBuffer.wrap(kv.key()), kv);
         }
-        if (!distinct.isEmpty()) {
-            batch(level, map, new MapOperation.Set(new byte[0], MapOperation.DEFAULT_TTL), slicesOf(distinct.values()));
-        }
+        return new Batch(
+                level, map, new MapOperation.Set(new byte[0], MapOperation.DEFAULT_TTL), slicesOf(distinct.values()));
     }
 
     private List<Slice> slicesOf(java.util.Collection<KeyValue> entries) {
@@ -2402,6 +2587,9 @@ public final class MapService implements Maps, LocalPartitions {
                     EventType type = operation instanceof MapOperation.Evict ? EventType.EVICTED : EventType.REMOVED;
                     event = publish(count, p, map, type, key, before, null);
                 }
+            }
+            if (fetched != null && (written == null || !operation.changesValue())) {
+                events.fetched(p, map, key, fetched.value());
             }
             Versioned queued = null;
             if (written != null && queues && operation.reachesStore()) {

@@ -2,6 +2,7 @@ package io.fginc.legio;
 
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.MapEvent;
+import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.MapListener;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.MapPredicate;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /** Both embedded applications and HTTP requests use the same checked operations. */
 record TextMap(LegioMap<String, String> entries) implements MemberMap<String, String> {
@@ -110,6 +112,40 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
         validate(batch.keySet());
         batch.values().forEach(TextEntries::value);
         batch.forEach(this::put);
+    }
+
+    @Override
+    public CompletableFuture<String> getAsync(String key) {
+        return entries.getCheckedAsync(TextEntries.key(key), String.class);
+    }
+
+    @Override
+    public CompletableFuture<String> putAsync(String key, String value) {
+        return entries.putCheckedAsync(TextEntries.key(key), TextEntries.value(value), String.class);
+    }
+
+    @Override
+    public CompletableFuture<Void> setAsync(String key, String value) {
+        return entries.setCheckedAsync(TextEntries.key(key), TextEntries.value(value), String.class);
+    }
+
+    @Override
+    public CompletableFuture<String> removeAsync(String key) {
+        return entries.removeCheckedAsync(TextEntries.key(key), String.class);
+    }
+
+    @Override
+    public CompletableFuture<Boolean> deleteAsync(String key) {
+        return entries.deleteCheckedAsync(TextEntries.key(key), String.class);
+    }
+
+    @Override
+    public CompletableFuture<Void> putAllAsync(Map<String, String> values) {
+        TextEntries.batchSize(values.size());
+        var batch = new LinkedHashMap<>(values);
+        validate(batch.keySet());
+        batch.values().forEach(TextEntries::value);
+        return entries.putAllCheckedAsync(batch, String.class);
     }
 
     public Map<String, String> removeAll(Set<String> keys) {
@@ -218,6 +254,12 @@ record TextMap(LegioMap<String, String> entries) implements MemberMap<String, St
     public int loadAll(Set<String> keys, boolean replaceExisting) {
         validate(keys);
         return (int) entries.loadAll(keys, replaceExisting);
+    }
+
+    @Override
+    public Registration follow(MapPredicate predicate, MapFollower<String, String> follower) {
+        EntryPredicate<String, String> condition = QuerySupport.require().where(predicate.where());
+        return entries.followText(condition, follower);
     }
 
     /** A change of an entry that is not text is reported lost: the map may also hold Java objects. */

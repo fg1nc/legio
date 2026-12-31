@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /** {@link Maps} in one JVM map, every operation under one lock: the logic above the data layer without a cluster. */
-public final class InMemoryMaps implements Maps {
+public class InMemoryMaps implements Maps {
 
     private final Map<String, Map<ByteBuffer, byte[]>> maps = new HashMap<>();
     private long timestamp;
@@ -147,5 +147,18 @@ public final class InMemoryMaps implements Maps {
     /** How many times {@link #entries} scanned a map. */
     public synchronized long scans() {
         return scans;
+    }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<Result> invokeAsync(
+            Consistency level, String map, byte[] key, MapOperation operation) {
+        return java.util.concurrent.CompletableFuture.completedFuture(invoke(level, map, key, operation));
+    }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<Void> setAllAsync(
+            Consistency level, String map, List<KeyValue> entries) {
+        setAll(level, map, entries);
+        return java.util.concurrent.CompletableFuture.completedFuture(null);
     }
 }
