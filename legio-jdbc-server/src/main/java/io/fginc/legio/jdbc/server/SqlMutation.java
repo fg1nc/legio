@@ -33,7 +33,7 @@ record SqlMutation(
         JdbcParameters parameters,
         Column addition) {
     private static final Pattern START =
-            Pattern.compile("(?i)\\s*(create|alter|drop|truncate|insert|update|delete)\\b");
+            Pattern.compile("(?i)\\s*(create|alter|drop|truncate|insert|upsert|update|delete)\\b");
 
     private record Column(SqlColumn definition, Integer length) {}
 
@@ -73,11 +73,15 @@ record SqlMutation(
             Row old = null;
             if (kind != StatementType.INSERT) {
                 Object previous = data.get(key);
-                if (previous == null) return 0;
-                if (!(previous instanceof Row row) || !compatible(row, columns) || !key.equals(row.get(table.key()))) {
+                if (previous == null) {
+                    if (kind != StatementType.UPSERT) return 0;
+                } else if (previous instanceof Row row
+                        && compatible(row, columns)
+                        && key.equals(row.get(table.key()))) {
+                    old = row;
+                } else {
                     throw error("22005", "Incompatible map entry");
                 }
-                old = row;
             }
             boolean success;
             if (kind == StatementType.DELETE) {
@@ -87,7 +91,7 @@ record SqlMutation(
                 for (var column : columns) {
                     var value = values.get(column);
                     Object field = value == null
-                            ? (old == null || !old.has(column) ? null : old.get(column))
+                            ? (kind != StatementType.UPDATE || !old.has(column) ? null : old.get(column))
                             : value.resolve(args);
                     fields.add(checked(column, field));
                 }
@@ -96,7 +100,9 @@ record SqlMutation(
                     if (data.putIfAbsent(key, replacement) != null) throw error("23505", "Duplicate primary key");
                     return 1;
                 }
-                success = data.replace(key, old, replacement);
+                // UPSERT replaces the whole row. Never overwrite an incompatible or concurrently changed entry.
+                success =
+                        old == null ? data.putIfAbsent(key, replacement) == null : data.replace(key, old, replacement);
             }
             if (!success) throw error("40001", "Concurrent change to this key");
             return 1;
@@ -243,7 +249,7 @@ record SqlMutation(
                     : StatementType.valueOf(next().toUpperCase(Locale.ROOT));
             switch (kind) {
                 case CREATE, ALTER, DROP, OTHER_DDL -> require("table");
-                case INSERT -> require("into");
+                case INSERT, UPSERT -> require("into");
                 case DELETE -> require("from");
                 default -> {}
             }
@@ -262,7 +268,7 @@ record SqlMutation(
                 accept("null");
             }
             var values = new HashMap<String, Value>();
-            if (kind == StatementType.INSERT) {
+            if (kind == StatementType.INSERT || kind == StatementType.UPSERT) {
                 var columns = new ArrayList<String>();
                 if (accept("(")) {
                     do {

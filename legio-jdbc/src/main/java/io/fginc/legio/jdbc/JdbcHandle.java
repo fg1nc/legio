@@ -5,12 +5,15 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLRecoverableException;
 import java.sql.Statement;
+import java.util.regex.Pattern;
 import org.apache.calcite.avatica.AvaticaClientRuntimeException;
 
 /**
@@ -18,6 +21,7 @@ import org.apache.calcite.avatica.AvaticaClientRuntimeException;
  * ResultSet.next() and close(). Keep the same SQLException boundary on every remote handle.
  */
 final class JdbcHandle implements InvocationHandler {
+    private static final Pattern BATCH_COUNTS = Pattern.compile("LEGIO_BATCH_V1\\[([01]{0,256})]");
     private final Object delegate;
     private final Object parent;
 
@@ -33,6 +37,39 @@ final class JdbcHandle implements InvocationHandler {
     private static Object wrap(Class<?> type, Object target, Object owner) {
         return Proxy.newProxyInstance(
                 JdbcHandle.class.getClassLoader(), new Class<?>[] {type}, new JdbcHandle(target, owner));
+    }
+
+    // PreparedStatement wraps Avatica failures in SQLException, Statement can pass them through.
+    // The failed request cannot be retried safely, even when no counts came back.
+    private static BatchUpdateException batchFailure(Throwable cause) {
+        String state = "HY000";
+        int code = -1;
+        String message = "JDBC batch failed";
+        for (Throwable next = cause; next != null; next = next.getCause()) {
+            if (next instanceof BatchUpdateException batch) return batch;
+            if (next instanceof AvaticaClientRuntimeException rpc) {
+                state = rpc.getSqlState();
+                code = rpc.getErrorCode();
+                message = rpc.getMessage();
+                break;
+            }
+            if (next instanceof UncheckedIOException) {
+                return new BatchUpdateException(
+                        "Lost the JDBC batch response. Check rows before retrying", "40003", -1, new int[0], cause);
+            }
+            if (next instanceof SQLException sql) {
+                state = sql.getSQLState();
+                code = sql.getErrorCode();
+                message = sql.getMessage();
+            }
+        }
+        var marker = BATCH_COUNTS.matcher(message == null ? "" : message);
+        int[] counts = new int[0];
+        if (marker.find()) {
+            counts = marker.group(1).chars().map(digit -> digit - '0').toArray();
+            message = marker.replaceFirst("");
+        }
+        return new BatchUpdateException(message, state, code, counts, cause);
     }
 
     @Override
@@ -60,11 +97,17 @@ final class JdbcHandle implements InvocationHandler {
                 keys.close();
             }
         }
+        // Avatica defers session property changes and its batch RPC does not flush them.
+        if (name.equals("setAutoCommit") && Boolean.FALSE.equals(args[0])) {
+            throw new SQLFeatureNotSupportedException("Legio JDBC requires autocommit", "0A000");
+        }
         Object result;
         try {
             result = method.invoke(delegate, args);
+            if (name.equals("setReadOnly") && proxy instanceof Connection connection) connection.isReadOnly();
         } catch (InvocationTargetException failure) {
             var cause = failure.getCause();
+            if (name.equals("executeBatch") || name.equals("executeLargeBatch")) throw batchFailure(cause);
             if (cause instanceof AvaticaClientRuntimeException rpc) {
                 throw new SQLException(rpc.getMessage(), rpc.getSqlState(), rpc.getErrorCode(), rpc);
             }

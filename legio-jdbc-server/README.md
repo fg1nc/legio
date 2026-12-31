@@ -69,9 +69,27 @@ Le droit inclut la création et la lecture. `.discoverMaps(true)` ne donne aucun
   Les valeurs et la clé acceptent des marqueurs `?`. Utilisez `PreparedStatement` pour les entrées externes.
 - L’écriture conditionnelle s’applique à une clé. En cas de conflit, `40001` signale la modification concurrente.
   Après `40003` ou une perte de connexion, relisez la ligne avant de décider de réessayer.
-  Les transactions, les écritures en lot et les expressions de mise à jour sont exclus.
+  Les transactions et les expressions de mise à jour sont exclues.
 - Utilisez la même version sur tous les membres avant de créer des tables. Les déclarations Java restent
   distinctes. Les tables gérées ne peuvent être remplacées ou retirées avec `SqlMaps.declare` ou `remove`.
+
+## UPSERT et lots JDBC
+
+`UPSERT INTO customers (id, name) VALUES (42, 'Camille')` ajoute ou remplace **la ligne entière**.
+Une colonne nullable omise prend la valeur `NULL`, même si la ligne existait. Pour ne modifier que
+les colonnes citées, utilisez `UPDATE`. Un UPSERT réussi compte pour une ligne. Une entrée Java
+incompatible ou un changement concurrent de la ligne entre la lecture et l’écriture provoque une erreur.
+
+`Statement` et `PreparedStatement` acceptent `addBatch()`, `executeBatch()` et `executeLargeBatch()`
+pour `INSERT`, `UPSERT`, `UPDATE` et `DELETE`. Un appel envoie au plus 256 opérations dans une
+requête Protobuf de 1 Mio au maximum. Le serveur vérifie la syntaxe, les droits et les paramètres typés
+avant la première écriture. Les lectures et les changements de schéma sont refusés dans un lot.
+
+Les opérations s’exécutent dans l’ordre en autocommit. Chaque compteur vaut 0 ou 1.
+La première erreur interrompt le lot et les écritures réussies restent acquises. Le pilote Legio
+restitue leur préfixe dans `BatchUpdateException.getUpdateCounts()`. Sur une perte de réponse,
+aucun compteur ne peut être confirmé. Le pilote signale alors `40003` et ne rejoue rien.
+Vérifiez les clés avant toute reprise. Le pilote Avatica générique ne décode pas les compteurs partiels.
 
 ## Ajouter une colonne
 

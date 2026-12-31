@@ -33,12 +33,15 @@ import org.apache.calcite.avatica.ColumnMetaData;
 import org.apache.calcite.avatica.ConnectionPropertiesImpl;
 import org.apache.calcite.avatica.MetaImpl;
 import org.apache.calcite.avatica.QueryState;
+import org.apache.calcite.avatica.proto.Requests;
 import org.apache.calcite.avatica.remote.AvaticaRuntimeException;
+import org.apache.calcite.avatica.remote.ProtobufMeta;
 import org.apache.calcite.avatica.remote.TypedValue;
 
 /** Avatica gateway for one identity. Only its current catalog is visible to the SQL planner. */
-final class ReadMeta extends MetaImpl implements AutoCloseable {
+final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     private static final long SESSION_TIMEOUT = TimeUnit.MINUTES.toNanos(15);
+    private static final int MAX_BATCH = 256;
     private static final int MAX_SESSIONS = 64;
     private static final int MAX_STATEMENTS = 64;
     private static final int MAX_METADATA_ROWS = 20_000;
@@ -432,14 +435,89 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         }
     }
 
+    private record BoundMutation(SqlMutation mutation, List<Object> arguments) {}
+
+    private void checkBatch(StatementHandle h, int size) {
+        if (size > MAX_BATCH) throw error("54000", "JDBC batch exceeds 256 rows");
+        if (writable.isEmpty() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+    }
+
+    private static BoundMutation bindBatch(SqlMutation mutation, List<TypedValue> values) {
+        if (mutation == null
+                || switch (mutation.kind()) {
+                    case INSERT, UPSERT, UPDATE, DELETE -> false;
+                    default -> true;
+                }) throw error("0A000", "JDBC batches accept only INSERT, UPSERT, UPDATE and DELETE");
+        return new BoundMutation(mutation, mutation.parameters().bind(values));
+    }
+
     @Override
     public ExecuteBatchResult prepareAndExecuteBatch(StatementHandle h, List<String> commands) {
-        throw error("0A000", "JDBC batches disabled");
+        var q = query(h);
+        synchronized (q) {
+            if (q.prepared != null) throw error("07000", "Cannot replace prepared SQL");
+            checkBatch(h, commands.size());
+            q.discard();
+            // Parse the whole list first: mixing DDL or a forbidden table into a batch has no side effects.
+            var batch = new ArrayList<BoundMutation>(commands.size());
+            for (var command : commands) {
+                checkText(command);
+                batch.add(bindBatch(mutation(command), List.of()));
+            }
+            return runBatch(h, q, batch);
+        }
     }
 
     @Override
     public ExecuteBatchResult executeBatch(StatementHandle h, List<List<TypedValue>> args) {
-        throw error("0A000", "JDBC batches disabled");
+        var q = query(h);
+        synchronized (q) {
+            if (q.prepared == null) throw error("07000", "Statement was not prepared");
+            checkBatch(h, args.size());
+            var batch = new ArrayList<BoundMutation>(args.size());
+            for (var row : args) batch.add(bindBatch(q.prepared.mutation(), row));
+            return runBatch(h, q, batch);
+        }
+    }
+
+    // Avatica leaves the prepared batch in wire form. The generic Meta callback otherwise gets null.
+    @Override
+    public ExecuteBatchResult executeBatchProtobuf(StatementHandle h, List<Requests.UpdateBatch> args) {
+        checkBatch(h, args.size());
+        var values = new ArrayList<List<TypedValue>>(args.size());
+        for (var row : args) {
+            var parameters = new ArrayList<TypedValue>(row.getParameterValuesCount());
+            for (var value : row.getParameterValuesList()) {
+                if (value.getImplicitlyNull()) throw error("07001", "Unbound batch parameter");
+                parameters.add(TypedValue.fromProto(value));
+            }
+            values.add(parameters);
+        }
+        return executeBatch(h, values);
+    }
+
+    private ExecuteBatchResult runBatch(StatementHandle h, Query q, List<BoundMutation> batch) {
+        long[] counts = new long[batch.size()];
+        // Each auto-commit completes independently. Stop on the first failure without replaying it.
+        int completed = 0;
+        try {
+            for (var command : batch) {
+                if (q.closed) throw error("07000", "Closed JDBC statement");
+                if (session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+                counts[completed] = command.mutation().apply(node, command.arguments());
+                completed++;
+            }
+            return new ExecuteBatchResult(counts);
+        } catch (RuntimeException failure) {
+            // Avatica ErrorResponse has no updateCounts. Its bounded marker carries only 0/1
+            // counts, never SQL or parameters, for Legio's BatchUpdateException.
+            var prefix = new StringBuilder("LEGIO_BATCH_V1[");
+            for (int i = 0; i < completed; i++) prefix.append(counts[i]);
+            prefix.append("] ");
+            if (failure instanceof AvaticaRuntimeException known)
+                throw error(known.getSqlState(), prefix + known.getErrorMessage());
+            throw error("40003", prefix + "Unknown batch outcome. Check rows before retrying");
+        }
     }
 
     @Override
