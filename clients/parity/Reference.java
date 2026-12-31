@@ -148,6 +148,7 @@ class Reference {
             if (methods.remove("map." + name) == null) throw new AssertionError(name);
         collect(methods, "replicated", LegioEntries.class, null);
         collect(methods,"reports",OperatorReports.class,null);
+        collect(methods,"workflows",io.fginc.legio.operations.WorkflowFiles.class,null);
         collect(methods,"compute",Compute.class,null);
         collect(methods,"compute",io.fginc.legio.operations.DetachedBatches.class,null);
         methods.remove("compute.on(Legio)");
@@ -219,6 +220,7 @@ class Reference {
             try (var client = Nuntius.connect(URI.create(args[0]), "test-token")) {
                 Object target = switch (fields[0]) {
                     case "reports" -> client.reports();
+                    case "workflows" -> client.workflows();
                     case "compute" -> client.compute();
                     case "cp" -> client.openSession(Duration.ofSeconds(30));
                     case "reference" -> client.atomicReference("a /é");
@@ -274,7 +276,7 @@ class Reference {
                     // Surface any close failure before Nuntius performs best-effort cleanup.
                     if (target instanceof Coordination session) session.close();
                     if (result instanceof Coordination session) session.close();
-                    if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
+                    if (result instanceof OperatorReports || result instanceof io.fginc.legio.operations.WorkflowFiles || result instanceof Services.Counter || result instanceof LegioQueue<?>
                             || result instanceof LegioTopic<?> || result instanceof LegioRingBuffer<?> || result instanceof LegioList<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
                             || result instanceof LegioReference<?> || result instanceof LegioCountDownLatch || result instanceof DistributedObjects || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";

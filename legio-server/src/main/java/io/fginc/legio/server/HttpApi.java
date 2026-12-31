@@ -518,6 +518,12 @@ public final class HttpApi implements AutoCloseable {
                 server, security, guard, "/api/files", admitted(legio, telemetry, new FilesApi(legio)::handle)));
         var batches = new JobsApi(legio, new DurableBatchesApi(legio, batchObjects));
         audit.watch(authenticated(server, security, guard, "/batches/", admitted(legio, telemetry, batches::batch)));
+        audit.watch(authenticated(
+                server,
+                security,
+                guard,
+                WorkflowsApi.PATH,
+                admitted(legio, telemetry, new WorkflowsApi(legio, batchObjects)::handle)));
         audit.watch(guarded(server, security, guard, "/compute/", admitted(legio, telemetry, batches::handle)));
         audit.watch(guarded(
                 server,

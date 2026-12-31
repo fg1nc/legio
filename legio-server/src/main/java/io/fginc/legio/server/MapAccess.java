@@ -36,7 +36,12 @@ final class MapAccess extends HttpPrincipal {
     }
 
     /** What {@code LEGIO_HTTP_CLIENTS} grants. No wildcard, prefix matching or implicit grant for a named client. */
-    private record Grants(String name, Map<String, Boolean> writable, Map<String, Boolean> batches, boolean metrics)
+    private record Grants(
+            String name,
+            Map<String, Boolean> writable,
+            Map<String, Boolean> batches,
+            boolean workflows,
+            boolean metrics)
             implements Access {
         @Override
         public boolean map(String map, boolean write) {
@@ -50,7 +55,7 @@ final class MapAccess extends HttpPrincipal {
 
         @Override
         public boolean metricsOnly() {
-            return metrics && writable.isEmpty() && batches.isEmpty();
+            return metrics && writable.isEmpty() && batches.isEmpty() && !workflows;
         }
 
         private static boolean granted(Map<String, Boolean> grants, String name, boolean change) {
@@ -90,10 +95,16 @@ final class MapAccess extends HttpPrincipal {
         Map<String, Boolean> grants = new HashMap<>();
         Map<String, Boolean> batches = new HashMap<>();
         boolean metrics = false;
+        boolean workflows = false;
         for (String grant : policy.split(",", -1)) {
             if (grant.equals("metrics")) {
                 if (metrics) throw invalid();
                 metrics = true;
+                continue;
+            }
+            if (grant.equals("workflow")) {
+                if (workflows) throw invalid();
+                workflows = true;
                 continue;
             }
             if (grant.startsWith("batch-read=") || grant.startsWith("batch-control=")) {
@@ -112,12 +123,17 @@ final class MapAccess extends HttpPrincipal {
                     || map.contains("*")
                     || grants.putIfAbsent(map, write) != null) throw invalid();
         }
-        return new MapAccess(name, new Grants(name, Map.copyOf(grants), Map.copyOf(batches), metrics));
+        return new MapAccess(name, new Grants(name, Map.copyOf(grants), Map.copyOf(batches), workflows, metrics));
     }
 
     static void batch(HttpExchange ex, String id, boolean control) {
         if (!(ex.getPrincipal() instanceof MapAccess client)) throw new SecurityException();
         if (!client.may(() -> client.rights.batch(id, control))) throw new SecurityException();
+    }
+
+    /** Whether the caller may use workflow files. Never without a token, not even on a server that has none. */
+    static boolean workflows(HttpExchange ex) {
+        return ex.getPrincipal() instanceof MapAccess client && client.may(client.rights::workflows);
     }
 
     static IllegalArgumentException invalid() {

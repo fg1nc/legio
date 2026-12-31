@@ -20,6 +20,7 @@ import io.fginc.legio.operations.ComputeWire;
 import io.fginc.legio.operations.DurableForm;
 import io.fginc.legio.operations.DurableSubmissions.DurableRequest;
 import io.fginc.legio.operations.DurableSubmissions.FrozenMap;
+import io.fginc.legio.workflow.yaml.WorkflowFileException;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -71,9 +72,9 @@ record DurableBatchesApi(LegioNode node, String objects) {
             return;
         }
         boolean fields = "fields".equals(Http.queryParameter(ex, "format"));
-        try {
+        answer(ex, fields ? "text/plain" : "application/json", () -> {
             var batches = DurableBatches.on(node, objects);
-            String result = switch (operation) {
+            return switch (operation) {
                 case "code" -> {
                     String digest = batches.freezeCode(jars(ex)).digest();
                     yield fields ? ServiceWire.fields(digest) : "{\"code\":\"" + digest + "\"}";
@@ -87,7 +88,23 @@ record DurableBatchesApi(LegioNode node, String objects) {
                     yield fields ? ComputeWire.encode(receipt) : ComputeLines.receipt(receipt, true);
                 }
             };
-            Http.send(ex, 200, result, fields ? "text/plain" : "application/json");
+        });
+    }
+
+    @FunctionalInterface
+    interface Request {
+        /** Null when what it names does not exist. */
+        String run() throws IOException, InterruptedException;
+    }
+
+    /** Sends the result, or the status of what refused the request: 504 when its outcome is unknown. */
+    static void answer(HttpExchange ex, String mediaType, Request request) throws IOException {
+        try {
+            String result = request.run();
+            if (result == null) Http.sendError(ex, 404, "Unknown identifier");
+            else Http.send(ex, 200, result, mediaType);
+        } catch (WorkflowFileException wrong) {
+            Http.send(ex, 400, WorkflowsApi.problems(wrong), "application/json");
         } catch (IllegalArgumentException refused) {
             Http.sendError(ex, 400, refused.getMessage());
         } catch (ZipException | EOFException damaged) {
@@ -167,7 +184,7 @@ record DurableBatchesApi(LegioNode node, String objects) {
         }
     }
 
-    private static List<DurableForm.Option> options(HttpExchange ex) throws IOException {
+    static List<DurableForm.Option> options(HttpExchange ex) throws IOException {
         byte[] bytes = ex.getRequestBody().readNBytes(MAX_FORM + 1);
         if (bytes.length > MAX_FORM) throw new IllegalArgumentException("The request exceeds 1 MiB");
         return DurableForm.parse(new String(bytes, StandardCharsets.UTF_8).strip());

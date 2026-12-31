@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Generic, Literal, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
-from ._http import LegioError, UnsupportedCapability, _text, _Unavailable
+from ._http import LegioError, UnsupportedCapability, _encode, _text, _Unavailable
 from ._maps import Codec, K, V
-from .services import _boolean, _fields, _name, _required, _strings
+from .services import Format, _boolean, _fields, _format, _name, _required, _strings, _View
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1086,3 +1086,41 @@ class Coordination:
         raw = self._call("transact", _record("\n".join(change._wire() for change in updates)))
         value = _read(raw, 1)[0]
         return _boolean(_required(value))
+
+
+class WorkflowFiles(_View):
+    """Check, submit and follow workflows described in YAML. The servers read the file."""
+
+    def _send(self, verb: str, text: str, values: dict[str, str] | None, format: Format) -> str:
+        form = [("file", text)]
+        form += [("param." + name, value) for name, value in sorted((values or {}).items())]
+        path = f"/workflows/{verb}?format={_format(format)}"
+        return self._client._send_form(path, urlencode(form))
+
+    def check(
+        self, text: str, values: dict[str, str] | None = None, format: Format = "JSON"
+    ) -> str:
+        """Look for what is wrong, without computing. A file to correct raises LegioError 400."""
+        return self._send("check", text, values, format)
+
+    def submit(
+        self, text: str, values: dict[str, str] | None = None, format: Format = "JSON"
+    ) -> str:
+        """Submit the workflow. The same file with the same values gives the same receipt."""
+        message = "The workflow may have been accepted: send the same file again"
+        try:
+            return self._send("submit", text, values, format)
+        except LegioError as error:
+            if error.status != 504:
+                raise
+            raise SubmissionUnknown(message) from error
+        except _Unavailable:
+            raise
+        except (OSError, HTTPException) as error:
+            raise SubmissionUnknown(message) from error
+
+    def status(self, id: str, format: Format = "JSON") -> str:
+        """Where a workflow and each of its steps stand, with the reason of a failure."""
+        return self._client._request(
+            "GET", f"/workflows/status?format={_format(format)}&id={_encode(id)}"
+        )

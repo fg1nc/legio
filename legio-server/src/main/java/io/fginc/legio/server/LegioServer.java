@@ -11,6 +11,7 @@ import io.fginc.legio.reports.LauncherOptions;
 import io.fginc.legio.reports.WebTheme;
 import io.fginc.legio.reports.spi.Telemetry;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
+import io.fginc.legio.workflow.Workflows;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -208,8 +209,9 @@ public final class LegioServer {
                 "LEGIO_JDBC_PERSISTENT_CATALOG", env.getOrDefault("LEGIO_JDBC_PERSISTENT_CATALOG", "false"))) {
             builder.persistentMaps(JdbcServer.CATALOG_MAP);
         }
-        // A batch can only move to another coordinator with the registry that fixed voters keep.
-        LegioConfig.Builder.ifSet(env, "LEGIO_CP_VOTERS", v -> builder.service(Batch.COORDINATION));
+        // A batch or a workflow can only move to another member with the registry that fixed voters keep.
+        LegioConfig.Builder.ifSet(
+                env, "LEGIO_CP_VOTERS", v -> builder.service(Batch.COORDINATION).service(Workflows.COORDINATION));
         extensionServices.forEach(builder::service);
         telemetry.flatMap(Telemetry::mapTracer).ifPresent(builder::mapTracer);
         return builder.build();

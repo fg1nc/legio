@@ -10,6 +10,7 @@ final class OperationAudit {
             Set.of("jobs", "cron", "services", "status", "deploy", "submit", "schedule", "service", "task", "cancel");
     private static final Set<String> BATCHES =
             Set.of("code", "freeze", "submit", "status", "open", "page", "pause", "resume", "cancel");
+    private static final Set<String> WORKFLOWS = Set.of("check", "submit", "status");
     private static final Set<String> DATASETS = Set.of("jobs", "result", "outcome", "run");
     private static final Set<String> PORTABLE = Set.of(
             "query",
@@ -142,6 +143,7 @@ final class OperationAudit {
             case EventsApi.PATH -> "data.events.subscribe";
             case ApplicationsApi.PATH -> "compute.application." + verb;
             case "/batches/" -> named("compute.batch.", path, "/batches/", BATCHES);
+            case WorkflowsApi.PATH -> named("compute.workflow.", path, WorkflowsApi.PATH, WORKFLOWS);
             case "/compute/" -> named("compute.", path, "/compute/", JOBS);
             case DatasetsApi.PATH -> named("compute.dataset.", path, DatasetsApi.PATH + "/", DATASETS);
             case PortableApi.PATH -> portable(path);

@@ -117,10 +117,12 @@ public final class WorkflowFile {
     /// the formulas and the values given.
     ///
     /// @param values text of each parameter, by name
+    /// @return identifier of the workflow that these values give
     /// @throws WorkflowFileException with all that is to correct
-    public void check(Map<String, String> values) {
+    public String check(Map<String, String> values) {
         var compiled = compiled(values);
         compiled.workflow(new FrozenCode("0".repeat(64)), compiled.compiler().supposed(compiled.id()));
+        return compiled.id();
     }
 
     /// Checks the file, then gives the workflow to submit. The same file with the same values gives the same

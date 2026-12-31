@@ -67,6 +67,21 @@ class CommandLineParserTest {
         error("batch", "freeze", "positions", "as=");
     }
 
+    @Test
+    void workflowCommandsReadTheValuesOfTheParameters() throws Exception {
+        var submit = (Command.SendWorkflow)
+                parse("workflow", "submit", "ventes.yaml", "day=2026-12-31", "filter=a=b", "note=", "--json")
+                        .command();
+        assertTrue(submit.submit() && submit.json());
+        assertEquals(Map.of("day", "2026-12-31", "filter", "a=b", "note", ""), submit.values());
+        parse("workflow", "check", "ventes.yaml");
+        parse("workflow", "status", "ventes-2026-12-31");
+        error("workflow", "check");
+        error("workflow", "status");
+        error("workflow", "submit", "ventes.yaml", "2026-12-31");
+        error("workflow", "submit", "ventes.yaml", "day=1", "day=2");
+    }
+
     private static String[] with(String[] words, String... more) {
         return java.util.stream.Stream.concat(java.util.Arrays.stream(words), java.util.Arrays.stream(more))
                 .toArray(String[]::new);

@@ -89,6 +89,11 @@ public interface LegioClient {
 
     io.fginc.legio.operations.OperatorReports reports();
 
+    /// {@return the workflows described in files}
+    default io.fginc.legio.operations.WorkflowFiles workflows() {
+        throw new UnsupportedOperationException("Workflow files are sent over HTTP: use legio --server");
+    }
+
     /** Remote calls are already audited at the server. */
     default void audit(String action, boolean accepted) {}
 
