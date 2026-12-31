@@ -27,8 +27,7 @@ final class Conductors implements Conducting {
     static final Duration LEASE = Duration.ofSeconds(10);
     private static final Duration WARNING = Duration.ofMinutes(1);
     /// Packages the frozen code sees besides those of a batch: the tasks, the datasets, and the ready-made steps of the
-    /// optional module
-    /// `legio-workflow-yaml`: only a workflow described in a file needs it.
+    /// optional module `legio-workflow-yaml`, needed only by a workflow described in a file.
     private static final String[] PACKAGES = {
         Workflows.class.getPackageName(),
         Datasets.class.getPackageName(),
