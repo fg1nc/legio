@@ -12,14 +12,24 @@ Choisissez la commande selon le format souhaité.
 
 | Commande | Résultat |
 | --- | --- |
+| `./gradlew :legio-jdbc:driverFatJar` | Un seul fichier `legio-jdbc/build/libs/legio-jdbc-<version>-all.jar` pour un outil SQL |
 | `./gradlew :legio-jdbc:driver` | Le pilote et toutes ses dépendances dans `legio-jdbc/build/driver/` |
 | `./gradlew :legio-jdbc:driverZip` | Une archive `legio-jdbc/build/distributions/legio-jdbc-<version>-driver.zip` à décompresser |
 | `./gradlew :legio-jdbc:publishToMavenLocal` | Le pilote et ses métadonnées dans le dépôt Maven local |
 
-Pour les outils SQL, chargez **tous les JAR** du dossier `driver/`. La tâche `jar` seule produit
+Dans un outil SQL, chargez **uniquement le JAR `-all.jar`** ou **tous les JAR** du dossier
+`driver/`. Évitez de mélanger les deux distributions. La tâche `jar` seule produit
 le pilote sans ses dépendances. Dans une application Gradle, après publication locale, ajoutez
 `mavenLocal()` et `mavenCentral()` aux dépôts, puis `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0-SNAPSHOT")`
 aux dépendances. Utilisez la version de votre branche.
+
+## IntelliJ IDEA avec Database Tools
+
+1. Lancez `./gradlew :legio-jdbc:driverFatJar`. Pour démarrer les deux membres de démonstration, lancez ensuite `./gradlew :legio-jdbc-server:demo`.
+2. Dans **Data Sources and Drivers → Drivers**, créez un pilote nommé Legio.
+3. Dans **Driver Files → + → Custom JARs**, ajoutez uniquement `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
+4. Sélectionnez la classe `io.fginc.legio.jdbc.LegioDriver`. Créez une source avec ce pilote et l’URL `jdbc:legio://127.0.0.1:8765`.
+5. Cliquez sur **Test Connection**, puis essayez le SELECT ci-dessous avec le dialecte SQL générique.
 
 ## Essayer avec DBeaver
 

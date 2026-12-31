@@ -134,6 +134,14 @@ class LegioDriverTest {
             info.setProperty("secret", "stay-local");
             try (var connection = DriverManager.getConnection(url(server), info)) {
                 assertFalse(connection.isClosed());
+                var meta = connection.getMetaData();
+                assertEquals("Legio", meta.getDatabaseProductName());
+                assertEquals("Legio JDBC Driver", meta.getDriverName());
+                var registered = DriverManager.getDriver(url(server));
+                assertEquals(registered.getMajorVersion(), meta.getDriverMajorVersion());
+                assertEquals(registered.getMinorVersion(), meta.getDriverMinorVersion());
+                assertTrue(meta.getDriverVersion()
+                        .startsWith(meta.getDriverMajorVersion() + "." + meta.getDriverMinorVersion() + "."));
             }
             assertEquals(List.of("POST /avatica", "POST /avatica"), requests);
             String basic =
