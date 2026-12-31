@@ -28,8 +28,11 @@ aux dépendances. Utilisez la version de votre branche.
 1. Lancez `./gradlew :legio-jdbc:driverFatJar`. Pour démarrer les deux membres de démonstration, lancez ensuite `./gradlew :legio-jdbc-server:demo`.
 2. Dans **Data Sources and Drivers → Drivers**, créez un pilote nommé Legio.
 3. Dans **Driver Files → + → Custom JARs**, ajoutez uniquement `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
-4. Sélectionnez la classe `io.fginc.legio.jdbc.LegioDriver`. Créez une source avec ce pilote et l’URL `jdbc:legio://127.0.0.1:8765`.
+4. Sélectionnez la classe `io.fginc.legio.jdbc.LegioDriver`. Créez une source avec ce pilote, **No auth** pour la démo et l’URL `jdbc:legio://127.0.0.1:8765`.
 5. Cliquez sur **Test Connection**, puis essayez le SELECT ci-dessous avec le dialecte SQL générique.
+
+Le serveur répond aux sondes `SELECT 'keep alive'` et `SELECT 1` sans accéder aux maps.
+Si une ancienne démo renvoie `42000` à la sonde, mettez à jour le serveur et redémarrez-la.
 
 ## Essayer avec DBeaver
 
@@ -91,7 +94,7 @@ Pour tester le service local avec le pilote Apache Avatica standard, utilisez
 
 ## Périmètre
 
-- Une seule instruction `SELECT` du [dialecte Legio SQL](../legio-sql/README.md) par appel.
+- En dehors des deux sondes, une seule instruction `SELECT` du [dialecte Legio SQL](../legio-sql/README.md) par appel.
   Pas d’écriture, de transaction, de lot ni de création de table. Les maps Java ne déclarent pas de clé primaire SQL.
 - Les marqueurs `?` comparent directement une colonne dans `WHERE` avec `=`, `<>`, `<`, `<=`, `>`, `>=`
   ou `IS [NOT] DISTINCT FROM`. Le pilote expose les types dans `getParameterMetaData()`.
