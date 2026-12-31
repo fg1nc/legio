@@ -2,6 +2,7 @@ package io.fginc.legio.cp;
 
 import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
 import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
@@ -15,6 +16,8 @@ import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
@@ -40,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.cp.CpStructuresProtocol.In;
+import io.fginc.legio.cp.CpStructuresProtocol.Kind;
 import io.fginc.legio.cp.CpStructuresProtocol.Out;
 import java.util.ArrayList;
 import java.util.List;
@@ -1209,5 +1213,138 @@ class CpStructuresStateMachineTest {
             machine.check(bytes);
             assertEquals(OK, apply(bytes)[0]);
         }
+    }
+
+    private byte[] destroy(long session, Kind kind, String name) {
+        return command(
+                DESTROY, session, ++sequence, out -> out.writeString(name).writeByte(kind.code));
+    }
+
+    private static List<String> names(CpStructuresStateMachine machine, Kind kind) {
+        List<String> names = new ArrayList<>();
+        boolean more = true;
+        while (more) {
+            In in = payload(machine.query(new Out(QUERY_OBJECTS)
+                    .writeString(names.isEmpty() ? "" : names.getLast())
+                    .writeByte(kind.code)
+                    .writeBoolean(names.isEmpty())
+                    .toBytes()));
+            more = in.readBoolean();
+            int count = in.readCount();
+            assertTrue(count > 0 || !more);
+            for (int i = 0; i < count; i++) names.add(in.readString());
+        }
+        return names;
+    }
+
+    private java.util.Map<String, Long> measures(Kind kind, String name) {
+        In in = payload(machine.query(
+                new Out(QUERY_MEASURES).writeString(name).writeByte(kind.code).toBytes()));
+        var measures = new java.util.TreeMap<String, Long>();
+        for (int i = in.readCount(); i > 0; i--) measures.put(in.readString(), in.readLong());
+        return measures;
+    }
+
+    @Test
+    void aDestroyedNumberStartsAgainFromZeroAndARepetitionDoesNotDestroyTheNextOne() {
+        long a = open();
+        set(a, 100, 40);
+        assertEquals(List.of("n"), names(machine, Kind.ATOMIC_LONG));
+        assertEquals(java.util.Map.of("value", 40L), measures(Kind.ATOMIC_LONG, "n"));
+        sequence = 200;
+        assertTrue(payload(destroy(a, Kind.ATOMIC_LONG, "n")).readBoolean());
+        assertEquals(List.of(), names(machine, Kind.ATOMIC_LONG));
+        assertEquals(0, payload(set(a, 300, 7)).readLong(), "a new number");
+        byte[] repeated =
+                command(DESTROY, a, 201, 1, out -> out.writeString("n").writeByte(Kind.ATOMIC_LONG.code));
+        assertTrue(payload(repeated).readBoolean(), "the first answer again");
+        assertEquals(java.util.Map.of("value", 7L), measures(Kind.ATOMIC_LONG, "n"));
+        sequence = 400;
+        assertTrue(payload(destroy(a, Kind.ATOMIC_LONG, "n")).readBoolean());
+        assertFalse(payload(destroy(a, Kind.ATOMIC_LONG, "n")).readBoolean(), "nothing left");
+    }
+
+    @Test
+    void whatASessionHoldsOrWaitsForIsNotDestroyed() {
+        long a = open();
+        long b = open();
+        long first = fence(lock(a, "l", 1));
+        assertEquals(REFUSED, destroy(b, Kind.LOCK, "l")[0]);
+        assertTrue(locked("l"));
+        assertEquals(java.util.Map.of("holds", 1L, "waiters", 0L), measures(Kind.LOCK, "l"));
+        unlock(a, "l", 1);
+        assertFalse(payload(destroy(b, Kind.LOCK, "l")).readBoolean());
+        assertTrue(fence(lock(b, "l", 1)) > first);
+
+        command(SEMAPHORE_INIT, a, ++sequence, out -> out.writeString("s").writeInt(2));
+        command(
+                SEMAPHORE_ACQUIRE,
+                a,
+                ++sequence,
+                out -> out.writeString("s").writeInt(2).writeBoolean(false));
+        assertEquals(REFUSED, destroy(b, Kind.SEMAPHORE, "s")[0], "permits are out");
+        assertEquals(java.util.Map.of("available", 0L, "held", 2L, "waiters", 0L), measures(Kind.SEMAPHORE, "s"));
+        command(SEMAPHORE_RELEASE, a, ++sequence, out -> out.writeString("s").writeInt(2));
+        command(
+                SEMAPHORE_ACQUIRE,
+                b,
+                ++sequence,
+                out -> out.writeString("s").writeInt(5).writeBoolean(true));
+        assertEquals(REFUSED, destroy(a, Kind.SEMAPHORE, "s")[0], "someone waits for permits");
+        time += TTL / 2;
+        apply(new Out(HEARTBEAT).writeLong(a).writeLong(SECRET).toBytes());
+        apply(new Out(CLOSE_SESSION).writeLong(b).writeLong(SECRET).toBytes());
+        assertTrue(payload(destroy(a, Kind.SEMAPHORE, "s")).readBoolean());
+        assertEquals(
+                REFUSED,
+                command(
+                        SEMAPHORE_RELEASE,
+                        a,
+                        ++sequence,
+                        out -> out.writeString("s").writeInt(1))[0],
+                "nothing of the old semaphore comes back");
+        assertEquals(List.of(), names(machine, Kind.SEMAPHORE));
+    }
+
+    @Test
+    void aLatchAboveZeroIsNotDestroyed() {
+        long a = open();
+        command(LATCH_SET, a, ++sequence, out -> out.writeString("l").writeInt(1));
+        assertEquals(List.of("l"), names(machine, Kind.COUNT_DOWN_LATCH));
+        assertEquals(java.util.Map.of("count", 1L), measures(Kind.COUNT_DOWN_LATCH, "l"));
+        assertEquals(REFUSED, destroy(a, Kind.COUNT_DOWN_LATCH, "l")[0], "its waiters would take it for the end");
+        assertEquals(java.util.Map.of("count", 1L), measures(Kind.COUNT_DOWN_LATCH, "l"), "nothing changed");
+        In open = payload(machine.query(new Out(QUERY_LATCH).writeString("l").toBytes()));
+        long round = open.readLong();
+        command(LATCH_COUNT_DOWN, a, ++sequence, out -> out.writeString("l").writeLong(round));
+        assertFalse(payload(destroy(a, Kind.COUNT_DOWN_LATCH, "l")).readBoolean());
+        assertEquals(List.of(), names(machine, Kind.COUNT_DOWN_LATCH));
+        assertEquals(java.util.Map.of("count", 0L), measures(Kind.COUNT_DOWN_LATCH, "l"));
+    }
+
+    @Test
+    void aLogWithDestructionsGivesTheSameStateFromASnapshotOrFromTheStart() {
+        long a = open();
+        for (int i = 0; i < 2_500; i++) {
+            String name = "é" + i;
+            command(LONG_SET, a, ++sequence, out -> out.writeString(name).writeLong(1));
+            if (i % 3 == 0) destroy(a, Kind.ATOMIC_LONG, name);
+        }
+        var names = names(machine, Kind.ATOMIC_LONG);
+        assertEquals(1_666, names.size(), "read over several pages");
+        assertEquals(names.stream().sorted().distinct().toList(), names);
+        var restored = new CpStructuresStateMachine();
+        restored.restore(machine.snapshot());
+        assertEquals(names, names(restored, Kind.ATOMIC_LONG));
+        var replayed = new CpStructuresStateMachine();
+        for (int i = 0; i < log.size(); i++) replayed.apply(i + 1, times.get(i), log.get(i));
+        assertArrayEquals(machine.snapshot(), replayed.snapshot());
+    }
+
+    @Test
+    void aDestructionOfAnUnknownKindIsRefusedBeforeTheLog() {
+        Out command = CpStructuresProtocol.sessionCommand(DESTROY, 1, SECRET, 1, 1);
+        byte[] bytes = command.writeString("n").writeByte(99).toBytes();
+        assertThrows(IllegalArgumentException.class, () -> machine.check(bytes));
     }
 }

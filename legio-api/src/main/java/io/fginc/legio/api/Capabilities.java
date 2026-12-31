@@ -113,6 +113,9 @@ public final class Capabilities {
     /** Every operation of {@link LegioList}. */
     public static final String LIST = "list/1";
 
+    /** {@link Legio#objects()} and every operation of {@link DistributedObjects}. */
+    public static final String OBJECTS = "objects/1";
+
     /** Everything this version offers. */
     public static final Set<String> CURRENT = Set.of(
             MAP_PUT_IF_ABSENT_TTL,
@@ -141,6 +144,7 @@ public final class Capabilities {
             MAP_LOAD_KEYS,
             MAP_FOLLOW,
             COUNT_DOWN_LATCH,
+            LIST,
             CP_MAP_WRITES,
-            LIST);
+            OBJECTS);
 }

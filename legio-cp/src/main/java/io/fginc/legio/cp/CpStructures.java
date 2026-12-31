@@ -2,6 +2,7 @@ package io.fginc.legio.cp;
 
 import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
 import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
@@ -15,11 +16,14 @@ import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_CAS;
 import static io.fginc.legio.cp.CpStructuresProtocol.REFERENCE_SET;
+import static io.fginc.legio.cp.CpStructuresProtocol.REFUSED;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_ACQUIRE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_DRAIN;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_INCREASE;
@@ -37,17 +41,20 @@ import io.fginc.legio.CpAtomicLong;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.cp.CpStructuresProtocol.In;
+import io.fginc.legio.cp.CpStructuresProtocol.Kind;
 import io.fginc.legio.cp.CpStructuresProtocol.Out;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.ServiceScheduler;
 import io.fginc.legio.spi.StateMachine;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -571,6 +578,53 @@ public final class CpStructures {
     private static Round round(byte[] answer) {
         In in = new In(skipStatus(answer));
         return new Round(in.readLong(), in.readInt());
+    }
+
+    // --- lifecycle of the objects ---
+
+    /** The names of every object of {@code kind}. An object created or destroyed meanwhile may be missing. */
+    java.util.List<String> names(Kind kind) {
+        java.util.List<String> names = new ArrayList<>();
+        boolean more = true;
+        while (more) {
+            In in = new In(skipStatus(await(query(new Out(QUERY_OBJECTS)
+                    .writeString(names.isEmpty() ? "" : names.getLast())
+                    .writeByte(kind.code)
+                    .writeBoolean(names.isEmpty())
+                    .toBytes()))));
+            more = in.readBoolean();
+            for (int i = in.readCount(); i > 0; i--) names.add(in.readString());
+        }
+        return names;
+    }
+
+    /** The measures of an object, zeros when it does not exist. */
+    Map<String, Long> measures(Kind kind, String name) {
+        In in = new In(skipStatus(await(query(new Out(QUERY_MEASURES)
+                .writeString(CpStructuresProtocol.checkedName(name))
+                .writeByte(kind.code)
+                .toBytes()))));
+        Map<String, Long> measures = new TreeMap<>();
+        for (int i = in.readCount(); i > 0; i--) measures.put(in.readString(), in.readLong());
+        return measures;
+    }
+
+    /**
+     * Forgets an object: the next command that names it starts a new one.
+     *
+     * @return whether it existed
+     * @throws IllegalStateException when a session holds the lock or permits, or waits for them, or when the latch
+     *                               is above 0; nothing changed
+     */
+    boolean destroy(Kind kind, String name) {
+        CpStructuresProtocol.checkedName(name);
+        byte[] answer = awaitChange(change(DESTROY, out -> out.writeString(name).writeByte(kind.code)));
+        if (answer[0] == REFUSED)
+            throw new IllegalStateException(
+                    kind == Kind.COUNT_DOWN_LATCH
+                            ? "\"" + name + "\" still counts: only its last countDown ends it"
+                            : "\"" + name + "\" is held or waited for: release it before you destroy it");
+        return payloadBoolean(answer);
     }
 
     // --- functions and asynchronous calls ---

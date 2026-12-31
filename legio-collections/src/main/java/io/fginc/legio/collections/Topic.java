@@ -107,7 +107,9 @@ final class Topic<E> extends io.fginc.legio.ReliableTopic<E> {
                 BufferEntry.Slice slice = buffer.slice(cursor, 1);
                 if (slice.oldest() > cursor)
                     throw new IllegalStateException(
-                            "Missed " + (slice.oldest() - cursor) + " messages; call resumeAtOldest()");
+                            cursor < slice.start()
+                                    ? "The topic was destroyed since the last message; call resumeAtOldest()"
+                                    : "Missed " + (slice.oldest() - cursor) + " messages; call resumeAtOldest()");
                 if (slice.payloads().isEmpty()) return null;
                 if (buffer.moveCursor(name, cursor, cursor + 1))
                     return buffer.decode(slice.payloads().getFirst());
@@ -135,6 +137,6 @@ final class Topic<E> extends io.fginc.legio.ReliableTopic<E> {
         for (byte[] payload : slice.payloads()) {
             messages.add(buffer.decode(payload));
         }
-        return new Batch<>(slice.oldest(), slice.next(), slice.first(), messages);
+        return new Batch<>(slice.oldest(), slice.next(), slice.first(), messages, slice.start());
     }
 }

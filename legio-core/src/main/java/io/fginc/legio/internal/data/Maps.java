@@ -554,6 +554,35 @@ public interface Maps {
 
     void clear(String map);
 
+    /**
+     * Removes an object of the cluster, so that no copy brings its entries back: those of a map, or those of one
+     * object in a reserved map declared with {@link io.fginc.legio.internal.partition.Floors#declare}.
+     *
+     * @param object names the object in a declared map, empty for a whole map
+     * @param spread whether it has entries in every partition; else it is the one entry of key {@code object}
+     * @return whether it had a live entry
+     * @throws io.fginc.legio.api.UnknownOutcomeException when some partitions did not answer in time
+     */
+    default boolean destroy(String map, byte[] object, boolean spread) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Fails unless every data member knows what a destruction is and would accept one of {@code map}. */
+    default void requireDestruction(String map) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** One object of a declared map: its live entries, and their key and value bytes. */
+    record ObjectCount(byte[] object, long entries, long bytes) {}
+
+    /** @param complete whether every partition was counted */
+    record ObjectCounts(boolean complete, List<ObjectCount> objects) {}
+
+    /** The objects of a declared map, or the one that {@code object} names if not {@code null}. */
+    default ObjectCounts objects(String map, byte[] object) {
+        throw new UnsupportedOperationException();
+    }
+
     /** This member's figures for the map. */
     MapStats localStats(String map);
 

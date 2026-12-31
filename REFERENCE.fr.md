@@ -193,6 +193,7 @@ Le tableau présente les méthodes de `LegioNode`. Chaque structure a sa démo d
 | `set` | `legio.memberSet("tags")` | Set répliqué, ajout prioritaire en cas de retrait concurrent |
 | `multimap` | `legio.multiMap("orders")` | Plusieurs [valeurs distinctes sous une clé](docs/reference/multimap.fr.md), dans leur ordre d’ajout |
 | `list` | `legio.list("steps")` | Une [liste ordonnée](docs/reference/list.fr.md) avec doublons, lue et modifiée par indice |
+| `objects` | `legio.objects()` | [Liste, statistiques et destruction définitive](docs/reference/objects.fr.md) des objets de tout type |
 | `ids` | `legio.nextId()` | Chaînes uniques triables, ordre strict local et approximatif entre membres |
 
 [Collections et services](docs/reference/services.fr.md) compare ces méthodes au contrat commun, pour du code qui
@@ -495,6 +496,7 @@ et les limites y sont complets.
 | [MultiMap](docs/reference/multimap.fr.md) | Plusieurs valeurs sous une clé : ordre, doublons, limites, coût et pannes |
 | [RingBuffer](docs/reference/ring-buffer.fr.md) | Journal borné lu par séquence : capacité, positions perdues, promesse sur les séquences, coût et pannes |
 | [List](docs/reference/list.fr.md) | Liste ordonnée lue par indice : limites, modifications concurrentes, lecture par pages, coût et pannes |
+| [Objets distribués](docs/reference/objects.fr.md) | Lister, mesurer et détruire les objets nommés : types, accès ouverts, écouteurs, copies qui reviennent, droits |
 | [Sérialiseurs](docs/reference/serialization.fr.md) | Formats des clés et des valeurs, sérialiseurs de types |
 | [Sécurité et chiffrement](docs/reference/security.fr.md) | [Chiffrement](docs/reference/security.fr.md#chiffrement) · [Sécurité](docs/reference/security.fr.md#sécurité) |
 | [Cluster](docs/reference/cluster.fr.md) | [Réparation en arrière-plan](docs/reference/cluster.fr.md#réparation-en-arrière-plan) · [Protection split brain](docs/reference/cluster.fr.md#protection-split-brain) · [Conflits entre copies](docs/reference/cluster.fr.md#conflits-entre-copies) · [État du cluster](docs/reference/cluster.fr.md#état-du-cluster) · [Topologie](docs/reference/cluster.fr.md#topologie) · [Membre « lite »](docs/reference/cluster.fr.md#membre--lite-) · [Mode CP](docs/reference/cluster.fr.md#mode-cp-raft) |

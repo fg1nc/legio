@@ -60,6 +60,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
 | Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
 | Compte à rebours | `count_down_latch(name)` avec `try_set_count`, `count_down`, `get_count`, `wait` |
+| Objets du cluster | `objects()` avec `list`, `statistics`, `destroy` |
 | Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size`, `add_item_listener` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
 | Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
 | Liste ordonnée | `list(name)` avec `name`, `add`, `insert`, `get`, `set`, `remove`, `size`, `page` |
@@ -146,6 +147,24 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
     # qui a besoin des trois résultats :
     if not chargement.wait(timeout_millis=300_000):
         print("une tâche est en retard")
+```
+
+`objects()` liste, mesure et détruit les objets de tout type, avec le jeton opérateur. `list(type)` donne un
+inventaire dont `complete` vaut `False` si une partie du cluster n’a pas répondu. `statistics(type, name)`
+sépare les mesures du cluster de celles du seul membre qui répond. `destroy(type, name)` porte sur le nom
+exact, est définitif et peut être rappelé. Il lève une erreur 409 si un verrou ou des permis sont détenus,
+ou si un compte à rebours n’est pas à zéro.
+Voir [ce que devient un objet détruit](../../docs/reference/objects.fr.md).
+
+```python
+import os
+from legio_client import Nuntius
+
+with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    objets = client.objects()
+    for objet in objets.list("queue").objects:
+        print(objet.name, objets.statistics("queue", objet.name).cluster["elements"])
+    print(objets.destroy("queue", "essai"))  # True si la file contenait quelque chose
 ```
 
 Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.

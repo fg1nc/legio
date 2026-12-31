@@ -168,6 +168,23 @@ class FollowTest {
         }
     }
 
+    /** On a member and through a client: a destroyed map leaves nothing in the views open on it. */
+    @Test
+    void aViewFollowsADestroyedMapAndTheNextOne() throws Exception {
+        String name = name();
+        far.map(name).put("old", "1");
+        try (var api = HttpApi.local(near);
+                var client = Nuntius.connect(uri(api));
+                var member = QueryCache.open("member", near.map(name), ALL);
+                var remote = QueryCache.open("remote", client.map(name), ALL)) {
+            for (var view : List.of(member, remote)) await(() -> view.state() == State.READY && view.size() == 1);
+            assertTrue(far.objects().destroy(io.fginc.legio.api.DistributedObjects.MAP, name));
+            for (var view : List.of(member, remote)) await(() -> view.state() == State.READY && view.size() == 0);
+            far.map(name).put("new", "2");
+            for (var view : List.of(member, remote)) await(() -> view.entries().equals(Map.of("new", "2")));
+        }
+    }
+
     @Test
     void aViewOutlivesTheRestartOfItsServer() throws Exception {
         String name = name();

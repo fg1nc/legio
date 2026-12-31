@@ -320,6 +320,21 @@ public final class EncryptedMaps implements Maps {
     }
 
     @Override
+    public void requireDestruction(String map) {
+        maps.requireDestruction(map);
+    }
+
+    @Override
+    public ObjectCounts objects(String map, byte[] object) {
+        return maps.objects(map, object);
+    }
+
+    @Override
+    public boolean destroy(String map, byte[] object, boolean spread) {
+        return maps.destroy(map, object, spread);
+    }
+
+    @Override
     public MapStats localStats(String map) {
         return maps.localStats(map);
     }

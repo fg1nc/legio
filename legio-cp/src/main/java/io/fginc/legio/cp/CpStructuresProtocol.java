@@ -68,6 +68,12 @@ final class CpStructuresProtocol {
     /** name, round; takes 1 from the count if this round is still open, changes nothing otherwise. */
     static final byte LATCH_COUNT_DOWN = 43;
 
+    /**
+     * name, {@link Kind} code; removes the object, answers whether it existed. {@link #REFUSED} while a session
+     * holds it or waits for it, and for a latch above 0.
+     */
+    static final byte DESTROY = 48;
+
     // Queries.
     /** name; answers whether it is held, then its fencing token, its session and its holds (int). */
     static final byte QUERY_LOCK = 50;
@@ -78,6 +84,39 @@ final class CpStructuresProtocol {
     static final byte QUERY_REFERENCE = 53;
     /** name; answers the open round and its count (int), 0 and 0 when none is open. */
     static final byte QUERY_LATCH = 54;
+
+    /**
+     * name, {@link Kind} code, whether to include that name; answers whether names remain after these, their
+     * number (int) and the names from there on, in order.
+     */
+    static final byte QUERY_OBJECTS = 58;
+    /** name, {@link Kind} code; answers a number of measures (int), each a name and a long. */
+    static final byte QUERY_MEASURES = 59;
+
+    /** The most names one {@link #QUERY_OBJECTS} answers, and the bytes after which it stops. */
+    static final int OBJECTS_PAGE = 1_000;
+
+    static final int OBJECTS_PAGE_BYTES = 256 * 1024;
+
+    /** The objects of this group. The code is in the log: it never changes. */
+    enum Kind {
+        LOCK(1),
+        SEMAPHORE(2),
+        ATOMIC_LONG(3),
+        ATOMIC_REFERENCE(4),
+        COUNT_DOWN_LATCH(5);
+
+        final byte code;
+
+        Kind(int code) {
+            this.code = (byte) code;
+        }
+
+        static Kind of(byte code) {
+            for (Kind kind : values()) if (kind.code == code) return kind;
+            throw new IllegalArgumentException("Unknown kind of CP object " + code);
+        }
+    }
 
     // Watches (ConsensusGroup#watch).
     /** session, sequence: the answer of a command that waits in a queue, once it no longer does. */

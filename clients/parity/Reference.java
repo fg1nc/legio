@@ -10,6 +10,7 @@ import io.fginc.legio.api.Observation;
 import io.fginc.legio.operations.OperatorReports;
 import io.fginc.legio.api.Codec;
 import io.fginc.legio.api.CounterSession;
+import io.fginc.legio.api.DistributedObjects;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioCountDownLatch;
 import io.fginc.legio.api.LegioEntries;
@@ -162,6 +163,10 @@ class Reference {
         // Wraps a text reference in the caller's JVM. It is not a remote operation.
         methods.remove("reference.encoded(LegioReference,Codec)");
         collect(methods,"latch",LegioCountDownLatch.class,null);
+        collect(methods,"objects",DistributedObjects.class,null);
+        // The same requests, with the type and the name in one argument.
+        methods.remove("objects.statistics(Ref)");
+        methods.remove("objects.destroy(Ref)");
         collect(methods,"cp",Coordination.class,null);
         // leaseMillis validates the input to openSession. It is not a remote operation.
         methods.remove("cp.leaseMillis(Duration)");
@@ -235,6 +240,7 @@ class Reference {
                     case "files" -> client.files("a /é");
                     case "observe" -> client.observe();
                     case "admin" -> client.admin();
+                    case "objects" -> client.objects();
                     default -> client;
                 };
                 String key = fields[0] + "." + fields[1];
@@ -271,7 +277,7 @@ class Reference {
                     if (result instanceof OperatorReports || result instanceof Services.Counter || result instanceof LegioQueue<?>
                             || result instanceof LegioTopic<?> || result instanceof LegioRingBuffer<?> || result instanceof LegioList<?> || result instanceof LegioSet<?> || result instanceof SessionMap<?, ?> || result instanceof LegioMultiMap<?, ?>
                             || result instanceof io.fginc.legio.operations.FileAccess.Files || result instanceof Administration
-                            || result instanceof LegioReference<?> || result instanceof LegioCountDownLatch || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
+                            || result instanceof LegioReference<?> || result instanceof LegioCountDownLatch || result instanceof DistributedObjects || result instanceof Compute || result instanceof Coordination || result instanceof Observation) result = "ServiceView";
                     if (result instanceof Record && !(result instanceof MapPage<?>)) result = result.toString();
                     if (result instanceof Optional<?> optional) result = optional.orElse(null);
                     if (result instanceof LegioEntries<?,?>) result = "MapView";

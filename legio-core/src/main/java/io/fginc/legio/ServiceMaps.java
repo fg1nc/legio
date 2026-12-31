@@ -62,6 +62,43 @@ public final class ServiceMaps {
         return new io.fginc.legio.spi.EntryCommand.Reply(result.value(), result.flag());
     }
 
+    /// Declares a map of the service's data that holds many objects, each destroyed on its own with
+    /// [#destroyObject]. The same on every member, when it binds.
+    /// @param objectOf the object that a key belongs to
+    public void holdsObjects(String name, java.util.function.UnaryOperator<byte[]> objectOf) {
+        node.holdsObjects(dataPrefix + name, objectOf);
+    }
+
+    /// Removes the object's entries for good: a copy that comes back with some of them loses them, even those
+    /// written later on its side.
+    /// @param spread whether the object has entries under several keys, else its one key is `object`
+    /// @return whether it had an entry
+    public boolean destroyObject(String name, byte[] object, boolean spread) {
+        return maps.destroy(dataPrefix + name, object, spread);
+    }
+
+    /// Checks that a destruction is possible now, for a structure that the service replicates itself.
+    /// @throws io.fginc.legio.api.LegioException when a data member does not know destructions, or refuses them
+    public void requireDestruction() {
+        maps.requireDestruction(dataPrefix);
+    }
+
+    /// An object of a declared map: its live entries, and the bytes of their keys and values.
+    public record DataObject(byte[] object, long entries, long bytes) {}
+
+    /// @param complete whether every partition was counted
+    public record DataObjects(boolean complete, List<DataObject> objects) {}
+
+    /// The objects of a map declared with [#holdsObjects], or the only one named if not null.
+    public DataObjects dataObjects(String name, byte[] object) {
+        var counts = maps.objects(dataPrefix + name, object);
+        return new DataObjects(
+                counts.complete(),
+                counts.objects().stream()
+                        .map(o -> new DataObject(o.object(), o.entries(), o.bytes()))
+                        .toList());
+    }
+
     /// Follows one entry of the service's data. Calls come one at a time, in the order of the changes, on a
     /// thread of their own.
     public interface DataListener {

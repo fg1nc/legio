@@ -109,7 +109,23 @@ final class Registers {
         }
     }
 
+    /** The owner of the floor in the changes that members exchange. No process has this name. */
+    private static final String FLOOR = "~destroyed";
+
+    private static final ByteBuffer NO_KEY = ByteBuffer.allocate(0);
+
+    /** Between a process and the destruction it knew of, in the owner of a total. */
+    private static final char INCARNATION = '@';
+
     final String name;
+    /** Whether the owners publish running totals, which a later version repeats whole. */
+    private final boolean totals;
+    /**
+     * The last destruction of this structure, or null. No version that it covers is held, or taken from another
+     * member. It never goes: a member cut off for any time may still hold some.
+     */
+    private Versioned floor;
+
     private final Changes listeners;
     private final Map<ByteBuffer, Cell> keys = new LinkedHashMap<>();
     private final long[] hashes = new long[Replicas.BUCKETS];
@@ -119,7 +135,83 @@ final class Registers {
 
     Registers(String name, Changes listeners) {
         this.name = name;
+        this.totals = name.startsWith(Counter.PREFIX);
         this.listeners = listeners;
+    }
+
+    /** The date of the last destruction, 0 when there was none. */
+    long floor() {
+        return floor == null ? 0 : floor.timestamp();
+    }
+
+    /** The owner under which {@code process} publishes its total since the last destruction. */
+    String owner(String process) {
+        return floor == null ? process : process + INCARNATION + Long.toString(floor.timestamp(), Character.MAX_RADIX);
+    }
+
+    /** Whether the total of {@code owner} belongs to a counter destroyed since. */
+    boolean gone(String owner) {
+        int at = owner.lastIndexOf(INCARNATION);
+        long since = at < 0 ? 0 : Long.parseLong(owner, at + 1, owner.length(), Character.MAX_RADIX);
+        return since < floor();
+    }
+
+    private boolean covered(String owner, Versioned version) {
+        return floor != null && (totals ? gone(owner) : version.timestamp() <= floor.timestamp());
+    }
+
+    /** Whether a version is held, whoever sees it. */
+    boolean holds() {
+        return !keys.isEmpty();
+    }
+
+    /** The latest date held, that of the last destruction included; 0 when nothing is. */
+    long latest() {
+        long latest = floor();
+        for (Cell cell : keys.values()) for (Versioned v : cell.versions) latest = Math.max(latest, v.timestamp());
+        return latest;
+    }
+
+    /**
+     * Destroys what was written until {@code destruction}, a removal, unless a later destruction is known. Each
+     * visible key gives a change.
+     *
+     * @return the change to send, or null when nothing changed
+     */
+    Change raise(Versioned destruction, long now) {
+        if (floor != null && !destruction.supersedes(floor)) return null;
+        int bucket = bucket(NO_KEY);
+        if (floor == null) counts[bucket]++;
+        else hashes[bucket] -= hash(NO_KEY, FLOOR, floor, NEVER);
+        floor = destruction;
+        hashes[bucket] += hash(NO_KEY, FLOOR, floor, NEVER);
+        for (ByteBuffer key : List.copyOf(keys.keySet())) purge(key, now);
+        return floorChange();
+    }
+
+    private Change floorChange() {
+        return new Change(new Slot(name, NO_KEY, FLOOR), floor, NEVER);
+    }
+
+    private void purge(ByteBuffer key, long now) {
+        Cell cell = keys.get(key);
+        boolean any = false;
+        for (int i = 0; i < cell.owners.length; i++) any |= covered(cell.owners[i], cell.versions[i]);
+        if (!any) return;
+        byte[] before = shown(cell, now);
+        int bucket = bucket(key);
+        for (int i = 0; i < cell.owners.length; i++) {
+            counts[bucket]--;
+            hashes[bucket] -= hash(key, cell.owners[i], cell.versions[i], cell.hiddenUntil());
+        }
+        if (cell.lifetime != null) due.remove(cell.lifetime);
+        keys.remove(key);
+        for (int i = 0; i < cell.owners.length; i++) {
+            if (!covered(cell.owners[i], cell.versions[i]))
+                put(key, cell.owners[i], cell.versions[i], cell.hiddenUntil());
+        }
+        byte[] after = shown(keys.get(key), now);
+        if (before != null && after == null) listeners.changed(key, Type.REMOVED, before, null);
     }
 
     /** The version held, visible or not, or null. */
@@ -213,6 +305,11 @@ final class Registers {
 
     /** Keeps whichever of the held and the received version wins, whatever the order of arrival. */
     void merge(Change change, long now) {
+        if (change.slot().owner().equals(FLOOR)) {
+            if (change.version().removed()) raise(change.version(), now);
+            return;
+        }
+        if (covered(change.slot().owner(), change.version())) return;
         ByteBuffer key = change.slot().key();
         Cell cell = keys.get(key);
         if (cell != null) expire(cell, now);
@@ -337,6 +434,7 @@ final class Registers {
     /** The contents of {@code buckets}, in changes. */
     List<Change> contents(BitSet buckets) {
         List<Change> changes = new ArrayList<>();
+        if (floor != null && buckets.get(bucket(NO_KEY))) changes.add(floorChange());
         keys.forEach((key, cell) -> {
             if (!buckets.get(bucket(key))) return;
             for (int i = 0; i < cell.owners.length; i++)

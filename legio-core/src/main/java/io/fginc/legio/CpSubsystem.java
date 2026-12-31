@@ -82,6 +82,11 @@ public final class CpSubsystem {
         return provider().openSession(lease);
     }
 
+    /** The types of objects that the CP members keep, none while the subsystem is off. */
+    java.util.List<io.fginc.legio.spi.ObjectFamily> objects() {
+        return provider == null ? java.util.List.of() : provider.objects();
+    }
+
     void close() {
         if (provider != null) provider.close();
     }

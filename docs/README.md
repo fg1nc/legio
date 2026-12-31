@@ -61,6 +61,7 @@ The settings, the guarantees and the limits of each feature, with no guided path
 | several values under one key | [MultiMap](reference/multimap.md) |
 | bounded log read by sequence | [RingBuffer](reference/ring-buffer.md) |
 | ordered list read and changed by index | [List](reference/list.md) |
+| list, measure and destroy the objects of a cluster | [Distributed objects](reference/objects.md) |
 | formats of keys and values | [Serializers](reference/serialization.md) |
 | cluster secret, TLS, HTTP tokens, encryption of values | [Security and encryption](reference/security.md) |
 | repair, network partition, states, topology, CP mode | [Cluster](reference/cluster.md) |

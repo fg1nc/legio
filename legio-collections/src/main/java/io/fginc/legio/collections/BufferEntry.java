@@ -10,7 +10,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The value of the map entry that holds one queue or topic: its capacity, the sequence the next
@@ -41,11 +43,21 @@ public final class BufferEntry {
      * What a {@link BufferCommands.BufferRead} or a {@link BufferCommands.BufferDrain} found: the oldest
      * sequence kept, the sequence the next element will get, and the payloads from sequence {@code first}
      * on, in order.
+     *
+     * @param start the sequence that the structure started from after its last destruction, 0 when none is known: a
+     *              reader below it knows elements of the structure destroyed
      */
-    public record Slice(long oldest, long next, long first, List<byte[]> payloads) {
+    public record Slice(long oldest, long next, long first, List<byte[]> payloads, long start) {
+        public Slice(long oldest, long next, long first, List<byte[]> payloads) {
+            this(oldest, next, first, payloads, 0);
+        }
 
         public Slice {
             payloads = List.copyOf(payloads);
+        }
+
+        Slice startingAt(long start) {
+            return new Slice(oldest, next, first, payloads, start);
         }
 
         byte[] encode() {
@@ -59,6 +71,7 @@ public final class BufferEntry {
                     out.writeInt(p.length);
                     out.write(p);
                 }
+                out.writeLong(start);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -76,7 +89,7 @@ public final class BufferEntry {
                 for (int i = 0; i < n; i++) {
                     payloads.add(in.readNBytes(BoundedInput.count(in, 1)));
                 }
-                return new Slice(oldest, next, first, payloads);
+                return new Slice(oldest, next, first, payloads, in.available() == 0 ? 0 : in.readLong());
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -121,6 +134,13 @@ public final class BufferEntry {
     /** A queue or topic of {@code capacity} that holds nothing yet. */
     public static BufferEntry empty(int capacity) {
         return new BufferEntry(capacity);
+    }
+
+    /** The same, whose first element gets the sequence {@code start}. */
+    static BufferEntry empty(int capacity, long start) {
+        BufferEntry entry = new BufferEntry(capacity);
+        entry.next = start;
+        return entry;
     }
 
     /** The entry stored as {@code raw}. */
@@ -261,6 +281,23 @@ public final class BufferEntry {
     /** The elements stored in {@code raw}, whole or reduced to what changed; none when it is {@code null}. */
     static Deque<Item> items(byte[] raw) {
         return raw == null ? new ArrayDeque<>() : decode(raw).items;
+    }
+
+    /** What a queue or topic holds; zeros when it is {@code null}. */
+    static Map<String, Long> measures(byte[] raw) {
+        return (raw == null ? empty(0) : decode(raw)).measures();
+    }
+
+    Map<String, Long> measures() {
+        Map<String, Long> measured = new LinkedHashMap<>();
+        long bytes = 0;
+        for (Item item : items) bytes += item.payload().length;
+        measured.put("elements", (long) items.size());
+        measured.put("capacity", (long) capacity);
+        measured.put("bytes", bytes);
+        measured.put("oldest-sequence", oldest());
+        measured.put("next-sequence", next);
+        return measured;
     }
 
     /** The capacity stored in {@code raw}. */

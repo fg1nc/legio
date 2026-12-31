@@ -57,10 +57,15 @@ final class ReplicatedBuffer<E> {
         this.node = node;
         this.maps = node.maps(BufferCommands.SERVICE);
         this.map = kind;
-        this.cursors = map + "-cursors";
+        this.cursors = cursors(map);
         this.key = name.getBytes(StandardCharsets.UTF_8);
         this.capacity = capacity;
         slice(0, 0); // an existing structure must have this capacity; an absent one is created by its first write
+    }
+
+    /** The map of the subscribers' cursors of the structures kept in {@code map}. */
+    static String cursors(String map) {
+        return map + "-cursors";
     }
 
     boolean sameQueue(ReplicatedBuffer<?> other) {
@@ -163,12 +168,7 @@ final class ReplicatedBuffer<E> {
 
     /** The key of {@code subscriber}'s cursor: this structure's name, then the subscriber's. */
     private byte[] cursorKey(String subscriber) {
-        byte[] name = subscriber.getBytes(StandardCharsets.UTF_8);
-        return ByteBuffer.allocate(Integer.BYTES + key.length + name.length)
-                .putInt(key.length)
-                .put(key)
-                .put(name)
-                .array();
+        return EntryFamily.prefixed(key, subscriber.getBytes(StandardCharsets.UTF_8));
     }
 
     /** The sequence of the next element {@code subscriber} reads; -1 when it has no cursor. */

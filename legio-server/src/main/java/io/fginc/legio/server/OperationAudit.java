@@ -1,6 +1,7 @@
 package io.fginc.legio.server;
 
 import com.sun.net.httpserver.HttpExchange;
+import java.util.List;
 import java.util.Set;
 
 /** Only fixed operation names cross the audit boundary. Never derive a label from a resource or an argument. */
@@ -70,6 +71,7 @@ final class OperationAudit {
     private static final Set<String> CP_MAP = Set.of("put-if-absent", "set", "delete");
     private static final Set<String> REFERENCE = Set.of("get", "set", "get-and-set", "compare-and-set");
     private static final Set<String> LATCH = Set.of("try-set-count", "count-down", "get-count", "await");
+    private static final Set<String> OBJECT = Set.of("list", "statistics", "destroy");
     private static final Set<String> MAP_OPS = Set.of(
             "stats",
             "route",
@@ -100,6 +102,18 @@ final class OperationAudit {
             "flush",
             "loadKeys");
 
+    /** The operations under one route of the portable API, and what their names start with in the audit. */
+    private record Family(String route, String name, Set<String> operations) {}
+
+    private static final List<Family> PORTABLE_FAMILIES = List.of(
+            new Family("/portable/cp/", "data.cp.", CP),
+            new Family("/portable/cp-semaphore/", "data.cp.semaphore.", CP_SEMAPHORE),
+            new Family("/portable/cp-map/", "data.cp.map.", CP_MAP),
+            new Family("/portable/reference/", "data.reference.", REFERENCE),
+            new Family("/portable/latch/", "data.latch.", LATCH),
+            new Family("/portable/object/", "data.object.", OBJECT),
+            new Family("/portable/schedule/", "compute.schedule.", SCHEDULE));
+
     private OperationAudit() {}
 
     static String action(HttpExchange ex) {
@@ -126,30 +140,15 @@ final class OperationAudit {
             case "/batches/" -> named("compute.batch.", path, "/batches/", BATCHES);
             case "/compute/" -> named("compute.", path, "/compute/", JOBS);
             case DatasetsApi.PATH -> named("compute.dataset.", path, DatasetsApi.PATH + "/", DATASETS);
-            case PortableApi.PATH ->
-                path.startsWith("/portable/cp/")
-                        ? named("data.cp.", path, "/portable/cp/", CP)
-                        : path.startsWith("/portable/cp-semaphore/")
-                                ? named("data.cp.semaphore.", path, "/portable/cp-semaphore/", CP_SEMAPHORE)
-                                : path.startsWith("/portable/cp-map/")
-                                        ? named("data.cp.map.", path, "/portable/cp-map/", CP_MAP)
-                                        : path.startsWith("/portable/reference/")
-                                                ? named("data.reference.", path, "/portable/reference/", REFERENCE)
-                                                : path.startsWith("/portable/latch/")
-                                                        ? named("data.latch.", path, "/portable/latch/", LATCH)
-                                                        : path.startsWith("/portable/schedule/")
-                                                                ? named(
-                                                                        "compute.schedule.",
-                                                                        path,
-                                                                        "/portable/schedule/",
-                                                                        SCHEDULE)
-                                                                : named(
-                                                                        "compute.portable.",
-                                                                        path,
-                                                                        "/portable/compute/",
-                                                                        PORTABLE);
+            case PortableApi.PATH -> portable(path);
             default -> null;
         };
+    }
+
+    private static String portable(String path) {
+        for (Family family : PORTABLE_FAMILIES)
+            if (path.startsWith(family.route())) return named(family.name(), path, family.route(), family.operations());
+        return named("compute.portable.", path, "/portable/compute/", PORTABLE);
     }
 
     private static String named(String family, String path, String prefix, Set<String> allowed) {

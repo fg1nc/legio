@@ -35,10 +35,9 @@ import java.util.Objects;
  * the number lost. Size the topic for the longest outage to ride out. {@code capacity} must be the
  * topic's own, as on {@link LegioNode#topic}.
  *
- * <p><b>Pitfall: a topic created again.</b> A topic destroyed and created again numbers its
- * messages from zero. A kept position beyond its last message is taken as such: the reader logs a
- * warning and reads the new topic from its oldest message, rather than wait, silently, for its
- * numbers to catch up.
+ * <p><b>Pitfall: a topic created again.</b> A topic destroyed and created again is another log. A
+ * kept position of the former one is taken as such: the reader logs a warning and reads the new topic
+ * from its oldest message.
  *
  * <p><b>Cost.</b> The topic is one replicated map entry. Each poll is one operation on its primary
  * ({@link ReliableTopic#read}), which sends back only the messages not read yet (at most
@@ -173,6 +172,15 @@ public record TopicStreamSource<E>(String topic, int capacity, boolean newest)
                             batch.oldest());
                     next = batch.oldest();
                     continue;
+                }
+                if (next < batch.start()) {
+                    LOG.log(
+                            System.Logger.Level.WARNING,
+                            "Topic ''{0}'' was destroyed after the position of the stream; reading it from its"
+                                    + " oldest message, {1}",
+                            name,
+                            batch.first());
+                    next = batch.first();
                 }
                 if (batch.first() > next) {
                     LOG.log(

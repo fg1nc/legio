@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The operations of a ring buffer, run on its primary. The entry is the log of a topic ({@link BufferEntry})
@@ -38,7 +39,9 @@ final class RingCommands {
 
     /** The first number of a run that this primary starts. */
     static long start(EntryCommand.Primary primary) {
-        return (primary.timestamp() & -RUN) + (primary.term().hashCode() & (RUN - 1));
+        // Past the millisecond of a destruction: the ring destroyed may have used its numbers.
+        long first = primary.since() == 0 ? 0 : primary.since() + RUN;
+        return (Math.max(primary.timestamp(), first) & -RUN) + (primary.term().hashCode() & (RUN - 1));
     }
 
     /** Flag false, value = the capacity stored (4 bytes), when it is not the caller's. */
@@ -58,6 +61,18 @@ final class RingCommands {
             throw new UncheckedIOException(e);
         }
         return bytes.toByteArray();
+    }
+
+    /** What a buffer holds; zeros when it is {@code null}. */
+    static Map<String, Long> measures(byte[] entry) {
+        if (entry == null) return BufferEntry.empty(0).measures();
+        try (BoundedInput in = new BoundedInput(entry)) {
+            in.readLong();
+            in.readUTF();
+            return BufferEntry.decode(in.readAllBytes()).measures();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /**

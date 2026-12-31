@@ -151,6 +151,48 @@ public final class CpMaps {
         return keys;
     }
 
+    /** The names of the maps that hold a key. A map created or destroyed meanwhile may be missing. */
+    List<String> names() {
+        List<String> names = new ArrayList<>();
+        boolean more = true;
+        while (more) {
+            Out out = new Out()
+                    .writeByte(CpMapProtocol.MAPS)
+                    .writeString(names.isEmpty() ? "" : names.getLast())
+                    .writeBoolean(names.isEmpty());
+            In in = new In(query(out, "map listing"));
+            more = in.readBoolean();
+            for (int i = in.readCount(); i > 0; i--) names.add(in.readString());
+        }
+        return names;
+    }
+
+    /** The keys of {@code map} and the bytes of its keys and values. */
+    Map<String, Long> measures(String map) {
+        In in = new In(query(new Out().writeByte(CpMapProtocol.MEASURES).writeString(map), "measure"));
+        return Map.of("entries", in.readLong(), "bytes", in.readLong());
+    }
+
+    /**
+     * Removes every key of {@code map} in one step. An open transaction that read one of them is refused when it
+     * commits.
+     *
+     * @return whether it held a key
+     * @throws UnknownOutcomeException when the answer is lost: the map may or may not be destroyed
+     */
+    boolean destroy(String map) {
+        CpStructuresProtocol.checkedName(map);
+        String id = ids.get();
+        return submit(resent -> new Out()
+                        .writeByte(CpMapProtocol.DESTROY)
+                        .writeString(id)
+                        .writeBoolean(resent)
+                        .writeString(map)
+                        .toByteArray())
+                .in()
+                .readBoolean();
+    }
+
     /**
      * Applies {@code writes} atomically if every key of {@code reads} still has its version and
      * every key of {@code expected} still has its value (null: absent).
@@ -161,7 +203,23 @@ public final class CpMaps {
      */
     public Outcome commit(Map<Key, Long> reads, Map<Key, byte[]> expected, List<Write> writes, boolean previous) {
         String id = ids.get();
-        Supplier<byte[]> again = () -> transaction(id, true, reads, expected, writes, previous);
+        Answer answer = submit(resent -> transaction(id, resent, reads, expected, writes, previous));
+        List<byte[]> values = new ArrayList<>();
+        if (previous) {
+            int count = answer.in().readInt();
+            for (int i = 0; i < count; i++) {
+                values.add(answer.in().readBytes());
+            }
+        }
+        return new Outcome(answer.status() == CpMapProtocol.COMMITTED, values);
+    }
+
+    /** The status of a write, and its answer after it. */
+    private record Answer(byte status, In in) {}
+
+    /** Submits a write, given whether it was sent before, until its answer comes. */
+    private Answer submit(java.util.function.Function<Boolean, byte[]> command) {
+        Supplier<byte[]> again = () -> command.apply(true);
         LegioException last = null;
         long wall = clock.millis();
         long nanos = clock.nanos();
@@ -170,9 +228,7 @@ public final class CpMaps {
             byte[] answer;
             try {
                 answer = await(
-                        submits++ == 0
-                                ? group.submit(transaction(id, false, reads, expected, writes, previous), again)
-                                : group.submit(again.get()),
+                        submits++ == 0 ? group.submit(command.apply(false), again) : group.submit(again.get()),
                         "transaction");
             } catch (LegioException e) {
                 if (e instanceof ConsensusGroup.Refused) throw e;
@@ -187,14 +243,7 @@ public final class CpMaps {
                                 + " it may or may not be applied; read the keys before trying again",
                         last);
             }
-            List<byte[]> values = new ArrayList<>();
-            if (previous) {
-                int count = in.readInt();
-                for (int i = 0; i < count; i++) {
-                    values.add(in.readBytes());
-                }
-            }
-            return new Outcome(status == CpMapProtocol.COMMITTED, values);
+            return new Answer(status, in);
         }
         throw new UnknownOutcomeException(
                 "No answer to a CP map write after " + submits + (submits == 1 ? " submit" : " submits")

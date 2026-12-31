@@ -11,12 +11,14 @@ import java.util.Objects;
 
 /** Observed-remove set. A concurrent addition wins over removal. Iteration takes a local snapshot. */
 final class CrdtSet<E> extends AbstractSet<E> {
+    static final String PREFIX = "set/";
+
     private final String name;
     private final Replicas replicas;
     private final Serializer serializer;
 
     CrdtSet(String name, Replicas replicas, Serializer serializer) {
-        this.name = "set/" + Objects.requireNonNull(name);
+        this.name = PREFIX + Objects.requireNonNull(name);
         this.replicas = replicas;
         this.serializer = serializer;
     }

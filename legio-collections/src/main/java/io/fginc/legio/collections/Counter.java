@@ -5,11 +5,13 @@ import java.util.Objects;
 
 /** Signed, eventually consistent counter. Local reads include all changes seen so far. */
 final class Counter implements io.fginc.legio.CrdtCounter {
+    static final String PREFIX = "counter/";
+
     private final String name;
     private final Replicas replicas;
 
     Counter(String name, Replicas replicas) {
-        this.name = "counter/" + Objects.requireNonNull(name);
+        this.name = PREFIX + Objects.requireNonNull(name);
         this.replicas = replicas;
     }
 

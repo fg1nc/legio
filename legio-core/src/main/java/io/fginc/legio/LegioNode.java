@@ -62,6 +62,20 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         return new MemberServices(this);
     }
 
+    @Override
+    public io.fginc.legio.api.DistributedObjects objects() {
+        return objects;
+    }
+
+    /** What each module of this member keeps, by type. */
+    private io.fginc.legio.api.DistributedObjects families() {
+        var families = new java.util.ArrayList<io.fginc.legio.spi.ObjectFamily>();
+        families.add(new MemberObjects.MapFamily(this, node.maps(), node.scheduler()));
+        if (structures != null) families.addAll(structures.objects());
+        families.addAll(cp.objects());
+        return new MemberObjects(families, node.scheduler(), () -> new MemberServices(this).observer());
+    }
+
     /// Samples primary and backup operations for a key without reading the entry. Each responding
     /// member tracks up to eight keys, releasing counters after eight seconds without a sample.
     /// @param map application map, unencrypted, at most 256 characters
@@ -78,6 +92,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     private final CpSubsystem cp;
     private volatile Applications applications;
     private MemberStructures structures;
+    private io.fginc.legio.api.DistributedObjects objects;
 
     private MemberStructures structures() {
         if (structures == null)
@@ -142,6 +157,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
                     .orElse(null);
             if (legio.structures != null)
                 node.bindReplication(channel -> legio.structures.bind(MemberContext.of(legio), channel));
+            legio.objects = legio.families();
             for (var engine : node.engines()) {
                 if (engine instanceof MemberContext.Attachment extension)
                     legio.localViews.addAll(extension.attach(legio));

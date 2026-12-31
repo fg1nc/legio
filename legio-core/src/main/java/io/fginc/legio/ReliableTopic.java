@@ -101,17 +101,29 @@ public abstract class ReliableTopic<E> {
 
     /**
      * What {@link #read} found: the oldest sequence retained, the sequence the next message will
-     * get, and the messages from sequence {@code first} on.
+     * get, and the messages from sequence {@code first} on. A position below {@code start} is one of the
+     * topic of this name that was destroyed: how many messages it had left is not known.
      */
-    public record Batch<E>(long oldest, long next, long first, List<E> messages) {
+    public record Batch<E>(long oldest, long next, long first, List<E> messages, long start) {
         /// Captures a range of topic sequences and an immutable copy of the messages read.
         ///
         /// @param oldest earliest sequence still present in the log
         /// @param next sequence to assign to the next published message
         /// @param first starting sequence of the returned batch
         /// @param messages retained payloads in sequence order
+        /// @param start first sequence of the topic since it was last destroyed, 0 when it never was
         public Batch {
             messages = List.copyOf(messages);
+        }
+
+        /// The messages of a topic never destroyed.
+        ///
+        /// @param oldest earliest sequence still present in the log
+        /// @param next sequence to assign to the next published message
+        /// @param first starting sequence of the returned batch
+        /// @param messages retained payloads in sequence order
+        public Batch(long oldest, long next, long first, List<E> messages) {
+            this(oldest, next, first, messages, 0);
         }
     }
 }

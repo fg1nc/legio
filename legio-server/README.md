@@ -187,7 +187,7 @@ sa capacité est fixée par sa première écriture.
 ## Calcul et coordination portables
 
 Les [opérations HTTP](../clients/openapi.yaml) de `/portable/compute/`, `/portable/schedule/`,
-`/portable/cp/`, `/portable/cp-semaphore/`, `/portable/cp-map/`, `/portable/reference/` et `/portable/latch/`
+`/portable/cp/`, `/portable/cp-semaphore/`, `/portable/cp-map/`, `/portable/reference/`, `/portable/latch/` et `/portable/object/`
 acceptent des POST au format `fields` de 4 Mio maximum. Les plans de calcul désignent des
 opérations prédéfinies ou une classe déjà déployée. Le dépôt d’un JAR de confiance reste
 une opération d’administration séparée.
@@ -198,9 +198,9 @@ une opération d’administration séparée.
 | Écriture de la map | `execute-on-key`, `execute-on-keys` |
 | Droit `batch-read` ou `batch-control` sur le lot, ou jeton opérateur | `batch`, `batch-page` |
 | Droit `batch-control` sur le lot, ou jeton opérateur | `batch-control` |
-| Opérateur ou serveur sans authentification | Description, inventaires, états, aperçus et comptages |
+| Opérateur ou serveur sans authentification | Description, inventaires, états, aperçus et comptages, `list` et `statistics` des [objets](../docs/reference/objects.fr.md) |
 | Administration | `undeploy`, accessible aussi en boucle locale directe sans authentification configurée |
-| Jeton opérateur obligatoire | Modifications globales, exécution et planification de tâches, lecture de leur résultat, démarrage et annulation de traitements, sessions CP, références atomiques, comptes à rebours |
+| Jeton opérateur obligatoire | Modifications globales, exécution et planification de tâches, lecture de leur résultat, démarrage et annulation de traitements, sessions CP, références atomiques, comptes à rebours, `destroy` d’un objet |
 
 Le serveur conserve au plus 256 sessions HTTP CP. Chaque requête après `open` doit revenir au
 même serveur avec `X-Legio-Session`. Protéger cet en-tête comme le jeton opérateur et exclure

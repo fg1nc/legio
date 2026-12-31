@@ -54,6 +54,9 @@ class ConflictResolutionTest {
     /** What the resolver was given, older first. */
     private final List<String> calls = new ArrayList<>();
 
+    private final io.fginc.legio.internal.partition.Floors floors =
+            new io.fginc.legio.internal.partition.Floors(new io.fginc.legio.internal.store.InMemoryPartitionStore(1));
+
     private ConflictResolution resolution(boolean resolver) {
         MapConfig settings = resolver
                 ? MapConfig.builder()
@@ -61,7 +64,8 @@ class ConflictResolutionTest {
                         .build()
                 : MapConfig.DEFAULT;
         LegioConfig config = LegioConfig.builder().map("m", settings).build();
-        ConflictResolution r = new ConflictResolution(config, config::mapConfig, null, CLOCK, null, () -> "self");
+        ConflictResolution r =
+                new ConflictResolution(config, config::mapConfig, null, CLOCK, null, () -> "self", floors);
         r.runWith((map, key, older, newer) -> {
             calls.add(text(older) + "<" + text(newer));
             String merged = union(text(older), text(newer));
@@ -86,8 +90,8 @@ class ConflictResolutionTest {
                                 .conflictResolver(ConflictResolver.latestWins())
                                 .build())
                 .build();
-        assertFalse(
-                new ConflictResolution(explicit, explicit::mapConfig, null, CLOCK, null, () -> "self").resolves("m"));
+        assertFalse(new ConflictResolution(explicit, explicit::mapConfig, null, CLOCK, null, () -> "self", floors)
+                .resolves("m"));
     }
 
     @Test

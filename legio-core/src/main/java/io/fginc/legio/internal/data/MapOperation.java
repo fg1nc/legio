@@ -1,6 +1,7 @@
 package io.fginc.legio.internal.data;
 
 import io.fginc.legio.internal.net.Wire;
+import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.time.HybridClock;
 import io.fginc.legio.spi.EntryCommand;
 import io.fginc.legio.spi.Expiry;
@@ -695,7 +696,8 @@ public sealed interface MapOperation {
 
         /** Runs the command on a primary that claimed the partition under {@code epoch}. */
         Outcome run(Versioned current, Stamp stamp, long epoch) {
-            var primary = new EntryCommand.Primary(stamp.timestamp(), stamp.writer() + "/" + epoch);
+            var primary = new EntryCommand.Primary(
+                    stamp.timestamp(), stamp.writer() + "/" + epoch, Floors.incarnation(stamp.writer()));
             byte[] value = live(current);
             var result = command.apply(value, primary);
             if (isRead() && (result.written() != null || result.removed()))

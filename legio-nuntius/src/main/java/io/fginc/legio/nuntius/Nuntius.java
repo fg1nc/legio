@@ -3,6 +3,7 @@ package io.fginc.legio.nuntius;
 import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Consistency;
+import io.fginc.legio.api.DistributedObjects;
 import io.fginc.legio.api.ItemEvent;
 import io.fginc.legio.api.ItemListener;
 import io.fginc.legio.api.Legio;
@@ -104,7 +105,10 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new RemoteCountDownLatch(this, TextEntries.mapName(name));
     }
 
-    /** One operation of {@link PortableCall}, which may wait {@code wait} ms, sent once to a server that offers it. */
+    /**
+     * One operation of {@link PortableCall} or {@link RemoteObjects}, which may wait {@code wait} ms, sent once to a
+     * server that offers it.
+     */
     HttpResponse<String> portableOnce(String path, String body, int wait, String capability)
             throws IOException, InterruptedException {
         var response = http.send(
@@ -118,6 +122,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             throws IOException, InterruptedException {
         var timeout = PORTABLE_TIMEOUT.plusMillis(wait);
         return request("POST", "/portable/" + path, body, timeout, null, null, null, capability);
+    }
+
+    /** Needs the operator token. */
+    @Override
+    public DistributedObjects objects() {
+        return new RemoteObjects(this);
     }
 
     void forget(RemoteSession session) {

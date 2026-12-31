@@ -35,6 +35,7 @@ import io.fginc.legio.internal.net.Messenger;
 import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.internal.partition.AntiEntropy;
 import io.fginc.legio.internal.partition.BlockScrub;
+import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.partition.Handover;
 import io.fginc.legio.internal.partition.PartitionService;
 import io.fginc.legio.internal.partition.Restart;
@@ -303,6 +304,8 @@ public final class Node {
                 config, self, clock.millis(), clock, scheduler, machine.random(), messenger, discovery);
         this.majority = new Majority(membership);
         this.partitions = new PartitionService(config, membership, dataStore, scheduler, messenger);
+        if (journal != null)
+            for (int p = 0; p < partitionCount; p++) partitions.floors().recover(p);
         if (journal != null) {
             Restart restart = new Restart(
                     journal,
@@ -474,6 +477,7 @@ public final class Node {
 
     /** Whether {@code map} is kept on disk: a persistent map, or the write-behind queue of one. */
     private boolean persistent(String map) {
+        if (map.equals(Floors.MAP)) return true;
         String owner = MapService.queueOwner(map);
         return config.persistent(owner != null ? owner : map);
     }
@@ -1026,6 +1030,11 @@ public final class Node {
     /** Gives the reserved map {@code map} its own rule to settle copies; the same on every member, before {@link #start}. */
     public void settleWith(String map, Maps.Precedence rule) {
         maps.settleWith(map, rule);
+    }
+
+    /** Declares a reserved map that holds many objects; the same on every member, before {@link #start}. */
+    public void holdsObjects(String map, java.util.function.UnaryOperator<byte[]> objectOf) {
+        maps.floors().declare(map, objectOf);
     }
 
     /** Installs the class-filtered query codec on this member; once, before {@link #start}. */

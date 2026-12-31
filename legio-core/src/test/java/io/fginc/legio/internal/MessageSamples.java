@@ -19,6 +19,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -134,6 +135,7 @@ final class MessageSamples {
         if (c == byte[].class) return new byte[] {1, 2, 3};
         if (c == int[].class) return new int[] {7, 7};
         if (c == long[].class) return new long[] {42, 42};
+        if (c == BitSet.class) return BitSet.valueOf(new long[] {42});
         if (c == ByteBuffer.class) return ByteBuffer.wrap(new byte[] {1, 2, 3});
         if (c.isEnum()) return c.getEnumConstants()[0];
         if (c.isRecord()) return record(c);

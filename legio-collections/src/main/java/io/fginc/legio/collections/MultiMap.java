@@ -24,13 +24,8 @@ final class MultiMap implements LegioMultiMap<String, String> {
     }
 
     private EntryCommand.Reply execute(String key, EntryCommand command) {
-        byte[] map = name.getBytes(UTF_8);
-        byte[] entry = TextEntries.key(key).getBytes(UTF_8);
-        byte[] stored = ByteBuffer.allocate(Integer.BYTES + map.length + entry.length)
-                .putInt(map.length)
-                .put(map)
-                .put(entry)
-                .array();
+        byte[] stored =
+                EntryFamily.prefixed(name.getBytes(UTF_8), TextEntries.key(key).getBytes(UTF_8));
         return maps.execute(MultiMapCommands.MULTIMAPS, stored, command);
     }
 

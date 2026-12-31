@@ -18,6 +18,7 @@ import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -530,6 +531,101 @@ public final class DataMessages {
         @Override
         public void write(DataOutput out) throws IOException {
             out.writeLong(count);
+        }
+    }
+
+    /**
+     * Asks a member to destroy an object in the partitions it is primary for among {@code partitions}.
+     *
+     * @param call       the same for every request of one call: a repeated one destroys nothing more
+     * @param object     names the object in a map that holds many, empty for the whole map
+     * @param partitions none to only learn whether the member would do it
+     */
+    public record Destroy(String call, String map, byte[] object, BitSet partitions) implements Message {
+        public static final MessageType<Destroy> TYPE = new MessageType<>(
+                97,
+                Destroy.class,
+                in -> new Destroy(in.readUTF(), in.readUTF(), Wire.readBytes(in), BitSet.valueOf(Wire.readBytes(in))));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(call);
+            out.writeUTF(map);
+            Wire.writeBytes(out, object);
+            Wire.writeBytes(out, partitions.toByteArray());
+        }
+    }
+
+    /**
+     * Answers a {@link Destroy}.
+     *
+     * @param partitions where the object is destroyed
+     * @param existed    whether one of them held a live entry of it
+     */
+    public record Destroyed(BitSet partitions, boolean existed) implements Message {
+        public static final MessageType<Destroyed> TYPE = new MessageType<>(
+                98, Destroyed.class, in -> new Destroyed(BitSet.valueOf(Wire.readBytes(in)), in.readBoolean()));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            Wire.writeBytes(out, partitions.toByteArray());
+            out.writeBoolean(existed);
+        }
+    }
+
+    /**
+     * Asks a member which objects a reserved map holds in the partitions it serves, in the order of their bytes.
+     *
+     * @param object only this one, {@code null} for all
+     * @param after  the last one already listed, {@code null} at the start
+     */
+    public record ObjectQuery(String map, byte[] object, byte[] after) implements Message {
+        public static final MessageType<ObjectQuery> TYPE = new MessageType<>(
+                103,
+                ObjectQuery.class,
+                in -> new ObjectQuery(
+                        in.readUTF(),
+                        in.readBoolean() ? Wire.readBytes(in) : null,
+                        in.readBoolean() ? Wire.readBytes(in) : null));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(map);
+            out.writeBoolean(object != null);
+            if (object != null) Wire.writeBytes(out, object);
+            out.writeBoolean(after != null);
+            if (after != null) Wire.writeBytes(out, after);
+        }
+    }
+
+    /**
+     * Answers an {@link ObjectQuery}.
+     *
+     * @param partitions those counted
+     * @param more       whether other objects follow the last one
+     */
+    public record ObjectList(BitSet partitions, boolean more, List<Maps.ObjectCount> objects) implements Message {
+        public static final MessageType<ObjectList> TYPE = new MessageType<>(104, ObjectList.class, in -> {
+            BitSet partitions = BitSet.valueOf(Wire.readBytes(in));
+            boolean more = in.readBoolean();
+            int n = BoundedInput.count(in, Integer.BYTES + 2 * Long.BYTES);
+            List<Maps.ObjectCount> objects = new ArrayList<>(n);
+            for (int i = 0; i < n; i++)
+                objects.add(new Maps.ObjectCount(Wire.readBytes(in), in.readLong(), in.readLong()));
+            if (more && objects.isEmpty()) throw new IOException("Malformed message: nothing to go on from");
+            return new ObjectList(partitions, more, objects);
+        });
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            Wire.writeBytes(out, partitions.toByteArray());
+            out.writeBoolean(more);
+            out.writeInt(objects.size());
+            for (Maps.ObjectCount o : objects) {
+                Wire.writeBytes(out, o.object());
+                out.writeLong(o.entries());
+                out.writeLong(o.bytes());
+            }
         }
     }
 

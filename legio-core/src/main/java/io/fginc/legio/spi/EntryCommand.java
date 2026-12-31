@@ -38,7 +38,13 @@ public interface EntryCommand {
     ///     milliseconds since 1970 in the upper 48 bits, a counter in the lower 16
     /// @param term names the time during which this member has been the primary with the same copies.
     ///     Another primary has another term, and so has this one after a change of copies
-    record Primary(long timestamp, String term) {}
+    /// @param since hybrid clock timestamp of the last destruction of the object, 0 when none is known.
+    ///     Earlier than this execution, later than every write to the object destroyed
+    record Primary(long timestamp, String term, long since) {
+        public Primary(long timestamp, String term) {
+            this(timestamp, term, 0);
+        }
+    }
 
     /// Reads can be replayed after a lost response. Writes cannot.
     default boolean isRead() {

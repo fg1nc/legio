@@ -12,6 +12,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioMap;
 import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.api.protocol.ObjectsWire;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.BatchOperations;
 import io.fginc.legio.operations.BatchOperations.Action;
@@ -71,6 +72,7 @@ final class PortableApi implements AutoCloseable {
             else if (cpMap) result = inSession(ex, session -> mapWrite(ex, session, path.substring(7), body));
             else if (reference) result = reference(ex, path.substring(10), body);
             else if (latch) result = latch(ex, path.substring(6), body);
+            else if (path.startsWith("object/")) result = object(ex, path.substring(7), body);
             else if (path.startsWith("compute/")) result = compute(ex, path.substring(8), body);
             else if (path.equals("schedule/add") || path.equals("schedule/runs"))
                 result = schedule(ex, path.substring(9), body);
@@ -156,6 +158,43 @@ final class PortableApi implements AutoCloseable {
                     var f = ComputeWire.read(body, 2);
                     var timeout = Duration.ofMillis(Long.parseLong(f.get(1)));
                     yield fields(node.countDownLatch(f.get(0)).await(timeout));
+                }
+                default -> {
+                    Http.sendError(ex, 404, "Unknown operation");
+                    yield null;
+                }
+            };
+        } catch (UnknownOutcomeException uncertain) {
+            throw uncertain;
+        } catch (LegioException certain) {
+            Http.sendError(ex, 503, ServiceWire.NOTHING_CHANGED);
+            return null;
+        }
+    }
+
+    /**
+     * One operation on the objects of the cluster, for the operator. A destruction also needs the token to be
+     * configured.
+     */
+    private String object(HttpExchange ex, String operation, String body) throws IOException {
+        operator(ex, operation.equals("destroy"));
+        var objects = node.objects();
+        try {
+            return switch (operation) {
+                case "list" -> {
+                    String type = ComputeWire.read(body, 1).getFirst();
+                    yield ObjectsWire.encode(type == null ? objects.list() : objects.list(type));
+                }
+                case "statistics" -> {
+                    var f = ComputeWire.read(body, 2);
+                    yield ObjectsWire.encode(
+                            objects.statistics(Objects.requireNonNull(f.get(0)), Objects.requireNonNull(f.get(1))));
+                }
+                case "destroy" -> {
+                    var f = ComputeWire.read(body, 2);
+                    boolean existed =
+                            objects.destroy(Objects.requireNonNull(f.get(0)), Objects.requireNonNull(f.get(1)));
+                    yield fields(existed);
                 }
                 default -> {
                     Http.sendError(ex, 404, "Unknown operation");

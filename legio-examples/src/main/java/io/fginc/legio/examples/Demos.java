@@ -81,6 +81,7 @@ import io.fginc.legio.examples.structures.CustomerOrders;
 import io.fginc.legio.examples.structures.DeliverySteps;
 import io.fginc.legio.examples.structures.LocalPrices;
 import io.fginc.legio.examples.structures.NewsFeed;
+import io.fginc.legio.examples.structures.ObjectLifecycle;
 import io.fginc.legio.examples.structures.OrderedIds;
 import io.fginc.legio.examples.structures.SalesCounter;
 import io.fginc.legio.examples.structures.SensorReadings;
@@ -364,6 +365,7 @@ public final class Demos {
                     "list",
                     "Ordered list: two members change it by index, then read it page by page",
                     DeliverySteps::run),
+            new Demo("objects", "Named objects: listed, measured, destroyed, then used again", ObjectLifecycle::run),
             new Demo("ids", "Unique ids that sort by creation time", OrderedIds::run),
             new Demo("rostra", "Rostra: interactive chat, polls and files [--lan] [--no-browser]", Rostra::run),
             new Demo(

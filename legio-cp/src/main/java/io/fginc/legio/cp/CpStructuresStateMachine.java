@@ -2,6 +2,7 @@ package io.fginc.legio.cp;
 
 import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
 import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
@@ -10,11 +11,15 @@ import static io.fginc.legio.cp.CpStructuresProtocol.LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_ADD;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_CAS;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_SET;
+import static io.fginc.legio.cp.CpStructuresProtocol.OBJECTS_PAGE;
+import static io.fginc.legio.cp.CpStructuresProtocol.OBJECTS_PAGE_BYTES;
 import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
@@ -40,6 +45,7 @@ import static io.fginc.legio.cp.CpStructuresProtocol.status;
 
 import io.fginc.legio.CpSnapshot;
 import io.fginc.legio.cp.CpStructuresProtocol.In;
+import io.fginc.legio.cp.CpStructuresProtocol.Kind;
 import io.fginc.legio.cp.CpStructuresProtocol.Out;
 import io.fginc.legio.spi.StateMachine;
 import java.util.ArrayDeque;
@@ -97,6 +103,10 @@ import java.util.function.Supplier;
  * no other round has it. The latch is kept while its count is above 0 and dropped at 0, so the ones that
  * are over cost nothing. A count down names the round it is for: a late one finds no such round and
  * changes nothing. A waiter watches the end of its round by the same name.
+ *
+ * <p><b>Destruction.</b> {@link CpStructuresProtocol#DESTROY} forgets one object that nobody holds or waits for, never a latch above 0.
+ * The next command that names it starts a new one. A destroyed lock or semaphore leaves nothing behind that a late
+ * command could release: fencing tokens keep growing, and permits belong to the sessions that took them.
  *
  * <p><b>Fencing.</b> A lock granted to a new owner takes the log index of the granting command as
  * its fencing token: indexes strictly increase, so tokens do across owners, leaders and restarts.
@@ -230,7 +240,8 @@ final class CpStructuresStateMachine implements StateMachine {
                     SEMAPHORE_RELEASE,
                     SEMAPHORE_DRAIN,
                     SEMAPHORE_INCREASE,
-                    SEMAPHORE_REDUCE -> {
+                    SEMAPHORE_REDUCE,
+                    DESTROY -> {
                 sessionHeader(in);
                 fields(type, in);
             }
@@ -282,6 +293,7 @@ final class CpStructuresStateMachine implements StateMachine {
                 in.readBoolean();
             }
             case SEMAPHORE_DRAIN -> {}
+            case DESTROY -> Kind.of(in.readByte());
             default -> in.readInt();
         }
     }
@@ -551,8 +563,74 @@ final class CpStructuresStateMachine implements StateMachine {
                                 : latch.count() == 1 ? null : new Latch(round, latch.count() - 1));
                 yield status(OK);
             }
+            case DESTROY -> {
+                Kind kind = Kind.of(in.readByte());
+                yield inUse(kind, name) ? status(REFUSED) : ok(objects(kind).remove(name) != null);
+            }
             default -> throw new IllegalArgumentException("Unknown CP command " + type);
         };
+    }
+
+    /** What this group keeps of each object of {@code kind}, by name. */
+    private TreeMap<String, ?> objects(Kind kind) {
+        return switch (kind) {
+            case LOCK -> locks;
+            case SEMAPHORE -> semaphores;
+            case ATOMIC_LONG -> longs;
+            case ATOMIC_REFERENCE -> references;
+            case COUNT_DOWN_LATCH -> latches;
+        };
+    }
+
+    /**
+     * Whether a session holds something of the object or waits for it. The state does not know who waits for a latch:
+     * a latch above 0 is in use, because its end would tell its waiters that everything was counted.
+     */
+    private boolean inUse(Kind kind, String name) {
+        return switch (kind) {
+            case LOCK -> locks.containsKey(name);
+            case SEMAPHORE -> {
+                Semaphore semaphore = semaphores.get(name);
+                yield semaphoreQueues.containsKey(name) || semaphore != null && !semaphore.held.isEmpty();
+            }
+            case COUNT_DOWN_LATCH -> latches.containsKey(name);
+            case ATOMIC_LONG, ATOMIC_REFERENCE -> false;
+        };
+    }
+
+    private Map<String, Long> measures(Kind kind, String name) {
+        return switch (kind) {
+            case LOCK -> {
+                Lock lock = locks.get(name);
+                yield Map.of("holds", lock == null ? 0L : lock.holds, "waiters", waiters(lockQueues, name));
+            }
+            case SEMAPHORE -> {
+                Semaphore semaphore = semaphores.get(name);
+                long held = 0;
+                if (semaphore != null) for (int permits : semaphore.held.values()) held += permits;
+                yield Map.of(
+                        "available",
+                        semaphore == null ? 0L : semaphore.available,
+                        "held",
+                        held,
+                        "waiters",
+                        waiters(semaphoreQueues, name));
+            }
+            case ATOMIC_LONG -> Map.of("value", longs.getOrDefault(name, 0L));
+            case ATOMIC_REFERENCE -> {
+                byte[] value = references.get(name);
+                yield Map.of("bytes", value == null ? 0L : value.length);
+            }
+            case COUNT_DOWN_LATCH -> {
+                Latch latch = latches.get(name);
+                yield Map.of("count", latch == null ? 0L : latch.count());
+            }
+        };
+    }
+
+    private static long waiters(TreeMap<String, ArrayDeque<Waiter>> queues, String name) {
+        ArrayDeque<Waiter> queue = queues.get(name);
+        return queue == null ? 0 : queue.size();
     }
 
     /** Adds or removes {@code permits}, and serves the waiters that can now go. */
@@ -747,6 +825,27 @@ final class CpStructuresStateMachine implements StateMachine {
                         .writeLong(latch == null ? 0 : latch.round())
                         .writeInt(latch == null ? 0 : latch.count())
                         .toBytes();
+            }
+            case QUERY_OBJECTS -> {
+                var from = objects(Kind.of(in.readByte()))
+                        .tailMap(name, in.readBoolean())
+                        .keySet()
+                        .iterator();
+                List<String> names = new ArrayList<>();
+                int bytes = 0;
+                while (from.hasNext() && names.size() < OBJECTS_PAGE && bytes < OBJECTS_PAGE_BYTES) {
+                    names.add(from.next());
+                    bytes += names.getLast().length();
+                }
+                Out out = new Out(OK).writeBoolean(from.hasNext()).writeInt(names.size());
+                names.forEach(out::writeString);
+                yield out.toBytes();
+            }
+            case QUERY_MEASURES -> {
+                Map<String, Long> measures = measures(Kind.of(in.readByte()), name);
+                Out out = new Out(OK).writeInt(measures.size());
+                measures.forEach((measure, value) -> out.writeString(measure).writeLong(value));
+                yield out.toBytes();
             }
             default -> throw new IllegalArgumentException("Unknown CP query " + type);
         };
