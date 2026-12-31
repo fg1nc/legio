@@ -50,6 +50,9 @@
   donne que le nom de la base : l’adresse et le mot de passe restent sur les membres. (#241)
 - **Maps dans un fichier YAML.** `MapReader` lit une copie de la map, faite à la soumission. `MapWriter` range chaque ligne
   sous la valeur d’une colonne. (#241)
+- **Gros fichiers CSV.** `CsvSource.multiline(false)` lit un fichier de plus de 64 Mio en plusieurs parts, sur plusieurs
+  membres. C’est le réglage par défaut du `CsvReader` d’un fichier YAML : mettez `multiline: true` si un champ contient un
+  retour à la ligne. (#241)
 - **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
   `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
 - **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Calculs → Workflows** : le graphe, la

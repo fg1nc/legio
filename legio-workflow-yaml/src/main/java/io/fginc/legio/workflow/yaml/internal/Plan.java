@@ -58,14 +58,14 @@ public sealed interface Plan extends Serializable
     }
 
     /// See [CsvFiles].
-    record Csv(String path, char delimiter, boolean header, List<Column> columns) implements Plan {
+    record Csv(String path, char delimiter, boolean header, boolean multiline, List<Column> columns) implements Plan {
         public Csv {
             columns = List.copyOf(columns);
         }
 
         @Override
         public Dataset<Row> rows(Inputs in) {
-            return in.data().read(new CsvFiles(path, delimiter, header, columns));
+            return in.data().read(new CsvFiles(path, delimiter, header, multiline, columns));
         }
     }
 

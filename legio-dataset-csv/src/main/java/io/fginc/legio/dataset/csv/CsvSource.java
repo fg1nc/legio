@@ -26,7 +26,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * CSV files read as a dataset of {@link Row}s: one partition per file of a directory (its visible
- * files ending with {@code .csv}), or one for a single file. Files are UTF-8.
+ * files ending with {@code .csv}), or one for a single file. Files are UTF-8. With
+ * {@link #multiline(boolean) multiline(false)}, a large file makes several partitions.
  *
  * <pre>{@code
  * Dataset<Row> sales = datasets.read(CsvSource.of("/data/sales")
@@ -62,6 +63,8 @@ import org.slf4j.LoggerFactory;
  * @param columns   the column names, replacing the header's when not empty
  * @param types     the type of the columns that are not text, by name
  * @param maxRecordChars the longest record, in characters
+ * @param multiline whether a field can hold a line break. Otherwise a large file is read in parts
+ * @param partBytes size of these parts
  */
 public record CsvSource(
         String location,
@@ -69,11 +72,16 @@ public record CsvSource(
         boolean header,
         List<String> columns,
         Map<String, CsvType> types,
-        int maxRecordChars)
+        int maxRecordChars,
+        boolean multiline,
+        long partBytes)
         implements DataSource<Row, CsvSource.FileSplit> {
 
     /** The longest record by default, in characters: 16 Mi. */
     public static final int MAX_RECORD_CHARS = 1 << 24;
+
+    /** The size of a part by default, in bytes: 64 MiB. */
+    public static final long PART_BYTES = 1L << 26;
 
     private static final Logger LOG = LoggerFactory.getLogger(CsvSource.class);
 
@@ -85,12 +93,17 @@ public record CsvSource(
     /// @param columns the column names, replacing the header's when not empty
     /// @param types the type of the columns that are not text, by name
     /// @param maxRecordChars the longest record, in characters
+    /// @param multiline whether a field can hold a line break. Otherwise a large file is read in parts
+    /// @param partBytes size of these parts
     public CsvSource {
         Objects.requireNonNull(location, "location");
         columns = List.copyOf(columns);
         types = Map.copyOf(types);
         if (maxRecordChars <= 0) {
             throw new IllegalArgumentException("maxRecordChars must be positive");
+        }
+        if (partBytes <= 0) {
+            throw new IllegalArgumentException("partBytes must be positive");
         }
     }
 
@@ -99,7 +112,7 @@ public record CsvSource(
     /// @param location file location accessible to all executing members
     /// @return a source for files at the requested location
     public static CsvSource of(String location) {
-        return new CsvSource(location, ',', true, List.of(), Map.of(), MAX_RECORD_CHARS);
+        return new CsvSource(location, ',', true, List.of(), Map.of(), MAX_RECORD_CHARS, true, PART_BYTES);
     }
 
     /// The same source, fields separated by `delimiter`.
@@ -107,7 +120,7 @@ public record CsvSource(
     /// @param delimiter character separating adjacent fields
     /// @return a copy using this field separator
     public CsvSource delimiter(char delimiter) {
-        return new CsvSource(location, delimiter, header, columns, types, maxRecordChars);
+        return new CsvSource(location, delimiter, header, columns, types, maxRecordChars, multiline, partBytes);
     }
 
     /// The same source, whose files start, or not, with a line of column names.
@@ -115,7 +128,7 @@ public record CsvSource(
     /// @param header whether the first record contains column names
     /// @return a copy with the new header policy
     public CsvSource header(boolean header) {
-        return new CsvSource(location, delimiter, header, columns, types, maxRecordChars);
+        return new CsvSource(location, delimiter, header, columns, types, maxRecordChars, multiline, partBytes);
     }
 
     /// The same source, with these column names, in order.
@@ -123,7 +136,8 @@ public record CsvSource(
     /// @param names column names in file order
     /// @return a source using the selected columns
     public CsvSource columns(String... names) {
-        return new CsvSource(location, delimiter, header, Arrays.asList(names), types, maxRecordChars);
+        return new CsvSource(
+                location, delimiter, header, Arrays.asList(names), types, maxRecordChars, multiline, partBytes);
     }
 
     /// The same source, column `column` read as `type`.
@@ -134,7 +148,7 @@ public record CsvSource(
     public CsvSource type(String column, CsvType type) {
         Map<String, CsvType> more = new LinkedHashMap<>(types);
         more.put(Objects.requireNonNull(column, "column"), Objects.requireNonNull(type, "type"));
-        return new CsvSource(location, delimiter, header, columns, more, maxRecordChars);
+        return new CsvSource(location, delimiter, header, columns, more, maxRecordChars, multiline, partBytes);
     }
 
     /// The same source, failing on a record longer than `chars` characters.
@@ -142,11 +156,33 @@ public record CsvSource(
     /// @param chars upper bound on the number of characters per record
     /// @return a source with the new record limit
     public CsvSource maxRecordChars(int chars) {
-        return new CsvSource(location, delimiter, header, columns, types, chars);
+        return new CsvSource(location, delimiter, header, columns, types, chars, multiline, partBytes);
     }
 
-    /** One file to read. */
-    public record FileSplit(String path) implements DataSource.Split {}
+    /// The same source, whose fields can hold a line break between quotes, or not. By default they can, and one
+    /// task reads each file, whatever its size. With `false`, several tasks share a file larger than
+    /// [#partBytes()], and a field with a line break fails the job, whatever the size of the file. Until the task
+    /// that finds it has failed, others can give wrong rows: keep a result only once the job has read everything.
+    ///
+    /// @param multiline whether a field can hold a line break
+    /// @return a source with the new rule
+    public CsvSource multiline(boolean multiline) {
+        return new CsvSource(location, delimiter, header, columns, types, maxRecordChars, multiline, partBytes);
+    }
+
+    /// The same source, with parts of this size, for files where no field holds a line break.
+    ///
+    /// @param bytes size of a part. It then goes on to the end of its last line
+    /// @return a source with the new size
+    public CsvSource partBytes(long bytes) {
+        return new CsvSource(location, delimiter, header, columns, types, maxRecordChars, multiline, bytes);
+    }
+
+    /// The lines of a file that start in a range of bytes.
+    ///
+    /// @param from first byte, included
+    /// @param to last byte, excluded, or [Long#MAX_VALUE] for the end of the file
+    public record FileSplit(String path, long from, long to) implements DataSource.Split {}
 
     @Override
     public Set<Capability> requirements() {
@@ -162,7 +198,11 @@ public record CsvSource(
     public List<FileSplit> splits() throws IOException {
         List<FileSplit> splits = new ArrayList<>();
         for (Path file : PartFiles.files(PartFiles.path(location), ".csv")) {
-            splits.add(new FileSplit(file.toUri().toString()));
+            var offsets = multiline ? List.of(0L) : CsvPart.offsets(file, partBytes);
+            for (int i = 0; i < offsets.size(); i++) {
+                long to = i + 1 < offsets.size() ? offsets.get(i + 1) : CsvPart.END;
+                splits.add(new FileSplit(file.toUri().toString(), offsets.get(i), to));
+            }
         }
         return splits;
     }
@@ -170,21 +210,41 @@ public record CsvSource(
     @Override
     public Iterator<Row> read(FileSplit split, Filter filter, TaskContext task) throws IOException {
         Path file = PartFiles.path(split.path());
-        BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8);
+        // The first record of the file gives the names, or how many there are.
+        List<String> first = split.from() > 0 ? first(file) : null;
+        var lines = CsvPart.open(file, split.from(), split.to(), longest());
         try {
-            CsvRecords records = new CsvRecords(reader, delimiter, maxRecordChars);
-            CsvRecords.Fields first = null;
-            if (header) {
-                do {
-                    first = records.next();
-                } while (first != null && first.values().isEmpty());
+            CsvRecords records =
+                    new CsvRecords(lines.reader(), delimiter, maxRecordChars, multiline, split.from() == 0);
+            if (split.from() == 0 && header) {
+                first = first(records);
             }
             LOG.debug("Reading CSV on {}", task.member());
-            return new Rows(file, reader, records, first == null ? null : first.values(), filter);
+            return new Rows(file, lines, records, first, filter);
         } catch (IOException | RuntimeException e) {
-            reader.close();
+            lines.reader().close();
             throw e;
         }
+    }
+
+    /** The most bytes a record can take, with its quotes. */
+    private long longest() {
+        return 8L * maxRecordChars + 8;
+    }
+
+    private List<String> first(Path file) throws IOException {
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            return first(new CsvRecords(reader, delimiter, maxRecordChars, multiline, true));
+        }
+    }
+
+    /** The first record that is not an empty line, {@code null} if there is none. */
+    private static List<String> first(CsvRecords records) throws IOException {
+        CsvRecords.Fields first;
+        do {
+            first = records.next();
+        } while (first != null && first.values().isEmpty());
+        return first == null ? null : first.values();
     }
 
     @Override
@@ -197,23 +257,26 @@ public record CsvSource(
         return "csv '" + location + "'";
     }
 
-    /** The rows of one file that pass the filter; closes the file. */
+    /** The rows of one split that pass the filter; closes the file. */
     private final class Rows implements Iterator<Row>, AutoCloseable {
         private final Path file;
-        private final BufferedReader reader;
+        private final CsvPart.Lines lines;
         private final CsvRecords records;
         private final Filter filter;
         private List<String> names;
         private CsvType[] typeOf;
         private Row next;
 
-        Rows(Path file, BufferedReader reader, CsvRecords records, List<String> headerLine, Filter filter) {
+        /** @param first the first record of the file, when it is known */
+        Rows(Path file, CsvPart.Lines lines, CsvRecords records, List<String> first, Filter filter) {
             this.file = file;
-            this.reader = reader;
+            this.lines = lines;
             this.records = records;
             this.filter = filter;
-            List<String> named = !columns.isEmpty() ? columns : headerLine;
-            if (named != null) {
+            List<String> named = !columns.isEmpty() ? columns : first;
+            if (named == first && first != null && !header) {
+                name(generated(first.size()));
+            } else if (named != null) {
                 List<String> clean = new ArrayList<>(named.size());
                 for (int i = 0; i < named.size(); i++) {
                     String name = named.get(i);
@@ -221,6 +284,14 @@ public record CsvSource(
                 }
                 name(clean);
             }
+        }
+
+        private static List<String> generated(int width) {
+            List<String> generated = new ArrayList<>();
+            for (int i = 0; i < width; i++) {
+                generated.add("c" + i);
+            }
+            return generated;
         }
 
         /** Sets the columns, and their types by name. */
@@ -247,11 +318,7 @@ public record CsvSource(
                             continue; // no column yet: an empty line before the first record
                         }
                         // No header and no names: c0, c1... from the first record's width.
-                        List<String> generated = new ArrayList<>();
-                        for (int i = 0; i < fields.size(); i++) {
-                            generated.add("c" + i);
-                        }
-                        name(generated);
+                        name(generated(fields.size()));
                     }
                     if (fields.isEmpty() && names.size() != 1) {
                         continue; // an empty line: a single column's null, else nothing
@@ -263,8 +330,27 @@ public record CsvSource(
                 }
                 return true;
             } catch (IOException e) {
-                throw new UncheckedIOException("Cannot read " + file + ": " + e.getMessage(), e);
+                String place = lines.start() == 0 ? "" : " (counted from line " + before() + " of the file)";
+                throw new UncheckedIOException("Cannot read " + file + ": " + e.getMessage() + place, e);
             }
+        }
+
+        /** The number of the first line of this split. */
+        private long before() {
+            try {
+                return CsvPart.line(file, lines.start());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        /** Where a record is, and what else can be wrong with it when the file is read in parts. */
+        private IllegalArgumentException wrong(long line, String message, Throwable cause) {
+            boolean later = lines.start() > 0;
+            return new IllegalArgumentException(
+                    file + " line " + (later ? before() - 1 + line : line) + message
+                            + (later ? ". If a field holds a line break before it, set multiline to true" : ""),
+                    cause);
         }
 
         @Override
@@ -279,8 +365,7 @@ public record CsvSource(
 
         private Row row(List<String> fields, long line) {
             if (fields.size() > names.size()) {
-                throw new IllegalArgumentException(
-                        file + " line " + line + ": " + fields.size() + " fields for " + names.size() + " columns");
+                throw wrong(line, ": " + fields.size() + " fields for " + names.size() + " columns", null);
             }
             Object[] values = new Object[names.size()];
             for (int i = 0; i < fields.size(); i++) {
@@ -288,8 +373,7 @@ public record CsvSource(
                 try {
                     values[i] = text == null ? null : typeOf[i].parse(text);
                 } catch (IllegalArgumentException e) {
-                    throw new IllegalArgumentException(
-                            file + " line " + line + ", column " + names.get(i) + ": " + e.getMessage(), e);
+                    throw wrong(line, ", column " + names.get(i) + ": " + e.getMessage(), e);
                 }
             }
             return new Row(names, Arrays.asList(values));
@@ -297,7 +381,7 @@ public record CsvSource(
 
         @Override
         public void close() throws IOException {
-            reader.close();
+            lines.reader().close();
         }
     }
 }

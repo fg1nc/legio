@@ -20,7 +20,10 @@ import io.fginc.legio.spi.KeyProvider;
 import io.fginc.legio.workflow.Workflow;
 import io.fginc.legio.workflow.WorkflowStatus;
 import io.fginc.legio.workflow.Workflows;
+import io.fginc.legio.workflow.yaml.internal.Column;
+import io.fginc.legio.workflow.yaml.internal.CsvFiles;
 import io.fginc.legio.workflow.yaml.internal.Folder;
+import io.fginc.legio.workflow.yaml.internal.Type;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -700,6 +703,56 @@ class WorkflowFileRunTest {
                     () -> file.workflow(objects, Map.of("nom", "copie", "lue", maps.get(0), "vers", maps.get(1))));
             assertTrue(refused.getMessage().startsWith(refusal.getValue()), refused.getMessage());
         }
+    }
+
+    /// A file of 80 MB makes two parts, which the members share.
+    @Test
+    void sharesALargeCsvFile() throws Exception {
+        long expected = 0;
+        String note = "x".repeat(1_000);
+        try (var out = Files.newBufferedWriter(files.resolve("gros.csv"))) {
+            out.write("ville,montant,note\n");
+            for (int i = 0; i < 80_000; i++) {
+                out.write(CITIES.get(i % 4) + "," + i + "," + note + "\n");
+                if (i % 4 == 2) expected += i;
+            }
+        }
+        var columns = List.of(new Column("ville", Type.STRING));
+        assertEquals(
+                2, new CsvFiles("gros.csv", ',', true, false, columns).splits().size());
+        assertEquals(
+                1, new CsvFiles("gros.csv", ',', true, true, columns).splits().size());
+        var status = run("""
+                format: 1
+                workflow: gros
+                steps:
+                  lignes: { type: CsvReader, path: gros.csv, columns: { ville: string, montant: long } }
+                  totaux: { type: Aggregate, from: lignes, groupBy: [ville], agg: { montant: sum } }
+                  sortie: { type: CsvWriter, from: totaux, folder: gros }
+                """);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertTrue(read("gros").contains("Brest," + expected), read("gros").toString());
+    }
+
+    @Test
+    void readsALineBreakInAFieldWhenToldSo() throws Exception {
+        write("notes.csv", List.of("id,note", "1,\"deux", "lignes\"", "2,une"));
+        String text = """
+                format: 1
+                workflow: notes-%s
+                steps:
+                  notes: { type: CsvReader, path: notes.csv, multiline: %s, columns: { id: long, note: string } }
+                  numeros: { type: Select, from: notes, columns: [id] }
+                  sortie: { type: CsvWriter, from: numeros, folder: numeros }
+                """;
+        var status = run(text.formatted("non", false));
+        assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+        String error = status.step("sortie").error();
+        assertTrue(error.contains("A field holds a line break at line 2"), error);
+        assertTrue(error.contains("set multiline to true"), error);
+        status = run(text.formatted("oui", true));
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertEquals(List.of("id", "1", "2"), read("numeros"));
     }
 
     private static final String LOOKUP = """

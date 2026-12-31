@@ -41,7 +41,10 @@ sales.write(CsvSink.to("/shared/out").overwriting());
   précédents : gardez-le tant que l'un d'eux peut être relancé.
   [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
 - **Emplacement.** Chemin ou URI (`legio:`, `file:`) qui désigne les mêmes fichiers sur les membres qui y accèdent.
-- **Limites.** Un fichier n'est pas découpé : un gros fichier fait une grosse partition.
+- **Gros fichiers.** Par défaut, une seule tâche lit chaque fichier. Avec `multiline(false)`, un fichier de plus de 64 Mio
+  est lu en plusieurs parts, une par partition (`partBytes(...)` change cette taille). Aucun champ ne doit alors contenir
+  de retour à la ligne : sinon le job échoue en le disant, quelle que soit la taille du fichier. Tant que la tâche qui le
+  trouve n'a pas échoué, d'autres peuvent rendre des lignes fausses : ne gardez un résultat qu'une fois tout le fichier lu.
 
 ## Export vers un tableur
 
