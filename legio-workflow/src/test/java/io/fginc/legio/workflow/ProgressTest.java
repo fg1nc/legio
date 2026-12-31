@@ -6,6 +6,7 @@ import app.flow.Amount;
 import app.flow.Joined;
 import app.flow.Position;
 import app.flow.Sum;
+import io.fginc.legio.Member;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.workflow.Progress.Step;
 import io.fginc.legio.workflow.WorkflowStatus.State;
@@ -17,6 +18,10 @@ import org.junit.jupiter.api.Test;
 /// The decisions on the steps, without any member. Steps are in the order of the definition, which is
 /// alphabetical among those that are ready.
 class ProgressTest {
+    private static Member member(String uuid) {
+        return new Member(uuid, "host-" + uuid, 5701, false);
+    }
+
     private static final Step DONE = new Step(StepState.SUCCEEDED, 1, null);
     private static final Step FAILED = new Step(StepState.FAILED, 2, "No price");
 
@@ -51,7 +56,7 @@ class ProgressTest {
 
     @Test
     void aStepStartsOnceAllItReadsSucceeded() {
-        var progress = Progress.first(DIAMOND, "A", 1_000);
+        var progress = Progress.first(DIAMOND, member("A"), 1_000);
         assertStates(progress, "RPPPPP");
         assertEquals(progress, progress.advanced(DIAMOND));
         progress = end(progress, "a", DONE);
@@ -70,7 +75,7 @@ class ProgressTest {
 
     @Test
     void aFailureBlocksWhatIsBelowAndNothingElse() {
-        var progress = end(end(Progress.first(DIAMOND, "A", 1_000), "a", DONE), "b", FAILED);
+        var progress = end(end(Progress.first(DIAMOND, member("A"), 1_000), "a", DONE), "b", FAILED);
         assertStates(progress, "SFRBBP");
         progress = end(progress, "c", DONE);
         assertStates(progress, "SFSBBR");
@@ -83,7 +88,7 @@ class ProgressTest {
 
     @Test
     void aCancellationLeavesOnlyTheStepsInProgressToStop() {
-        var progress = end(Progress.first(DIAMOND, "A", 1_000), "a", DONE)
+        var progress = end(Progress.first(DIAMOND, member("A"), 1_000), "a", DONE)
                 .asCancelled()
                 .advanced(DIAMOND);
         assertStates(progress, "SRRCCC");
@@ -101,7 +106,7 @@ class ProgressTest {
             workflow.batch("step-" + i, 0, 1, new app.flow.Counted(i), Close.CREDITS);
         }
         var definition = workflow.build().definition();
-        var progress = Progress.first(definition, "A", 1_000);
+        var progress = Progress.first(definition, member("A"), 1_000);
         assertEquals(Progress.MAX_RUNNING, running(progress));
         progress = progress.with(Map.of(0, DONE, 1, FAILED)).advanced(definition);
         assertEquals(Progress.MAX_RUNNING, running(progress));
@@ -120,13 +125,13 @@ class ProgressTest {
 
     @Test
     void theBytesGiveTheSameProgress() {
-        var progress = end(end(Progress.first(DIAMOND, "A", 1_000), "a", DONE), "b", FAILED);
+        var progress = end(end(Progress.first(DIAMOND, member("A"), 1_000), "a", DONE), "b", FAILED);
         assertEquals(progress, Progress.decode(progress.encode()));
         assertEquals(
                 progress.asCancelled(), Progress.decode(progress.asCancelled().encode()));
         var history = progress.history()
-                .cancelled("B", 2_000)
-                .takenOver("C", WorkflowHistory.Cause.LEFT, 3_000)
+                .cancelled(member("B"), 2_000)
+                .takenOver(member("C"), WorkflowHistory.Cause.LEFT, 3_000)
                 .decided(
                         progress.steps(),
                         List.of(
@@ -148,5 +153,23 @@ class ProgressTest {
         byte[] bytes = progress.encode();
         bytes[3] = 9;
         assertThrows(RuntimeException.class, () -> Progress.decode(bytes));
+    }
+
+    @Test
+    void aRecordWithoutHistoryStaysReadable() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        var out = new java.io.DataOutputStream(bytes);
+        out.writeInt(1);
+        out.writeBoolean(false);
+        out.writeInt(1);
+        out.writeUTF("SUCCEEDED");
+        out.writeLong(2);
+        io.fginc.legio.engine.Codec.writeString(out, null);
+        var progress = Progress.decode(bytes.toByteArray());
+        assertEquals(List.of(new Step(StepState.SUCCEEDED, 2, null)), progress.steps());
+        assertEquals(History.unknown(1), progress.history());
+        assertEquals(progress, Progress.decode(progress.encode()), "also once written again");
+        var taken = progress.history().takenOver(member("B"), WorkflowHistory.Cause.LEFT, 5_000);
+        assertEquals(5_000, taken.events().getFirst().from(), "nobody knows since when");
     }
 }

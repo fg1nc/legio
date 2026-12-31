@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import app.flow.Position;
 import app.flow.Sum;
+import io.fginc.legio.Member;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.coordination.Mandates;
@@ -34,6 +35,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 /// One mandate against the registry, with batches that are plain Java.
 @Timeout(30)
 class ConductorTest {
+    private static Member member(String uuid) {
+        return new Member(uuid, "host-" + uuid, 5701, false);
+    }
+
     private static final Progress.Step DONE = new Progress.Step(StepState.SUCCEEDED, 1, null);
 
     /// Holds one record.
@@ -177,7 +182,8 @@ class ConductorTest {
     private final Mandates b = new Mandates(slot, "B");
 
     private Mandates.Entry created() {
-        return a.create("test", "plan", Progress.first(DEFINITION, "A", 1_000).encode());
+        return a.create(
+                "test", "plan", Progress.first(DEFINITION, member("A"), 1_000).encode());
     }
 
     private Conductor conductor(Mandates mandates, Mandates.Entry entry, Conductor.Work work) {
@@ -217,7 +223,7 @@ class ConductorTest {
         thread.join();
         assertFalse(late.conducting());
         assertEquals(claimed.revision(), b.read("test").revision());
-        assertEquals(Progress.first(DEFINITION, "A", 1_000), progress());
+        assertEquals(Progress.first(DEFINITION, member("A"), 1_000), progress());
         assertEquals(List.of("run one"), List.copyOf(slow.asked));
 
         var work = new Fake();
@@ -432,11 +438,11 @@ class ConductorTest {
     void aClockLateOnTheFormerOneNeverGoesBack() {
         millis.set(8_000);
         var entry = created();
-        var progress = Progress.first(DEFINITION, "A", 8_000);
+        var progress = Progress.first(DEFINITION, member("A"), 8_000);
         millis.set(2_000); // the clock of B
         var claimed = b.claim(
                 a.read("test"),
-                progress.with(progress.history().takenOver("B", Cause.SILENT, millis.get()))
+                progress.with(progress.history().takenOver(member("B"), Cause.SILENT, millis.get()))
                         .encode());
         assertTrue(claimed.revision() > entry.revision());
         conductor(b, claimed, new Fake()).run();

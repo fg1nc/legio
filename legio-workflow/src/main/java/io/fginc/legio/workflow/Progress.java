@@ -1,5 +1,6 @@
 package io.fginc.legio.workflow;
 
+import io.fginc.legio.Member;
 import io.fginc.legio.engine.Codec;
 import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.workflow.WorkflowStatus.State;
@@ -18,7 +19,8 @@ record Progress(boolean cancelled, List<Step> steps, History history) {
     /// Steps in progress at once. The others wait for a place, ready or not.
     static final int MAX_RUNNING = 32;
 
-    private static final int FORMAT = 1;
+    /// The one before has no history.
+    private static final int FORMAT = 2;
     /// Keeps the record of a large workflow small: the registry writes it again every few seconds.
     private static final int MAX_ERROR = 300;
 
@@ -40,7 +42,7 @@ record Progress(boolean cancelled, List<Step> steps, History history) {
     ///
     /// @param submitter member that accepts it
     /// @param now time of the acceptance
-    static Progress first(Definition definition, String submitter, long now) {
+    static Progress first(Definition definition, Member submitter, long now) {
         var steps = tasks(definition).stream().map(task -> Step.PENDING).toList();
         var history = History.first(steps.size(), submitter, now);
         var first = new Progress(false, steps, history).advanced(definition);
@@ -140,13 +142,15 @@ record Progress(boolean cancelled, List<Step> steps, History history) {
     static Progress decode(byte[] bytes) {
         return Codec.decodeExact(bytes, in -> {
             int format = in.readInt();
-            if (format != FORMAT) throw new java.io.IOException("Unsupported workflow progress format " + format);
+            if (format != FORMAT && format != FORMAT - 1)
+                throw new java.io.IOException("Unsupported workflow progress format " + format);
             boolean cancelled = in.readBoolean();
             var steps = new ArrayList<Step>();
             for (int i = BoundedInput.count(in, 2); i > 0; i--) {
                 steps.add(new Step(StepState.valueOf(in.readUTF()), in.readLong(), Codec.readString(in)));
             }
-            return new Progress(cancelled, steps, History.read(in, steps.size()));
+            var history = format == FORMAT ? History.read(in, steps.size()) : History.unknown(steps.size());
+            return new Progress(cancelled, steps, history);
         });
     }
 }

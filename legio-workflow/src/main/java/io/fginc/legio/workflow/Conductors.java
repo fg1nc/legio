@@ -203,7 +203,7 @@ final class Conductors implements Conducting {
         }
         var host = provider.host();
         var history = progress.history()
-                .takenOver(host.membership().self().uuid(), cause, host.clock().millis());
+                .takenOver(host.membership().self(), cause, host.clock().millis());
         var claimed = provider.mandates().claim(entry, progress.with(history).encode());
         if (claimed == null) return;
         seen.remove(id);
@@ -365,12 +365,13 @@ final class Conductors implements Conducting {
                 code,
                 progress.state(entry.active()),
                 Instant.ofEpochMilli(acceptance.millis()),
-                history.submitter(),
+                history.submitter().isEmpty() ? null : history.submitter(),
                 entry.owner(),
-                Instant.ofEpochMilli(history.last()),
+                time(history.last()),
                 steps,
                 events,
-                history.dropped());
+                history.dropped(),
+                history.addresses());
     }
 
     private static Instant time(long millis) {

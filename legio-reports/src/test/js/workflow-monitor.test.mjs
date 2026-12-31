@@ -1,0 +1,134 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const script = new URL("../../main/resources/io/fginc/legio/reports/ui/workflow-monitor.js", import.meta.url);
+const h = (tag, attrs, ...items) => items.flat(Infinity).filter(x => x != null && x !== false).join("");
+const usage = { job: null, done: 5, total: 5, failed: 0 };
+const step = (name, dependsOn, startedAt, endedAt, state = "SUCCEEDED") =>
+  ({ name, kind: "BATCH", dependsOn, state, child: null, attempts: 1, startedAt, endedAt, usage });
+const event = (kind, name, from, until, more) =>
+  ({ kind, step: name, from, until, member: null, cause: null, attempt: 0, count: 0, error: null, ...more });
+/** "a" and "b" read an input, "c" reads both: "b" ends last. */
+const diamond = (events = [], more = {}) => ({ id: "close", state: "SUCCEEDED", now: 999000, acceptedAt: 0, decidedAt: 100000, submitter: "A", conductor: "A",
+  addresses: { A: "paris:5701", B: "lyon:5701" }, dropped: 0, events,
+  steps: [step("a", ["in"], 0, 20000), step("b", ["in"], 0, 60000), step("c", ["a", "b"], 60000, 100000)], ...more });
+
+function monitor(answer, args = []) {
+  const asked = [];
+  const ui = vm.createContext({ AbortSignal, URLSearchParams, structuredClone, h, num: String, bytes: String, shortId: id => id.slice(0, 8), render() {}, location: {},
+    window: { history: { pushState() {} } }, state: { info: { members: [] } }, memberLabel: m => m.host,
+    document: { createElementNS: (_, name) => ({ text: "", setAttribute() {}, addEventListener() {}, append(...c) { this.text += name === "title" ? "" : c.join(" "); }, toString() { return this.text; } }) },
+    route: () => ({ view: "workflows", args }), page: (_, ...content) => h("div", {}, content), facts: items => items.map(([k, v]) => [k, " ", v, "\n"]),
+    dataTable: (_, rows) => rows.join("\n"), sidePanel: (title, _, ...content) => ({ dataset: {}, text: title + "\n" + h("div", {}, content) }),
+    datasetRequest: async path => { asked.push(path); return answer(path); } });
+  return { ...vm.runInContext(readFileSync(script, "utf8") + "\nworkflowMonitor;", ui), asked, args };
+}
+const shown = async (w, args = [w.id]) => {
+  const m = monitor(path => path.includes("history") ? { events: [] } : w, args);
+  await m.refresh();
+  return m.view(args);
+};
+
+test("the critical path goes back through the last step each one waited for", () => {
+  const { critical } = monitor();
+  assert.deepEqual([...critical(diamond())], ["c", "b"]);
+  const waiting = diamond([], { state: "RUNNING", now: 70000, steps: [step("a", ["in"], 0, 20000), step("b", ["in"], 0, null, "RUNNING"), step("c", ["a", "b"], null, null, "PENDING")] });
+  assert.deepEqual([...critical(waiting)], ["b"], "the step in progress decides");
+});
+
+test("a step is shown as it was at each moment", () => {
+  const { at } = monitor(), w = diamond([event("WAIT", "b", 10000, 30000, { cause: "QUEUED" })]);
+  const b = t => ({ ...at(w, w.steps[1], t) });
+  assert.deepEqual(b(5000), { state: "RUNNING" });
+  assert.deepEqual(b(10000), { state: "HELD", cause: "QUEUED" });
+  assert.deepEqual(b(30000), { state: "RUNNING" });
+  assert.deepEqual(b(60000), { state: "SUCCEEDED" });
+  assert.equal(at(w, w.steps[2], 59999).state, "PENDING");
+  const failed = diamond([], { state: "FAILED", steps: [step("a", [], 0, 100000, "FAILED"), step("c", ["a"], null, null, "BLOCKED")] });
+  assert.equal(at(failed, failed.steps[1], 50000).state, "PENDING");
+  assert.equal(at(failed, failed.steps[1], 100000).state, "BLOCKED");
+});
+
+test("only what happened on the critical path delayed the end", () => {
+  const { reasons } = monitor();
+  const found = reasons(diamond([event("WAIT", "a", 0, 15000, { cause: "QUEUED" }), event("WAIT", "b", 0, 9000, { cause: "PAUSED" }),
+    event("TAKEOVER", null, 70000, 80000, { member: "B", cause: "LEFT" }), event("TAKEOVER", null, 90000, 91000, { member: "A", cause: "SILENT" })]));
+  assert.deepEqual([...found.map(r => [r.event.kind, r.millis, r.effect])],
+    [["WAIT", 15000, "none"], ["TAKEOVER", 10000, "late"], ["WAIT", 9000, "late"], ["TAKEOVER", 1000, null]]);
+});
+
+test("the failure that ended a step comes first, and one that a wait explains is not told twice", () => {
+  const { reasons } = monitor();
+  const failed = reasons(diamond([event("WAIT", "a", 0, 9000, { cause: "QUEUED" }), event("FAILURE", "c", 100000, 100000, { cause: "INDICES", attempt: 1, count: 1 })],
+    { state: "FAILED", steps: [step("a", [], 0, 60000), step("c", ["a"], 60000, 100000, "FAILED")] }));
+  assert.deepEqual([...failed.map(r => r.effect)], ["failed", "late"]);
+  const retried = reasons(diamond([event("WAIT", "c", 60000, 90000, { cause: "DESTINATION" }), event("FAILURE", "c", 60000, 90000, { cause: "DESTINATION", attempt: 9, count: 9 })]));
+  assert.deepEqual([...retried.map(r => r.event.kind)], ["WAIT"]);
+});
+
+test("the ticks stay readable from a second to a month", () => {
+  const { ticks } = monitor();
+  for (const size of [900, 10000, 3600000, 86400000, 30 * 86400000]) {
+    const found = ticks(1798700000000, 1798700000000 + size);
+    assert.ok(found.length <= 9, `${size}: ${found.length}`);
+  }
+});
+
+test("names the members that left, and who conducted before each takeover", async () => {
+  const text = String(await shown(diamond([event("TAKEOVER", null, 70000, 80000, { member: "B", cause: "LEFT" }), event("TAKEOVER", null, 80000, 90000, { member: "B", cause: "RESTARTED" })], { conductor: "B" })));
+  assert.match(text, /paris:5701 avait quitté le cluster, lyon:5701 a pris le relais/);
+  assert.match(text, /lyon:5701 avait redémarré, puis a repris/);
+  assert.match(text, /Conduit par paris:5701, puis lyon:5701/);
+});
+
+test("the panel of a step tells its waits and what it consumed", async () => {
+  const w = diamond([event("WAIT", "b", 10000, 30000, { cause: "UNAVAILABLE" })]);
+  const [, panel] = await shown(w, ["close", "b"]);
+  assert.match(panel.text, /dont retenue20 s/);
+  assert.match(panel.text, /Lue parc/);
+  assert.match(panel.text, /Indices calculés5 sur 5/);
+});
+
+test("compares two runs along the critical path of the one examined", async () => {
+  const slow = diamond([event("WAIT", "c", 100000, 160000, { cause: "DESTINATION" })], { id: "monday", decidedAt: 160000 });
+  slow.steps[2] = step("c", ["a", "b"], 60000, 160000);
+  const m = monitor(path => path.includes("monday") ? slow : diamond(), ["monday", "vs", "close"]);
+  await m.refresh();
+  const text = String(m.view(m.args));
+  assert.match(text, /D’où viennent les 1 min 00 de plus/);
+  assert.match(text, /\+ 1 min 00cdestination muette, 1 min 00/);
+  await m.refresh();
+  assert.equal(m.asked.length, 2, "two workflows that ended are read once");
+});
+
+test("the list counts the filters and says what it leaves out", async () => {
+  const line = (id, state, takeovers) => ({ id, state, acceptedAt: 0, decidedAt: 5000, submitter: "A", conductor: "A", addresses: {}, takeovers, steps: { SUCCEEDED: 2 } });
+  const m = monitor(() => ({ now: 9000, total: 300, workflows: [line("x", "RUNNING", 0), line("y", "FAILED", 1)] }));
+  await m.refresh();
+  const text = String(m.view([]));
+  assert.match(text, /Tous 2.*En cours 1.*Échoués 1.*Avec reprise 1/);
+  assert.match(text, /2 workflows affichés sur 300/);
+});
+
+test("says that a workflow is unknown, and keeps the last facts when nobody answers", async () => {
+  const unknown = monitor(() => { throw new Error("Unknown workflow"); }, ["gone"]);
+  await unknown.refresh();
+  assert.match(String(unknown.view(["gone"])), /n’existe pas ou plus/);
+  let down = false;
+  const live = diamond([], { state: "RUNNING", now: 100000 });
+  const m = monitor(() => { if (down) throw new Error("503"); return live; }, ["close"]);
+  await m.refresh();
+  down = true;
+  await m.refresh();
+  assert.match(String(m.view(["close"])), /derniers reçus.*Dépendances/s);
+});
+
+test("a workflow that ended without a history is shown without dates", async () => {
+  const old = diamond([], { submitter: null, decidedAt: null, addresses: {}, steps: ["a", "b"].map(n => step(n, ["in"], null, null)) });
+  const text = String(await shown(old));
+  assert.match(text, /n’enregistrait pas l’historique/);
+  assert.match(text, /Durée —/);
+  assert.match(text, /aaucune date enregistrée—/);
+});

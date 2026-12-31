@@ -2,6 +2,7 @@ package io.fginc.legio.workflow;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.fginc.legio.Member;
 import io.fginc.legio.workflow.History.Event;
 import io.fginc.legio.workflow.WorkflowHistory.Cause;
 import io.fginc.legio.workflow.WorkflowHistory.Event.Kind;
@@ -13,6 +14,10 @@ import org.junit.jupiter.api.Test;
 
 /// What is kept, without any member.
 class HistoryTest {
+    private static Member member(String uuid) {
+        return new Member(uuid, "host-" + uuid, 5701, false);
+    }
+
     private static final List<Progress.Step> RUNNING =
             Collections.nCopies(3, new Progress.Step(StepState.RUNNING, 0, null));
 
@@ -23,11 +28,11 @@ class HistoryTest {
     @Test
     void aNoisyStepLosesItsOwnEventsNotThoseOfTheOthers() {
         var history = decided(
-                        History.first(3, "A", 0),
+                        History.first(3, member("A"), 0),
                         1,
                         Event.waited(1, Cause.QUEUED, 0, 1),
                         Event.waited(2, Cause.PAUSED, 0, 1))
-                .takenOver("B", Cause.LEFT, 2);
+                .takenOver(member("B"), Cause.LEFT, 2);
         int noise = 2 * History.MAX_EVENTS;
         for (int i = 0; i < noise; i++) {
             history = decided(history, 10 + 2 * i, Event.waited(0, Cause.UNAVAILABLE, 9 + 2 * i, 10 + 2 * i));
@@ -46,7 +51,7 @@ class HistoryTest {
 
     @Test
     void theFailuresOfOneCauseMakeOneEvent() {
-        var history = History.first(3, "A", 0);
+        var history = History.first(3, member("A"), 0);
         for (int attempt = 1; attempt <= 500; attempt++) {
             history = decided(
                     history, attempt, Event.failed(0, attempt, Cause.DESTINATION, attempt, "java.sql.SQLException"));
@@ -66,9 +71,9 @@ class HistoryTest {
 
     @Test
     void aWaitThatLastedEndsWithTheLastDecisionOfItsConductor() {
-        var history = decided(History.first(3, "A", 0), 5_000, Event.waits(0, Cause.QUEUED, 1_000));
+        var history = decided(History.first(3, member("A"), 0), 5_000, Event.waits(0, Cause.QUEUED, 1_000));
         assertTrue(history.events().getFirst().lasts());
-        var taken = history.takenOver("B", Cause.SILENT, 16_000);
+        var taken = history.takenOver(member("B"), Cause.SILENT, 16_000);
         assertEquals(
                 List.of(
                         Event.waited(0, Cause.QUEUED, 1_000, 5_000),
@@ -76,7 +81,7 @@ class HistoryTest {
                 taken.events());
         assertEquals(
                 new Event(Kind.CANCELLATION, History.WHOLE, 7_000, 7_000, "C", null, 0, 0, null),
-                history.cancelled("C", 7_000).events().getLast());
+                history.cancelled(member("C"), 7_000).events().getLast());
         // It is replaced by what the same conductor says next.
         assertEquals(List.of(), decided(history, 6_000).events());
     }
@@ -89,5 +94,17 @@ class HistoryTest {
         for (String name : List.of("java.sql.SQLException", "app.desk.Archive$Once", "app.Task$$Lambda/0x01")) {
             assertEquals(name, Event.failed(0, 1, Cause.TASK, 1, name).error());
         }
+    }
+
+    @Test
+    void theAddressOfAMemberStaysAsLongAsItsEvents() {
+        var history = History.first(3, member("A"), 0);
+        for (int i = 0; i < History.MAX_EVENTS + 5; i++) {
+            history = history.takenOver(member("M" + i), Cause.LEFT, i);
+        }
+        assertEquals("host-A:5701", history.addresses().get("A"), "the member that accepted it");
+        assertEquals("host-M304:5701", history.addresses().get("M304"));
+        assertFalse(history.addresses().containsKey("M0"), "its event was dropped");
+        assertTrue(history.addresses().size() <= History.MAX_EVENTS + 2);
     }
 }

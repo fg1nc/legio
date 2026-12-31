@@ -97,6 +97,21 @@ Sending the same request twice starts nothing more. Other code, another input or
 
 For the configuration of the members, see [Run a workflow (French)](../../legio-workflow/README.md#exécuter-un-workflow).
 
+### See the run
+
+Open [the web page](../reference/observability.md#web-console), then **Calculs → Workflows** (Computations → Workflows).
+Click a workflow.
+
+- **The graph** shows the steps and their links. Click a step to read its attempts, its waits and what it consumed.
+- **The timeline** shows which member drove the workflow, the waits and the failures. A full stop shows there too.
+- **Ce qui a pris du temps** (What took time) names the steps and the waits that set the duration.
+- **Rejouer à l’écran** (Replay on screen) goes through the recorded facts at the speed you choose. Nothing is computed or exported again.
+
+To find out why a workflow took longer than the day before, tick both in the list, then **Comparer** (Compare).
+
+In Java, `workflows.history(id)` returns the same facts. See
+[Understand a run](../../legio-workflow/README.md#comprendre-une-exécution).
+
 ## 5. Forget a finished workflow
 
 Everything stays on disk until you ask. Copy the results to keep, then:

@@ -4,6 +4,7 @@ import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /// What happened to a workflow, as [Workflows#history] read it: enough to draw its steps on a time line, to
@@ -20,11 +21,14 @@ import java.util.regex.Pattern;
 /// @param submitter member that accepted it, and conducted it first
 /// @param conductor member that conducts it, or that ended it
 /// @param decidedAt last decision: the end of the workflow once its state is final, at most a few seconds ago
-///     while a member conducts it
+///     while a member conducts it. Null, as the submitter and the times of the steps, for a workflow that ended
+///     with a version that kept no history
 /// @param steps each one after those it depends on
 /// @param events by time, without those that [#dropped] counts
 /// @param dropped events left out: a workflow keeps its last 300, and the step that has the most loses its
 ///     oldest first
+/// @param addresses host and port of the members named here, by identifier: one that left the cluster is known by
+///     nothing else
 public record WorkflowHistory(
         String id,
         String code,
@@ -35,11 +39,13 @@ public record WorkflowHistory(
         Instant decidedAt,
         List<Step> steps,
         List<Event> events,
-        long dropped) {
+        long dropped,
+        Map<String, String> addresses) {
     /// Copies the lists.
     public WorkflowHistory {
         steps = List.copyOf(steps);
         events = List.copyOf(events);
+        addresses = Map.copyOf(addresses);
     }
 
     /// {@return the step of this name}

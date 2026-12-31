@@ -97,6 +97,21 @@ Envoyer deux fois la même demande ne lance rien de plus. Un autre code, une aut
 
 Pour la configuration des membres, voir [Exécuter un workflow](../../legio-workflow/README.md#exécuter-un-workflow).
 
+### Voir l’exécution
+
+Ouvrez [la page web](../reference/observability.fr.md#console-web), puis **Calculs → Workflows**. Cliquez sur un workflow.
+
+- **Le graphe** montre les étapes et leurs liens. Cliquez sur une étape pour lire ses tentatives, ses attentes et ce
+  qu’elle a consommé.
+- **La chronologie** montre qui conduisait le workflow, les attentes et les échecs. Un arrêt complet y apparaît aussi.
+- **Ce qui a pris du temps** cite les étapes et les attentes qui ont fixé la durée.
+- **Rejouer à l’écran** déroule les faits enregistrés, à la vitesse choisie. Rien n’est recalculé ni exporté à nouveau.
+
+Pour savoir pourquoi un workflow a duré plus longtemps que la veille, cochez les deux dans la liste, puis **Comparer**.
+
+En Java, `workflows.history(id)` rend les mêmes faits. Voir
+[Comprendre une exécution](../../legio-workflow/README.md#comprendre-une-exécution).
+
 ## 5. Effacer un workflow terminé
 
 Tout reste sur disque jusqu’à votre demande. Copiez les résultats à garder, puis :

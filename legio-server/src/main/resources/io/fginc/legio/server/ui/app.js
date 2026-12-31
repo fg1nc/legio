@@ -1,12 +1,12 @@
 // Legio web console. Plain JavaScript, no dependency: reads the node's JSON API and renders it, with
 // the helpers and the cluster and partition views of common.js (legio-reports), loaded first.
 // Read-only. Views below; #partitions[/<member>], #maps[/<map>], #files[/<tree>[/<path>]], #datasets[/<job>] and
-// #tasks[/<job>], #batches[/<batch>] take arguments.
+// #tasks[/<job>], #batches[/<batch>], #workflows[/<workflow>[/<step>]] take arguments.
 "use strict";
 
 const POLL_MS = 2000;
 const VIEWS = ["cluster", "members", "network", "flux", "cp", "partitions", "balance", "transfers",
-  "maps", "files", "datasets", "tasks", "batches", "events"];
+  "maps", "files", "datasets", "tasks", "batches", "workflows", "events"];
 
 const state = {
   live: true,
@@ -37,7 +37,7 @@ function render() {
     balance: () => balanceView(info, state.selectedPartition, selectPartition),
     transfers: () => transfersView(info, state.selectedPartition, selectPartition) }[view];
   observatory.mount(cluster ? info ? cluster() : loading(state.infoError)
-    : { cp: cpMonitor.view, maps: viewMaps, files: viewFiles, datasets: viewDatasets, tasks: viewTasks, batches: viewBatches }[view]?.(args)
+    : { cp: cpMonitor.view, maps: viewMaps, files: viewFiles, datasets: viewDatasets, tasks: viewTasks, batches: viewBatches, workflows: viewWorkflows }[view]?.(args)
       ?? observatory.extra(view, networkView));
   renderHeader();
 }
@@ -239,6 +239,7 @@ async function tick() {
     if (view === "files" && state.files.trees === null) await loadTrees();
     if (view === "datasets" || view === "tasks") await refreshDatasets();
     if (view === "batches") await durableBatches.refresh();
+    if (view === "workflows") await workflowMonitor.refresh();
     // Keep focus and text of an input being typed in: re-render the polled views only.
     const typing = document.activeElement?.matches("#body input:not([type=checkbox], #log-search), #body select:not(#measure, #log-source)");
     if (!typing || route().view === "flux") render(); else renderHeader();
@@ -267,6 +268,7 @@ window.addEventListener("hashchange", () => {
   if (view !== "datasets") clearJobLookup();
   if (view === "files") loadTrees();
   if (view === "batches") durableBatches.refresh().then(render);
+  if (view === "workflows") workflowMonitor.refresh().then(render);
   if (view === "tasks" || view === "datasets" && !state.datasets) refreshDatasets().then(render);
   render();
 });

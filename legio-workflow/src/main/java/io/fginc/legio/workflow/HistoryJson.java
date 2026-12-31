@@ -4,6 +4,7 @@ import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /// The answers of [Conductors#answer], as JSON. Times are in milliseconds since 1970, an unknown number is `null`.
 final class HistoryJson {
@@ -91,7 +92,14 @@ final class HistoryJson {
                 .time("acceptedAt", history.acceptedAt())
                 .text("submitter", history.submitter())
                 .text("conductor", history.conductor())
-                .time("decidedAt", history.decidedAt());
+                .time("decidedAt", history.decidedAt())
+                .addresses(history.addresses());
+    }
+
+    private HistoryJson addresses(Map<String, String> addresses) {
+        open("addresses", '{');
+        new TreeMap<>(addresses).forEach(this::text);
+        return close('}');
     }
 
     private HistoryJson element() {

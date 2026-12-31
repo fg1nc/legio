@@ -4,6 +4,7 @@ import io.fginc.legio.ClusterExecutor;
 import io.fginc.legio.JobRefusedException;
 import io.fginc.legio.JobRefusedException.Reason;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
@@ -286,8 +287,8 @@ public final class Workflows {
         return conductors.history(id, this::mine);
     }
 
-    private String self() {
-        return provider.host().membership().self().uuid();
+    private Member self() {
+        return provider.host().membership().self();
     }
 
     private boolean mine(Entry entry) {

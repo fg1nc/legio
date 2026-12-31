@@ -86,8 +86,9 @@ class WorkflowHistoryTest extends WorkflowCluster {
         assertEquals(List.of(), takeovers(before));
         assertEquals(List.of("positions"), before.step("base").dependsOn());
         assertEquals(code(node, "1").digest(), before.code());
-        assertTrue(
-                before.step("held").child().endsWith(before.step("held").key().substring(0, 16)));
+        var held = before.step("held").child();
+        assertNotNull(held);
+        assertEquals(status(node, "close").step("held").child(), held);
         assertEquals(300, before.step("base").usage().done());
         assertEquals(300, before.step("base").usage().total());
         assertNull(before.step("held").endedAt());
@@ -106,6 +107,14 @@ class WorkflowHistoryTest extends WorkflowCluster {
         assertEquals(Cause.LEFT, takeover.cause());
         assertEquals(history.conductor(), takeover.member());
         assertNotEquals("A", takeover.member());
+        assertEquals(before.addresses().get("A"), history.addresses().get("A"), "a member that left keeps its name");
+        assertEquals(
+                next.members().stream()
+                        .filter(member -> member.uuid().equals(takeover.member()))
+                        .map(member -> member.address().toString())
+                        .findFirst()
+                        .orElseThrow(),
+                history.addresses().get(takeover.member()));
         assertFalse(takeover.from().isBefore(before.decidedAt()));
         assertTrue(takeover.until().isAfter(takeover.from()));
         assertEquals(before.step("base").startedAt(), history.step("base").startedAt());

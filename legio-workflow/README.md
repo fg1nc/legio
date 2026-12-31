@@ -253,6 +253,12 @@ du workflow : ils survivent à un arrêt complet et disparaissent avec lui.
 - **Précision.** Les heures sont celles du membre qui conduit, et ne reculent jamais. Une attente ou un échec est écrit
   avec la décision suivante, trois secondes plus tard au plus : la perte du conducteur entre les deux l’efface.
 
+- **Avant la 0.11.0.** Un workflow soumis avec la 0.10.0 reste lisible. Ses dates manquantes sont `null`, car cette version ne
+  les notait pas.
+
+La page **Calculs → Workflows** du serveur et de la console montre ces faits : le graphe, la chronologie, ce qui a pris du
+temps, la comparaison de deux workflows et le déroulé pas à pas. [La parcourir](../docs/guides/workflows.fr.md#voir-lexécution).
+
 `GET /api/observatory/workflows` donne les mêmes faits à l’exploitation, et `?id=close-2026-12-24` un seul workflow, avec
 les droits du [suivi des lots durables](../legio-server/README.md#jobs-dataset-et-suivi-des-étapes). La liste commence par
 les workflows en cours, puis suit l’ordre décroissant des identifiants, 200 au plus. Un membre qui a le service répond :
