@@ -182,6 +182,13 @@ a module missing from [Community](docs/COMMUNITY.md#modules). After a change to 
 `python3 -B scripts/ci/community.py` redoes the whole proof from an empty directory, then without network.
 Allow a few minutes and the disk space of all the dependencies, freed at the end.
 
+### Messages between members
+
+Members talk only to members with the same `ClusterProtocol.NUMBER`. Raise it by one, once per release, as soon as the
+release adds or changes a message, a field, a message type or a CP command, even at the end of a message. A release that
+keeps the number promises that its members can replace those of the previous one, one at a time: prove it with
+`python3 scripts/qualification/upgrade/upgrade.py`.
+
 ### Modularity
 
 `./gradlew checkModularity` applies the [common rules](gradle/modularity.gradle.kts) to every Java

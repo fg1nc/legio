@@ -266,8 +266,7 @@ Ce que le cluster promet :
 - **Arrêt de tous les membres.** Les inscriptions vivent en mémoire : refaites-les au démarrage de l'application.
   `schedule` renvoie `false` et ne change rien quand l'identifiant est pris.
 
-Une inscription faite par la 0.9.0 continue après la mise à jour, sans répéter une échéance. Mettez tous les membres à jour
-avant d'utiliser `fixedRate`, `fixedDelay`, `after` ou l'annulation d'une planification : la 0.9.0 ne les connaît pas.
+[La mise à jour depuis la 0.9.0](../guides/upgrade.fr.md) arrête tous les membres, donc perd les inscriptions : refaites-les.
 
 **Depuis Nuntius.** Les mêmes modes lancent une classe déjà déployée, avec le jeton opérateur :
 

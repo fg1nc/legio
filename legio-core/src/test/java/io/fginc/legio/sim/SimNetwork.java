@@ -1,5 +1,6 @@
 package io.fginc.legio.sim;
 
+import io.fginc.legio.internal.net.ClusterProtocol;
 import io.fginc.legio.internal.net.ConnectionRefusedException;
 import io.fginc.legio.spi.Address;
 import io.fginc.legio.spi.Discovery;
@@ -22,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
 
 /**
@@ -39,6 +41,7 @@ import java.util.random.RandomGenerator;
 public final class SimNetwork {
 
     private Consumer<byte[]> observer;
+    private UnaryOperator<byte[]> rewriter;
     private Consumer<byte[]> answerObserver;
     private java.util.function.Predicate<byte[]> droppedAnswers;
 
@@ -62,6 +65,11 @@ public final class SimNetwork {
         observer = listener;
     }
 
+    /** Sends what {@code rewriter} returns in place of every request; {@code null} sends them as they are again. */
+    void rewriteRequests(UnaryOperator<byte[]> rewriter) {
+        this.rewriter = rewriter;
+    }
+
     /** Observe the answers members send back, as they leave, without changing the order of simulation events. */
     void observeAnswers(Consumer<byte[]> listener) {
         answerObserver = listener;
@@ -79,6 +87,7 @@ public final class SimNetwork {
     private final Set<Link> cut = new HashSet<>();
     private final Set<String> isolated = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
+    private final Map<String, Byte> protocols = new HashMap<>();
     private long minLatency = Duration.ofMillis(1).dividedBy(10).toNanos();
     private long maxLatency = Duration.ofMillis(2).toNanos();
     private double lossRate;
@@ -154,6 +163,18 @@ public final class SimNetwork {
         refused.add(from + ">" + to);
     }
 
+    /**
+     * The cluster protocol of the node that will start on {@code host}, {@link ClusterProtocol#NUMBER} by
+     * default. Two hosts with different ones refuse each other as over TCP.
+     */
+    public void protocol(String host, byte number) {
+        protocols.put(host, number);
+    }
+
+    private byte protocol(String host) {
+        return protocols.getOrDefault(host, ClusterProtocol.NUMBER);
+    }
+
     /** Restores every link cut by {@link #partition} and {@link #isolate}, or closed by {@link #refuse}. */
     public void heal() {
         cut.clear();
@@ -205,7 +226,8 @@ public final class SimNetwork {
     }
 
     /** Carries one request from {@code from} to {@code to}, and its response back. */
-    private void deliver(Endpoint from, Address to, byte[] payload, CompletableFuture<byte[]> response) {
+    private void deliver(Endpoint from, Address to, byte[] request, CompletableFuture<byte[]> response) {
+        byte[] payload = rewriter == null ? request : rewriter.apply(request);
         if (observer != null) observer.accept(payload);
         String what = describe(payload) + " " + from.address + " > " + to;
         scheduler.at(null, delay(from.address.host(), to.host(), payload.length), "send " + what, () -> {
@@ -221,6 +243,15 @@ public final class SimNetwork {
                         latency(),
                         "refused " + what,
                         () -> response.completeExceptionally(new ConnectionRefusedException(to)));
+                return;
+            }
+            if (protocol(from.address.host()) != protocol(to.host())) {
+                scheduler.at(
+                        from.group,
+                        latency(),
+                        "other version " + what,
+                        () -> response.completeExceptionally(
+                                ClusterProtocol.refusal(to.toString(), protocol(to.host()))));
                 return;
             }
             target.serve("serve " + what, payload, answer -> {

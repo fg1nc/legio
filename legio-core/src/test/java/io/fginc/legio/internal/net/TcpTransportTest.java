@@ -660,7 +660,7 @@ class TcpTransportTest {
             socket.setSoTimeout(2000);
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             out.writeInt(PeerHandshake.MAGIC);
-            out.writeByte(1); // legacy frames, no flags, a nonce
+            out.writeByte(ClusterProtocol.NUMBER); // no flags: legacy frames; then a nonce
             out.writeByte(0);
             out.write(new byte[32]);
             out.flush();

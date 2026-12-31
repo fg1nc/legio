@@ -1,0 +1,19 @@
+// Copies the JARs of a published version: ./gradlew -p scripts/qualification/upgrade jars -PlegioVersion=0.9.0 -Pinto=<directory>
+plugins { id 'java' }
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.getlegio.dev' } }
+        filter { includeGroup('io.fginc.legio') }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    ['legio-server', 'legio-nuntius'].each { implementation "io.fginc.legio:${it}:${legioVersion}" }
+}
+
+tasks.register('jars', Sync) {
+    from configurations.runtimeClasspath
+    into file(into)
+}

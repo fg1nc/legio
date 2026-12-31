@@ -603,7 +603,8 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
 - **Rejoindre.** Un nouveau nœud envoie sa liste à toutes les adresses de `Discovery` et reçoit la
   liste complète du premier qui répond. Il n'y a pas d'admission : il fait partie du cluster dès
   qu'on le connaît. Si personne ne répond, il forme un cluster seul, et le push-pull trouvera les
-  autres. Un cluster d'un autre nom refuse le `Sync`.
+  autres. Un cluster d'un autre nom refuse le `Sync`. Une adresse qui parle un autre [protocole du cluster](#protocole-du-cluster)
+  empêche le nœud de démarrer.
 - **Partir.** Un arrêt propre transmet d'abord les partitions du nœud (section 6), puis envoie `LEFT`
   à chaque membre, qui le diffuse. Ses liaisons TCP se ferment ensuite dans l'ordre décrit en
   « Départ d'un membre et liaisons TCP ».
@@ -831,17 +832,33 @@ Fermer une liaison perd ce qui y circule : une requête pas encore lue, ou une r
 
 L'attente dure au plus `callTimeout` : au-delà, tous les appelants ont abandonné. Rien ne change sur le réseau. Un pair d'une version antérieure ne lâche pas sa liaison : le membre la sert encore 500 ms (`GRACE`), le temps qu'arrivent les requêtes parties avant l'annonce. `Node.crash` ne fait rien de tout cela. Un transport fourni par l'application (`transportFactory`) non plus : il se ferme directement. Tests : `ShutdownAnswerTest`, `TcpTransportTest`, `MapRetrySimulationTest`.
 
+### Protocole du cluster
+`ClusterProtocol.NUMBER` numérote ce que les membres se disent : les messages avec leurs champs et leurs codes, les commandes CP, et leur sens. Le hello TCP le porte dans son premier octet après `LGIO`. **Les deux côtés doivent avoir le même numéro.** Sinon la connexion se ferme avant tout message, et chaque côté journalise un avertissement.
+
+| Situation | Effet |
+| --- | --- |
+| Un membre démarre et l'une de ses adresses parle un autre numéro | Il s'arrête, sans prendre de partition ni de rôle CP. L'erreur nomme les deux versions et la page de mise à jour. Seule exception : un membre de sa version lui a déjà répondu, et il rejoint celui-là |
+| Un membre d'un autre numéro appelle un membre en marche | Refusé. Il ne figure dans aucune liste de membres |
+| Deux groupes de versions différentes se retrouvent après une coupure | Chacun reste de son côté, avec ses données |
+
+- **Quand l'augmenter.** D'un, une fois par version publiée, dès qu'un message, un champ, un code ou une commande CP change ou s'ajoute, même à la fin d'un message. Deux versions qui gardent le même numéro peuvent partager un cluster et se remplacer un membre à la fois.
+- **La 0.9.0.** Cet octet y nommait le format des trames : elle envoie 1 et accepte 1 ou 2. Elle refuse donc 3 d'elle-même, et la version actuelle refuse 1. Un membre 0.9.0 refusé ne s'arrête pas : il forme un cluster seul, en `AT_RISK` dès qu'une copie de secours est demandée. Rien dans ce que reçoit la 0.9.0 ne peut l'en empêcher.
+- **Transport fourni par l'application.** Il doit refuser lui-même l'autre version, `ClusterProtocol` n'étant porté que par le transport TCP.
+- **Octets en trop.** `Messenger` refuse un message qu'il n'a pas lu jusqu'au bout : un champ inconnu n'est jamais ignoré ni pris pour un autre. `Wire.appended` lit un champ absent, l'inverse n'existe pas.
+
+Tests : `OtherVersionTest` (sockets réelles, octets de la 0.9.0), `OtherVersionSimulationTest`, `ProtocolTest`, et des processus réels dans `scripts/qualification/upgrade`.
+
 ### Versions du transport TCP
-Le hello propose le minimum (1) avec le bit 2 annonçant la prise en charge de la version 2. Le pair 1 ignore ce bit. La réponse choisit le format commun pour toute la connexion, sans nouvel essai. Après la longueur, l’identifiant et le type de trame, chaque requête et réponse en format 2 porte un octet de version contrôlé avant le contenu. Le format 1 reste strictement identique, version implicite par connexion. Un hello 0 est refusé avec WRONG_VERSION.
+Le bit 2 des drapeaux du hello annonce la prise en charge des trames de version 2. La réponse choisit le format commun pour toute la connexion, sans nouvel essai. Après la longueur, l’identifiant et le type de trame, chaque requête et réponse en format 2 porte un octet de version contrôlé avant le contenu. Le format 1 reste strictement identique, version implicite par connexion.
 
 ### Formats et versions
-Utiliser une seule version de Legio par cluster. La négociation du format TCP ne garantit
-ni le fonctionnement d’un cluster mixte ni la compatibilité des volumes sur disque.
+Utiliser une seule version de Legio par cluster : le [protocole du cluster](#protocole-du-cluster) refuse les autres.
+Il ne dit rien des volumes sur disque.
 Pour les maps persistantes, un changement de format
 passe par une [sauvegarde](docs/guides/persistence.fr.md) et une restauration sur une cible vide. Conserver les volumes originaux
 pour un éventuel retour en arrière.
 
-`MessageFormatsTest` vérifie la relecture des messages et l’unicité des codes de type.
+`MessageFormatsTest` vérifie que chaque message se relit jusqu’à son dernier octet, et l’unicité des codes de type.
 
 ### Topologie
 Un membre déclare où il tourne (`LegioConfig.topology()` : zone, baie, hôte ; `LEGIO_ZONE`,
@@ -2870,7 +2887,7 @@ et ignore la sécurité ; elle rejoue les mêmes scénarios qu'avant.
      `hostname`. Le côté qui accepte lit le premier octet : un enregistrement TLS (`0x16`) passe à
      `SSLSocket` (l'octet lu lui est rendu) ; un hello Legio en clair reçoit un refus en clair
      (« TLS required ») que l'appelant sait expliquer ; un nœud sans TLS qui reçoit `0x16` refuse.
-  2. hello Legio : `int "LGIO" | version | drapeaux | nonce de 32 octets` ; la réponse donne un
+  2. hello Legio : `int "LGIO" | protocole du cluster | drapeaux | nonce de 32 octets` ; la réponse donne un
      statut (OK, TLS exigé, secret exigé, pas de secret ici, version), puis, avec un secret, le nonce
      de l'accepteur et sa preuve ; l'appelant vérifie, envoie la sienne, l'accepteur rend un verdict.
      Preuve = HMAC(secret, étiquette du côté, nonce appelant, nonce accepteur) : rien de rejouable sur

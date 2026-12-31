@@ -18,8 +18,10 @@ import io.fginc.legio.query.Predicates;
 import io.fginc.legio.sim.SimulatedEntryListenerTest.Recorder;
 import io.fginc.legio.spi.KeyProvider;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -219,20 +221,17 @@ class SimulatedFilteredListenerTest {
         });
     }
 
-    /** During a rolling upgrade, members that ignore the filter must not show the changes of other keys. */
+    /** The subscriber checks the key itself: members that send every change must not show those of other keys. */
     @Test
     void aMemberThatIgnoresTheFilterDoesNotShowOtherKeys() {
         Seeds.runOne(16, withLite(c -> c), sim -> {
             Cluster c = cluster(sim);
             LegioMap<String, Integer> map = c.lite().map("m");
             AtomicInteger cleared = new AtomicInteger();
-            sim.network().observeRequests(bytes -> {
-                if (ByteBuffer.wrap(bytes).getShort() != SUBSCRIBE) return;
-                // the kind of the filter, before the length of the key and the key itself
-                int kind = bytes.length - 1 - "followed".length() - 4;
-                while (kind > 0 && bytes[kind] != 1) kind--;
-                bytes[kind] = 0;
+            sim.network().rewriteRequests(bytes -> {
+                if (ByteBuffer.wrap(bytes).getShort() != SUBSCRIBE) return bytes;
                 cleared.incrementAndGet();
+                return withoutFilter(bytes, "followed");
             });
             Recorder<String, Integer> one = new Recorder<>();
             map.addEntryListener("followed", one, true);
@@ -241,13 +240,28 @@ class SimulatedFilteredListenerTest {
             map.put("followed", 2);
             sim.await("events", () -> one.size() >= 2, Duration.ofSeconds(10));
             sim.runFor(Duration.ofSeconds(3));
-            sim.network().observeRequests(bytes -> {});
+            sim.network().rewriteRequests(null);
             assertTrue(cleared.get() > 0);
             assertTrue(map.stats().events() > 2, "the members sent every change");
             assertEquals(
                     List.of(event(Type.ADDED, "followed", null, 1), event(Type.UPDATED, "followed", 1, 2)),
                     one.events());
         });
+    }
+
+    /** The same subscription for every key: kind 1, the length of the key and the key become kind 0. */
+    private static byte[] withoutFilter(byte[] subscribe, String key) {
+        byte[] text = key.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer in = ByteBuffer.wrap(subscribe);
+        int end = subscribe.length;
+        while (!Arrays.equals(subscribe, end - text.length, end, text, 0, text.length)) end--;
+        int kind = end - text.length - Integer.BYTES - 1;
+        while (subscribe[kind] != 1 || kind + 1 + Integer.BYTES + in.getInt(kind + 1) != end) kind--;
+        return ByteBuffer.allocate(subscribe.length - (end - kind - 1))
+                .put(subscribe, 0, kind)
+                .put((byte) 0)
+                .put(subscribe, end, subscribe.length - end)
+                .array();
     }
 
     /** The new primary knows of 30 changes, none selected: nothing to report, and the listener goes on. */

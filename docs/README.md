@@ -26,6 +26,7 @@ These guides and the reference by topic are also published on **[docs.getlegio.d
 | follow the metrics of all the servers | [Metrics in Grafana](guides/metrics-grafana.md) | I see in Grafana the number of entries of each cluster |
 | follow the logs of all the servers | [Logs in Grafana](guides/logs-grafana.md) | I filter in Grafana the errors of one cluster |
 | remove a server | [Maintenance and restart](guides/maintenance.md) | I can transfer its data, check the acknowledgments and bring it back in |
+| go to a new version | [Upgrade](guides/upgrade.md) | Every member runs the new version and serves the persistent maps again |
 
 ## Examples
 

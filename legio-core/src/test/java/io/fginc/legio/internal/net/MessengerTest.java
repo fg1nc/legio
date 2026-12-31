@@ -81,6 +81,42 @@ class MessengerTest {
         }
     }
 
+    /** A message whose sender writes a field its reader does not know. */
+    record Longer(String text) implements Message {
+        static final MessageType<Longer> TYPE = new MessageType<>(7, Longer.class, in -> new Longer(in.readUTF()));
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(text);
+            out.writeLong(5);
+        }
+    }
+
+    @Test
+    void aMessageWithBytesLeftIsRefusedInsteadOfHalfRead() throws Exception {
+        ThreadScheduler scheduler = new ThreadScheduler();
+        try (TcpTransport a = new TcpTransport("127.0.0.1", 0, false, Duration.ofSeconds(2));
+                TcpTransport b = new TcpTransport("127.0.0.1", 0, false, Duration.ofSeconds(2))) {
+            Messenger receiver = messenger(a, scheduler);
+            Messenger sender = messenger(b, scheduler);
+            var served = new CopyOnWriteArrayList<String>();
+            receiver.register(Longer.TYPE, l -> {
+                served.add(l.text());
+                return new Ack();
+            });
+            sender.register(Longer.TYPE, l -> new Ack());
+            receiver.start();
+            sender.start();
+            Address to = new Address("127.0.0.1", a.port());
+
+            Failure failure = assertInstanceOf(Failure.class, scheduler.await(sender.request(to, new Longer("x"))));
+            assertTrue(failure.message().contains("8 bytes left after Longer"), failure.message());
+            assertTrue(served.isEmpty(), "served all the same: " + served);
+        } finally {
+            scheduler.close();
+        }
+    }
+
     @Test
     void aPeerThatDoesNotKnowAMessageTypeIsSaidToRunAnEarlierVersion() throws Exception {
         ThreadScheduler scheduler = new ThreadScheduler();

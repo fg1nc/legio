@@ -30,6 +30,7 @@ import io.fginc.legio.internal.data.MapService;
 import io.fginc.legio.internal.data.Maps;
 import io.fginc.legio.internal.data.StorageStats;
 import io.fginc.legio.internal.nearcache.NearCachedMaps;
+import io.fginc.legio.internal.net.HandshakeException;
 import io.fginc.legio.internal.net.Messenger;
 import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.internal.partition.AntiEntropy;
@@ -731,7 +732,9 @@ public final class Node {
         try {
             scheduler.await(membership.start());
         } catch (ExecutionException e) {
-            throw new LegioException("Cannot join the cluster: " + e.getCause(), e.getCause());
+            Throwable cause = e.getCause();
+            String why = cause instanceof HandshakeException refused ? refused.getMessage() : String.valueOf(cause);
+            throw new LegioException("Cannot join the cluster: " + why, cause);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new LegioException("Interrupted while joining the cluster", e);

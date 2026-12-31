@@ -183,6 +183,13 @@ module absent de [Community](docs/COMMUNITY.md#modules). Après un changement du
 `python3 -B scripts/ci/community.py` refait la preuve entière depuis un dossier vierge, puis sans réseau. Comptez
 quelques minutes et l’espace de toutes les dépendances, libéré à la fin.
 
+### Messages entre membres
+
+Les membres ne parlent qu’à des membres de même `ClusterProtocol.NUMBER`. Augmentez-le de un, une fois par version, dès que
+la version ajoute ou change un message, un champ, un type de message ou une commande CP, même à la fin d’un message. Une
+version qui garde le numéro promet que ses membres peuvent remplacer ceux de la précédente un par un : prouvez-le avec
+`python3 scripts/qualification/upgrade/upgrade.py`.
+
 ### Modularité
 
 `./gradlew checkModularity` applique les [règles communes](gradle/modularity.gradle.kts) à chaque

@@ -100,9 +100,7 @@ try {
   `quorums` field of `GET /info`), “Quorum” card of the web console, gauges
   `legio_quorum_protected` and `legio_quorum_missing`, and a warning in the logs
   (`Quorum lost for map orders: this member sees 2 data members, it needs 3`).
-- Give the same setting to all members: each one applies its own. No network message
-  changes, but a member of an earlier version checks nothing when it is primary: update all
-  members before you rely on the protection.
+- Give the same setting to all members: each one applies its own.
 
 `./gradlew demo -Pdemo=split-brain` cuts five nodes 2 | 3: the side of two refuses the writes of
 `orders` and still reads, the side of three writes, and on return all of them read its values.
@@ -172,7 +170,7 @@ the map with a resolver keeps all the items, the one without a resolver only the
 
 ## Cluster state
 
-Read it with `legio.clusterState()` or `state` in legio-console. Use `legio.setClusterState(ClusterState.FROZEN)` or `state FROZEN` to suspend migrations, `PASSIVE` to forbid writes as well, and `ACTIVE` to resume. Wait until the state has spread to every member before you intervene. The setting is in memory. All members must be at the version that understands it: an older member ignores it.
+Read it with `legio.clusterState()` or `state` in legio-console. Use `legio.setClusterState(ClusterState.FROZEN)` or `state FROZEN` to suspend migrations, `PASSIVE` to forbid writes as well, and `ACTIVE` to resume. Wait until the state has spread to every member before you intervene. The setting is in memory.
 
 Over HTTP, `GET` and `PUT /cluster/state` of [`legio-server`](../../legio-server/README.md#sans-jeton) require
 the operator token. Without configured authentication, `GET` is open and `PUT` answers only on the loopback interface.
@@ -596,8 +594,6 @@ try {
   is ready and is never sent twice by the client: an HTTP answer lost during a change throws `UnknownOutcomeException`.
 - **Without CP members**, the call throws `IllegalStateException`: at once on a member, at the
   first operation on a client.
-- **Rolling upgrade.** Upgrade every CP member before the first write to a reference: a CP member of an
-  earlier version cannot apply it.
 
 There is no variant with a function nor an asynchronous one: loop on `get` and `compareAndSet`.
 

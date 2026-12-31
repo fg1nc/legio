@@ -10,7 +10,6 @@ import io.fginc.legio.spi.MessageType;
 import io.fginc.legio.spi.Transport;
 import io.fginc.legio.spi.TransportFactory;
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -32,6 +31,9 @@ import java.util.function.Consumer;
  * the wire, request or response, must be registered before {@link #start()}. The timestamp is the
  * sender's {@link HybridClock} at sending; every message received, request or response, advances
  * the local clock with it, so a write caused by a message is dated after everything its sender knew.
+ *
+ * <p>A message is read to its last byte or refused: bytes left mean that the two sides do not
+ * agree on its fields.
  *
  * <p>No payload goes over {@code maxMessageBytes}, the limit the transport also applies. A request
  * above it fails at once with {@link MessageTooLarge}, before anything is sent; a response above it
@@ -295,13 +297,18 @@ public final class Messenger {
     }
 
     private Message decode(byte[] payload) throws IOException {
-        DataInputStream in = new BoundedInput(payload);
+        BoundedInput in = new BoundedInput(payload);
         int id = in.readShort();
         MessageType<?> type = byId.get(id);
         if (type == null) {
             throw unknownType(id);
         }
         clock.update(in.readLong());
-        return type.reader().read(in);
+        Message message = type.reader().read(in);
+        if (in.remaining() > 0) {
+            throw new IOException("Malformed message: " + in.remaining() + " bytes left after "
+                    + type.type().getSimpleName() + " (message type " + id + ")");
+        }
+        return message;
     }
 }

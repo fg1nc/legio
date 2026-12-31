@@ -7,7 +7,7 @@
 La console lite permet de renouveler les JVM d’un cluster sans lancer chaque
 commande à la main. Elle attend que chaque serveur ait repris sa place et que
 les données aient retrouvé toutes leurs copies avant de passer au suivant.
-La procédure réutilise le binaire installé. Elle n’installe aucune nouvelle version.
+La procédure réutilise le binaire installé. Elle n’installe aucune nouvelle version : pour en changer, [arrêtez d’abord tous les membres](upgrade.fr.md).
 
 ## Préparer le cluster
 
