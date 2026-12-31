@@ -71,6 +71,10 @@ throws a `LegioException` in the same case, instead of a partial number.
 `destroy` removes the content from every member, from the backups and from the disks. **It cannot be undone.** The name can be used
 again at once, for an empty object.
 
+`destroy` returns once every copy has confirmed: any member can then stop without bringing the content back. Replicated maps, sets and
+counters have a copy on every member. For them it returns once each member has confirmed or could not be reached, and the
+latter learn of the destruction from the others.
+
 | Subject | After the destruction |
 |---|---|
 | Handles already open | still valid, on every member and client. The next write creates a new object, and its writer sets the capacity again |
@@ -93,7 +97,7 @@ again at once, for an empty object.
 
 | Failure | Meaning | What to do |
 |---|---|---|
-| `UnknownOutcomeException` | a part of the object may be destroyed | call again |
+| `UnknownOutcomeException` | a copy did not confirm in time: a part of the object may be left | call again |
 | `IllegalStateException` | the lock or the semaphore is in use, or the latch is above zero | release it, or count it down |
 | `IllegalArgumentException` | unknown type, invalid name, or a name reserved by Legio | correct the call |
 | another `LegioException` | refused, nothing changed: older member still there, passive cluster, [too few members](cluster.md#split-brain-protection), missing right | lift the cause |

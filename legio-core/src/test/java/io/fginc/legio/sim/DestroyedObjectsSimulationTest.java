@@ -3,6 +3,7 @@ package io.fginc.legio.sim;
 import static io.fginc.legio.api.DistributedObjects.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioConfig;
@@ -12,8 +13,16 @@ import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.Services;
+import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.internal.data.DataMessages.Backup;
+import io.fginc.legio.internal.data.DataMessages.Destroyed;
 import io.fginc.legio.internal.store.InMemoryPartitionStore;
 import io.fginc.legio.spi.PartitionStore;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +31,7 @@ import java.util.SplittableRandom;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -397,6 +407,94 @@ class DestroyedObjectsSimulationTest {
             Set<String> expected = write(random, subject, "new", nodes.toArray(SimNode[]::new));
             sim.runFor(Duration.ofSeconds(10));
             assertHolds(subject, expected, nodes, random);
+        });
+    }
+
+    /** Loses what the primaries send to the other copies. */
+    private static void loseBackups(Simulation sim) {
+        sim.network().dropRequests((from, bytes) -> ByteBuffer.wrap(bytes).getShort() == Backup.TYPE.id());
+    }
+
+    private static CompletableFuture<Boolean> destroying(SimNode node, Subject subject) {
+        var done = new CompletableFuture<Boolean>();
+        node.run("destroyer", () -> {
+            try {
+                done.complete(destroy(node, subject));
+            } catch (Throwable failure) {
+                done.completeExceptionally(failure);
+            }
+        });
+        return done;
+    }
+
+    /** The primaries lose their copies for a while. Any member may stop as soon as the destruction has returned. */
+    @Test
+    void aDestructionThatReturnedOutlivesAnyMember() {
+        eachSubject((sim, random, subject) -> {
+            if (subject.copiedEverywhere()) return;
+            List<SimNode> nodes = new ArrayList<>(List.of(sim.start(), sim.start(), sim.start(), sim.start()));
+            sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
+            SimulatedClusterTest.awaitRedundancy(sim, nodes.getFirst(), Redundancy.SAFE);
+            write(random, subject, "old", nodes.toArray(SimNode[]::new));
+            sim.runFor(Duration.ofSeconds(6));
+            loseBackups(sim);
+            var done = destroying(nodes.get(random.nextInt(4)), subject);
+            for (int i = 0; i < 60 && !done.isDone(); i++) sim.runFor(Duration.ofMillis(100));
+            if (!done.isDone()) {
+                sim.network().dropRequests(null);
+                assertTrue(sim.result(done, WITHIN), "there was something");
+            }
+            nodes.remove(random.nextInt(4)).crash();
+            sim.network().dropRequests(null);
+            settled(sim, nodes.toArray(SimNode[]::new));
+            assertHolds(subject, Set.of(), nodes, random);
+        });
+    }
+
+    @Test
+    void aDestructionThatNoOtherCopyConfirmsHasAnUnknownOutcome() {
+        Seeds.check(DestroyedObjectsSimulationTest::members, sim -> {
+            var random = new SplittableRandom(sim.seed());
+            SimNode a = sim.start(), b = sim.start(), c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            write(random, Subject.MAPS, "old", a, b, c);
+            loseBackups(sim);
+            var first = destroying(a, Subject.MAPS);
+            sim.await("the answer", first::isDone, WITHIN);
+            assertInstanceOf(UnknownOutcomeException.class, first.exceptionNow());
+            sim.network().dropRequests(null);
+            assertFalse(sim.result(destroying(a, Subject.MAPS), WITHIN), "only the copies were left to tell");
+            assertHolds(Subject.MAPS, Set.of(), List.of(a, b, c), random);
+        });
+    }
+
+    /** Whether a message is the answer of a member that destroyed something, not only said that it would. */
+    private static boolean namesPartitions(byte[] message) {
+        if (ByteBuffer.wrap(message).getShort() != Destroyed.TYPE.id()) return false;
+        int header = Short.BYTES + Long.BYTES; // the type, then the clock of the sender
+        try (var body = new DataInputStream(new ByteArrayInputStream(message, header, message.length - header))) {
+            return !Destroyed.TYPE.reader().read(body).partitions().isEmpty();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The members destroy, and their first answers are lost: the caller asks again. */
+    @Test
+    void aRepeatedRequestStillTellsWhetherThereWasSomething() {
+        Seeds.check(DestroyedObjectsSimulationTest::members, sim -> {
+            var random = new SplittableRandom(sim.seed());
+            SimNode a = sim.start(), b = sim.start(), c = sim.start();
+            sim.awaitMembers(3, a, b, c);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            boolean something = random.nextBoolean();
+            if (something) write(random, Subject.MAPS, "old", a, b, c);
+            sim.runFor(Duration.ofSeconds(6));
+            var lost = new AtomicInteger();
+            sim.network().dropAnswers(bytes -> namesPartitions(bytes) && lost.incrementAndGet() <= 2);
+            assertEquals(something, sim.result(destroying(a, Subject.MAPS), WITHIN));
+            assertEquals(2, Math.min(2, lost.get()), "no answer was lost");
         });
     }
 
