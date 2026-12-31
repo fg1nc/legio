@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioMap;
-import io.fginc.legio.MapConfig;
-import io.fginc.legio.NearCacheConfig;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.sim.SimulatedEntryListenerTest.Recorder;
 import java.nio.ByteBuffer;
@@ -16,6 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,9 @@ class EntryListenerAfterLossSimulationTest {
 
     /** Type of the message that registers a subscription. */
     private static final short SUBSCRIBE = 90;
+
+    /** Type of the message that acknowledges events. */
+    private static final short EVENTS_ACK = 93;
 
     private static final int PARTITIONS = 8;
     private static final Duration SOON = Duration.ofSeconds(30);
@@ -215,33 +219,63 @@ class EntryListenerAfterLossSimulationTest {
         sim.awaitMembers(nodes.size(), nodes.toArray(SimNode[]::new));
     }
 
-    /** A near cache drops what it read of the lost copies, and hears the changes of the new primary. */
+    /** Nothing is written after the loss: the listener is told all the same, whenever it learns who left. */
     @Test
-    void aNearCacheHearsTheNewPrimary() {
-        NearCacheConfig near =
-                NearCacheConfig.builder().timeToLive(Duration.ZERO).build();
+    void aLossIsReportedWithoutWaitingForTheNextChange() {
         Seeds.check(
-                b -> b.nodes(c -> c.partitionCount(PARTITIONS)
-                                .map("m", MapConfig.builder().nearCache(near).build()))
-                        .node("node-2", c -> c.liteMember(true)),
+                b -> b.nodes(c -> c.partitionCount(PARTITIONS).backupCount(0)).node("node-3", c -> c.liteMember(true)),
                 sim -> {
-                    SimNode data = sim.start();
+                    SimNode a = sim.start();
+                    SimNode b = sim.start();
                     SimNode lite = sim.start();
-                    sim.awaitMembers(2, data, lite);
-                    LegioMap<Integer, Integer> read = lite.map("m");
-                    read.get(0);
-                    for (int i = 0; i < 20; i++) data.<Integer, Integer>map("m").put(0, i);
-                    sim.await("the last change", () -> Integer.valueOf(19).equals(read.get(0)), SOON);
-                    data.crash();
-                    SimNode anew = sim.start();
-                    sim.awaitMembers(2, anew, lite);
-                    LegioMap<Integer, Integer> map = anew.map("m");
-                    for (int i = 100; i < 106; i++) {
-                        map.put(0, i);
-                        int now = i;
-                        sim.await(
-                                "the change to " + i, () -> Integer.valueOf(now).equals(read.get(0)), SOON);
+                    awaitAll(sim, lite, List.of(a, b));
+                    Recorder<Integer, Integer> recorder = new Recorder<>();
+                    LegioMap<Integer, Integer> map = lite.map("m");
+                    map.addEntryListener(recorder, true);
+                    for (int key = 0; key < 200; key++) map.put(key, key);
+                    if (sim.seed() % 2 == 0) sim.await("the changes", () -> recorder.size() == 200, SOON);
+                    Set<Integer> gone = new TreeSet<>();
+                    for (int key = 0; key < 200; key++) {
+                        if (a.node().partitions().isPrimary(map.partitionOf(key))) gone.add(map.partitionOf(key));
                     }
+                    a.crash();
+                    awaitAll(sim, lite, List.of(b));
+                    sim.runFor(SOON);
+                    Set<Integer> told = new TreeSet<>();
+                    recorder.lost().forEach(l -> told.add(l.partition()));
+                    assertEquals(gone, told);
                 });
+    }
+
+    /** What an earlier primary sends again after the next one was heard does not take the stream back to it. */
+    @Test
+    void itemsSentAgainByAnEarlierPrimaryAreNotTakenForANewOne() {
+        Seeds.check(b -> b.nodes(c -> c.partitionCount(PARTITIONS)).node("node-2", c -> c.liteMember(true)), sim -> {
+            SimNode first = sim.start();
+            SimNode lite = sim.start();
+            sim.awaitMembers(2, first, lite);
+            Recorder<Integer, Integer> recorder = new Recorder<>();
+            LegioMap<Integer, Integer> map = lite.map("m");
+            map.addEntryListener(recorder, true);
+            AtomicBoolean unacknowledged = new AtomicBoolean(true);
+            sim.network()
+                    .dropAnswers(bytes ->
+                            unacknowledged.get() && ByteBuffer.wrap(bytes).getShort() == EVENTS_ACK);
+            for (int key = 0; key < 40; key++) map.put(key, key);
+            SimNode second = sim.start();
+            awaitAll(sim, lite, List.of(first, second));
+            SimulatedClusterTest.awaitRedundancy(sim, first, Redundancy.SAFE);
+            for (int key = 0; key < 40; key++) map.put(key, 100 + key);
+            sim.runFor(Duration.ofSeconds(3));
+            unacknowledged.set(false);
+            sim.runFor(SOON);
+            // Changes the first primary could not send in time are counted; -1 would be a step back.
+            assertEquals(
+                    List.of(),
+                    recorder.lost().stream().filter(l -> l.count() < 0).toList());
+            List<Integer> heard =
+                    recorder.events().stream().map(e -> e.newValue()).toList();
+            assertEquals(heard.stream().distinct().toList(), heard);
+        });
     }
 }
