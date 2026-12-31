@@ -1,4 +1,3 @@
-import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Compute.Aggregate;
 import io.fginc.legio.api.Compute.Destination;
 import io.fginc.legio.api.Compute.Mutation;
@@ -41,7 +40,10 @@ final class Client {
             sessions(client, tag);
             compute(client, tag, Path.of(args[3]));
             files(client, tag, dir);
-            check("observation", 3, () -> client.observe().clusterInfo().members().size());
+            check(
+                    "observation",
+                    3,
+                    () -> client.observe().clusterInfo().members().size());
             check("identifiers", false, () -> client.nextId().equals(client.nextId()));
         }
         System.out.println("@@");
@@ -64,16 +66,29 @@ final class Client {
         check("map put", null, () -> map.put(key + 1, "a"));
         check("map get", "a", () -> map.get(key + 1));
         check("map put with a time to live", "a", () -> map.put(key + 1, "b", Duration.ofHours(1)));
-        check("map putIfAbsent", "false true", () -> map.putIfAbsent(key + 1, "c") + " " + map.putIfAbsent(key + 2, "c"));
+        check(
+                "map putIfAbsent",
+                "false true",
+                () -> map.putIfAbsent(key + 1, "c") + " " + map.putIfAbsent(key + 2, "c"));
         check("map replace", true, () -> map.replace(key + 1, "d"));
-        check("map compare and set", "false true", () -> map.replace(key + 1, "x", "e") + " " + map.replace(key + 1, "d", "e"));
+        check(
+                "map compare and set",
+                "false true",
+                () -> map.replace(key + 1, "x", "e") + " " + map.replace(key + 1, "d", "e"));
         check("map putAll, getAll", Map.of(key + 1, "e", key + 3, "é ;\t\n"), () -> {
             map.putAll(Map.of(key + 3, "é ;\t\n"));
             return map.getAll(Set.of(key + 1, key + 3, key + "none"));
         });
-        check("map page", true, () -> map.page(null, 64).items().stream().anyMatch(entry -> entry.getKey().equals(key + 1)));
+        check(
+                "map page",
+                true,
+                () -> map.page(null, 64).items().stream()
+                        .anyMatch(entry -> entry.getKey().equals(key + 1)));
         check("map remove", "e true", () -> map.remove(key + 1) + " " + map.remove(key + 2, "c"));
-        check("map removeAll", 1, () -> map.removeAll(Set.of(key + 3, key + "none")).size());
+        check(
+                "map removeAll",
+                1,
+                () -> map.removeAll(Set.of(key + 3, key + "none")).size());
         check("map without a key", null, () -> map.get(key + 1));
         check("map watch", "hello", () -> {
             try (var feed = client.watch("orders", key + "watched")) {
@@ -90,8 +105,11 @@ final class Client {
 
     private static void structures(Nuntius client, String tag) {
         var queue = client.queue("queue-" + tag, 100);
-        check("queue", "true 1 a a null", () -> queue.offer("a") + " " + queue.size() + " " + queue.peek() + " "
-                + queue.poll(Duration.ofSeconds(5)) + " " + queue.poll());
+        check(
+                "queue",
+                "true 1 a a null",
+                () -> queue.offer("a") + " " + queue.size() + " " + queue.peek() + " "
+                        + queue.poll(Duration.ofSeconds(5)) + " " + queue.poll());
         check("topic", "m1 m2", () -> {
             var topic = client.topic("topic-" + tag, 100);
             topic.publish("m1");
@@ -106,8 +124,11 @@ final class Client {
             }
             return seen.toString();
         });
-        check("counter", "3 2", () -> client.counter("counter-" + tag).addAndGet(3) + " "
-                + client.counter("counter-" + tag).decrementAndGet());
+        check(
+                "counter",
+                "3 2",
+                () -> client.counter("counter-" + tag).addAndGet(3) + " "
+                        + client.counter("counter-" + tag).decrementAndGet());
         check("set", "true [a] true []", () -> {
             var set = client.crdtSet("set-" + tag);
             return set.add("a") + " " + set.values() + " " + set.remove("a") + " " + set.values();
@@ -135,7 +156,8 @@ final class Client {
             try (var session = client.openSession(Duration.ofSeconds(30))) {
                 String slots = "slots-" + tag;
                 return session.initSemaphore(slots, 4) + " " + session.tryAcquire(slots, 3, Duration.ZERO) + " "
-                        + session.availablePermits(slots) + " " + session.tryAcquire(slots, 2, Duration.ofMillis(100)) + " "
+                        + session.availablePermits(slots) + " " + session.tryAcquire(slots, 2, Duration.ofMillis(100))
+                        + " "
                         + free(session, slots);
             }
         });
@@ -149,7 +171,8 @@ final class Client {
         check("CP map", "null v 1 [k] true v2", () -> {
             try (var session = client.openSession(Duration.ofSeconds(30))) {
                 String name = "cpmap-" + tag;
-                return session.mapPut(name, "k", "v") + " " + session.mapGet(name, "k") + " " + session.mapSize(name) + " "
+                return session.mapPut(name, "k", "v") + " " + session.mapGet(name, "k") + " " + session.mapSize(name)
+                        + " "
                         + session.mapKeys(name) + " " + session.mapCompareAndSet(name, "k", "v", "v2") + " "
                         + session.mapRemove(name, "k");
             }
@@ -165,12 +188,13 @@ final class Client {
         String app = "app-" + tag;
         var task = new Task(app, "app.Tick");
         check("deploy", true, () -> client.admin().deploy(app, jar));
-        check("task on every server", 3L, () -> client.compute()
-                .execute(task, new Destination(Target.ALL, null, null, null))
-                .stream()
-                .map(answer -> answer.value())
-                .distinct()
-                .count());
+        check(
+                "task on every server",
+                3L,
+                () -> client.compute().execute(task, new Destination(Target.ALL, null, null, null)).stream()
+                        .map(answer -> answer.value())
+                        .distinct()
+                        .count());
         check("job", "true SUCCEEDED", () -> {
             boolean created = client.compute().submit("job-" + tag, task);
             String state = "";
@@ -180,8 +204,11 @@ final class Client {
             }
             return created + " " + state;
         });
-        check("cron schedule", "true true", () -> client.compute().schedule("cron-" + tag, "0 3 * * *", task) + " "
-                + client.compute().removeJob("cron-" + tag));
+        check(
+                "cron schedule",
+                "true true",
+                () -> client.compute().schedule("cron-" + tag, "0 3 * * *", task) + " "
+                        + client.compute().removeJob("cron-" + tag));
         check("processor", "a!", () -> {
             client.map("orders").put(tag + "-p", "a");
             client.compute().executeOnKey("orders", tag + "-p", new Processor(Mutation.APPEND, "!"));
@@ -189,16 +216,20 @@ final class Client {
         });
         check("query", 2L, () -> {
             client.map("query-" + tag).putAll(Map.of("1", "Lyon", "2", "Paris", "3", "Lyon"));
-            return client.compute()
+            return client
+                    .compute()
                     .query(new Query("query-" + tag, "this = 'Lyon'", List.of(), null, null, null), null, 10)
                     .rows()
                     .stream()
                     .count();
         });
-        check("aggregate", 2, () -> client.compute()
-                .query(new Query("query-" + tag, "*", List.of(), Aggregate.COUNT, null, "this"), null, 10)
-                .rows()
-                .size());
+        check(
+                "aggregate",
+                2,
+                () -> client.compute()
+                        .query(new Query("query-" + tag, "*", List.of(), Aggregate.COUNT, null, "this"), null, 10)
+                        .rows()
+                        .size());
     }
 
     private static void files(Nuntius client, String tag, Path dir) {

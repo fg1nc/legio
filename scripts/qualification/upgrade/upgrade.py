@@ -1,12 +1,13 @@
 """Move real Legio processes from a published version to the one of this checkout, and back.
 
-    python3 scripts/qualification/upgrade/upgrade.py                  every case, about ten minutes
+    python3 scripts/qualification/upgrade/upgrade.py                  every case, about twenty minutes
     python3 scripts/qualification/upgrade/upgrade.py disk clients     some of them: disk, back, mixed, clients
     python3 scripts/qualification/upgrade/upgrade.py --to 0.10.0      the published JARs instead of the checkout
 
 Needs Java 25 in JAVA_HOME, Python 3.10 or later and the network the first time. See README.md.
 Fails if a promise of the documentation is broken.
 """
+
 import argparse
 import hashlib
 import os
@@ -72,8 +73,15 @@ class Version:
 
     def java(self, main, *arguments):
         path = os.pathsep.join([*map(str, self.classes), f"{self.jars}{os.sep}*"])
-        return [str(Path(os.environ["JAVA_HOME"], "bin", "java")), "-Xmx384m", "--enable-native-access=ALL-UNNAMED",
-                "-cp", path, main, *map(str, arguments)]
+        return [
+            str(Path(os.environ["JAVA_HOME"], "bin", "java")),
+            "-Xmx384m",
+            "--enable-native-access=ALL-UNNAMED",
+            "-cp",
+            path,
+            main,
+            *map(str, arguments),
+        ]
 
 
 class Program:
@@ -84,8 +92,15 @@ class Program:
     def __init__(self, command, log, environment=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LEGIO_", "JAVA_TOOL", "JDK_"))}
         self.log = log.open("a")
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
-                                        text=True, env={**clean, **(environment or {})}, cwd=log.parent)
+        self.process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.log,
+            text=True,
+            env={**clean, **(environment or {})},
+            cwd=log.parent,
+        )
         self.answers = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
         Program.running.append(self)
@@ -143,8 +158,14 @@ class Cluster:
 
     def start(self, version, names=NAMES):
         for name in names:
-            command = version.java("Member", name, self.directory, self.ports[NAMES.index(name)],
-                                   ",".join(f"127.0.0.1:{port}" for port in self.ports), self.name)
+            command = version.java(
+                "Member",
+                name,
+                self.directory,
+                self.ports[NAMES.index(name)],
+                ",".join(f"127.0.0.1:{port}" for port in self.ports),
+                self.name,
+            )
             self.members[name] = Program(command, self.directory / f"{name}.log")
         return self
 
@@ -153,14 +174,20 @@ class Cluster:
 
     def settled(self, count=3, seconds=120):
         """Every member sees the others and holds complete copies."""
+
         def calm():
             for member in self.members.values():
                 state = member.ask("state")
                 if (state.get("members"), state.get("ready"), state.get("redundancy"), state.get("phase")) != (
-                        str(count), "true", "SAFE", "SERVING"):
+                    str(count),
+                    "true",
+                    "SAFE",
+                    "SERVING",
+                ):
                     self.last = state
                     return False
             return True
+
         try:
             until("stable cluster", calm, seconds)
         except TimeoutError as late:
@@ -178,7 +205,9 @@ class Cluster:
     def warnings(self, name):
         """The distinct warnings of a member and the exceptions that go with them."""
         text = re.sub(r"\x1b\[[0-9;]*m", "", (self.directory / f"{name}.log").read_text(errors="replace"))
-        found = re.findall(r"^\S+ \S+ +(?:WARN|ERROR).* - (.*)$|^((?:java|io)\.[\w.$]+(?:Exception|Error).*)$", text, re.M)
+        found = re.findall(
+            r"^\S+ \S+ +(?:WARN|ERROR).* - (.*)$|^((?:java|io)\.[\w.$]+(?:Exception|Error).*)$", text, re.M
+        )
         return sorted({re.sub(r"\d{3,}", "N", first or second)[:200] for first, second in found} - {"Request failed"})
 
 
@@ -196,7 +225,9 @@ class Report:
         self._add(case, promised, observed, "-")
 
     def _add(self, case, promised, observed, verdict):
-        cells = [str(cell).replace("|", "\\|").replace("\n", " ")[:1500] for cell in (case, promised, observed, verdict)]
+        cells = [
+            str(cell).replace("|", "\\|").replace("\n", " ")[:1500] for cell in (case, promised, observed, verdict)
+        ]
         self.rows.append("| " + " | ".join(cells) + " |")
         print(f"[{cells[3]}] {cells[0]}: {cells[2]}", flush=True)
         self.path.write_text("\n".join(["| Case | Promised | Observed | |", "|---|---|---|---|", *self.rows]) + "\n")
@@ -251,8 +282,14 @@ def halfway(cluster):
 
 
 def finished(cluster, name, batch, seconds=120):
-    return until(f"end of batch {batch}", lambda: (status := cluster[name].ask(f"batch-status {batch}"))["state"]
-                 in ("SUCCEEDED", "FAILED", "CANCELLED") and status, seconds)
+    return until(
+        f"end of batch {batch}",
+        lambda: (
+            (status := cluster[name].ask(f"batch-status {batch}"))["state"] in ("SUCCEEDED", "FAILED", "CANCELLED")
+            and status
+        ),
+        seconds,
+    )
 
 
 def disk(old, new, work, report):
@@ -278,34 +315,79 @@ def disk(old, new, work, report):
     control.stop()
 
     cluster.start(new).settled()
-    report.check("persistent maps: heap, off-heap, encrypted, indexed", "kept, no conversion",
-                 not (d := differences(before, cluster["B"].ask("digest"), MAPS)), d or "same entries, index and pages")
+    report.check(
+        "persistent maps: heap, off-heap, encrypted, indexed",
+        "kept, no conversion",
+        not (d := differences(before, cluster["B"].ask("digest"), MAPS)),
+        d or "same entries, index and pages",
+    )
     state = cluster["C"].ask("cp-digest")
-    report.check("CP longs, maps", "log and snapshots open without conversion",
-                 not (d := differences(before, state, STATE)), d or "same values, from a snapshot and the entries after it")
-    report.check("CP fencing token", "never goes back", int(state["next token"]) > int(before["next token"]),
-                 f"{before['next token']} then {state['next token']}")
-    report.check("lock and permits of a member that died with the old version", "held until its session expires",
-                 (state["held"], state["slots"]) == ("true", "2"), f"locked {state['held']}, {state['slots']} of 5 permits free")
+    report.check(
+        "CP longs, maps",
+        "log and snapshots open without conversion",
+        not (d := differences(before, state, STATE)),
+        d or "same values, from a snapshot and the entries after it",
+    )
+    report.check(
+        "CP fencing token",
+        "never goes back",
+        int(state["next token"]) > int(before["next token"]),
+        f"{before['next token']} then {state['next token']}",
+    )
+    report.check(
+        "lock and permits of a member that died with the old version",
+        "held until its session expires",
+        (state["held"], state["slots"]) == ("true", "2"),
+        f"locked {state['held']}, {state['slots']} of 5 permits free",
+    )
     freed = until("expiry of the session", lambda: (s := cluster["A"].ask("cp-digest"))["held"] == "false" and s)
-    report.check("the same, once the session has expired", "released", freed["slots"] == "5", f"{freed['slots']} of 5 permits free")
+    report.check(
+        "the same, once the session has expired",
+        "released",
+        freed["slots"] == "5",
+        f"{freed['slots']} of 5 permits free",
+    )
     after = cluster["C"].ask("volatile-digest")
-    report.check("queues, topics, sets, counters, replicated maps, file names, schedules, applications",
-                 "in memory: lost by a stop of every member", after == lost,
-                 differences(lost, after) or "exactly what the old version loses")
+    report.check(
+        "queues, topics, sets, counters, replicated maps, file names, schedules, applications",
+        "in memory: lost by a stop of every member",
+        after == lost,
+        differences(lost, after) or "exactly what the old version loses",
+    )
     kept = cluster["A"].ask("batch-status finished")
-    report.check("rows of a finished durable batch", "kept", kept["rows"] == done["rows"], differences(done, kept, ["rows"]) or "kept")
-    report.check("status of a finished durable batch", "the same as without an upgrade", kept["state"] == control_finished["state"],
-                 f"{kept['state']}, without an upgrade {control_finished['state']}")
+    report.check(
+        "rows of a finished durable batch",
+        "kept",
+        kept["rows"] == done["rows"],
+        differences(done, kept, ["rows"]) or "kept",
+    )
+    report.check(
+        "status of a finished durable batch",
+        "the same as without an upgrade",
+        kept["state"] == control_finished["state"],
+        f"{kept['state']}, without an upgrade {control_finished['state']}",
+    )
     again = cluster["A"].ask("batch finished 60 1")
     report.note("the finished batch, submitted again", again, f"without an upgrade: {control_again}")
     refusal = cluster["A"].ask(HALFWAY)
     stopped = cluster["A"].ask("batch-status halfway")
-    report.check("durable batch in progress", "refused until the former version finishes it",
-                 "finish it with the former version" in str(refusal), f"{begun['saved']} results saved; {stopped['state']}, {stopped['reason']}; same request: {refusal}")
-    report.check("a new durable batch", "accepted", "error" not in cluster["A"].ask("batch fresh 60 1")
-                 and finished(cluster, "A", "fresh")["state"] == "SUCCEEDED")
-    report.check("published operations after the upgrade", "right", not (bad := failures(cluster["C"].ask("probe after"))), brief(bad))
+    report.check(
+        "durable batch in progress",
+        "refused until the former version finishes it",
+        "finish it with the former version" in str(refusal),
+        f"{begun['saved']} results saved; {stopped['state']}, {stopped['reason']}; same request: {refusal}",
+    )
+    report.check(
+        "a new durable batch",
+        "accepted",
+        "error" not in cluster["A"].ask("batch fresh 60 1") and finished(cluster, "A", "fresh")["state"] == "SUCCEEDED",
+    )
+    report.check(
+        "published operations after the upgrade",
+        "right",
+        not (bad := failures(cluster["C"].ask("probe after"))),
+        brief(bad),
+    )
     newer = {}
     for command in ("new-lock", "new-semaphore", "new-reference", "new-maps", "new-structures"):
         newer.update(cluster["C"].ask(f"{command} disk"))
@@ -314,13 +396,22 @@ def disk(old, new, work, report):
     cluster.stop()
     cluster.start(new).settled()
     again = {**cluster["A"].ask("digest"), **cluster["A"].ask("cp-digest")}
-    report.check("another restart, with new objects on the disks", "kept", not (d := differences(before, again, MAPS + STATE)), d or "kept")
+    report.check(
+        "another restart, with new objects on the disks",
+        "kept",
+        not (d := differences(before, again, MAPS + STATE)),
+        d or "kept",
+    )
     cluster.stop()
 
     restored = Cluster(work / "disk-restored").start(new).settled()
     restored["A"].ask(f"restore {backup}")
-    report.check("backup taken by the old version, restored by the new one", "restored",
-                 not (d := differences(before, restored["B"].ask("digest"), MAPS)), d or "same entries")
+    report.check(
+        "backup taken by the old version, restored by the new one",
+        "restored",
+        not (d := differences(before, restored["B"].ask("digest"), MAPS)),
+        d or "same entries",
+    )
     restored.stop()
 
 
@@ -338,17 +429,27 @@ def back(old, new, work, report):
 
     plain = Cluster(work / "back-plain", cluster).start(old).settled()
     after = {**plain["B"].ask("digest"), **plain["B"].ask("cp-digest")}
-    report.check("back to the old version, no new object written", "nothing said in the documentation",
-                 not (d := differences(before, after, MAPS + STATE)), d or "same maps and CP state")
+    report.check(
+        "back to the old version, no new object written",
+        "nothing said in the documentation",
+        not (d := differences(before, after, MAPS + STATE)),
+        d or "same maps and CP state",
+    )
     plain["A"].ask(HALFWAY)
     end = finished(plain, "A", "halfway")
-    report.check("the batch in progress before the upgrade, back on the old version", "finishes there",
-                 end["state"] == "SUCCEEDED" and end["rows"].startswith("1000:"), f"{end['state']}, {end['rows'].split(':')[0]} rows")
+    report.check(
+        "the batch in progress before the upgrade, back on the old version",
+        "finishes there",
+        end["state"] == "SUCCEEDED" and end["rows"].startswith("1000:"),
+        f"{end['state']}, {end['rows'].split(':')[0]} rows",
+    )
     plain.stop()
     restored = Cluster(work / "back-restored").start(old).settled()
     restored["A"].ask(f"restore {backup}")
-    report.note("backup taken by the new version, restored by the old one",
-                differences(before, restored["B"].ask("digest"), MAPS) or "same entries")
+    report.note(
+        "backup taken by the new version, restored by the old one",
+        differences(before, restored["B"].ask("digest"), MAPS) or "same entries",
+    )
     restored.stop()
 
     def answers(trial, name):
@@ -407,8 +508,12 @@ def mixed(old, new, work, report):
             seen = cluster[name].ask(f"check {tag}", 900)
             found = pairs(seen["entries"])
             bad = {key: (value, found.get(key)) for key, value in kept.items() if found.get(key) != value}
-            report.check(f"{title}: the acknowledged writes of one key, read from {name}", "never lost", not bad,
-                         f"{len(kept) - len(bad)} of {len(kept)}" + (f", first {list(bad.items())[0]}" if bad else ""))
+            report.check(
+                f"{title}: the acknowledged writes of one key, read from {name}",
+                "never lost",
+                not bad,
+                f"{len(kept) - len(bad)} of {len(kept)}" + (f", first {list(bad.items())[0]}" if bad else ""),
+            )
 
     def newer(tag, title):
         answers = {}
@@ -447,10 +552,18 @@ def mixed(old, new, work, report):
     report.note("one member restarted, no upgrade", f"structures in memory complete on it after {took:.0f} s")
 
     report.note("one new member among old ones", replace("C", new), SAME)
-    report.check("persistent maps read from the new member", "never wrong",
-                 not (d := differences(before, cluster["C"].ask("digest"), MAPS)), d or "same entries")
+    report.check(
+        "persistent maps read from the new member",
+        "never wrong",
+        not (d := differences(before, cluster["C"].ask("digest"), MAPS)),
+        d or "same entries",
+    )
     time.sleep(took + 30)
-    report.note("structures in memory on the new member", differences(memory, cluster["C"].ask("volatile-digest")) or "complete", SAME)
+    report.note(
+        "structures in memory on the new member",
+        differences(memory, cluster["C"].ask("volatile-digest")) or "complete",
+        SAME,
+    )
     probe("A", "fromold", "operations from an old member, one member upgraded")
     probe("C", "fromnew", "operations from the new member, one member upgraded")
     newer("one", "new operations, one member upgraded")
@@ -463,8 +576,11 @@ def mixed(old, new, work, report):
     cp("with two members upgraded")
     permits = cluster["C"].ask("permits permits-two")
     led_by_b()
-    report.note("semaphore changed by a new member, read once the old member leads its CP group",
-                differences(permits, cluster["B"].ask("permits permits-two")) or "same permits", "every member upgraded first")
+    report.note(
+        "semaphore changed by a new member, read once the old member leads its CP group",
+        differences(permits, cluster["B"].ask("permits permits-two")) or "same permits",
+        "every member upgraded first",
+    )
     cluster["B"].ask("cp-fill")  # the old member writes a snapshot of what it holds
     report.note("the old member after the new operations", cluster.warnings("B") or "no warning", SAME)
     report.note("the old member restarted after the new operations", replace("B", old), SAME)
@@ -472,14 +588,28 @@ def mixed(old, new, work, report):
     report.note("the last member upgraded", replace("B", new), SAME)
     after = {**cluster["B"].ask("digest"), **cluster["B"].ask("cp-digest")}
     led_by_b()
-    report.note("the same semaphore, once that member is upgraded and leads",
-                differences(permits, cluster["B"].ask("permits permits-two")) or "same permits", "every member upgraded first")
-    report.check("persistent maps and CP state after the last member", "kept",
-                 not (d := differences(before, after, MAPS + STATE)), d or "same maps and CP state")
-    report.note("structures in memory after the last member",
-                differences(memory, cluster["B"].ask("volatile-digest")) or "complete", SAME)
-    report.check("published operations once every member is upgraded", "right",
-                 not (bad := failures(cluster["B"].ask("probe end"))), brief(bad))
+    report.note(
+        "the same semaphore, once that member is upgraded and leads",
+        differences(permits, cluster["B"].ask("permits permits-two")) or "same permits",
+        "every member upgraded first",
+    )
+    report.check(
+        "persistent maps and CP state after the last member",
+        "kept",
+        not (d := differences(before, after, MAPS + STATE)),
+        d or "same maps and CP state",
+    )
+    report.note(
+        "structures in memory after the last member",
+        differences(memory, cluster["B"].ask("volatile-digest")) or "complete",
+        SAME,
+    )
+    report.check(
+        "published operations once every member is upgraded",
+        "right",
+        not (bad := failures(cluster["B"].ask("probe end"))),
+        brief(bad),
+    )
     newer("end", "new operations once every member is upgraded")
     cluster.stop()
 
@@ -498,10 +628,18 @@ class Servers:
     def start(self, version):
         for i in range(3):
             command = version.java(
-                "io.fginc.legio.server.LegioServer", f"--cluster-name=upgrade-{self.ports[0]}", "--multicast=false",
-                "--bind-address=127.0.0.1", "--public-address=127.0.0.1", f"--port={self.ports[i]}",
-                "--seeds=" + ",".join(f"127.0.0.1:{port}" for port in self.ports), f"--http-port={self.http[i]}",
-                "--persistent-maps=orders", f"--data-dir={self.directory / str(i)}", "--cp-members=3")
+                "io.fginc.legio.server.LegioServer",
+                f"--cluster-name=upgrade-{self.ports[0]}",
+                "--multicast=false",
+                "--bind-address=127.0.0.1",
+                "--public-address=127.0.0.1",
+                f"--port={self.ports[i]}",
+                "--seeds=" + ",".join(f"127.0.0.1:{port}" for port in self.ports),
+                f"--http-port={self.http[i]}",
+                "--persistent-maps=orders",
+                f"--data-dir={self.directory / str(i)}",
+                "--cp-members=3",
+            )
             self.running.append(Program(command, self.directory / f"server-{i}.log", {"LEGIO_HTTP_TOKEN": self.token}))
         for port in self.http:
             until(f"server on port {port}", lambda port=port: self._ready(port))
@@ -524,8 +662,14 @@ class Servers:
     def client(self, command):
         """The answers of a client program that runs once."""
         environment = {k: v for k, v in os.environ.items() if not k.startswith("LEGIO_")}
-        done = subprocess.run([str(part) for part in command], text=True, capture_output=True, timeout=600,
-                              env={**environment, "TOKEN": self.token}, cwd=self.directory)
+        done = subprocess.run(
+            [str(part) for part in command],
+            text=True,
+            capture_output=True,
+            timeout=600,
+            env={**environment, "TOKEN": self.token},
+            cwd=self.directory,
+        )
         answers = [line[2:].partition("\t") for line in done.stdout.splitlines() if line.startswith("@@")]
         if not answers or answers[-1][0]:
             raise RuntimeError(f"client failed: {done.stdout[-1000:]} {done.stderr[-3000:]}")
@@ -543,19 +687,29 @@ def clients(old, new, work, report):
         return servers.client(client.java(program, servers.urls, tag, servers.directory, jar))
 
     def python(client, tag, *newer, urls=servers.urls):
-        return servers.client([sys.executable, "-B", HERE / "client.py", client.python, urls, tag, servers.directory, jar, *newer])
+        return servers.client(
+            [sys.executable, "-B", HERE / "client.py", client.python, urls, tag, servers.directory, jar, *newer]
+        )
 
+    written = {}
     for version in (old, new):
         servers.start(version)
         time.sleep(5)  # the CP groups form after the servers are ready
         side = "old" if version is old else "new"
         if version is new:
-            report.check("entries and CP state of the old servers, read by a client", "kept",
-                         (d := servers.client(new.java("Kept", servers.urls, "read"))) == written, differences(written, d) or "kept")
+            report.check(
+                "entries and CP state of the old servers, read by a client",
+                "kept",
+                (d := servers.client(new.java("Kept", servers.urls, "read"))) == written,
+                differences(written, d) or "kept",
+            )
         for client, age in ((old, "old"), (new, "new")):
             tag = f"{age}-on-{side}"
             promised = "right" if age == side else SAME
-            for language, answers in (("Java", java(client, "Client", "j-" + tag)), ("Python", python(client, "p-" + tag))):
+            for language, answers in (
+                ("Java", java(client, "Client", "j-" + tag)),
+                ("Python", python(client, "p-" + tag)),
+            ):
                 bad = failures(answers)
                 case = f"{age} {language} client on {side} servers"
                 if age == side or side == "new":
@@ -570,19 +724,33 @@ def clients(old, new, work, report):
             else:
                 answers = python(new, "np-" + tag, "newer", urls=urls)
             if untried := [name for name, answer in answers.items() if answer == "not covered"]:
-                report.note(f"capabilities the {language} client does not try yet", ", ".join(untried), "to add to this directory")
+                report.note(
+                    f"capabilities the {language} client does not try yet",
+                    ", ".join(untried),
+                    "to add to this directory",
+                )
                 answers = {name: answer for name, answer in answers.items() if name not in untried}
             language += " (one URL)" if urls == alone else " (three URLs)"
             if side == "old":
                 bad = failures(answers, ("unsupported",))
-                report.check(f"new operations, {language} client on old servers", "UnsupportedCapability, nothing changed",
-                             not bad, brief(bad) if bad else f"{sum(answer == 'unsupported' for answer in answers.values())} operations refused by name")
+                report.check(
+                    f"new operations, {language} client on old servers",
+                    "UnsupportedCapability, nothing changed",
+                    not bad,
+                    brief(bad)
+                    if bad
+                    else f"{sum(answer == 'unsupported' for answer in answers.values())} operations refused by name",
+                )
             else:
                 bad = failures(answers)
                 report.check(f"new operations, {language} client on new servers", "right", not bad, brief(bad))
             if side == "old":
-                report.check(f"map after these refusals, {language} client", "nothing changed",
-                             "absent" not in (left := answers["map after the refusals"]) and "idle" not in left, left)
+                report.check(
+                    f"map after these refusals, {language} client",
+                    "nothing changed",
+                    "absent" not in (left := answers["map after the refusals"]) and "idle" not in left,
+                    left,
+                )
         if version is old:
             written = servers.client(old.java("Kept", servers.urls, "write"))
         servers.kill()
@@ -593,7 +761,10 @@ def download(version, name, into):
     base = f"https://github.com/fg1nc/legio/releases/download/v{version}/"
     if not (into / name).is_file():
         with urllib.request.urlopen(base + "SHA256SUMS", timeout=60) as sums:
-            expected = {file.lstrip("*"): digest for digest, file in (line.split() for line in sums.read().decode().splitlines())}
+            expected = {
+                file.lstrip("*"): digest
+                for digest, file in (line.split() for line in sums.read().decode().splitlines())
+            }
         with urllib.request.urlopen(base + name, timeout=300) as answer:
             data = answer.read()
         if hashlib.sha256(data).hexdigest() != expected[name]:
@@ -606,11 +777,25 @@ def prepare(version, cache, older=None):
     """The JARs, the Python client and the compiled programs of `version`, or of this checkout when None."""
     name = version or "checkout"
     print(f"preparing {name}", flush=True)
-    jars, classes, gradle = cache / f"jars-{name}", cache / f"classes-{name}", ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    jars, classes, gradle = (
+        cache / f"jars-{name}",
+        cache / f"classes-{name}",
+        ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"),
+    )
     if version:
         if not jars.is_dir():
-            run(gradle, "-q", "-p", HERE, "--project-cache-dir", cache / "gradle", "jars",
-                f"-PlegioVersion={version}", f"-Pinto={jars}", cwd=ROOT)
+            run(
+                gradle,
+                "-q",
+                "-p",
+                HERE,
+                "--project-cache-dir",
+                cache / "gradle",
+                "jars",
+                f"-PlegioVersion={version}",
+                f"-Pinto={jars}",
+                cwd=ROOT,
+            )
         python = download(version, f"legio_client-{version}-py3-none-any.whl", cache)
     else:
         run(gradle, "-q", "--max-workers=4", ":legio-server:installDist", ":legio-nuntius:jar", cwd=ROOT)
@@ -623,19 +808,37 @@ def prepare(version, cache, older=None):
     shutil.rmtree(classes, ignore_errors=True)
     classes.mkdir(parents=True)
     # The common programs are compiled once, against the older version: the newer one must still link them.
-    sources = ["Newer.java", "NewerClient.java"] if older else ["Member.java", "Client.java", "Kept.java", *(HERE / "app").glob("*.java")]
+    sources = (
+        ["Newer.java", "NewerClient.java"]
+        if older
+        else ["Member.java", "Client.java", "Kept.java", *(HERE / "app").glob("*.java")]
+    )
     path = os.pathsep.join([f"{jars}{os.sep}*", *(str(folder) for folder in (older.classes if older else []))])
-    run(Path(os.environ["JAVA_HOME"], "bin", "javac"), "-d", classes, "-cp", path, *(HERE / source for source in sources))
+    run(
+        Path(os.environ["JAVA_HOME"], "bin", "javac"),
+        "-d",
+        classes,
+        "-cp",
+        path,
+        *(HERE / source for source in sources),
+    )
     return Version(name, jars, [*(older.classes if older else []), classes], python)
 
 
 def main():
     scenarios = {"disk": disk, "back": back, "mixed": mixed, "clients": clients}
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("scenarios", nargs="*", metavar="scenario", help=", ".join(scenarios) + "; all of them by default")
+    parser.add_argument(
+        "scenarios", nargs="*", metavar="scenario", help=", ".join(scenarios) + "; all of them by default"
+    )
     parser.add_argument("--from", dest="old", default="0.9.0", help="published version to start from")
     parser.add_argument("--to", dest="new", help="published version to go to, instead of this checkout")
-    parser.add_argument("--work", type=Path, default=ROOT / "build/qualification/upgrade", help="directory of the JARs, disks, logs and report")
+    parser.add_argument(
+        "--work",
+        type=Path,
+        default=ROOT / "build/qualification/upgrade",
+        help="directory of the JARs, disks, logs and report",
+    )
     options = parser.parse_args()
     if unknown := set(options.scenarios) - set(scenarios):
         parser.error(f"unknown scenario: {', '.join(unknown)}")

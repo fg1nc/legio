@@ -14,32 +14,36 @@ final class Newer {
         String tag = command.length > 1 ? command[1] : "new";
         switch (command[0]) {
             // Journaled by Raft: what a member of the published version cannot read back.
-            case "new-reference" -> each("atomic reference", () -> {
-                node.atomicReference("reference-" + tag).set("first");
-                return node.atomicReference("reference-" + tag).get();
-            });
-            case "new-reference-clear" -> each("atomic reference", () -> {
-                node.atomicReference("reference-" + tag).set(null);
-                return node.atomicReference("reference-" + tag).get();
-            });
-            case "new-semaphore" -> each("semaphore permits", () -> {
-                var semaphore = node.cp().semaphore("permits-" + tag);
-                semaphore.init(3);
-                semaphore.increasePermits(4);
-                semaphore.reducePermits(1);
-                int drained = semaphore.drainPermits();
-                semaphore.release(drained);
-                return drained + " drained, " + semaphore.availablePermits() + " free";
-            });
-            case "new-lock" -> each("lock inspection", () -> {
-                var lock = node.cp().lock("inspected-" + tag);
-                lock.lockInterruptibly();
-                try {
-                    return lock.isLockedByCurrentThread() + " " + lock.getLockCount() + " " + (lock.getFence() > 0);
-                } finally {
-                    lock.unlock();
-                }
-            });
+            case "new-reference" ->
+                each("atomic reference", () -> {
+                    node.atomicReference("reference-" + tag).set("first");
+                    return node.atomicReference("reference-" + tag).get();
+                });
+            case "new-reference-clear" ->
+                each("atomic reference", () -> {
+                    node.atomicReference("reference-" + tag).set(null);
+                    return node.atomicReference("reference-" + tag).get();
+                });
+            case "new-semaphore" ->
+                each("semaphore permits", () -> {
+                    var semaphore = node.cp().semaphore("permits-" + tag);
+                    semaphore.init(3);
+                    semaphore.increasePermits(4);
+                    semaphore.reducePermits(1);
+                    int drained = semaphore.drainPermits();
+                    semaphore.release(drained);
+                    return drained + " drained, " + semaphore.availablePermits() + " free";
+                });
+            case "new-lock" ->
+                each("lock inspection", () -> {
+                    var lock = node.cp().lock("inspected-" + tag);
+                    lock.lockInterruptibly();
+                    try {
+                        return lock.isLockedByCurrentThread() + " " + lock.getLockCount() + " " + (lock.getFence() > 0);
+                    } finally {
+                        lock.unlock();
+                    }
+                });
             case "new-maps" -> maps(node, tag);
             case "new-structures" -> structures(node, tag);
             default -> throw new IllegalArgumentException(command[0]);
@@ -49,10 +53,12 @@ final class Newer {
     /** Each on enough keys for every member to own some. The entries keep their two limits. */
     private static void maps(LegioNode node, String tag) {
         var map = node.<String, String>memberMap("results-newer-" + tag);
-        each("map put with a maximum idle time", () -> all(i -> {
-            map.put("k" + i, "v" + i, Duration.ofHours(1), Duration.ofHours(1));
-            return ("v" + i).equals(map.get("k" + i));
-        }));
+        each(
+                "map put with a maximum idle time",
+                () -> all(i -> {
+                    map.put("k" + i, "v" + i, Duration.ofHours(1), Duration.ofHours(1));
+                    return ("v" + i).equals(map.get("k" + i));
+                }));
         each("map setTtl", () -> all(i -> map.setTtl("k" + i, Duration.ofHours(2))));
         each("map listener on a key", () -> {
             var seen = new AtomicInteger();
@@ -67,8 +73,10 @@ final class Newer {
     }
 
     private static void structures(LegioNode node, String tag) {
-        each("multimap", () -> all(i -> node.multiMap("multi-" + tag).add("k" + i, "v")
-                && node.multiMap("multi-" + tag).count("k" + i) == 1));
+        each(
+                "multimap",
+                () -> all(i -> node.multiMap("multi-" + tag).add("k" + i, "v")
+                        && node.multiMap("multi-" + tag).count("k" + i) == 1));
         each("ring buffer", () -> {
             LegioRingBuffer<String> ring = node.ringBuffer("ring-" + tag, 100);
             for (int i = 0; i < 31; i++) ring.add("e" + i);

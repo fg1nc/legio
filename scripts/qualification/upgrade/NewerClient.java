@@ -33,10 +33,12 @@ final class NewerClient {
             var calls = calls(client, args[1], new Task(args[2], "app.Tick"));
             for (String capability : new java.util.TreeSet<>(Capabilities.CURRENT)) {
                 var call = calls.get(capability);
-                System.out.println("@@" + capability + "\t" + (call == null ? "not covered" : outcome(capability, call)));
+                System.out.println(
+                        "@@" + capability + "\t" + (call == null ? "not covered" : outcome(capability, call)));
             }
-            System.out.println("@@map after the refusals\t" + new TreeMap<>(client.map("orders")
-                    .getAll(java.util.Set.of(args[1] + "-kept", args[1] + "-absent", args[1] + "-idle"))));
+            System.out.println("@@map after the refusals\t"
+                    + new TreeMap<>(client.map("orders")
+                            .getAll(java.util.Set.of(args[1] + "-kept", args[1] + "-absent", args[1] + "-idle"))));
         }
         System.out.println("@@");
     }
@@ -74,17 +76,26 @@ final class NewerClient {
         calls.put(Capabilities.MAP_PUT_IF_ABSENT_TTL, () -> map.putIfAbsent(tag + "-absent", "v", HOUR));
         calls.put(Capabilities.MAP_SET_TTL, () -> map.setTtl(kept, HOUR));
         calls.put(Capabilities.MAP_MAX_IDLE, () -> map.put(tag + "-idle", "v", HOUR, HOUR) == null);
-        calls.put(Capabilities.MAP_ENTRY_LISTENER, () -> heard(
-                seen -> map.addEntryListener(kept, event -> seen.incrementAndGet(), true), () -> map.put(kept, "v")));
+        calls.put(
+                Capabilities.MAP_ENTRY_LISTENER,
+                () -> heard(
+                        seen -> map.addEntryListener(kept, event -> seen.incrementAndGet(), true),
+                        () -> map.put(kept, "v")));
         var rates = client.replicatedMap("newer-" + tag);
-        calls.put(Capabilities.REPLICATED_ENTRY_LISTENER, () -> heard(
-                seen -> rates.addEntryListener(event -> seen.incrementAndGet(), true), () -> rates.put("k", "v")));
+        calls.put(
+                Capabilities.REPLICATED_ENTRY_LISTENER,
+                () -> heard(
+                        seen -> rates.addEntryListener(event -> seen.incrementAndGet(), true),
+                        () -> rates.put("k", "v")));
         var queue = client.queue("heard-" + tag, 10);
-        calls.put(Capabilities.QUEUE_ITEM_LISTENER, () -> heard(
-                seen -> queue.addItemListener(event -> seen.incrementAndGet(), true), () -> queue.offer("e")));
+        calls.put(
+                Capabilities.QUEUE_ITEM_LISTENER,
+                () -> heard(
+                        seen -> queue.addItemListener(event -> seen.incrementAndGet(), true), () -> queue.offer("e")));
         var set = client.crdtSet("heard-" + tag);
-        calls.put(Capabilities.SET_ITEM_LISTENER, () -> heard(
-                seen -> set.addItemListener(event -> seen.incrementAndGet(), true), () -> set.add("e")));
+        calls.put(
+                Capabilities.SET_ITEM_LISTENER,
+                () -> heard(seen -> set.addItemListener(event -> seen.incrementAndGet(), true), () -> set.add("e")));
         calls.put(Capabilities.MAP_REMOVE_ALL_PREDICATE, () -> {
             var removed = client.map("removed-" + tag);
             removed.putAll(Map.of("a", "1", "b", "2"));
@@ -97,7 +108,9 @@ final class NewerClient {
                     && changed.get("a").equals("1!")
                     && changed.get("b").equals("2");
         });
-        calls.put(Capabilities.QUEUE_OFFER_WAIT, () -> client.queue("newer-" + tag, 10).offer("e", Duration.ofSeconds(1)));
+        calls.put(
+                Capabilities.QUEUE_OFFER_WAIT,
+                () -> client.queue("newer-" + tag, 10).offer("e", Duration.ofSeconds(1)));
         calls.put(Capabilities.SET_CONTAINS, () -> {
             client.crdtSet("contains-" + tag).add("e");
             return client.crdtSet("contains-" + tag).contains("e");
@@ -106,9 +119,13 @@ final class NewerClient {
             client.crdtSet("size-" + tag).add("e");
             return client.crdtSet("size-" + tag).size() == 1;
         });
-        calls.put(Capabilities.COUNTER_SESSION, () -> client.counter("newer-" + tag).session().addAndGet(2) == 2);
-        calls.put(Capabilities.MULTIMAP, () -> client.multiMap("newer-" + tag).add("k", "v")
-                && client.multiMap("newer-" + tag).values("k").equals(List.of("v")));
+        calls.put(
+                Capabilities.COUNTER_SESSION,
+                () -> client.counter("newer-" + tag).session().addAndGet(2) == 2);
+        calls.put(
+                Capabilities.MULTIMAP,
+                () -> client.multiMap("newer-" + tag).add("k", "v")
+                        && client.multiMap("newer-" + tag).values("k").equals(List.of("v")));
         calls.put(Capabilities.CP_SEMAPHORE_PERMITS, () -> {
             try (var session = client.openSession(Duration.ofSeconds(30))) {
                 String slots = "newer-slots-" + tag;
@@ -124,7 +141,9 @@ final class NewerClient {
             reference.set("a");
             return reference.compareAndSet("a", "b") && reference.get().equals("b");
         });
-        calls.put(Capabilities.TOPIC_PUBLISH_ALL, () -> client.topic("newer-" + tag, 10).publishAll(List.of("a", "b")) >= 0);
+        calls.put(
+                Capabilities.TOPIC_PUBLISH_ALL,
+                () -> client.topic("newer-" + tag, 10).publishAll(List.of("a", "b")) >= 0);
         calls.put(Capabilities.SCHEDULE, () -> {
             var compute = client.compute();
             boolean created = compute.schedule("rate-" + tag, Schedule.fixedRate(Duration.ofSeconds(1)), task);
@@ -133,7 +152,8 @@ final class NewerClient {
         });
         calls.put(Capabilities.SCHEDULE_RUNS, () -> {
             client.compute().schedule("cron-" + tag, "0 3 1 1 *", task);
-            return client.compute().runs("cron-" + tag).isEmpty() && client.compute().removeJob("cron-" + tag);
+            return client.compute().runs("cron-" + tag).isEmpty()
+                    && client.compute().removeJob("cron-" + tag);
         });
         calls.put(Capabilities.RINGBUFFER, () -> {
             var ring = client.ringBuffer("newer-" + tag, 10);

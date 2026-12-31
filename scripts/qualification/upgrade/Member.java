@@ -15,7 +15,6 @@ import io.fginc.legio.files.api.LegioFiles;
 import io.fginc.legio.operations.DetachedBatches;
 import io.fginc.legio.spi.KeyProvider;
 import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
@@ -65,7 +64,8 @@ final class Member {
     public static void main(String[] args) throws Exception {
         String name = args[0];
         Path dir = Path.of(args[1]);
-        String key = Base64.getEncoder().encodeToString("an example key, 32 bytes long...".getBytes(StandardCharsets.US_ASCII));
+        String key = Base64.getEncoder()
+                .encodeToString("an example key, 32 bytes long...".getBytes(StandardCharsets.US_ASCII));
         var config = LegioConfig.builder()
                 .clusterName(args[4])
                 .nodeId(name)
@@ -89,8 +89,14 @@ final class Member {
                 .persistentMaps("orders", "offheap-*", "texts", "objects*", "results*")
                 .offHeapMaps("offheap-*")
                 .offHeapMaxBytes(64L << 20)
-                .map("orders", MapConfig.builder().index("amount", MapConfig.IndexType.SORTED).build())
-                .map("secret", MapConfig.builder().persistent(true).encrypted(true).build())
+                .map(
+                        "orders",
+                        MapConfig.builder()
+                                .index("amount", MapConfig.IndexType.SORTED)
+                                .build())
+                .map(
+                        "secret",
+                        MapConfig.builder().persistent(true).encrypted(true).build())
                 .keyProvider(KeyProvider.fromEnvironment(
                         Map.of("LEGIO_KEY_K1", key, "LEGIO_KEY_CURRENT", "k1", "LEGIO_HMAC_KEY", key)))
                 .persistenceSync(PersistenceSync.ALWAYS)
@@ -129,18 +135,21 @@ final class Member {
             case "cp-hold" -> cpHold();
             case "cp-digest" -> cpDigest();
             case "map" -> say(command[1], digest(node.memberMap(command[1]).entrySet()));
-            case "permits" -> say("free permits", node.cp().semaphore(command[1]).availablePermits());
+            case "permits" ->
+                say("free permits", node.cp().semaphore(command[1]).availablePermits());
             case "volatile-fill" -> volatileFill();
             case "volatile-digest" -> volatileDigest();
             case "batch" -> batch(command[1], Long.parseLong(command[2]), Long.parseLong(command[3]));
             case "batch-status" -> batchStatus(command[1]);
             case "backup" -> say("entries", node.backupMaps(Path.of(command[1])).entries());
-            case "restore" -> say("entries", node.restoreMaps(Path.of(command[1])).entries());
+            case "restore" ->
+                say("entries", node.restoreMaps(Path.of(command[1])).entries());
             case "probe" -> new Probe(command[1]).run();
             case "check" -> new Probe(command[1]).check();
-            default -> Class.forName("Newer")
-                    .getDeclaredMethod("run", LegioNode.class, String[].class)
-                    .invoke(null, node, command);
+            default ->
+                Class.forName("Newer")
+                        .getDeclaredMethod("run", LegioNode.class, String[].class)
+                        .invoke(null, node, command);
         }
     }
 
@@ -152,14 +161,26 @@ final class Member {
         say("redundancy", info.redundancy());
         say("phase", node.persistence().phase());
         say("lost", node.persistence().lostPartitions());
-        say("cp", node.cp().groups().stream()
-                .map(group -> group.name() + "=" + group.role() + "/" + (group.leader() == null ? "-" : group.leader().uuid()))
-                .toList());
-        say("cp-snapshot", node.cp().groups().stream().mapToLong(group -> group.snapshotIndex()).max().orElse(-1));
-        say("blocks", info.members().stream()
-                .filter(member -> member.local())
-                .mapToLong(member -> member.storage().map(storage -> storage.blocks()).orElse(-1L))
-                .sum());
+        say(
+                "cp",
+                node.cp().groups().stream()
+                        .map(group -> group.name() + "=" + group.role() + "/"
+                                + (group.leader() == null ? "-" : group.leader().uuid()))
+                        .toList());
+        say(
+                "cp-snapshot",
+                node.cp().groups().stream()
+                        .mapToLong(group -> group.snapshotIndex())
+                        .max()
+                        .orElse(-1));
+        say(
+                "blocks",
+                info.members().stream()
+                        .filter(member -> member.local())
+                        .mapToLong(member -> member.storage()
+                                .map(storage -> storage.blocks())
+                                .orElse(-1L))
+                        .sum());
     }
 
     // --- what the disks keep ---------------------------------------------------------------------------
@@ -172,7 +193,8 @@ final class Member {
         var texts = node.map("texts");
         for (int r = 0; r < 3; r++) {
             int round = r;
-            try (var threads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().factory())) {
+            try (var threads =
+                    Executors.newThreadPerTaskExecutor(Thread.ofVirtual().factory())) {
                 for (int k = 0; k < 300; k++) {
                     int i = k;
                     threads.submit(() -> orders.set("o" + i, new Order("customer-" + i % 17, i * 100L + round)));
@@ -194,9 +216,11 @@ final class Member {
 
     private void digest() throws Exception {
         for (String map : PERSISTENT) say(map, digest(node.memberMap(map).entrySet()));
-        say("orders where amount > 15000", node.<String, Order>memberMap("orders")
-                .keySet((key, order) -> order.amount() > 15_000)
-                .size());
+        say(
+                "orders where amount > 15000",
+                node.<String, Order>memberMap("orders")
+                        .keySet((key, order) -> order.amount() > 15_000)
+                        .size());
         say("orders pages", pages());
     }
 
@@ -219,7 +243,9 @@ final class Member {
     }
 
     private static String hash(byte[] bytes) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).substring(0, 16);
+        return HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+                .substring(0, 16);
     }
 
     // --- CP state ----------------------------------------------------------------------------------------
@@ -294,14 +320,30 @@ final class Member {
     }
 
     private void volatileDigest() {
-        say("queue", attempt(() -> node.queue("work", 100).size() + " first " + node.queue("work", 100).peek()));
-        say("topic", attempt(() -> node.<String>memberTopic("news", 100).read(0, 100).messages().size()));
+        say(
+                "queue",
+                attempt(() -> node.queue("work", 100).size() + " first "
+                        + node.queue("work", 100).peek()));
+        say(
+                "topic",
+                attempt(() -> node.<String>memberTopic("news", 100)
+                        .read(0, 100)
+                        .messages()
+                        .size()));
         say("set", attempt(() -> new TreeSet<>(node.crdtSet("tags").values()).size()));
         say("counter", attempt(() -> node.counter("visits").get()));
         say("replicated map", attempt(() -> node.replicatedMap("rates").size()));
         say("file", attempt(() -> hash(Files.readAllBytes(file(LegioFiles.fileSystem(node))))));
-        say("schedule", attempt(() -> node.jobs().registrations().stream().map(job -> job.id()).filter("nightly"::equals).toList()));
-        say("application", attempt(() -> node.applications().list().stream().map(app -> app.id()).toList()));
+        say(
+                "schedule",
+                attempt(() -> node.jobs().registrations().stream()
+                        .map(job -> job.id())
+                        .filter("nightly"::equals)
+                        .toList()));
+        say(
+                "application",
+                attempt(() ->
+                        node.applications().list().stream().map(app -> app.id()).toList()));
     }
 
     static Object attempt(Action action) {
@@ -320,7 +362,13 @@ final class Member {
         var texts = batches.freeze("texts-of-" + id, "texts");
         var receipt = batches.submit(
                 id,
-                new DurableBatch<>(0, size, new Slow(pauseMillis), code, new Batch.Credits(2, 1_000_000, 100_000), "results-" + id)
+                new DurableBatch<>(
+                                0,
+                                size,
+                                new Slow(pauseMillis),
+                                code,
+                                new Batch.Credits(2, 1_000_000, 100_000),
+                                "results-" + id)
                         .reading(texts));
         say("created", receipt.created());
         say("definition", receipt.definition());
@@ -392,7 +440,8 @@ final class Member {
         private void measure(String operation, int count, boolean together, Call call) {
             var wrong = new ConcurrentLinkedQueue<String>();
             var refused = new ConcurrentLinkedQueue<String>();
-            try (var threads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().factory())) {
+            try (var threads =
+                    Executors.newThreadPerTaskExecutor(Thread.ofVirtual().factory())) {
                 for (int k = 0; k < count; k++) {
                     int i = k;
                     var done = threads.submit(() -> {
@@ -416,10 +465,12 @@ final class Member {
             } catch (InterruptedException | java.util.concurrent.ExecutionException stopped) {
                 throw new IllegalStateException(stopped);
             }
-            say(operation, wrong.isEmpty() && refused.isEmpty()
-                    ? "ok"
-                    : "of " + count + ": wrong " + wrong.size() + ", refused " + refused.size() + "; "
-                            + (wrong.isEmpty() ? refused : wrong).peek());
+            say(
+                    operation,
+                    wrong.isEmpty() && refused.isEmpty()
+                            ? "ok"
+                            : "of " + count + ": wrong " + wrong.size() + ", refused " + refused.size() + "; "
+                                    + (wrong.isEmpty() ? refused : wrong).peek());
         }
 
         /** Null when the member reads what the model holds, or when the model does not know. */
@@ -443,9 +494,16 @@ final class Member {
             });
             measure("map putIfAbsent, absent", KEYS, true, i -> same(null, map.putIfAbsent(key(i) + "-new", "n")));
             write("map put with a time to live", (i, was) -> "c" + i, true, i -> map.put(key(i), "c" + i, hour));
-            write("map putIfAbsent, present", (i, was) -> was == null ? "never" : "" + was, true, i -> map.putIfAbsent(key(i), "never"));
+            write(
+                    "map putIfAbsent, present",
+                    (i, was) -> was == null ? "never" : "" + was,
+                    true,
+                    i -> map.putIfAbsent(key(i), "never"));
             write("map replace", (i, was) -> was == null ? ABSENT : "d" + i, true, i -> map.replace(key(i), "d" + i));
-            write("map compare and set", (i, done) -> done.equals(true) ? "e" + i : ABSENT, false,
+            write(
+                    "map compare and set",
+                    (i, done) -> done.equals(true) ? "e" + i : ABSENT,
+                    false,
                     i -> map.replace(key(i), "d" + i, "e" + i));
             measure("map get after it", KEYS, true, this::read);
             write("map executeOnKey", (i, was) -> was + "!", true, i -> map.executeOnKey(key(i), new Append()));
@@ -458,10 +516,17 @@ final class Member {
                 map.putAll(all);
                 var found = map.getAll(all.keySet());
                 all.entrySet().removeAll(found.entrySet());
-                return all.isEmpty() ? null : "acknowledged, but " + all.size() + " of " + KEYS + " entries are missing";
+                return all.isEmpty()
+                        ? null
+                        : "acknowledged, but " + all.size() + " of " + KEYS + " entries are missing";
             });
-            measure("map query", 1, false, i -> same(
-                    model.size(), map.keySet((key, value) -> value.startsWith("f")).size()));
+            measure(
+                    "map query",
+                    1,
+                    false,
+                    i -> same(
+                            model.size(),
+                            map.keySet((key, value) -> value.startsWith("f")).size()));
             measure("map listener", 1, false, i -> same(KEYS, listen(map)));
             var queue = node.<String>memberQueue("probe-queue-" + tag, 1_000);
             measure("queue offer", KEYS, false, i -> same(true, queue.offer("q" + i)));
@@ -471,12 +536,29 @@ final class Member {
                 topic.publish("m" + i);
                 return same(i + 1, topic.read(0, 1_000).messages().size());
             });
-            measure("counter", KEYS, false, i -> same(i + 1L, node.counter("probe-counter-" + tag).incrementAndGet()));
-            measure("set", KEYS, false, i -> same(true, node.memberSet("probe-set-" + tag).add("e" + i)));
-            measure("replicated map", KEYS, false, i -> same(
-                    null, node.memberReplicatedMap("probe-replicated-" + tag).put("k" + i, "v")));
+            measure(
+                    "counter",
+                    KEYS,
+                    false,
+                    i -> same(i + 1L, node.counter("probe-counter-" + tag).incrementAndGet()));
+            measure(
+                    "set",
+                    KEYS,
+                    false,
+                    i -> same(true, node.memberSet("probe-set-" + tag).add("e" + i)));
+            measure(
+                    "replicated map",
+                    KEYS,
+                    false,
+                    i -> same(
+                            null,
+                            node.memberReplicatedMap("probe-replicated-" + tag).put("k" + i, "v")));
             var cp = node.cp();
-            measure("CP atomic long", KEYS, false, i -> same(i + 1L, cp.atomicLong("probe-long-" + tag).incrementAndGet()));
+            measure(
+                    "CP atomic long",
+                    KEYS,
+                    false,
+                    i -> same(i + 1L, cp.atomicLong("probe-long-" + tag).incrementAndGet()));
             measure("CP lock", 5, false, i -> {
                 boolean granted = cp.lock("probe-lock-" + tag).lock() > 0;
                 cp.lock("probe-lock-" + tag).unlock();
@@ -490,12 +572,19 @@ final class Member {
                 semaphore.release(3);
                 return same(1, free);
             });
-            measure("CP map", KEYS, false, i -> same(null, cp.map("probe-cpmap-" + tag).put("k" + i, "v")));
+            measure(
+                    "CP map",
+                    KEYS,
+                    false,
+                    i -> same(null, cp.map("probe-cpmap-" + tag).put("k" + i, "v")));
             measure("task on every member", 1, false, i -> same(node.members().size(), everywhere()));
             measure("job", 1, false, i -> same("SUCCEEDED", job("probe-job-" + tag)));
             measure("file", 1, false, i -> same("" + i, file(i)));
-            measure("cron schedule", 1, false, i -> same(
-                    true, node.jobs().schedule("probe-cron-" + tag, "0 3 * * *", new Tick())));
+            measure(
+                    "cron schedule",
+                    1,
+                    false,
+                    i -> same(true, node.jobs().schedule("probe-cron-" + tag, "0 3 * * *", new Tick())));
             say("acknowledged", list(model));
         }
 
@@ -511,12 +600,17 @@ final class Member {
             say("entries", list(found));
             say("counter", attempt(() -> node.counter("probe-counter-" + tag).get()));
             say("set", attempt(() -> node.memberSet("probe-set-" + tag).size()));
-            say("replicated map", attempt(() -> node.memberReplicatedMap("probe-replicated-" + tag).size()));
+            say(
+                    "replicated map",
+                    attempt(() ->
+                            node.memberReplicatedMap("probe-replicated-" + tag).size()));
         }
 
         private static String list(Map<Integer, String> values) {
             var out = new StringBuilder();
-            new TreeMap<>(values).forEach((key, value) -> out.append(key).append('=').append(value).append(' '));
+            new TreeMap<>(values)
+                    .forEach((key, value) ->
+                            out.append(key).append('=').append(value).append(' '));
             return out.toString().strip();
         }
 
@@ -531,7 +625,8 @@ final class Member {
 
         private int everywhere() throws Exception {
             var members = new TreeSet<String>();
-            for (var answer : node.executor().broadcast(new Tick()).values()) members.add(answer.get(20, TimeUnit.SECONDS));
+            for (var answer : node.executor().broadcast(new Tick()).values())
+                members.add(answer.get(20, TimeUnit.SECONDS));
             return members.size();
         }
 

@@ -6,6 +6,7 @@ LIBRARY holds legio_client: a wheel or a source directory. "newer" runs one oper
 instead: the right answer, or UnsupportedCapability and nothing changed. The token comes from TOKEN.
 Prints @@operation<TAB>ok, "unsupported" or what went wrong, then @@.
 """
+
 import os
 from pathlib import Path
 import sys
@@ -67,14 +68,23 @@ def old(client):
     def numbers():
         with client.open_session() as session:
             name = f"long-{TAG}"
-            return (session.add_and_get(name, 5), session.get_and_add(name, 1), session.compare_and_set(name, 6, 9),
-                    session.get(name))
+            return (
+                session.add_and_get(name, 5),
+                session.get_and_add(name, 1),
+                session.compare_and_set(name, 6, 9),
+                session.get(name),
+            )
 
     def cp_map():
         with client.open_session() as session:
             name = f"cpmap-{TAG}"
-            return (session.map_put(name, "k", "v"), session.map_get(name, "k"), session.map_keys(name),
-                    session.map_compare_and_set(name, "k", "v", "v2"), session.map_remove(name, "k"))
+            return (
+                session.map_put(name, "k", "v"),
+                session.map_get(name, "k"),
+                session.map_keys(name),
+                session.map_compare_and_set(name, "k", "v", "v2"),
+                session.map_remove(name, "k"),
+            )
 
     def job():
         created = compute.submit(f"job-{TAG}", task)
@@ -97,29 +107,62 @@ def old(client):
         ("map put", None, lambda: orders.put(key + "1", "a")),
         ("map get", "a", lambda: orders.get(key + "1")),
         ("map put with a time to live", "a", lambda: orders.put(key + "1", "b", 3_600_000)),
-        ("map putIfAbsent", (False, True), lambda: (orders.put_if_absent(key + "1", "c"), orders.put_if_absent(key + "2", "c"))),
-        ("map replace", (True, False, True), lambda: (orders.replace(key + "1", "d"), orders.replace(key + "1", "x", "e"),
-                                                      orders.replace(key + "1", "d", "e"))),
-        ("map putAll, getAll", {key + "1": "e", key + "3": "é ;\t\n"},
-         lambda: (orders.put_all({key + "3": "é ;\t\n"}), orders.get_all([key + "1", key + "3", key + "none"]))[1]),
+        (
+            "map putIfAbsent",
+            (False, True),
+            lambda: (orders.put_if_absent(key + "1", "c"), orders.put_if_absent(key + "2", "c")),
+        ),
+        (
+            "map replace",
+            (True, False, True),
+            lambda: (
+                orders.replace(key + "1", "d"),
+                orders.replace(key + "1", "x", "e"),
+                orders.replace(key + "1", "d", "e"),
+            ),
+        ),
+        (
+            "map putAll, getAll",
+            {key + "1": "e", key + "3": "é ;\t\n"},
+            lambda: (orders.put_all({key + "3": "é ;\t\n"}), orders.get_all([key + "1", key + "3", key + "none"]))[1],
+        ),
         ("map page", True, pages),
         ("map remove", ("e", True), lambda: (orders.remove(key + "1"), orders.remove(key + "2", "c"))),
         ("map removeAll", {key + "3": "é ;\t\n"}, lambda: orders.remove_all([key + "3", key + "none"])),
         ("map watch", "hello", watch),
-        ("queue", (True, 1, "a", "a", None),
-         lambda: (queue.offer("a"), queue.size(), queue.peek(), queue.poll(5000), queue.poll())),
+        (
+            "queue",
+            (True, 1, "a", "a", None),
+            lambda: (queue.offer("a"), queue.size(), queue.peek(), queue.poll(5000), queue.poll()),
+        ),
         ("topic", ["m1", "m2"], topic),
         ("counter", (3, 2), lambda: (counter.add_and_get(3), counter.decrement_and_get())),
-        ("set", (True, ["a"], True, []), lambda: (chosen.add("a"), list(chosen.values()), chosen.remove("a"), list(chosen.values()))),
-        ("replicated map", (None, "v", 1, "v"), lambda: (rates.put("k", "v"), rates.get("k"), rates.size(), rates.remove("k"))),
+        (
+            "set",
+            (True, ["a"], True, []),
+            lambda: (chosen.add("a"), list(chosen.values()), chosen.remove("a"), list(chosen.values())),
+        ),
+        (
+            "replicated map",
+            (None, "v", 1, "v"),
+            lambda: (rates.put("k", "v"), rates.get("k"), rates.size(), rates.remove("k")),
+        ),
         ("CP lock", (True, True, 0, False), lock),
         ("CP semaphore", (True, True, 1, 4), semaphore),
         ("CP atomic long", (5, 5, True, 9), numbers),
         ("CP map", (None, "v", ["k"], True, "v2"), cp_map),
         ("deploy", True, lambda: client.admin().deploy(f"app-{TAG}", APPLICATION)),
-        ("task on every server", 3, lambda: len({answer.value for answer in compute.execute(task, legio_client.Destination("ALL"))})),
+        (
+            "task on every server",
+            3,
+            lambda: len({answer.value for answer in compute.execute(task, legio_client.Destination("ALL"))}),
+        ),
         ("job", (True, "SUCCEEDED"), job),
-        ("cron schedule", (True, True), lambda: (compute.schedule(f"cron-{TAG}", "0 3 * * *", task), compute.remove_job(f"cron-{TAG}"))),
+        (
+            "cron schedule",
+            (True, True),
+            lambda: (compute.schedule(f"cron-{TAG}", "0 3 * * *", task), compute.remove_job(f"cron-{TAG}")),
+        ),
         ("processor", "a!", processor),
         ("file", True, file),
         ("observation", 3, lambda: len(client.observe().cluster_info().members)),
@@ -190,13 +233,20 @@ def newer(client):
         (names.MAP_PUT_IF_ABSENT_TTL, True, lambda: orders.put_if_absent(f"{TAG}-absent", "v", 3_600_000)),
         (names.MAP_SET_TTL, True, lambda: orders.set_ttl(kept, 3_600_000)),
         (names.MAP_MAX_IDLE, None, lambda: orders.put(f"{TAG}-idle", "v", 3_600_000, 3_600_000)),
-        (names.MAP_ENTRY_LISTENER, 1, lambda: heard(lambda on: orders.add_entry_listener(on, kept), lambda: orders.put(kept, "v"))),
+        (
+            names.MAP_ENTRY_LISTENER,
+            1,
+            lambda: heard(lambda on: orders.add_entry_listener(on, kept), lambda: orders.put(kept, "v")),
+        ),
         (names.REPLICATED_ENTRY_LISTENER, 1, lambda: heard(rates.add_entry_listener, lambda: rates.put("k", "v"))),
         (names.QUEUE_ITEM_LISTENER, 1, lambda: heard(heard_queue.add_item_listener, lambda: heard_queue.offer("e"))),
         (names.SET_ITEM_LISTENER, 1, lambda: heard(heard_set.add_item_listener, lambda: heard_set.add("e"))),
         (names.MAP_REMOVE_ALL_PREDICATE, 1, lambda: filled(f"removed-{TAG}").remove_all(where="this = '1'")),
-        (names.MAP_EXECUTE_ON_ENTRIES, 1,
-         lambda: filled(f"changed-{TAG}").execute_on_entries(legio_client.Processor("APPEND", "!"), "this = '1'")),
+        (
+            names.MAP_EXECUTE_ON_ENTRIES,
+            1,
+            lambda: filled(f"changed-{TAG}").execute_on_entries(legio_client.Processor("APPEND", "!"), "this = '1'"),
+        ),
         (names.QUEUE_OFFER_WAIT, True, lambda: client.queue(f"newer-{TAG}", 10).offer("e", 1000)),
         (names.SET_CONTAINS, True, contains),
         (names.SET_SIZE, 1, size),
