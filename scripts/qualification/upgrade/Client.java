@@ -79,11 +79,18 @@ final class Client {
             map.putAll(Map.of(key + 3, "é ;\t\n"));
             return map.getAll(Set.of(key + 1, key + 3, key + "none"));
         });
-        check(
-                "map page",
-                true,
-                () -> map.page(null, 64).items().stream()
-                        .anyMatch(entry -> entry.getKey().equals(key + 1)));
+        check("map page", true, () -> {
+            String cursor = null;
+            var seen = new java.util.HashSet<String>();
+            do {
+                var page = map.page(cursor, 8);
+                if (page.items().stream().anyMatch(e -> e.getKey().equals(key + 1) && e.getValue().equals("e"))) {
+                    return true;
+                }
+                cursor = page.next();
+            } while (cursor != null && seen.add(cursor));
+            return false;
+        });
         check("map remove", "e true", () -> map.remove(key + 1) + " " + map.remove(key + 2, "c"));
         check(
                 "map removeAll",

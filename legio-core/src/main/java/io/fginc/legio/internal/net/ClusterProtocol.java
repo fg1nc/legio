@@ -16,8 +16,10 @@ package io.fginc.legio.internal.net;
  */
 public final class ClusterProtocol {
 
+    // Protocol 3 (0.10.0) acknowledges Destroy on the primary alone. Callers now depend on
+    // confirmation by all copies and on the recorded outcome of a repeated destroy request.
     /** What this version speaks; at most 127. */
-    public static final byte NUMBER = 3;
+    public static final byte NUMBER = 4;
 
     private static final byte LAST_OF_0_9_0 = 2;
     private static final String GUIDE = "https://docs.getlegio.dev/upgrade/";
@@ -32,7 +34,11 @@ public final class ClusterProtocol {
 
     /** Why {@code peer}, which speaks {@code number}, and this member stay apart, and what to do. */
     public static HandshakeException refusal(String peer, byte number) {
-        String other = number <= LAST_OF_0_9_0 ? "Legio 0.9.0" : "another version of Legio";
+        String other = switch (Byte.toUnsignedInt(number)) {
+            case 1, LAST_OF_0_9_0 -> "Legio 0.9.0";
+            case 3 -> "Legio 0.10.0";
+            default -> "another version of Legio";
+        };
         return new HandshakeException(
                 HandshakeException.Reason.VERSION,
                 peer + " runs " + other + " (cluster protocol " + number + ") and this member runs Legio " + release()

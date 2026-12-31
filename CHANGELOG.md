@@ -2,6 +2,13 @@
 
 ## 0.11.0
 
+### Avant de mettre à jour
+
+- **Arrêtez tous les membres avant de changer de version.** La 0.11.0 vérifie la suppression
+  sur toutes les copies. Le protocole 4 empêche un membre de la 0.10.0 de confirmer la suppression
+  sur le seul primaire. Finissez les lots et workflows en cours, sauvegardez les maps et copiez
+  les répertoires de données à froid. Suivez le [guide de migration](docs/guides/upgrade.fr.md).
+
 ### JDBC sur les données du cluster
 
 - Le [pilote JDBC Java 17](legio-jdbc/README.md) se distribue en un JAR autonome ou en ZIP.
@@ -57,7 +64,7 @@ encore évoluer.
 
 - **Arrêtez tous les membres, puis relancez-les en 0.10.0** avec les mêmes répertoires. Les maps persistantes et l’état
   CP s’ouvrent sans conversion. Finissez d’abord les lots durables en cours. La page
-  [Passer de la 0.9.0 à la 0.10.0](docs/guides/upgrade.fr.md) donne les étapes et le retour en arrière.
+  [Passer de la 0.9.0 à la 0.10.0](docs/guides/upgrade-0.10.fr.md) donne les étapes et le retour en arrière.
 - **Un cluster ne mélange plus deux versions.** Un membre 0.10.0 qui démarre à côté de membres 0.9.0 s’arrête avec une
   erreur claire, et des membres 0.10.0 refusent un membre 0.9.0. Un `helm upgrade` simple s’arrête donc au premier pod,
   sans perte de données : suivez la page de mise à jour.
