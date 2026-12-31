@@ -135,7 +135,8 @@ class ExportStepsTest extends ExportCluster {
         startAll();
         var status = awaitState(nodes.get(1), "close", State.SUCCEEDED);
         assertExportedOnce(status);
-        for (var step : status.steps()) assertEquals(2, step.attempts(), step.name());
+        // More than two if a member took over between the stops of the others.
+        for (var step : status.steps()) assertTrue(step.attempts() >= 2, step.toString());
     }
 
     /// The former conductor, believed dead, ends its export beside the one of its successor.
