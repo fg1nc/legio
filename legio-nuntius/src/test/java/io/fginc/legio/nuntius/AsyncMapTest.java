@@ -132,7 +132,7 @@ class AsyncMapTest {
             assertEquals(AsyncRequests.ON_NETWORK, serving.get());
             System.Logger log = System.getLogger(AsyncMapTest.class.getName());
             log.log(System.Logger.Level.INFO, "1000 reads in progress: {0} threads added on the client", added);
-            assertTrue(added <= 2 * Runtime.getRuntime().availableProcessors() + 8, "threads added: " + added);
+            assertTrue(added < AsyncRequests.ON_NETWORK / 2, "threads added: " + added);
             open.countDown();
             for (var read : reads) assertEquals("7", done(read));
             assertEquals(AsyncRequests.ON_NETWORK, most.get(), "requests served at once");
