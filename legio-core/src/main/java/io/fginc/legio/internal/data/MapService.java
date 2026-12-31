@@ -446,11 +446,12 @@ public final class MapService implements Maps, LocalPartitions {
         conflicts.settleWith(map, rule);
     }
 
-    /** How the maps with a {@link io.fginc.legio.spi.ConflictResolver} settle two copies of an entry. */
+    /** The destroyed objects of this member's partitions. */
     public Floors floors() {
         return partitions.floors();
     }
 
+    /** How the maps with a {@link io.fginc.legio.spi.ConflictResolver} settle two copies of an entry. */
     public Conflicts conflicts() {
         return conflicts;
     }
