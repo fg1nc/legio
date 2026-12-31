@@ -409,7 +409,7 @@ décrit chaque réglage, ceux du serveur compris (ports, HTTPS, jetons, limites 
 |---|---|---|
 | `LEGIO_HTTP_PORT` | 8080, ou le suivant libre | Défini, ce port exactement ou le serveur s'arrête |
 | `LEGIO_HTTP_TOKEN` | aucun | Jeton opérateur, accès complet ; 16 caractères au moins |
-| `LEGIO_HTTP_CLIENTS` | aucun | Un client par ligne : `nom:jeton:read=map,rw=autre`, ou `nom:jeton:metrics` pour lire seulement `/metrics` ([droits](../docs/reference/security.fr.md#sécurité)) |
+| `LEGIO_HTTP_CLIENTS` | aucun | Un client par ligne : `nom:jeton:read=map,rw=autre`, `nom:jeton:workflow` pour lancer des workflows, ou `nom:jeton:metrics` pour lire seulement `/metrics` ([droits](../docs/reference/security.fr.md#sécurité)) |
 | `LEGIO_HTTP_TLS` | `true` si le nœud utilise TLS | API en HTTPS (TLS 1.3) |
 | `LEGIO_<NOM>_FILE` | aucun | Lit `LEGIO_<NOM>` dans un fichier : un secret monté reste hors de l'environnement du processus |
 | `LEGIO_UI` | `true` | `false` désactive la console web |
@@ -418,7 +418,8 @@ décrit chaque réglage, ceux du serveur compris (ports, HTTPS, jetons, limites 
 | `LEGIO_LOG_DIR` | aucun | Répertoire des [fichiers de logs](#historique-local-des-logs). Sans ce réglage, aucun fichier |
 
 `LEGIO_CP_VOTERS`, une variable du cœur, active en plus sur le serveur la
-[reprise des lots par un autre membre](../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur).
+[reprise des lots par un autre membre](../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur)
+et les [workflows](../legio-workflow-yaml/README.md#par-la-ligne-de-commande-et-par-http).
 
 Une configuration invalide (HTTPS sans magasin de clés, client mal écrit, port pris) s'écrit dans le
 log et arrête le processus avec le code 1. Détails de la sécurité : [Sécurité](../docs/reference/security.fr.md#sécurité).
@@ -435,8 +436,8 @@ droits : n’installez que du code de confiance.
 **Connexion.** Les jetons du serveur sont toujours vérifiés en premier. Une extension qui connecte des utilisateurs
 rend l’authentification obligatoire, même sans jeton configuré. Chaque droit est refusé par défaut. Dans l’audit, le
 nom d’un utilisateur est précédé de celui de l’extension, par exemple `ldap:alice`.
-`Access.metrics()` ouvre `/metrics` et limite l’appelant à cette route. S’il a aussi des droits sur des maps ou des
-lots, `metricsOnly()` doit renvoyer `false`.
+`Access.metrics()` ouvre `/metrics` et limite l’appelant à cette route. S’il a aussi des droits sur des maps, des
+lots ou des workflows, `metricsOnly()` doit renvoyer `false`. `Access.workflows()` ouvre les fichiers de workflow.
 
 **Audit.** Une extension d’audit reçoit chaque demande d’administration une fois exécutée, avant l’envoi de la réponse.
 L’appelant attend donc la fin de l’écriture : limitez sa durée. Seul le refus d’un appelant inconnu est transmis après

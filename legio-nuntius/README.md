@@ -91,6 +91,9 @@ ou `reports().info(Format.TEXT)` pour le texte. Les autres rapports sont `cluste
 `attribute`, `persistence`, `maintenance`, `restart`, `datasets` et `outcome`.
 `reports().datasets(id, Format.TEXT)` fournit `body()` et `running()` dans une seule réponse.
 
+Pour lancer un [workflow décrit en YAML](../docs/guides/workflow-files.fr.md), `Nuntius.workflows()` propose `check`,
+`submit` et `status`. `submit(Files.readString(fichier), Map.of("day", "2026-12-31"), Format.JSON)` rend le reçu.
+
 ## Calcul distant et sessions CP
 
 Utilisez [les plans et exemples de Legio](../legio-api/README.md#calcul-et-coordination)

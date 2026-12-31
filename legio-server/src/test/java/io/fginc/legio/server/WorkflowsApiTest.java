@@ -174,4 +174,14 @@ class WorkflowsApiTest {
         var answer = send("POST", "/workflows/check?format=text", PLANNER, valid);
         assertEquals("stock-v1: nothing to correct\n", answer.body());
     }
+
+    @Test
+    void aFileNestedTooDeeplyIsRefusedLikeAnotherFault() throws Exception {
+        String formula = FILE.replace("prix > 10", "\"" + "(".repeat(100_000) + "prix\"");
+        String nested = "steps: " + "[".repeat(100_000);
+        for (String file : List.of(formula, nested)) {
+            var answer = send("POST", "/workflows/check", PLANNER, form("file", file, "param.version", "v1"));
+            assertEquals(400, answer.statusCode(), answer.body());
+        }
+    }
 }

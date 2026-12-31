@@ -25,7 +25,8 @@ Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez
 | SQL | Exécute les requêtes | Prépare et exécute les requêtes |
 | Streaming | Oui, activé | Non |
 | Stockage hors tas | Oui, selon la configuration | Non |
-| CSV, Kafka, JCache | Non | Non |
+| Workflows en Java ou en [YAML](workflow-files.fr.md), avec CSV et Parquet | Oui, avec `LEGIO_CP_VOTERS` | Non |
+| CSV hors workflow, Kafka, JCache | Non | Non |
 | Envoi OpenTelemetry (OTLP) | Dans l’image Docker, inactif tant qu’aucune destination n’est donnée. Absent de l’archive : copiez ses JAR dans son dossier `drivers` | Non |
 
 **Écrire du SQL.** Lancez vos `legio-server`, puis `legio-console --ui`, et ouvrez

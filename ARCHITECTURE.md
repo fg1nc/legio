@@ -223,7 +223,7 @@ legio-query-cache  vues locales d'un prédicat, JDK 17            legio-api
 legio-trust      profil et autorisation des membres administrés  core
 legio-pem        certificats et clés PEM en mémoire              core
 legio-offheap    entrées des maps hors tas (FFM)                core
-legio-server     nœud autonome, API HTTP                        core, files, operations-api, dataset-client, stream-client, reports, metrics, slf4j, Logback ; offheap à l’exécution
+legio-server     nœud autonome, API HTTP                        core, files, operations-api, dataset-client, stream-client, workflow-yaml, reports, metrics, slf4j, Logback ; offheap à l’exécution
 legio-console    lanceur embarqué, page web locale (--ui)       core, files, operations-api, cli, reports, slf4j, Logback, picocli, JLine, jdk.httpserver ; dataset-jdbc, sql facultatif
 legio-examples   une démo par fonction clé, exécutée par un test core, server, python, nuntius, cli, dataset-*, sql, jcache, metrics, otel, offheap, spring-boot-starter, SDK OpenTelemetry, slf4j, Logback
 legio-python     scripts Python                                 core, GraalPy

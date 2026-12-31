@@ -10,7 +10,7 @@ en première version et peut encore changer.
 ## Installer
 
 Ajoutez `io.fginc.legio:legio-workflow-yaml` à la même version que Legio, sur le membre qui soumet et sur tous ceux qui
-calculent. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv`, `legio-dataset-parquet`,
+calculent. Un `legio-server` le contient déjà. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv`, `legio-dataset-parquet`,
 `legio-dataset-jdbc` et SnakeYAML Engine (300 Ko, sans autre dépendance). Les membres se configurent comme pour [tout
 workflow](../legio-workflow/README.md#exécuter-un-workflow).
 
@@ -68,6 +68,38 @@ Le même fichier avec les mêmes valeurs donne le même workflow, quel que soit 
 
 `workflow` copie aussi les maps lues par le fichier. Une map vide, inconnue, chiffrée ou modifiée pendant la copie donne
 une `WorkflowFileException`.
+
+### Par la ligne de commande et par HTTP
+
+Un `legio-server` reçoit aussi un fichier de l’extérieur. Il lui faut `LEGIO_CP_VOTERS`, `LEGIO_WORKFLOW_FILES` et des
+maps `durable-objects*` persistantes, comme pour un [lot durable](../legio-batch/README.md#lancer-sans-application-java).
+Le [guide](../docs/guides/workflow-files.fr.md#7-le-lancer-sur-votre-cluster) donne un exemple complet.
+
+| CLI | HTTP |
+| --- | --- |
+| `legio workflow check ventes.yaml day=2026-12-31` | `POST /workflows/check` |
+| `legio workflow submit ventes.yaml day=2026-12-31` | `POST /workflows/submit` |
+| `legio workflow status ventes-2026-12-31` | `GET /workflows/status?id=ventes-2026-12-31` |
+
+```sh
+curl -H "Authorization: Bearer $LEGIO_TOKEN" "$LEGIO_SERVER/workflows/submit" \
+  --data-urlencode file@ventes.yaml --data-urlencode param.day=2026-12-31
+```
+
+Le formulaire contient le texte du fichier dans `file` et un `param.<nom>` par valeur, 1 Mio au plus. Ajoutez
+`?format=text` pour une réponse à lire plutôt que du JSON.
+
+| Réponse | Cause |
+| --- | --- |
+| 400 | Le fichier ou une valeur est à corriger : `problems` donne la ligne, l’étape et le message de chaque faute |
+| 403 | Ni jeton opérateur, ni [droit `workflow`](../docs/reference/security.fr.md#sécurité) |
+| 404 | `status` : aucun workflow de cet identifiant |
+| 409 | L’identifiant désigne déjà un autre workflow. Changez un paramètre qui entre dans `workflow` |
+| 503 | Votant absent, map non persistante ou réglage manquant, nommé dans la réponse |
+| 504 | Issue inconnue. Renvoyez la même demande |
+
+`check` ne regarde ni les fichiers, ni les bases, ni les maps. Un fichier de données absent apparaît à l’exécution, dans
+`status`. Une map impossible à copier est refusée par `submit`, avec un code 400.
 
 ## Le fichier
 

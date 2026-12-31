@@ -67,6 +67,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
 | Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
 | Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `restart`, `datasets`, `outcome` |
+| Workflows en YAML | `workflows()` avec `check`, `submit`, `status` |
 | Fichiers | `file_trees()`, `files(tree)` avec `list`, `directory`, `stat`, `preview`, `create_directories`, `move`, `delete`, `upload`, `download` |
 | Calcul | `compute`, `open_session` |
 | Opérations du serveur | `capabilities` |
@@ -446,6 +447,23 @@ si tous les serveurs s’arrêtent, renvoyer la même demande.
     suivi = calcul.durable_progress("cloture-42")
     print(suivi.saved, suivi.unsaved, suivi.failed, suivi.protection.margin)
 ```
+
+### Lancer un workflow décrit dans un fichier
+
+```python
+import os
+from pathlib import Path
+from legio_client import Nuntius
+
+with Nuntius(os.environ["LEGIO_SERVER"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
+    fichier = Path("ventes.yaml").read_text(encoding="utf-8")
+    print(client.workflows().submit(fichier, {"day": "2026-12-31"}, "TEXT"))
+    print(client.workflows().status("ventes-2026-12-31", "TEXT"))
+```
+
+Un fichier à corriger lève `LegioError` avec le statut 400 : son corps JSON donne la ligne et la cause de chaque faute.
+Si `SubmissionUnknown` est levée, renvoyer le même fichier. Voir [comment écrire le
+fichier](../../docs/guides/workflow-files.fr.md).
 
 ## Legio HTTP v1
 

@@ -273,6 +273,10 @@ vendeur:$vendeur:rw=prix,read=produits"
 - `batch-read` and `batch-control` apply to the exact identifier of a
   [detached batch](../../legio-batch/README.md#piloter-depuis-une-autre-jvm). Control includes reading.
   These rights open no map.
+- `workflow` lets a client check, submit and follow the [workflows described in a file](../guides/workflow-files.md),
+  and opens no other route. **It still gives wide access to the data**: a file can read and write everything the servers
+  open to workflows, that is the `LEGIO_WORKFLOW_FILES` directory, the `LEGIO_WORKFLOW_DATABASE_…` databases and
+  **all the maps of the application, except the encrypted ones**, even if the line holds no `read` or `rw`. This right does not exist before 0.11.0: an older server stops at startup.
 - `/api/maps` filters the names according to the identity. The optional operator token `LEGIO_HTTP_TOKEN`
   also gives access to the global routes, to the files and to the web console. Without the two
   variables, the server keeps working without access control.
