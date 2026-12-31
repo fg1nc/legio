@@ -57,7 +57,8 @@ public final class TopologyAttribute {
                 && !attributes.containsKey(PersistenceAttribute.KEY)
                 && !attributes.containsKey(PersistenceAttribute.ACCEPT_KEY)
                 && !attributes.containsKey(CpAttribute.KEY)
-                && !attributes.containsKey(Majority.KEY)) {
+                && !attributes.containsKey(Majority.KEY)
+                && !attributes.containsKey(EntryAttribute.KEY)) {
             return attributes;
         }
         Map<String, String> visible = new TreeMap<>(attributes);
@@ -68,6 +69,7 @@ public final class TopologyAttribute {
         visible.remove(PersistenceAttribute.ACCEPT_KEY);
         visible.remove(CpAttribute.KEY);
         visible.remove(Majority.KEY);
+        visible.remove(EntryAttribute.KEY);
         return Collections.unmodifiableMap(visible);
     }
 }

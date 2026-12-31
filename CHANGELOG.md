@@ -21,6 +21,12 @@
 - **Historique.** `workflows.history(id)` et `GET /api/observatory/workflows` rendent les faits datés d’une exécution. Ils
   survivent à l’arrêt de tous les membres. Un workflow de la 0.10.0 reste lisible, sans ses dates.
 
+### Corrections
+
+- **Membre démarré seul.** Un membre dont les adresses de départ ne répondaient pas démarrait seul, puis retrouvait
+  le cluster et reprenait des partitions vides : environ la moitié des valeurs n’étaient plus lisibles, alors que la
+  redondance était annoncée `SAFE`. Les deux côtés échangent maintenant leurs copies avant de servir. (#191)
+
 ## 0.10.0
 
 Deuxième bêta publique. Cette version complète les objets distribués, donne les mêmes opérations

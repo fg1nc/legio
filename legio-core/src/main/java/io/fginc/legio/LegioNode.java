@@ -698,7 +698,7 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     /// keep attributes few and rarely changed: at most 32 of them (31 when this member declares a
     /// [LegioConfig#topology()], which travels as one), keys up to 128 characters, values up to
     /// 1024. Enabled services use one additional reserved attribute, `legio.services`.
-    /// Keys `legio.topology` and `legio.cluster.policy` are also reserved. They last as
+    /// Keys `legio.topology` and those starting with `legio.cluster.` are also reserved. They last as
     /// long as this process: a restarted member starts without attributes.
     ///
     /// @param key public attribute name, at most 128 characters
