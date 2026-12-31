@@ -118,6 +118,15 @@ class WorkflowFileTest {
                     type: Fill, columns: { montant: rien }             | 'montant' is a decimal, and 'rien' is not
                     type: Fill, columns: { jour: "31/12/2026" }        | 'jour' is a date
                     type: Fill, columns: { montan: 0 }                 | did you mean 'montant'?
+                    type: Check                                        | no rule: give at least one of notNull, unique, condition and rows
+                    type: Check, notNull: [vile]                       | did you mean 'ville'?
+                    type: Check, unique: []                            | 'unique' is empty
+                    type: Check, condition: montnat > 0                | in 'montnat > 0', unknown column 'montnat': did you mean 'montant'?
+                    type: Check, rows: 3                               | 'rows' must give bounds, such as { least: 1, most: 100 }
+                    type: Check, rows: {}                              | 'rows' is empty: give 'least', 'most' or both
+                    type: Check, rows: { least: 5, most: 4 }           | 'most' must be a whole number, at least 5
+                    type: Check, rows: { least: -1 }                   | 'least' must be a whole number, at least 0
+                    type: Check, rows: { least: 1, max: 4 }            | unknown setting 'max'
                     type: Distinct, keyColumns: []                     | 'keyColumns' is empty
                     type: Distinct, columns: [ville]                   | unknown setting 'columns'. Expected one of: keyColumns
                     """)

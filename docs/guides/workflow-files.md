@@ -98,6 +98,15 @@ Run it again with `-Pvalues=version=v2`. `report-v2/part-00000.csv` holds the fo
 
 Other steps drop a column (`Drop`), rename it (`Rename`), change its type (`Cast`) or remove duplicate rows (`Distinct`).
 
+To stop the workflow when the data is not what you expect, add a `Check`, and make the next step read it:
+
+```yaml
+  checked: { type: Check, from: stock, notNull: [product], unique: [product], rows: { least: 1 } }
+  filled: { type: Fill, from: checked, columns: { quantity: 0 } }
+```
+
+Nothing is written from these rows before the end of the check.
+
 ## 6. Combine two files
 
 Next to the first file, create `shelves.csv`:

@@ -98,6 +98,15 @@ Relancez avec `-Pvalues=version=v2`. `rapport-v2/part-00000.csv` contient les qu
 
 D’autres étapes retirent une colonne (`Drop`), la renomment (`Rename`), changent son type (`Cast`) ou retirent les lignes en double (`Distinct`).
 
+Pour arrêter le workflow quand les données ne sont pas celles attendues, ajoutez un `Check`, et faites-le lire par l’étape suivante :
+
+```yaml
+  controle: { type: Check, from: stock, notNull: [produit], unique: [produit], rows: { least: 1 } }
+  complet: { type: Fill, from: controle, columns: { quantite: 0 } }
+```
+
+Rien n’est écrit à partir de ces lignes avant la fin du contrôle.
+
 ## 6. Croiser deux fichiers
 
 À côté du premier fichier, créez `rayons.csv` :

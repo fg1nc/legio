@@ -154,7 +154,7 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-compute`](legio-compute/README.md) | Distributed tasks, named jobs, Java applications and portable queries |
 | [`legio-batch`](legio-batch/README.md) | Adaptive, detached and durable batches of tasks |
 | [`legio-workflow`](legio-workflow/README.md) | Durable workflows of Batch, Dataset and export steps: parallel branches, recovery after a stop, status, cancellation and deletion |
-| [`legio-workflow-yaml`](legio-workflow-yaml/README.md) | Workflows described in a YAML file: read CSV, Parquet, a database or a map, prepare columns, filter, join, add up, write, without Java code |
+| [`legio-workflow-yaml`](legio-workflow-yaml/README.md) | Workflows described in a YAML file: read CSV, Parquet, a database or a map, prepare columns, check, filter, join, add up, write, without Java code |
 | [`legio-coordination`](legio-coordination/README.md) | Assignment of mandates and exclusive validation of job progress |
 | [`legio-dataset-client`](legio-dataset-client/README.md) | Submission and tracking of Dataset plans without a local engine |
 | [`legio-dataset`](legio-dataset/README.md) | Computation in stages, remote reads, exchanges and results |
