@@ -70,6 +70,37 @@ class NuntiusTest {
     }
 
     @Test
+    void connectsWithTheUrlAsText() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            try (ex) {
+                byte[] result = String.valueOf(ex.getRequestHeaders().getFirst("Authorization"))
+                        .getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, result.length);
+                ex.getResponseBody().write(result);
+            }
+        });
+        server.start();
+        String url = "http://127.0.0.1:" + server.getAddress().getPort();
+        try (var anonymous = Nuntius.connect(url);
+                var authenticated = Nuntius.connect(url, "secret")) {
+            assertEquals("null", anonymous.map("cities").get("FR"));
+            assertEquals("Bearer secret", authenticated.map("cities").get("FR"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void refusesTextThatIsNotTheUrlOfOneServer() {
+        for (var text : List.of(
+                "", "localhost", "localhost:8080", "ftp://localhost", "http://", "http://a:8080,http://b:8080")) {
+            assertThrows(IllegalArgumentException.class, () -> Nuntius.connect(text), text);
+            assertThrows(IllegalArgumentException.class, () -> Nuntius.connect(text, "secret"), text);
+        }
+    }
+
+    @Test
     void readsOnlyPrintableNamesAndRetainsSpaces() throws Exception {
         assertEquals(
                 List.of("cities", "été + 2026"),

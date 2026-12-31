@@ -120,7 +120,7 @@ class Reference {
             if (method.getDeclaringClass() == Object.class || method.isSynthetic()) continue;
             // Single origins are exercised below, the pool by the real Java 17 consumer.
             if (Modifier.isStatic(method.getModifiers())
-                    && Set.of("connect(URI)", "connect(URI,String)", "connect(List,String)").contains(signature(method, method.getParameterTypes())))
+                    && Set.of("connect(URI)", "connect(URI,String)", "connect(String)", "connect(String,String)", "connect(List,String)").contains(signature(method, method.getParameterTypes())))
                 continue;
             Class<?>[] params = method.getParameterTypes();
             // The fixture uses the text variants of the typed contracts.
