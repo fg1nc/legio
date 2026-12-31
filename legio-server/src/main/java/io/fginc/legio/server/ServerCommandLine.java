@@ -78,12 +78,13 @@ final class ServerCommandLine {
             Setting.text("JDBC_BIND_ADDRESS", "<host>", JDBC, "Address to bind (default: 127.0.0.1)"),
             Setting.text("JDBC_PORT", "<port>", JDBC, "Exact JDBC port (default: 8765, 0 allocates a port)"),
             Setting.text("JDBC_TABLES", "<maps>", JDBC, "Local anonymous SQL maps, comma-separated (default: none)"),
-            Setting.secret("JDBC_READERS", JDBC, "one user:password:map,other[:write=map] per line"),
+            Setting.secret("JDBC_READERS", JDBC, "one user:password:map,other[:write=map[:destroy=map]] per line"),
             Setting.text(
                     "JDBC_WRITABLE_TABLES",
                     "<maps>",
                     JDBC,
-                    "Local managed tables for CREATE and single-key writes (default: none)"),
+                    "Local managed tables for CREATE, additive ALTER and single-key writes (default: none)"),
+            Setting.text("JDBC_DESTRUCTIVE_TABLES","<maps>",JDBC,"Writable tables also accepting DROP and TRUNCATE (default: none)"),
             Setting.bool(
                     "JDBC_DISCOVER",
                     JDBC,

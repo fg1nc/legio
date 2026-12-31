@@ -81,6 +81,14 @@ public final class JdbcServer implements AutoCloseable {
         private SSLContext tls;
         private boolean discover;
         private final Map<String, Set<String>> grants = new HashMap<>();
+        private final Map<String, Set<String>> destructive = new HashMap<>();
+
+        /** In addition to write access, authorize DROP and TRUNCATE for these managed tables.
+         * Use the empty name for anonymous local access. */
+        public Builder destructiveTables(String identity, String... names) {
+            destructive.put(identity, Set.of(names));
+            return this;
+        }
 
         /** Discover Row maps in each grant. An empty local list discovers all application maps. */
         public Builder discoverMaps(boolean enabled) {
@@ -154,7 +162,14 @@ public final class JdbcServer implements AutoCloseable {
             }
             if (!readers.keySet().containsAll(grants.keySet()))
                 throw new IllegalStateException("Unknown JDBC identity");
-            return new JdbcServer(node, address, tls, maxRows, Map.copyOf(readers), discover, grants);
+            destructive.forEach((name, tables) -> {
+                if (!readers.containsKey(name)
+                        || !grants.getOrDefault(name, Set.of()).containsAll(tables)) {
+                    throw new IllegalStateException(
+                            "DROP and TRUNCATE require explicit write access to the same tables");
+                }
+            });
+            return new JdbcServer(node, address, tls, maxRows, Map.copyOf(readers), discover, grants, destructive);
         }
     }
 
@@ -165,7 +180,8 @@ public final class JdbcServer implements AutoCloseable {
             int maxRows,
             Map<String, Reader> readers,
             boolean discover,
-            Map<String, Set<String>> grants)
+            Map<String, Set<String>> grants,
+            Map<String, Set<String>> destructive)
             throws IOException {
         var maps = SqlMaps.of(node);
         readers.forEach((name, reader) -> {
@@ -173,7 +189,12 @@ public final class JdbcServer implements AutoCloseable {
             var selected = new HashSet<>(reader.tables());
             selected.addAll(writes);
             endpoints.put(
-                    name, new Endpoint(new MapCatalog(node, maps, Set.copyOf(selected), discover), writes, maxRows));
+                    name,
+                    new Endpoint(
+                            new MapCatalog(node, maps, Set.copyOf(selected), discover),
+                            writes,
+                            destructive.getOrDefault(name, Set.of()),
+                            maxRows));
         });
         if (tls == null) {
             http = HttpServer.create(address, 32);
@@ -245,8 +266,8 @@ public final class JdbcServer implements AutoCloseable {
         private final ProtobufTranslationImpl wire = new ReadProtobuf();
         private final ProtobufHandler handler;
 
-        Endpoint(MapCatalog catalog, Set<String> writes, int limit) {
-            meta = new ReadMeta(catalog.node(), catalog, limit, writes);
+        Endpoint(MapCatalog catalog, Set<String> writes, Set<String> destructive, int limit) {
+            meta = new ReadMeta(catalog.node(), catalog, limit, writes, destructive);
             handler = new ProtobufHandler(new LocalService(meta), wire, NoopMetricsSystem.getInstance());
         }
 

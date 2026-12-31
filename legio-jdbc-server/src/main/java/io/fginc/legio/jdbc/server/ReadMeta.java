@@ -46,6 +46,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private final LegioSql empty;
     private final LegioNode node;
     private final Set<String> writable;
+    private final Set<String> destructive;
     private final int maxRows;
     private final AtomicInteger ids = new AtomicInteger();
     private final Semaphore slots = new Semaphore(16);
@@ -53,14 +54,20 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private boolean stopped;
 
     ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows) {
-        this(node, catalog, maxRows, Set.of());
+        this(node, catalog, maxRows, Set.of(), Set.of());
     }
 
-    ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows, Set<String> writable) {
+    ReadMeta(
+            LegioNode node,
+            Supplier<Map<String, SqlSchema>> catalog,
+            int maxRows,
+            Set<String> writable,
+            Set<String> destructive) {
         // MetaImpl's default statement methods assume a backing JDBC connection. We supply our own.
         super(null);
         this.node = node;
         this.writable = writable;
+        this.destructive = destructive;
         this.empty = LegioSql.on(Datasets.on(node));
         this.catalog = catalog;
         this.maxRows = maxRows;
@@ -182,6 +189,16 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         }
     }
 
+    private SqlMutation mutation(String text) {
+        var command = SqlMutation.prepare(text, node, writable);
+        if (command != null
+                && (command.kind() == StatementType.DROP || command.kind() == StatementType.OTHER_DDL)
+                && !destructive.contains(command.name())) {
+            throw error("42501", "DROP and TRUNCATE need a separate permission");
+        }
+        return command;
+    }
+
     private ExecuteResult mutate(StatementHandle h, SqlMutation mutation, List<TypedValue> args) {
         if (writable.isEmpty() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
         var bound = mutation.parameters().bind(args);
@@ -273,7 +290,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
                     ch, owner, new Prepared(ping.signature(text), new JdbcParameters(List.of()), max, Map.of()));
         }
         try {
-            var mutation = SqlMutation.prepare(text, node, writable);
+            var mutation = mutation(text);
             if (mutation != null) {
                 var signature = Signature.create(
                         List.of(), text, mutation.parameters().parameters(), CursorFactory.LIST, mutation.kind());
@@ -360,7 +377,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             var ping = Ping.parse(text);
             if (ping != null) return ping.result(h, ping.signature(text), max);
             try {
-                var mutation = SqlMutation.prepare(text, node, writable);
+                var mutation = mutation(text);
                 if (mutation != null) return mutate(h, mutation, List.of());
                 var tables = catalog.get();
                 var plan = planner(tables).query(text);
