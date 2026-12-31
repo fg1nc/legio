@@ -7,8 +7,10 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.Member;
+import io.fginc.legio.MemberContext;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.spi.ServiceDirectory.Capability;
 import io.fginc.legio.stream.api.MapChangeSource.Change;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
@@ -219,7 +221,10 @@ class MapChangeSourceTest {
                 assertEquals("CDC log changed", changed.getMessage());
 
                 // The records are lost: a cursor on them must not end up among the new ones.
-                a.memberMap("__legio.topics").clear();
+                MemberContext.of(a)
+                        .maps(new Capability("collections", 1))
+                        .dataMap("topics")
+                        .clear();
                 data.clear();
                 await(() -> {
                     try {
