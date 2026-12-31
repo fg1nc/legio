@@ -237,6 +237,31 @@ record Blobs(MemberContext local, LegioMap<String, byte[]> map) {
         }
     }
 
+    /// The job can interrupt its coordinator even halfway through erasing late writes. Finish the
+    /// idempotent cleanup within the same retry budget as soonConfirmed, then restore cancellation.
+    static void finishCleanup(Runnable cleanup) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    cleanup.run();
+                    return;
+                } catch (LegioException failure) {
+                    boolean cancelled = Thread.interrupted();
+                    interrupted |= cancelled;
+                    if (attempt >= QUIET_PAUSES || (!cancelled && !passing(failure))) throw failure;
+                }
+                try {
+                    Thread.sleep(PAUSE_MILLIS);
+                } catch (InterruptedException stopped) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
     static void confirmed(Runnable operation) throws InterruptedException {
         confirmed(() -> {
             operation.run();
