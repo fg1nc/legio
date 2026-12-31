@@ -6,6 +6,7 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,19 +49,35 @@ final class TableAccess implements AutoCloseable {
         if (generation == null) throw error("08003", "The JDBC gateway has left the cluster");
         var permit = new Permit(owner, generation, UUID.randomUUID(), exclusive);
         var access = new TableAccess(node, table, permit);
+        try {
+            access.acquire(node);
+            return access;
+        } catch (UnknownOutcomeException uncertain) {
+            // The permit may have been recorded even if the primary lost its reply.
+            // Releasing this unique token cannot release another writer's permit.
+            try {
+                access.close();
+            } catch (RuntimeException lost) {
+                uncertain.addSuppressed(lost);
+            }
+            throw uncertain;
+        }
+    }
+
+    private void acquire(LegioNode node) {
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            var previous = access.active.putIfAbsent(table, List.of(permit));
-            if (previous == null) return access;
+            var previous = active.putIfAbsent(table, List.of(permit));
+            if (previous == null) return;
             // Do not steal a slow gateway's permit based on a timeout. Membership includes suspects.
             var members = node.memberGenerations();
             var next = new ArrayList<Permit>();
             for (var existing : previous) {
                 if (!existing.current(members)) continue;
-                if (exclusive || existing.exclusive()) throw error("40001", "Concurrent JDBC schema change");
+                if (permit.exclusive() || existing.exclusive()) throw error("40001", "Concurrent JDBC schema change");
                 next.add(existing);
             }
             next.add(permit);
-            if (access.active.replace(table, previous, List.copyOf(next))) return access;
+            if (active.replace(table, previous, List.copyOf(next))) return;
         }
         throw error("40001", "Concurrent JDBC table access");
     }
@@ -68,6 +85,8 @@ final class TableAccess implements AutoCloseable {
     @Override
     public void close() {
         try {
+            // Fast path for a sole writer. Compare-and-remove is atomic on the primary.
+            if (active.remove(table, List.of(permit))) return;
             for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
                 var previous = active.get(table);
                 if (previous == null || !previous.contains(permit)) return;

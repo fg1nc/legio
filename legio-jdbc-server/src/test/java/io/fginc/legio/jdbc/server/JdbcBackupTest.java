@@ -79,6 +79,7 @@ class JdbcBackupTest {
                 var s = c.createStatement()) {
             s.executeUpdate("CREATE TABLE orders (id BIGINT PRIMARY KEY, city VARCHAR(5) NOT NULL)");
             s.executeUpdate("INSERT INTO orders VALUES (42, 'Lyon')");
+            s.executeUpdate("ALTER TABLE orders ADD label VARCHAR(32)");
             s.executeUpdate("CREATE TABLE empty_orders (id INTEGER PRIMARY KEY)");
             SqlMaps.of(node).declare("clients", clients);
             node.memberMap("clients").put(42, Row.of(List.of("name"), "Camille"));
@@ -102,20 +103,30 @@ class JdbcBackupTest {
             assertEquals(saved, maps.managed("orders").orElseThrow());
             assertEquals(clients, maps.schema("clients").orElseThrow());
             assertTrue(maps.managed("clients").isEmpty());
-            assertEquals("Camille", target.<Integer, Row>memberMap("clients").get(42).get("name"));
+            assertEquals(
+                    "Camille", target.<Integer, Row>memberMap("clients").get(42).get("name"));
             assertTrue(target.memberMap(other).isEmpty());
             try (var gateway = start(target);
                     var c = connect(gateway);
                     var s = c.createStatement()) {
-                try (var rs = s.executeQuery("SELECT city FROM orders WHERE id=42")) {
+                try (var rs = s.executeQuery("SELECT city, label FROM orders WHERE id=42")) {
                     assertTrue(rs.next());
                     assertEquals("Lyon", rs.getString(1));
+                    assertNull(rs.getString(2));
                 }
-                assertThrows(SQLException.class, () -> s.executeUpdate("INSERT INTO orders VALUES (42, 'Paris')"));
-                assertThrows(SQLException.class, () -> s.executeUpdate("INSERT INTO orders VALUES (43, NULL)"));
-                assertThrows(SQLException.class, () -> s.executeUpdate("INSERT INTO orders VALUES (43, 'London')"));
+                assertThrows(
+                        SQLException.class, () -> s.executeUpdate("INSERT INTO orders (id,city) VALUES (42, 'Paris')"));
+                assertThrows(
+                        SQLException.class, () -> s.executeUpdate("INSERT INTO orders (id,city) VALUES (43, NULL)"));
+                assertThrows(
+                        SQLException.class,
+                        () -> s.executeUpdate("INSERT INTO orders (id,city) VALUES (43, 'London')"));
                 assertEquals(1, s.executeUpdate("INSERT INTO empty_orders VALUES (1)"));
-                assertEquals(1, s.executeUpdate("UPDATE orders SET city='Paris' WHERE id=42"));
+                try (var keys = c.getMetaData().getPrimaryKeys(null, null, "orders")) {
+                    assertTrue(keys.next());
+                    assertEquals("id", keys.getString("COLUMN_NAME"));
+                }
+                assertEquals(1, s.executeUpdate("UPDATE orders SET city='Paris', label='new' WHERE id=42"));
                 target.restoreMaps(dir);
                 assertEquals(
                         "Paris", target.<Long, Row>memberMap("orders").get(42L).get("city"));
