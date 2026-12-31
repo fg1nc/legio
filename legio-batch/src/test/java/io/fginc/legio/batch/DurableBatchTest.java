@@ -411,6 +411,9 @@ class DurableBatchTest extends DurableCluster {
         await("every announcement", () -> events.containsAll(submitted));
         var announced = events.stream().filter(event -> event.endsWith(" SUBMITTED"));
         assertEquals(submitted.stream().sorted().toList(), announced.sorted().toList());
+        // What is recorded is the execution of the job: the batch keeps it after the stop of every member.
+        var log = BatchLog.of(node, "objects");
+        for (int i = 0; i < 30; i++) assertEquals(submitted.get(i), log.execution("job" + i) + " SUBMITTED");
         for (int i = 0; i < 30; i++) finished(node, "job" + i);
     }
 
