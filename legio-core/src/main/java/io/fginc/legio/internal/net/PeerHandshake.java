@@ -29,10 +29,13 @@ import javax.net.ssl.SSLSocket;
  *       node without TLS is refused and logged there.</li>
  *   <li>The Legio hello, in plaintext or inside TLS:
  *       <pre>
- * dialer   → int magic "LGIO" | byte version | byte flags (1 = has a cluster secret, 2 = supports v2) | 32-byte nonce
+ * dialer   → int magic "LGIO" | byte cluster protocol | byte flags (1 = has a cluster secret, 2 = frames v2) | 32-byte nonce
  * accepter → int magic | byte version | byte status [| 32-byte nonce | 32-byte proof]   (proof: with a secret)
  * dialer   → 32-byte proof                                                               (with a secret)
  * accepter → byte status                                                                 (with a secret)</pre>
+ *       The version answered is the frame format of the connection. To a dialer of another
+ *       {@link ClusterProtocol}, it is this node's protocol, with the status that refuses it; nothing
+ *       else is ever sent to that dialer.
  *       A proof is the HMAC-SHA256, under the cluster secret, of a side label and both nonces: each
  *       side shows it holds the secret without sending it, and a proof cannot be replayed on another
  *       connection or reflected back to its sender. A node whose secret differs, or that has a
@@ -47,7 +50,7 @@ final class PeerHandshake {
     /** "LGIO": the first four bytes on every connection, after TLS when it is on. */
     static final int MAGIC = 0x4C47494F;
 
-    /** Offer the lowest supported hello and advertise the newer format in a flag ignored by a v1 peer. */
+    /** The newest frame format, offered by a flag; {@link #LEGACY} without it. */
     static final byte VERSION = 2;
 
     private static final byte LEGACY = 1;
@@ -148,7 +151,7 @@ final class PeerHandshake {
         socket.getOutputStream()
                 .write(ByteBuffer.allocate(6 + NONCE)
                         .putInt(MAGIC)
-                        .put(LEGACY)
+                        .put(ClusterProtocol.NUMBER)
                         .put((byte) ((security.authenticated() ? FLAG_SECRET : 0) | (maximum == VERSION ? FLAG_V2 : 0)))
                         .put(dialerNonce)
                         .array());
@@ -159,10 +162,12 @@ final class PeerHandshake {
             }
             version = in.readByte();
             status = in.readByte();
-            if (status == WRONG_VERSION || (status == OK && (version < LEGACY || version > maximum))) {
+            if (status == WRONG_VERSION) {
+                throw ClusterProtocol.refusal(peer.toString(), version);
+            }
+            if (status == OK && (version < LEGACY || version > maximum)) {
                 throw new HandshakeException(
-                        Reason.VERSION,
-                        peer + " speaks Legio protocol " + version + ", this node " + maximum + ": refused");
+                        Reason.NOT_LEGIO, peer + " chose frame format " + version + ", at most " + maximum + " here");
             }
         } catch (EOFException e) {
             throw new HandshakeException(
@@ -257,16 +262,14 @@ final class PeerHandshake {
         if (magic != MAGIC) {
             throw new HandshakeException(Reason.NOT_LEGIO, peer + " is not a Legio node: refused");
         }
-        byte version = in.readByte();
+        byte protocol = in.readByte();
         byte flags = in.readByte();
         boolean peerHasSecret = (flags & FLAG_SECRET) != 0;
-        byte selected = maximum == VERSION && (version == VERSION || (flags & FLAG_V2) != 0) ? VERSION : LEGACY;
+        byte selected = maximum == VERSION && (flags & FLAG_V2) != 0 ? VERSION : LEGACY;
         byte[] dialerNonce = readFully(in, NONCE);
-        if (version < LEGACY || version > maximum) {
+        if (protocol != ClusterProtocol.NUMBER) {
             refuse(socket, WRONG_VERSION);
-            throw new HandshakeException(
-                    Reason.VERSION,
-                    peer + " speaks Legio protocol " + version + ", this node " + maximum + ": refused");
+            throw ClusterProtocol.refusal(peer, protocol);
         }
         if (security.encrypted() && socket == raw) {
             refuse(socket, TLS_REQUIRED);
@@ -319,7 +322,8 @@ final class PeerHandshake {
     /** Tells the dialer why it is refused; best effort, the connection closes anyway. */
     private void refuse(Socket socket, byte status) {
         try {
-            socket.getOutputStream().write(header(maximum, status, 0).array());
+            byte version = status == WRONG_VERSION ? ClusterProtocol.NUMBER : maximum;
+            socket.getOutputStream().write(header(version, status, 0).array());
         } catch (IOException ignored) {
             // closing anyway
         }

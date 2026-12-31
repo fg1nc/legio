@@ -13,6 +13,8 @@ import io.fginc.legio.internal.cluster.ClusterMessages.SyncResponse;
 import io.fginc.legio.internal.net.Ack;
 import io.fginc.legio.internal.net.ConnectionRefusedException;
 import io.fginc.legio.internal.net.Failure;
+import io.fginc.legio.internal.net.HandshakeException;
+import io.fginc.legio.internal.net.HandshakeException.Reason;
 import io.fginc.legio.internal.net.Messenger;
 import io.fginc.legio.internal.time.Scheduler;
 import io.fginc.legio.spi.Address;
@@ -498,8 +500,12 @@ public final class SwimMembership implements Membership {
     /**
      * Exchanges member lists with every discovery address. Completes, with the first view, as soon as
      * one answers, or once all failed: this node then forms a cluster alone, and {@link #sync()}
-     * keeps looking for the others. Then starts the probe and sync periods. Never completes
-     * exceptionally. Discovery may block briefly in the calling task.
+     * keeps looking for the others. Then starts the probe and sync periods. Discovery may block
+     * briefly in the calling task.
+     *
+     * <p>Completes with a {@link HandshakeException}, without joining, when an address runs another
+     * version of Legio ({@link Reason#VERSION}): the cluster to join is that one, and a member alone
+     * beside it would serve other data. Once joined, such an address is only left out.
      */
     public CompletableFuture<Void> start() {
         running = true;
@@ -514,8 +520,10 @@ public final class SwimMembership implements Membership {
             round.complete(null);
         }
         for (Address candidate : candidates) {
-            pushPull(candidate).thenAccept(accepted -> {
-                if (accepted || unanswered.decrementAndGet() == 0) {
+            pushPull(candidate).whenComplete((accepted, refused) -> {
+                if (refused != null) {
+                    round.completeExceptionally(refused instanceof CompletionException c ? c.getCause() : refused);
+                } else if (accepted || unanswered.decrementAndGet() == 0) {
                     round.complete(null);
                 }
             });
@@ -548,7 +556,10 @@ public final class SwimMembership implements Membership {
         }
     }
 
-    /** Sends this node's member list to {@code to} and merges the answer; completes with "accepted". */
+    /**
+     * Sends this node's member list to {@code to} and merges the answer; completes with "accepted", or
+     * with the {@link HandshakeException} of a member of another version.
+     */
     private CompletableFuture<Boolean> pushPull(Address to) {
         Sync request;
         synchronized (lock) {
@@ -569,6 +580,10 @@ public final class SwimMembership implements Membership {
             }
             if (response instanceof SyncResponse) {
                 LOG.log(System.Logger.Level.DEBUG, () -> to + " belongs to another cluster name; ignored");
+            }
+            Throwable cause = error instanceof CompletionException c ? c.getCause() : error;
+            if (cause instanceof HandshakeException refused && refused.reason() == Reason.VERSION) {
+                throw new CompletionException(refused);
             }
             return false;
         });

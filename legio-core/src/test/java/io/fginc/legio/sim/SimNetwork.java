@@ -1,5 +1,6 @@
 package io.fginc.legio.sim;
 
+import io.fginc.legio.internal.net.ClusterProtocol;
 import io.fginc.legio.internal.net.ConnectionRefusedException;
 import io.fginc.legio.spi.Address;
 import io.fginc.legio.spi.Discovery;
@@ -79,6 +80,7 @@ public final class SimNetwork {
     private final Set<Link> cut = new HashSet<>();
     private final Set<String> isolated = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
+    private final Map<String, Byte> protocols = new HashMap<>();
     private long minLatency = Duration.ofMillis(1).dividedBy(10).toNanos();
     private long maxLatency = Duration.ofMillis(2).toNanos();
     private double lossRate;
@@ -154,6 +156,18 @@ public final class SimNetwork {
         refused.add(from + ">" + to);
     }
 
+    /**
+     * The cluster protocol of the node that will start on {@code host}, {@link ClusterProtocol#NUMBER} by
+     * default. Two hosts with different ones refuse each other as over TCP.
+     */
+    public void protocol(String host, byte number) {
+        protocols.put(host, number);
+    }
+
+    private byte protocol(String host) {
+        return protocols.getOrDefault(host, ClusterProtocol.NUMBER);
+    }
+
     /** Restores every link cut by {@link #partition} and {@link #isolate}, or closed by {@link #refuse}. */
     public void heal() {
         cut.clear();
@@ -221,6 +235,15 @@ public final class SimNetwork {
                         latency(),
                         "refused " + what,
                         () -> response.completeExceptionally(new ConnectionRefusedException(to)));
+                return;
+            }
+            if (protocol(from.address.host()) != protocol(to.host())) {
+                scheduler.at(
+                        from.group,
+                        latency(),
+                        "other version " + what,
+                        () -> response.completeExceptionally(
+                                ClusterProtocol.refusal(to.toString(), protocol(to.host()))));
                 return;
             }
             target.serve("serve " + what, payload, answer -> {

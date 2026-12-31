@@ -106,7 +106,8 @@ public interface TransportFactory {
     }
 
     /// Opens a transport. A factory that cannot apply `settings.security()` must throw rather than open an
-    /// unprotected transport.
+    /// unprotected transport. Members of two versions of Legio may not understand each other: the TCP
+    /// transport refuses the other version when a connection opens, and any other transport must do the same.
     ///
     /// @param settings endpoints, timeouts and peer authentication requirements
     /// @return the transport bound to this member

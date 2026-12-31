@@ -33,11 +33,14 @@ final class MessageSamples {
 
     private MessageSamples() {}
 
-    /** Discover all messages across both production artifacts and check IDs together. */
+    /** Discover all messages across the production artifacts and check IDs together. */
     static Map<Integer, MessageType<?>> types() {
         Map<Integer, MessageType<?>> types = new TreeMap<>();
         collect(types, Message.class, "io/fginc/legio/internal");
         collect(types, io.fginc.legio.raft.RaftMessages.class, "io/fginc/legio/raft");
+        collect(types, io.fginc.legio.compute.ComputeMessages.class, "io/fginc/legio/compute");
+        collect(types, io.fginc.legio.dataset.DatasetMessages.class, "io/fginc/legio/dataset");
+        collect(types, io.fginc.legio.stream.StreamMessages.class, "io/fginc/legio/stream");
         return types;
     }
 

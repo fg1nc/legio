@@ -1,5 +1,6 @@
 package io.fginc.legio.internal.node;
 
+import io.fginc.legio.internal.net.ClusterProtocol;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -12,8 +13,7 @@ final class BuildInfo {
 
     /** From the jar manifest; {@code dev} when running from classes (IDE, tests). */
     static String version() {
-        String version = BuildInfo.class.getPackage().getImplementationVersion();
-        return version != null ? version : "dev";
+        return ClusterProtocol.release();
     }
 
     /** From {@code build.properties}, which only the jar holds; empty without the jar (IDE, native image). */
