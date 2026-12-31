@@ -25,6 +25,7 @@ import io.fginc.legio.internal.partition.PartitionMessages.Leaves;
 import io.fginc.legio.internal.partition.PartitionMessages.Pull;
 import io.fginc.legio.internal.partition.PartitionMessages.ReadRepair;
 import io.fginc.legio.internal.time.Scheduler;
+import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.EntryVersion;
 import io.fginc.legio.spi.Message;
 import io.fginc.legio.spi.PartitionStore;
@@ -215,12 +216,17 @@ public final class PartitionService implements MembershipListener {
     static final int PARALLEL_TRANSFERS = 32;
 
     public PartitionService(
-            LegioConfig config, Membership membership, PartitionStore store, Scheduler scheduler, Messenger messenger) {
+            LegioConfig config,
+            Membership membership,
+            PartitionStore store,
+            Scheduler scheduler,
+            Messenger messenger,
+            Clock clock) {
         this.config = config;
         this.self = membership.self();
         this.membership = membership;
         this.store = store;
-        this.floors = new Floors(store);
+        this.floors = new Floors(store, clock::millis, config.tombstoneTtl().toMillis());
         this.scheduler = scheduler;
         this.messenger = messenger;
         this.slots = new Slot[config.partitionCount()];

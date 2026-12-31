@@ -1,6 +1,7 @@
 package io.fginc.legio.internal.partition;
 
 import io.fginc.legio.LegioConfig;
+import io.fginc.legio.internal.time.HybridClock;
 import io.fginc.legio.spi.EntryVersion;
 import io.fginc.legio.spi.PartitionStore;
 import io.fginc.legio.spi.StoredEntry;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -28,6 +30,12 @@ import java.util.function.UnaryOperator;
  *   <li>in a map declared with {@link #declare}, whose entries hold the elements added by earlier writes, when the
  *       {@link #incarnation} it belongs to is older than the destruction, whatever the date of its last write.</li>
  * </ul>
+ *
+ * <p>In a declared map, a new entry says which destruction it follows only while its primary remembers it. The
+ * members forget at different times, and one that comes back may still have the floor. So a floor of a declared
+ * map covers nothing once {@code tombstoneTtl} old, and every copy keeps it a tenth longer, only to date the new
+ * entries: when the first primary forgets it, no copy applies it any more. The tenth absorbs the difference
+ * between the clocks. After that no copy takes it back.
  *
  * <p>Every method that takes a partition runs under the lock of that partition.
  */
@@ -45,12 +53,20 @@ public final class Floors {
     private static final char INCARNATION = '@';
 
     private final PartitionStore store;
+    private final LongSupplier millis;
+    private final long tombstoneTtl;
     private final Map<String, UnaryOperator<byte[]>> declared = new ConcurrentHashMap<>();
     /** False until a floor is seen here, so that nobody pays for the look-ups. */
     private volatile boolean used;
 
-    public Floors(PartitionStore store) {
+    /**
+     * @param millis       the wall clock, in milliseconds since the epoch
+     * @param tombstoneTtl how long a removal is remembered, in milliseconds
+     */
+    public Floors(PartitionStore store, LongSupplier millis, long tombstoneTtl) {
         this.store = store;
+        this.millis = millis;
+        this.tombstoneTtl = tombstoneTtl;
     }
 
     /**
@@ -92,12 +108,36 @@ public final class Floors {
     /** Whether {@code version} belongs to a destroyed object: this copy must not store it. */
     public boolean cover(int partition, String map, byte[] key, Versioned version) {
         long floor = of(partition, map, key);
-        return floor != 0 && covered(map, floor, version.timestamp(), version.writer(), version.removed());
+        return floor != 0
+                && applies(map, floor)
+                && covered(map, floor, version.timestamp(), version.writer(), version.removed());
     }
 
     private boolean covered(String map, long floor, long timestamp, String writer, boolean removed) {
         if (!declared.containsKey(map)) return timestamp <= floor;
         return incarnation(writer) < floor && (!removed || timestamp <= floor);
+    }
+
+    /** Whether a floor of {@code map} still removes the entries it covers. */
+    private boolean applies(String map, long floor) {
+        return !declared.containsKey(map) || age(floor) <= tombstoneTtl;
+    }
+
+    private long age(long floor) {
+        return millis.getAsLong() - HybridClock.physicalMillis(floor);
+    }
+
+    /**
+     * Whether a copy drops the floor {@code key}, of that date. False for the floor of a map that is not declared:
+     * it goes as any removal marker.
+     */
+    public boolean forgotten(byte[] key, long floor) {
+        return declared.containsKey(map(key)) && age(floor) > tombstoneTtl + tombstoneTtl / 10;
+    }
+
+    /** Whether the floor {@code key} is the one of a declared map: only {@link #forgotten} tells when it goes. */
+    public boolean ofDeclared(byte[] key) {
+        return declared.containsKey(map(key));
     }
 
     /**
@@ -121,13 +161,14 @@ public final class Floors {
     }
 
     /**
-     * Stores a floor unless this copy knows a later one, and removes the entries it covers.
+     * Stores a floor unless this copy knows a later one or would forget it at once, and removes the entries it
+     * covers.
      *
      * @return whether this copy changed
      */
     public boolean raise(int partition, byte[] key, Versioned floor) {
         Versioned known = store.get(partition, MAP, key);
-        if (known != null && !floor.supersedes(known)) return false;
+        if (known != null && !floor.supersedes(known) || forgotten(key, floor.timestamp())) return false;
         used = true;
         store.inBatch(partition, () -> {
             store.put(partition, MAP, key, floor);
@@ -146,13 +187,16 @@ public final class Floors {
             purge(partition, floor.key(), floor.value().timestamp());
     }
 
+    /** The map of a floor's {@link #key}. */
+    private static String map(byte[] key) {
+        return new String(key, Integer.BYTES, ByteBuffer.wrap(key).getInt(), StandardCharsets.UTF_8);
+    }
+
     private void purge(int partition, byte[] key, long floor) {
-        ByteBuffer in = ByteBuffer.wrap(key);
-        byte[] name = new byte[in.getInt()];
-        in.get(name);
-        String map = new String(name, StandardCharsets.UTF_8);
-        byte[] object = new byte[in.remaining()];
-        in.get(object);
+        String map = map(key);
+        if (!applies(map, floor)) return;
+        byte[] object =
+                Arrays.copyOfRange(key, Integer.BYTES + ByteBuffer.wrap(key).getInt(), key.length);
         int[] kept = {0};
         List<byte[]> covered = new ArrayList<>();
         for (EntryVersion v : entries(partition, map, object)) {

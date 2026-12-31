@@ -54,8 +54,8 @@ class ConflictResolutionTest {
     /** What the resolver was given, older first. */
     private final List<String> calls = new ArrayList<>();
 
-    private final io.fginc.legio.internal.partition.Floors floors =
-            new io.fginc.legio.internal.partition.Floors(new io.fginc.legio.internal.store.InMemoryPartitionStore(1));
+    private final io.fginc.legio.internal.partition.Floors floors = new io.fginc.legio.internal.partition.Floors(
+            new io.fginc.legio.internal.store.InMemoryPartitionStore(1), () -> 0, 1_000);
 
     private ConflictResolution resolution(boolean resolver) {
         MapConfig settings = resolver

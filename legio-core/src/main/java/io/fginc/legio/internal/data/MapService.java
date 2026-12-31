@@ -3518,6 +3518,13 @@ public final class MapService implements Maps, LocalPartitions {
         boolean serving = primary && partitions.serves(p);
         for (EntryVersion v : versions) {
             if (v.removed()) {
+                if (v.map().equals(Floors.MAP) && partitions.floors().ofDeclared(v.key())) {
+                    if (partitions.floors().forgotten(v.key(), v.timestamp())) {
+                        store.remove(p, v.map(), v.key());
+                        ownership[p].removals++;
+                    }
+                    continue;
+                }
                 // The primary dates new entries after a floor: it forgets it after its backups.
                 long limit = primary && v.map().equals(Floors.MAP)
                         ? tombstoneLimit - config.tombstoneTtl().toMillis() / 10
