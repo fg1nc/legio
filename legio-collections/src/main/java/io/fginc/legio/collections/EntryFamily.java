@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import io.fginc.legio.ServiceMaps;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.spi.ObjectFamily;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -96,7 +97,11 @@ final class EntryFamily implements ObjectFamily {
     public boolean destroy(String name) {
         byte[] object = name.getBytes(UTF_8);
         boolean existed = maps.destroyObject(map, object, prefixed);
-        for (String companion : companions) existed |= maps.destroyObject(companion, object, true);
+        try {
+            for (String companion : companions) existed |= maps.destroyObject(companion, object, true);
+        } catch (LegioException refused) {
+            throw new UnknownOutcomeException("Destroyed, but what belongs to it may be left: ask again", refused);
+        }
         return existed;
     }
 }
