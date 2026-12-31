@@ -1,5 +1,6 @@
 package io.fginc.legio.workflow.yaml.internal;
 
+import io.fginc.legio.LegioMap;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
@@ -63,7 +64,7 @@ public final class MapEntries implements ExportDestination {
             if (!page.isEmpty()) entries.putAll(page);
         }
 
-        private io.fginc.legio.LegioMap<Object, Row> opened(TaskContext task) {
+        private LegioMap<Object, Row> opened(TaskContext task) {
             try {
                 return task.map(map);
             } catch (LegioException encrypted) {

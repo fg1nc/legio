@@ -187,9 +187,8 @@ final class Compiler {
         return id + "/" + map;
     }
 
-    /// Copies the maps the file reads, after [#check]. Asking again for the same workflow gives the same copies, even
-    /// if
-    /// the maps have changed since.
+    /// Copies the maps the file reads, after [#check]. Asking again for the same workflow gives the same
+    /// copies, even if the maps have changed since.
     ///
     /// @param id identifier of the workflow
     Map<String, Snapshot> copies(String id, DurableBatches objects) throws InterruptedException {

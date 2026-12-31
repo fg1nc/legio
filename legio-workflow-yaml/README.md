@@ -324,4 +324,21 @@ les colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne 
 total, un `Distinct`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas
 `ventes` ni `grosses`. Il montre aussi chaque `MapReader`, comme une entrée du workflow.
 
+### Répartir une grosse source
+
+Les membres se partagent la lecture par morceaux. Le découpage dépend de la source :
+
+| Source | Un morceau |
+| --- | --- |
+| `CsvReader` | Un fichier. Un gros fichier unique est lu par un seul membre : coupez-le en plusieurs dans un répertoire |
+| `ParquetReader` | Un « row group » d’un fichier |
+| `JdbcReader` | Une part de `ranges`. Sans `ranges`, un seul membre lit toute la table |
+| `MapReader` | Une partition de la map |
+
+`Aggregate`, `Distinct`, `Join` et `MapWriter` répartissent ensuite les lignes selon leur clé. Les autres étapes
+calculent chaque ligne là où elle a été lue. Un seul membre écrit le résultat final, en un seul fichier pour le CSV et le
+Parquet.
+
+### Changer de version
+
 Les classes des étapes viennent des membres. Un workflow en cours se termine avec la version de Legio qui l’a commencé.
