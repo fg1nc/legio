@@ -1,0 +1,142 @@
+package io.fginc.legio.workflow.yaml;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.fginc.legio.workflow.yaml.WorkflowFile.Parameter;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class WorkflowFileTest {
+    static final String SALES = """
+            format: 1
+            workflow: ventes-${day}
+            parameters:
+              day: date
+              seuil: { type: decimal, default: "100" }
+            steps:
+              ventes:
+                type: CsvReader
+                path: ventes/${day}.csv
+                columns: { ville: string, montant: decimal, jour: date }
+              grosses: { type: RowFilter, from: ventes, filter: "montant > ${seuil}" }
+              par-ville:
+                type: Aggregate
+                from: grosses.filter_on
+                groupBy: [ville]
+                agg:
+                  montant: sum
+                  ventes: { column: montant, aggregate: count }
+              sortie: { type: CsvWriter, from: par-ville, folder: "rapports/${day}" }
+            """;
+    private static final Map<String, String> DAY = Map.of("day", "2026-12-31");
+
+    private static void check(String text) {
+        WorkflowFile.parse(text).check(DAY);
+    }
+
+    @Test
+    void readsAFile() {
+        assertDoesNotThrow(() -> check(SALES));
+        assertEquals(
+                List.of(new Parameter("day", "date", null), new Parameter("seuil", "decimal", "100")),
+                WorkflowFile.parse(SALES).parameters());
+    }
+
+    @Test
+    void readsJson() {
+        WorkflowFile.parse("""
+                {"format": 1, "workflow": "copie", "steps": {
+                  "a": {"type": "CsvReader", "path": "a.csv", "columns": {"x": "int"}},
+                  "b": {"type": "CsvWriter", "from": "a", "folder": "b"}}}
+                """).check(Map.of());
+    }
+
+    /// Each line of the table changes one text of the file, and gives the line and the message expected.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+                    format: 1             | format: 2            | 1  | unknown format '2'
+                    workflow: ventes-     | workflow: été-       | 2  | invalid name 'été-2026-12-31'
+                    day: date             | day: dat             | 4  | unknown type 'dat'
+                    type: CsvReader       | type: CsvRaeder      | 8  | unknown type 'CsvRaeder': did you mean 'CsvReader'?
+                    path: ventes/         | path: ../ventes/     | 9  | 'path' cannot contain '..'
+                    path: ventes/         | path: /ventes/       | 9  | must start from the directory of the members
+                    path: ventes/${day}   | path: ventes/${dayy}  | 9  | unknown parameter 'dayy': did you mean 'day'?
+                    path: ventes/         | chemin: ventes/      | 7  | missing 'path'
+                    montant: decimal,     | montant: euro,       | 10 | unknown type 'euro'
+                    from: ventes,         | from: vente,         | 11 | unknown step 'vente': did you mean 'ventes'?
+                    from: ventes, filter  | fitler               | 11 | missing 'from'
+                    "montant > ${seuil}"  | montnat > 1          | 11 | unknown column 'montnat': did you mean 'montant'?
+                    "montant > ${seuil}"  | ville in ('a', 'b')  | 11 | Put quotes around a value that holds a comma
+                    grosses.filter_on     | grosses              | 14 | write grosses.filter_on or grosses.filter_off
+                    grosses.filter_on     | grosses.filter_no    | 14 | has no output 'filter_no': did you mean 'filter_on'?
+                    grosses.filter_on     | sortie               | 19 | the steps read each other in a loop: par-ville <- sortie <- par-ville
+                    [ville]               | ville                | 15 | must be a list
+                    [ville]               | [vile]               | 15 | did you mean 'ville'?
+                    [ville]               | []                   | 15 | name at least one column
+                    montant: sum          | montant: som         | 17 | unknown aggregate 'som'
+                    montant: sum          | jour: sum            | 17 | 'sum' takes numbers, and 'jour' is a date
+                    montant: sum          | ville: max           | 17 | two columns are named 'ville'
+                    from: par-ville,      | from: par-ville, x: 1,   | 19 | unknown setting 'x'
+                    from: par-ville,      | from: par-ville, header: oui,  | 19 | must be true or false
+                    from: par-ville       | from: grosses.filter_off   | 12 | no writer uses its rows
+                    """)
+    void saysWhatToCorrect(String text, String wrong, int line, String expected) {
+        assertTrue(SALES.contains(text), text);
+        var refused = assertThrows(WorkflowFileException.class, () -> check(SALES.replace(text, wrong)));
+        var problem = refused.problems().getFirst();
+        assertTrue(problem.message().contains(expected), refused.getMessage());
+        assertEquals(line, problem.line(), refused.getMessage());
+    }
+
+    @Test
+    void refusesWhatIsNotAFile() {
+        for (String text : List.of("", "- a", "a: b: c", "a: 1\na: 2", "a: &x [1]\nb: *x", "a: &x [*x]", "\"")) {
+            assertThrows(WorkflowFileException.class, () -> WorkflowFile.parse(text), text);
+        }
+        assertThrows(WorkflowFileException.class, () -> WorkflowFile.parse("[".repeat(100_000)));
+    }
+
+    @Test
+    void tellsEverythingAtOnce() {
+        var refused = assertThrows(
+                WorkflowFileException.class,
+                () -> check(SALES.replace("\"montant > ${seuil}\"", "montnat > 1") + "  autre: { type: Rien }\n"));
+        assertEquals(
+                List.of("grosses", "autre"),
+                refused.problems().stream()
+                        .map(WorkflowFileException.Problem::step)
+                        .toList());
+        assertTrue(
+                refused.getMessage().startsWith("line 11, step 'grosses': in 'montnat > 1', "), refused.getMessage());
+    }
+
+    @Test
+    void valuesFollowTheirType() {
+        var file = WorkflowFile.parse(SALES);
+        for (var values : List.of(
+                Map.<String, String>of(),
+                Map.of("day", "31/12/2026"),
+                Map.of("day", "2026-12-31", "seuil", "cent"),
+                Map.of("day", "2026-12-31", "sueil", "1"))) {
+            assertThrows(WorkflowFileException.class, () -> file.check(values), values.toString());
+        }
+    }
+
+    /// A value cannot change the formula around it, nor leave the directory.
+    @Test
+    void valuesStayValues() {
+        String text = SALES.replace("seuil: { type: decimal, default: \"100\" }", "seuil: string")
+                .replace("\"montant > ${seuil}\"", "\"ville = ${seuil}\"");
+        var file = WorkflowFile.parse(text);
+        assertDoesNotThrow(() -> file.check(Map.of("day", "2026-12-31", "seuil", "x' or 'a' = 'a")));
+        var outside = WorkflowFile.parse(text.replace("ventes/${day}", "${seuil}"));
+        assertThrows(
+                WorkflowFileException.class, () -> outside.check(Map.of("day", "2026-12-31", "seuil", "../secret")));
+    }
+}

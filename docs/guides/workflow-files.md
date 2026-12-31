@@ -1,0 +1,96 @@
+[Legio guide](../README.md) / Workflows in YAML · [Français](workflow-files.fr.md)
+
+<!-- Keep in sync with workflow-files.fr.md. -->
+
+# Describe a workflow in a file
+
+A YAML file is enough to read data, filter it, add it up and write the result. There is no Java to write. The cluster shares the work and resumes it after a stop.
+
+This is the first version of the format, and it can still change.
+
+## 1. Run the example
+
+At the root of the repository:
+
+```bash
+./gradlew demo -Pdemo=workflow-yaml
+```
+
+Three members read 20,000 sales, keep those above €100, then write a total per city. The output shows the file, two mistakes reported with their lines, then the report.
+
+## 2. Write your file
+
+Create a directory with this `stock.csv` file:
+
+```csv
+product;quantity;price
+pen;12;1.20
+notebook;3;4.50
+eraser;;0.80
+binder;40;6.00
+```
+
+Next to it, create `stock.yaml`:
+
+```yaml
+format: 1
+workflow: stock-${version}
+parameters:
+  version: string
+  minimum: { type: decimal, default: 14 }
+steps:
+  stock:
+    type: CsvReader
+    path: stock.csv
+    delimiter: ;
+    columns: { product: string, quantity: int, price: decimal }
+  large:
+    type: RowFilter
+    from: stock
+    filter: quantity * price > ${minimum}
+  to-keep:
+    type: CsvWriter
+    from: large.filter_on
+    folder: large-${version}
+  others:
+    type: CsvWriter
+    from: large.filter_off
+    folder: others-${version}
+```
+
+A step reads the step named in `from`. A filter has two outputs: `filter_on` for the rows that pass, `filter_off` for all the others.
+
+## 3. Run it
+
+```bash
+./gradlew demo -Pdemo=workflow-yaml -Pfile=/path/stock.yaml -Pvalues=version=v1
+```
+
+The paths of the file start from its directory. You then find there:
+
+- `large-v1/part-00000.csv`: `pen` and `binder`
+- `others-v1/part-00000.csv`: `notebook`, and `eraser` whose quantity is missing
+
+For a second run, change the version: a directory already written is refused.
+
+## 4. Correct a mistake
+
+Replace `price >` with `prize >`, then run it again. Nothing is computed, and the message says where to look:
+
+```
+line 15, step 'large': in 'quantity * prize > ${minimum}', unknown column 'prize': did you mean 'price'?
+```
+
+## 5. Run it on your cluster
+
+A member submits the file:
+
+```java
+var file = WorkflowFile.read(Path.of("stock.yaml"));
+var workflow = file.workflow(DurableBatches.on(node, "objects"), Map.of("version", "v1"));
+Workflows.on(node, "objects").submit(workflow);
+```
+
+Each member needs the `legio-workflow-yaml` module and the directory of the files, given by `LEGIO_WORKFLOW_FILES`. Then follow the run as for [any workflow](workflows.md#4-submit-and-follow).
+
+All the steps, their settings and the formulas are described in the [module reference](../../legio-workflow-yaml/README.md) (in French).

@@ -15,6 +15,7 @@ import app.flow.Joined;
 import app.flow.Lines;
 import app.flow.Position;
 import app.flow.Rate;
+import app.flow.Read;
 import app.flow.Stamped;
 import app.flow.Sum;
 import app.flow.Tens;
@@ -72,6 +73,9 @@ abstract class WorkflowCluster {
             Lines.class,
             Position.class,
             Rate.class,
+            Read.class,
+            Read.Line.class,
+            Read.Lines.class,
             Stamped.class,
             Sum.class,
             Tens.class);

@@ -14,6 +14,8 @@ L’exemple suit un transporteur imaginaire. Il simule les colis en retard de se
 | `by-depot`, un Dataset | Les tournées et `late` | Un total par dépôt |
 | `report`, un export | `by-depot` | Les lignes de la table |
 
+Pour lire, filtrer et totaliser des fichiers sans écrire de Java, voir [Décrire un workflow dans un fichier](workflow-files.fr.md).
+
 ## 1. Lancer la démo
 
 À la racine du dépôt :

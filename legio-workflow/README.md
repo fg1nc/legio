@@ -58,6 +58,30 @@ Une étape lit de la même façon la sortie d’une étape Batch, celle d’une 
 dernier argument : `workflow.batch("losses", 0, 100_000, task, credits, 50)`. Un indice toléré n’a pas de ligne dans
 ce que lisent les étapes suivantes. Dès que le nombre est dépassé, l’étape échoue sans attendre la fin du lot.
 
+## Lire des données hors du cluster
+
+Une étape Dataset ou d’export peut lire des fichiers ou une table, sans passer par une map. Créez la source dans `plan`
+ou `rows`, avec une adresse et un mot de passe connus des membres :
+
+```java
+record Sales(String day) implements DatasetTask<String, Double> {
+    @Override
+    public KeyedDataset<String, Double> plan(DatasetInputs in) {
+        return in.read(SalesFiles.of(day)) // une DataSource de votre application
+                .toKeyed(row -> (String) row.get("city"), row -> (Double) row.get("amount"))
+                .reduceByKey(Double::sum);
+    }
+}
+```
+
+- Une étape reprise relit les données. Une fois l’étape finie, les suivantes lisent sa sortie : les données peuvent
+  changer ou disparaître.
+- La clé de l’étape ne couvre pas le contenu lu. Mettez une date ou une version dans les paramètres quand il change.
+- Toutes les classes de la source doivent être dans le code figé.
+
+Pour lire, filtrer, totaliser et écrire sans code Java, décrivez le workflow dans un
+[fichier YAML](../legio-workflow-yaml/README.md).
+
 ## Exporter un résultat
 
 Une étape d’export écrit des lignes hors du cluster. Le workflow ne connaît que le nom de la destination. L’adresse et
@@ -305,10 +329,10 @@ et dit quoi changer. Les mêmes contrôles sont refaits sur la définition relue
 | Type brut ou variable de type, dans le résultat ou dans un `Output` | Les types réels |
 | Type attendu différent de celui que donne l’étape lue, même caché par une conversion | Le type exact, sans `?` : `Output<String, Position>` |
 | `Output` d’un autre constructeur | Celui que ce constructeur a rendu |
-| `Output` rangé dans une liste ou un autre objet | Un composant du record par `Output` |
+| `Output` rangé dans un autre objet | Un composant du record par `Output`, ou un composant `List<Output<K, V>>` quand leur nombre varie |
 | Cycle, étape inconnue (définition relue) | Le message donne le chemin du cycle |
 | Nom déjà pris, ou autre chose que 1 à 64 lettres, chiffres, `_` ou `-` (100 pour le workflow) | Un autre nom |
-| `DataSource` ou `DataSink` dans une tâche : la définition est gardée sur disque, avec leurs identifiants de connexion | Charger les données dans une map figée avant le workflow, et écrire les résultats par une [étape d’export](#exporter-un-résultat) |
+| `DataSource` ou `DataSink` dans une tâche : la définition est gardée sur disque, avec leurs identifiants de connexion | Ouvrir la source dans `plan` par [`in.read(…)`](#lire-des-données-hors-du-cluster) ou charger les données dans une map figée, et écrire les résultats par une [étape d’export](#exporter-un-résultat) |
 | Destination dont le nom n’a pas 1 à 40 minuscules, chiffres, `.`, `_` ou `-`, ou cible vide ou de plus de 4 000 caractères | Un autre nom, une cible plus courte |
 | Paramètre non sérialisable | `Serializable`, ou un champ `transient` |
 | `HashSet`, `HashMap`, `Set.of` ou `Map.of` de plus d’un élément, dont l’ordre varie d’une JVM à l’autre | `List`, `TreeSet`, `TreeMap` ou leurs variantes `Linked` |

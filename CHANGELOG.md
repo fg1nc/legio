@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.11.0
+
+### Workflows durables
+
+- **Fichiers YAML.** Le nouveau module `legio-workflow-yaml` lit un workflow décrit dans un fichier, sans code Java :
+  lire un CSV, filtrer, totaliser, écrire. Une faute est signalée avec sa ligne et son étape avant tout calcul. (#241)
+- **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
+  `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
+
 ## 0.10.0
 
 Deuxième bêta publique. Cette version complète les objets distribués, donne les mêmes opérations

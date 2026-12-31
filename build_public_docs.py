@@ -30,7 +30,8 @@ SECTIONS = {
         "Modules": "guides/modules.md",
         "Données": "guides/data.md",
         "Calcul distribué": "guides/compute.md",
-        "Workflows": "guides/workflows.md"
+        "Workflows": "guides/workflows.md",
+        "Workflows en YAML": "guides/workflow-files.md"
     },
     "Exemples": {
         "Lancer les démos": "examples/demos.md",

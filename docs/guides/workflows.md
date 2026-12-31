@@ -14,6 +14,8 @@ The example follows an imaginary parcel carrier. It simulates the late parcels o
 | `by-depot`, a Dataset | The rounds and `late` | One total per depot |
 | `report`, an export | `by-depot` | The rows of the table |
 
+To read, filter and add up files without writing Java, see [Describe a workflow in a file](workflow-files.md).
+
 ## 1. Run the demo
 
 At the repository root:

@@ -10,6 +10,7 @@ import app.flow.Converted;
 import app.flow.Desk;
 import app.flow.Joined;
 import app.flow.Position;
+import app.flow.Read;
 import app.flow.Stamped;
 import app.flow.Sum;
 import app.flow.Tens;
@@ -27,6 +28,7 @@ import io.fginc.legio.dataset.api.DatasetJob;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
+import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +105,17 @@ class DatasetStepsTest extends WorkflowCluster {
 
     private void awaitHeld() throws Exception {
         await("the tasks of tens", () -> !calls("tens").isEmpty());
+    }
+
+    @Test
+    void aStepReadsOutsideTheCluster() throws Exception {
+        var node = startAll();
+        var file = Files.writeString(tmp.resolve("numbers.txt"), "1 2 3\n40");
+        var workflow = Workflow.named("close", code(node, "1"));
+        workflow.dataset("read", new Read(file.toString()));
+        workflows(node).submit(workflow.build());
+        var status = awaitState(node, "close", State.SUCCEEDED);
+        assertEquals(Map.of(1L, -1L, 2L, -2L, 3L, -3L, 40L, -40L), output(node, status, "read"));
     }
 
     @Test

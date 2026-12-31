@@ -1,0 +1,96 @@
+[Guide de Legio](../README.fr.md) / Workflows en YAML · [English](workflow-files.md)
+
+<!-- À garder synchronisé avec workflow-files.md. -->
+
+# Décrire un workflow dans un fichier
+
+Un fichier YAML suffit pour lire des données, les filtrer, les totaliser et écrire le résultat. Il n’y a pas de Java à écrire. Le cluster répartit le travail et le reprend après un arrêt.
+
+Le format est en première version et peut encore changer.
+
+## 1. Lancer l’exemple
+
+À la racine du dépôt :
+
+```bash
+./gradlew demo -Pdemo=workflow-yaml
+```
+
+Trois membres lisent 20 000 ventes, gardent celles de plus de 100 €, puis écrivent un total par ville. La sortie montre le fichier, deux fautes signalées avec leur ligne, puis le rapport.
+
+## 2. Écrire votre fichier
+
+Créez un répertoire avec ce fichier `stock.csv` :
+
+```csv
+produit;quantite;prix
+stylo;12;1.20
+cahier;3;4.50
+gomme;;0.80
+classeur;40;6.00
+```
+
+À côté, créez `stock.yaml` :
+
+```yaml
+format: 1
+workflow: stock-${version}
+parameters:
+  version: string
+  minimum: { type: decimal, default: 14 }
+steps:
+  stock:
+    type: CsvReader
+    path: stock.csv
+    delimiter: ;
+    columns: { produit: string, quantite: int, prix: decimal }
+  gros:
+    type: RowFilter
+    from: stock
+    filter: quantite * prix > ${minimum}
+  a-garder:
+    type: CsvWriter
+    from: gros.filter_on
+    folder: gros-${version}
+  reste:
+    type: CsvWriter
+    from: gros.filter_off
+    folder: reste-${version}
+```
+
+Une étape lit l’étape nommée dans `from`. Un filtre a deux sorties : `filter_on` pour les lignes qui passent, `filter_off` pour toutes les autres.
+
+## 3. Le lancer
+
+```bash
+./gradlew demo -Pdemo=workflow-yaml -Pfile=/chemin/stock.yaml -Pvalues=version=v1
+```
+
+Les chemins du fichier partent de son répertoire. Vous y trouvez ensuite :
+
+- `gros-v1/part-00000.csv` : `stylo` et `classeur`
+- `reste-v1/part-00000.csv` : `cahier`, et `gomme` dont la quantité manque
+
+Pour un second lancement, changez la version : un répertoire déjà écrit est refusé.
+
+## 4. Corriger une faute
+
+Remplacez `prix >` par `pris >`, puis relancez. Rien n’est calculé, et le message dit où regarder :
+
+```
+line 15, step 'gros': in 'quantite * pris > ${minimum}', unknown column 'pris': did you mean 'prix'?
+```
+
+## 5. Le lancer sur votre cluster
+
+Le fichier se soumet depuis un membre :
+
+```java
+var file = WorkflowFile.read(Path.of("stock.yaml"));
+var workflow = file.workflow(DurableBatches.on(node, "objects"), Map.of("version", "v1"));
+Workflows.on(node, "objects").submit(workflow);
+```
+
+Chaque membre a besoin du module `legio-workflow-yaml` et du répertoire des fichiers, donné par `LEGIO_WORKFLOW_FILES`. Suivez ensuite l’exécution comme pour [tout workflow](workflows.fr.md#4-soumettre-et-suivre).
+
+Toutes les étapes, leurs réglages et les formules sont décrits dans la [référence du module](../../legio-workflow-yaml/README.md).

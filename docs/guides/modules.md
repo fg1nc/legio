@@ -77,6 +77,7 @@ Three rules avoid most mistakes.
 | Batches resumed by another member | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` and `cpVoters(…)` | All the possible coordinators |
 | Batches whose code and inputs are frozen on disk | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` and `cpVoters(…)` | All the data members and all the voters |
 | Batch, Dataset and export steps linked in a durable workflow | [`legio-workflow`](../../legio-workflow/README.md) | Every one that computes |
+| Workflows described in a [YAML file](workflow-files.md) | [`legio-workflow-yaml`](../../legio-workflow-yaml/README.md) | The one that submits and every one that computes |
 | Dataset | [`legio-dataset`](../../legio-dataset/README.md) and `service(Datasets.SERVICE)` | Executors |
 | Streaming | [`legio-stream`](../../legio-stream/README.md) and `service(Streams.SERVICE)` | Participants in the streams |
 | Dataset or streaming, with nothing run locally | [`legio-dataset-client`](../../legio-dataset-client/README.md) or [`legio-stream-client`](../../legio-stream-client/README.md) | The one that submits |
@@ -109,6 +110,7 @@ Gradle and Maven fetch these dependencies without you declaring them.
 | `legio-compute` | `legio-query` |
 | `legio-batch` | `legio-compute`, `legio-query`, `legio-operations-api`, `legio-coordination`, `legio-raft` |
 | `legio-workflow` | `legio-batch` and its modules, `legio-dataset-client` |
+| `legio-workflow-yaml` | `legio-workflow` and its modules, `legio-dataset-csv`, SnakeYAML Engine |
 | `legio-cp` | `legio-raft` |
 | `legio-dataset` | `legio-dataset-client`, `legio-compute`, `legio-query`, `legio-coordination`, `legio-raft` |
 | `legio-stream` | `legio-stream-client`, `legio-compute`, `legio-query`, `legio-coordination`, `legio-raft` |

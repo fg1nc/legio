@@ -11,7 +11,9 @@ import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -177,37 +179,57 @@ final class Tasks {
         var names = new TreeSet<String>();
         Set<Output<?, ?>> declared = identities();
         for (var component : task.getClass().getRecordComponents()) {
-            if (component.getType() != Output.class) continue;
-            if (!(read(step, component, task) instanceof Output<?, ?> handle)) {
-                throw refused(step, "has no output in component '" + component.getName() + "': give it a handle");
+            var type = component.getGenericType();
+            var element = element(component);
+            if (component.getType() != Output.class && element == null) continue;
+            Object value = read(step, component, task);
+            var given = element == null || value == null ? Collections.singletonList(value) : (List<?>) value;
+            for (var one : given) {
+                if (!(one instanceof Output<?, ?> handle)) {
+                    throw refused(step, "has no output in component '" + component.getName() + "': give it a handle");
+                }
+                declared.add(handle);
+                requireType(step, component, element == null ? type : element, handle, outputs);
+                names.add(handle.name());
             }
-            declared.add(handle);
-            var given = outputs.get(handle.name());
-            if (given == null) throw Definition.unknown(step, handle.name());
-            var types = Types.arguments(component.getGenericType(), Output.class);
-            if (types.contains(null)) {
-                throw refused(
-                        step,
-                        "does not say what it reads in component '" + component.getName() + "': declare it as "
-                                + given);
-            }
-            var expected = new Types.Entry(types.getFirst(), types.getLast());
-            if (!expected.equals(given)) {
-                throw refused(
-                        step,
-                        "expects " + expected + " in component '" + component.getName() + "' but '" + handle.name()
-                                + "' gives " + given + ": declare the type it gives, or read another step");
-            }
-            names.add(handle.name());
         }
         for (var handle : handles) {
             if (declared.contains(handle)) continue;
             throw refused(
                     step,
                     "holds '" + handle.name() + "' outside its Output components, where no dependency is seen: give"
-                            + " it a component of its own, declared as Output<K, V>");
+                            + " it a component of its own, declared as Output<K, V> or List<Output<K, V>>");
         }
         return List.copyOf(names);
+    }
+
+    /// {@return `Output<K, V>` for a component declared `List<Output<K, V>>`, or null}
+    private static Type element(RecordComponent component) {
+        return component.getType() == List.class
+                        && component.getGenericType() instanceof ParameterizedType list
+                        && list.getActualTypeArguments()[0] instanceof ParameterizedType element
+                        && element.getRawType() == Output.class
+                ? element
+                : null;
+    }
+
+    private static void requireType(
+            String step, RecordComponent component, Type type, Output<?, ?> handle, Map<String, Types.Entry> outputs) {
+        var given = outputs.get(handle.name());
+        if (given == null) throw Definition.unknown(step, handle.name());
+        var types = Types.arguments(type, Output.class);
+        if (types.contains(null)) {
+            throw refused(
+                    step,
+                    "does not say what it reads in component '" + component.getName() + "': declare it as " + given);
+        }
+        var expected = new Types.Entry(types.getFirst(), types.getLast());
+        if (!expected.equals(given)) {
+            throw refused(
+                    step,
+                    "expects " + expected + " in component '" + component.getName() + "' but '" + handle.name()
+                            + "' gives " + given + ": declare the type it gives, or read another step");
+        }
     }
 
     private static Object read(String step, RecordComponent component, Object task) {

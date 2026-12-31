@@ -4,6 +4,8 @@ import io.fginc.legio.LegioNode;
 import io.fginc.legio.StoredKeys;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.Snapshot;
+import io.fginc.legio.dataset.api.DataSource;
+import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.KeyedDataset;
 import io.fginc.legio.workflow.Definition.DatasetStep;
@@ -169,6 +171,11 @@ record DatasetSteps(LegioNode node, BatchSteps batches, String objects) {
                         return datasets.<byte[], byte[]>fromMap(inputs.get(output.name()))
                                 .entries()
                                 .toKeyed(new StepRows.Key<K>(), new StepRows.Value<V>());
+                    }
+
+                    @Override
+                    public <E> Dataset<E> read(DataSource<E, ?> source) {
+                        return datasets.read(source);
                     }
                 });
             });

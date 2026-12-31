@@ -18,6 +18,7 @@ Ces guides et la référence par sujet sont aussi publiés sur **[docs.getlegio.
 | décider quand accepter une écriture | [Données et cohérence](guides/data.fr.md) | Je sais combien de copies doivent répondre pendant une coupure |
 | traiter des commandes en Java | [Calcul et streaming](guides/compute.fr.md) | Un Dataset compte deux commandes pour Paris et une pour Lyon |
 | enchaîner des calculs jusqu’à un export | [Workflows](guides/workflows.fr.md) | Après l’arrêt de tous les membres, la table reçoit le rapport une seule fois |
+| décrire un traitement sans écrire de Java | [Workflows en YAML](guides/workflow-files.fr.md) | Mon fichier lit un CSV et écrit les lignes que je veux garder |
 | retrouver mes données après un arrêt complet | [Persistance et restauration](guides/persistence.fr.md) | Une cible vide relit la commande sauvegardée |
 | tester la reprise avec des volumes | [Kubernetes](guides/kubernetes.fr.md) | Je retrouve les 40 commandes sur une installation vide après restauration |
 | approuver ou retirer un membre | [Trusted Nodes](guides/trusted-nodes.fr.md) | Je peux isoler un poste puis le rétablir sur des liaisons mTLS |
