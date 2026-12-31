@@ -9,7 +9,6 @@ import io.fginc.legio.stream.api.StreamSubtask.ByteKey;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -180,7 +179,7 @@ final class StreamRescale {
 
     // Same hash as the stream engine's Subtask.route.
     static int route(byte[] key, int parallelism) {
-        return StreamRuntime.route(key,parallelism);
+        return StreamRuntime.route(key, parallelism);
     }
 
     private byte[] encode() throws IOException {

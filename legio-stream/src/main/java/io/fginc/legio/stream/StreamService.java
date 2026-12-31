@@ -318,14 +318,14 @@ public final class StreamService implements StreamEngine {
 
     @Override
     public Saved savepoint(String id) {
-        byte[] raw=readState(id);
-        if(raw==null) throw new IllegalStateException("Unknown job");
-        var state=StreamJobState.decode(raw);
-        if(!state.status().active() || !state.checkpointing())
+        byte[] raw = readState(id);
+        if (raw == null) throw new IllegalStateException("Unknown job");
+        var state = StreamJobState.decode(raw);
+        if (!state.status().active() || !state.checkpointing())
             throw new IllegalStateException("A running job with checkpoints is required");
-        var plan=readPlan(id);
-        if(plan==null) throw new IllegalStateException("Missing stream plan");
-        return checkpoints.export(id,plan,state.parallelism());
+        var plan = readPlan(id);
+        if (plan == null) throw new IllegalStateException("Missing stream plan");
+        return checkpoints.export(id, plan, state.parallelism());
     }
 
     @Override

@@ -19,7 +19,7 @@ public interface StreamRuntime {
     /// @param key encoded key
     /// @param parallelism number of operator subtasks
     /// @return target subtask index
-    static int route(byte[] key,int parallelism) {
+    static int route(byte[] key, int parallelism) {
         int h = java.util.Arrays.hashCode(key);
         h ^= h >>> 16;
         h *= 0x85ebca6b;

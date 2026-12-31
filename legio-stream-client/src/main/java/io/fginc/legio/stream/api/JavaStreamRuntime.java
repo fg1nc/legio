@@ -58,10 +58,11 @@ final class JavaStreamRuntime implements StreamRuntime, TaskContext {
     @Override
     public Logic open(SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, byte[] state)
             throws Exception {
-        StreamPlan decoded=decode(plan);
-        if(state==null && decoded.seed()!=null) {
-            var saved=StreamSavepoint.fromBytes(decoded.seed());
-            state=StreamRescale.restore(decoded,id.operator(),id.index(),parallelism[id.operator()],saved.snapshots(id.operator()));
+        StreamPlan decoded = decode(plan);
+        if (state == null && decoded.seed() != null) {
+            var saved = StreamSavepoint.fromBytes(decoded.seed());
+            state = StreamRescale.restore(
+                    decoded, id.operator(), id.index(), parallelism[id.operator()], saved.snapshots(id.operator()));
         }
         return new StreamSubtask(this, id, decoded, parallelism, splits, checkpoint, state);
     }

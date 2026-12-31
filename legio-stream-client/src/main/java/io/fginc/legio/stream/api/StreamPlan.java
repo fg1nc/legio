@@ -13,11 +13,11 @@ import java.util.Set;
  * operators: those before it run chained in the source's subtasks, those after it in subtasks that
  * receive the elements by the hash of their key.
  */
-record StreamPlan(StreamSource<?, ?> source, WatermarkStrategy<?> watermarks, List<Step> steps,byte[] seed)
+record StreamPlan(StreamSource<?, ?> source, WatermarkStrategy<?> watermarks, List<Step> steps, byte[] seed)
         implements Serializable {
 
-    StreamPlan(StreamSource<?,?> source,WatermarkStrategy<?> watermarks,List<Step> steps) {
-        this(source,watermarks,steps,null);
+    StreamPlan(StreamSource<?, ?> source, WatermarkStrategy<?> watermarks, List<Step> steps) {
+        this(source, watermarks, steps, null);
     }
 
     StreamPlan {

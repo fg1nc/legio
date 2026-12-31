@@ -143,12 +143,12 @@ public final class DataStream<T> {
     /// @param schema expected application state schema identifier
     /// @param savepoint checkpoint from this same plan
     /// @return the new job
-    public StreamJob startFrom(String name,int parallelism,String schema,StreamSavepoint savepoint) {
+    public StreamJob startFrom(String name, int parallelism, String schema, StreamSavepoint savepoint) {
         Objects.requireNonNull(name);
-        if(parallelism<1) throw new IllegalArgumentException("Expected positive parallelism");
-        StreamPlan restored=savepoint.apply(plan,schema);
+        if (parallelism < 1) throw new IllegalArgumentException("Expected positive parallelism");
+        StreamPlan restored = savepoint.apply(plan, schema);
         streams.requireStopped(savepoint.job());
-        return streams.start(name,restored,parallelism);
+        return streams.start(name, restored, parallelism);
     }
 
     /// {@return what the stream does, one step per line, for logs}

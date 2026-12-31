@@ -279,22 +279,23 @@ public final class CheckpointService implements Checkpoints {
 
     // Pin the number and generation for every read. Cleanup racing this copy can make a
     // piece disappear, in which case the whole export fails instead of mixing generations.
-    io.fginc.legio.stream.api.StreamEngine.Saved export(String job,byte[] plan,int[] parallelism) {
-        var raw=readRecord(job);
-        if(raw==null) throw new IllegalStateException("No checkpoint available");
-        var record=CheckpointRecord.decode(raw);
-        if(record.lastComplete()==NONE) throw new IllegalStateException("No complete checkpoint yet");
-        var operators=new ArrayList<List<byte[]>>();
-        for(int op=0;op<parallelism.length;op++) {
-            var group=new ArrayList<byte[]>();
-            for(int i=0;i<parallelism[op];i++) {
-                var restored=readSnapshot(new SubtaskId(job,op,i),record);
-                if(restored==null) throw new LegioException("Checkpoint reclaimed during export. Retry the export");
+    io.fginc.legio.stream.api.StreamEngine.Saved export(String job, byte[] plan, int[] parallelism) {
+        var raw = readRecord(job);
+        if (raw == null) throw new IllegalStateException("No checkpoint available");
+        var record = CheckpointRecord.decode(raw);
+        if (record.lastComplete() == NONE) throw new IllegalStateException("No complete checkpoint yet");
+        var operators = new ArrayList<List<byte[]>>();
+        for (int op = 0; op < parallelism.length; op++) {
+            var group = new ArrayList<byte[]>();
+            for (int i = 0; i < parallelism[op]; i++) {
+                var restored = readSnapshot(new SubtaskId(job, op, i), record);
+                if (restored == null) throw new LegioException("Checkpoint reclaimed during export. Retry the export");
                 group.add(restored.state());
             }
             operators.add(List.copyOf(group));
         }
-        return new io.fginc.legio.stream.api.StreamEngine.Saved(record.lastComplete(),plan.clone(),List.copyOf(operators));
+        return new io.fginc.legio.stream.api.StreamEngine.Saved(
+                record.lastComplete(), plan.clone(), List.copyOf(operators));
     }
 
     /** Reads one checkpoint only. A missing piece may mean that a newer checkpoint superseded it. */

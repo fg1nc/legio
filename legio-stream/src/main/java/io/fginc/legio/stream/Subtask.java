@@ -686,7 +686,7 @@ final class Subtask {
 
     /** The subtask of {@code parallelism} that receives the elements of {@code key}. */
     static int route(byte[] key, int parallelism) {
-        return StreamRuntime.route(key,parallelism);
+        return StreamRuntime.route(key, parallelism);
     }
 
     /** The channel to one downstream subtask. */
