@@ -67,6 +67,34 @@ class JdbcServerTest {
     }
 
     @Test
+    void answersJdbcValidationQueriesWithoutPublishingData() throws Exception {
+        try (var empty = builder().localTables("undeclared").start();
+                var c = DriverManager.getConnection(url(empty));
+                var st = c.createStatement()) {
+            assertTrue(tables(c).isEmpty());
+            try (var rows = st.executeQuery("SELECT 'keep alive'")) {
+                assertTrue(rows.next());
+                assertEquals("keep alive", rows.getString(1));
+                assertFalse(rows.next());
+            }
+            try (var prepared = c.prepareStatement(" select  1; ");
+                    var rows = prepared.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1));
+                assertFalse(rows.next());
+            }
+            for (String invalid : List.of(
+                    "SELECT 1; DELETE FROM orders",
+                    "SELECT 'keep alive' FROM orders",
+                    "SELECT 1 FROM orders",
+                    "SELECT 'keep alive'; SELECT 1")) {
+                assertThrows(SQLException.class, () -> st.execute(invalid));
+                assertThrows(SQLException.class, () -> c.prepareStatement(invalid));
+            }
+        }
+    }
+
+    @Test
     void exposesMetadataAndDistributedAggregates() throws SQLException {
         try (var c = DriverManager.getConnection(url(server));
                 var st = c.createStatement()) {

@@ -22,6 +22,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.apache.calcite.avatica.AvaticaParameter;
 import org.apache.calcite.avatica.AvaticaSeverity;
 import org.apache.calcite.avatica.ColumnMetaData;
@@ -188,10 +189,42 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         }
     }
 
+    // SQL clients ping the server before reading the catalog. Only these complete,
+    // constant expressions can bypass the map planner. They never start a Dataset.
+    private record Ping(Object value, SqlType type) {
+        private static final Pattern SQL = Pattern.compile("(?i:SELECT)\\s++(1|'keep alive')\\s*+;?");
+
+        static Ping parse(String sql) {
+            var match = SQL.matcher(sql.strip());
+            if (!match.matches()) return null;
+            return match.group(1).equals("1") ? new Ping(1, SqlType.INTEGER) : new Ping("keep alive", SqlType.VARCHAR);
+        }
+
+        Signature signature(String sql) {
+            return Signature.create(
+                    List.of(column(0, new SqlColumn("EXPR$0", type))),
+                    sql,
+                    List.of(),
+                    CursorFactory.LIST,
+                    StatementType.SELECT);
+        }
+
+        ExecuteResult result(StatementHandle handle, Signature signature, long limit) {
+            var frame = limit == 0 ? Frame.EMPTY : new Frame(0, true, List.of(List.of(value)));
+            return new ExecuteResult(
+                    List.of(MetaResultSet.create(handle.connectionId, handle.id, false, signature, frame)));
+        }
+    }
+
     @Override
     public StatementHandle prepare(ConnectionHandle ch, String text, long max) {
         var owner = session(ch.id);
         checkText(text);
+        var ping = Ping.parse(text);
+        if (ping != null) {
+            return register(
+                    ch, owner, new Prepared(ping.signature(text), new JdbcParameters(List.of()), max, Map.of()));
+        }
         try {
             var tables = catalog.get();
             var sql = planner(tables);
@@ -271,6 +304,8 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             if (q.prepared != null) throw error("07000", "Cannot replace prepared SQL");
             q.discard();
             checkText(text);
+            var ping = Ping.parse(text);
+            if (ping != null) return ping.result(h, ping.signature(text), max);
             try {
                 var tables = catalog.get();
                 var plan = planner(tables).query(text);
@@ -294,11 +329,13 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             var prepared = q.prepared;
             if (prepared == null) throw error("07000", "Statement was not prepared");
             q.discard();
+            // Neither SQL nor result metadata supplied in the wire handle are trusted.
+            var values = prepared.parameters().bind(args == null ? List.of() : args);
+            var ping = Ping.parse(prepared.signature().sql);
+            if (ping != null) return ping.result(h, prepared.signature(), prepared.limit());
             var tables = catalog.get();
             validate(tables, prepared.inputs());
             try {
-                // Neither SQL nor result metadata supplied in the wire handle are trusted.
-                var values = prepared.parameters().bind(args == null ? List.of() : args);
                 var plan = planner(tables).query(prepared.signature().sql, values);
                 return q.run(h, prepared.signature(), plan, tables, prepared.limit(), size);
             } catch (SqlRefusedException failure) {

@@ -2,6 +2,8 @@
   "Cœur et clients": {
     "legio": "Embarquez un membre dans votre application Java pour distribuer les données du cluster.",
     "legio-nuntius": "Accédez au cluster par HTTP depuis une application Java, sans démarrer de membre local.",
+    "legio-jdbc": "Pilote JDBC Java 17 pour interroger les maps publiées depuis une application ou un outil SQL.",
+    "legio-jdbc-server": "Service de lecture JDBC sur un membre Legio avec Apache Avatica.",
     "legio-api": "Contrats Java communs aux membres du cluster et au client Nuntius.",
     "legio-operations-api": "Commandes, rapports et vues des traitements et des fichiers.",
     "legio-server": "Serveur autonome avec API HTTP et console web pour Docker et Kubernetes.",

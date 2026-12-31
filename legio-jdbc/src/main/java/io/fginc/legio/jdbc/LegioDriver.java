@@ -13,6 +13,7 @@ import java.util.Properties;
 import java.util.logging.Logger;
 import org.apache.calcite.avatica.AvaticaClientRuntimeException;
 import org.apache.calcite.avatica.AvaticaConnection;
+import org.apache.calcite.avatica.DriverVersion;
 
 /**
  * JDBC access to Legio SQL using Avatica Protobuf. Use {@code jdbc:legio://127.0.0.1:8765} for a local
@@ -21,6 +22,16 @@ import org.apache.calcite.avatica.AvaticaConnection;
  */
 public final class LegioDriver implements Driver {
     private static final String PREFIX = "jdbc:legio:";
+
+    private static final DriverVersion VERSION = DriverVersion.load(
+            RemoteDriver.class, "legio-jdbc.properties", "Legio JDBC Driver", "unknown", "Legio", "unknown");
+
+    private static final class RemoteDriver extends org.apache.calcite.avatica.remote.Driver {
+        @Override
+        protected DriverVersion createDriverVersion() {
+            return VERSION;
+        }
+    }
 
     static {
         try {
@@ -105,7 +116,7 @@ public final class LegioDriver implements Driver {
             options.setProperty("avatica_password", password);
         }
         try {
-            return JdbcHandle.connection(new org.apache.calcite.avatica.remote.Driver()
+            return JdbcHandle.connection(new RemoteDriver()
                     .connect(org.apache.calcite.avatica.remote.Driver.CONNECT_STRING_PREFIX, options));
         } catch (AvaticaClientRuntimeException e) {
             if ("28000".equals(e.getSqlState())) {
@@ -127,12 +138,12 @@ public final class LegioDriver implements Driver {
 
     @Override
     public int getMajorVersion() {
-        return 0;
+        return VERSION.majorVersion;
     }
 
     @Override
     public int getMinorVersion() {
-        return 11;
+        return VERSION.minorVersion;
     }
 
     @Override
