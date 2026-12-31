@@ -714,7 +714,7 @@ def run(server, local):
         if kind == "ringBuffer" and method in ("read", "readOne"):
             types = ["long"] + (["int"] if method == "read" else [])
             types += ["Duration"] * (len(args) - len(types))
-        if method in ("crdtSet", "queue", "topic", "ringBuffer", "list") and args[-1] == "INTEGER":
+        if method in ("crdtSet", "queue", "topic", "ringBuffer", "list") and args[-1:] == ["INTEGER"]:
             types[-1] = "Codec"
         if kind == "observe" and method == "page":
             types[1:3] = ["MapKind", "Columns"]
