@@ -7,7 +7,7 @@ serveur de licence et sans connexion à un service de Legio.
 
 ## Fonctions livrées
 
-La [première bêta publique 0.9.0](../CHANGELOG.md#090) inclut les fonctions suivantes.
+La [bêta publique 0.10.0](../CHANGELOG.md#0100) inclut les fonctions suivantes.
 
 | Fonction | Community | Modules |
 | --- | :---: | --- |
