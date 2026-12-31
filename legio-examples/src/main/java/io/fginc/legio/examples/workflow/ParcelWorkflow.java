@@ -240,7 +240,7 @@ public final class ParcelWorkflow {
                     "fin de l'étape " + step.name(),
                     () -> workflows.status(ID).step(step.name()).state().terminal());
         }
-        Await.until("fin du workflow", () -> workflows.status(ID).state() != WorkflowStatus.State.RUNNING);
+        Await.until("fin du workflow", () -> workflows.status(ID).state().terminal());
         var status = workflows.status(ID);
         Expect.that(status.state() == WorkflowStatus.State.SUCCEEDED, "workflow réussi " + status);
         return status;

@@ -240,7 +240,7 @@ class ForgottenWorkflowTest extends ExportCluster {
             for (var call : calls) call.get();
         }
         workflows(node).submit(workflow);
-        await("an end", () -> status(node, "close").state() != State.RUNNING);
+        await("an end", () -> status(node, "close").state().terminal());
         workflows(node).forget("close");
         await("nothing left", () -> left(node).isEmpty());
 

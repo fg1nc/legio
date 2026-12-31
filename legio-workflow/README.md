@@ -231,7 +231,7 @@ chaque étape en deux exemplaires, la copie figée lue par les étapes suivantes
 sorties à garder, puis effacez-le.
 
 ```java
-if (workflows.status("close-2026-12-24").state() != WorkflowStatus.State.RUNNING) {
+if (workflows.status("close-2026-12-24").state().terminal()) {
     workflows.forget("close-2026-12-24");
 }
 batches.clean(Duration.ofDays(7)); // le code et les entrées que plus rien n’utilise
