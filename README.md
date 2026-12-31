@@ -15,7 +15,7 @@ The core runs on a JDK 25 with no external dependency.
 
 ![Legio Observatory, the web console served by every server](docs/images/observatory-clair.jpg)
 
-> **Public beta 0.9.0.** APIs and formats can still change. The interface of Observatory, the web console, is in French for now.
+> **Public beta 0.10.0.** APIs and formats can still change. The interface of Observatory, the web console, is in French for now.
 
 ## Get started
 
@@ -55,7 +55,7 @@ The value is still `world`: the other server held a copy. When you are done, run
 <details>
 <summary>Without Docker</summary>
 
-Download and unpack [legio-server and legio-console 0.9.0](https://github.com/fg1nc/legio/releases/tag/v0.9.0).
+Download and unpack [legio-server and legio-console 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0).
 Java is included. Put the [launchers for your system](REFERENCE.md#packages-with-java-included)
 in your `PATH` or call them by their full path.
 
@@ -82,7 +82,7 @@ An application reaches the cluster in one of two ways.
 | Call a server over HTTP without joining | [`Nuntius.connect(uri, token)`](legio-nuntius/README.md) | 17+ | `io.fginc.legio:legio-nuntius` |
 
 With the quickstart cluster running, the HTTP client needs a JDK 17 or later and three files in an
-empty folder. Version 0.9.0 comes from the
+empty folder. Version 0.10.0 comes from the
 [public Maven repository](https://maven.getlegio.dev/io/fginc/legio/legio-nuntius/maven-metadata.xml), with no GitHub token.
 
 `build.gradle.kts`
@@ -90,7 +90,7 @@ empty folder. Version 0.9.0 comes from the
 ```kotlin
 plugins { application }
 repositories { maven { url = uri("https://maven.getlegio.dev") } }
-dependencies { implementation("io.fginc.legio:legio-nuntius:0.9.0") }
+dependencies { implementation("io.fginc.legio:legio-nuntius:0.10.0") }
 application { mainClass.set("Demo") }
 ```
 
@@ -137,7 +137,7 @@ Run `gradle run`. The program prints `world`.
     <dependency>
       <groupId>io.fginc.legio</groupId>
       <artifactId>legio-nuntius</artifactId>
-      <version>0.9.0</version>
+      <version>0.10.0</version>
     </dependency>
   </dependencies>
 </project>

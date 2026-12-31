@@ -1,10 +1,8 @@
 # Feuille de route de Legio
 
-La [version 0.9.0](CHANGELOG.md#090) est la première bêta publique.
+La [version 0.10.0](CHANGELOG.md#0100) est la deuxième bêta publique.
 Le [journal des versions](CHANGELOG.md) décrit les fonctions livrées.
-Le [jalon 0.9.0](https://github.com/fg1nc/legio/milestone/1) regroupe aussi les travaux
-encore ouverts sur le [partage du cluster](https://github.com/fg1nc/legio/issues/1)
-et la qualification de la bêta.
+Le [jalon 0.10.0](https://github.com/fg1nc/legio/milestone/2) regroupe ses travaux.
 
 ## Prochaines versions
 
@@ -13,7 +11,6 @@ Chaque version renvoie à son jalon GitHub, où les issues indiquent l’avancem
 
 | Version | Objectif |
 | --- | --- |
-| [0.10.0](https://github.com/fg1nc/legio/milestone/2) | [Reprendre les workflows interrompus](https://github.com/fg1nc/legio/issues/2), [unifier les API des maps](https://github.com/fg1nc/legio/issues/97) et enrichir les [collections](https://github.com/fg1nc/legio/issues/106) et [objets distribués](https://github.com/fg1nc/legio/issues/117). |
 | [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Traiter les modifications des maps en continu et reprendre un flux à partir d’un point de sauvegarde. |
 | [0.12.0](https://github.com/fg1nc/legio/milestone/4) | Sauvegarder les maps sans interrompre les écritures et restaurer les arborescences de fichiers. |
 | [0.13.0](https://github.com/fg1nc/legio/milestone/5) | Expliquer les plans SQL et traiter des jeux de données qui dépassent la mémoire d’un membre. |

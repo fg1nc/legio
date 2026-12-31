@@ -14,8 +14,8 @@ Legio is a distributed data and compute grid for the JVM. The core runs on
 a JDK 25 with no external dependency. Connectors and integrations are separate [modules](#modules).
 Legio is released under the [Apache 2.0](LICENSE) license. Copyright Vincent Wiencek.
 
-**Public beta 0.9.0.** APIs and formats can still change. To try
-this version, state `0.9.0` explicitly for the Java modules, the server and the console.
+**Public beta 0.10.0.** APIs and formats can still change. To try
+this version, state `0.10.0` explicitly for the Java modules, the server and the console.
 The [changelog](CHANGELOG.md) presents the features and the files to download.
 
 To access data from Java, choose how your application connects to the cluster.
@@ -599,7 +599,7 @@ If the version you want is still missing from the public repository, clone the m
 and install the client and its two dependencies with a JDK 25.
 
 ```bash
-git clone --branch v0.9.0 --depth 1 https://github.com/fg1nc/legio.git
+git clone --branch v0.10.0 --depth 1 https://github.com/fg1nc/legio.git
 cd legio
 ./gradlew :legio-api:publishToMavenLocal :legio-operations-api:publishToMavenLocal :legio-nuntius:publishToMavenLocal
 ```

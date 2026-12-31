@@ -1,5 +1,109 @@
 # Journal des versions
 
+## 0.10.0
+
+Deuxième bêta publique. Cette version complète les objets distribués, donne les mêmes opérations
+à un membre et à un client HTTP, et ajoute les workflows durables. Les API et les formats peuvent
+encore évoluer.
+
+### Avant de mettre à jour
+
+- **Arrêtez tous les membres, puis relancez-les en 0.10.0** avec les mêmes répertoires. Les maps persistantes et l’état
+  CP s’ouvrent sans conversion. Finissez d’abord les lots durables en cours. La page
+  [Passer de la 0.9.0 à la 0.10.0](docs/guides/upgrade.fr.md) donne les étapes et le retour en arrière.
+- **Un cluster ne mélange plus deux versions.** Un membre 0.10.0 qui démarre à côté de membres 0.9.0 s’arrête avec une
+  erreur claire, et des membres 0.10.0 refusent un membre 0.9.0. Un `helm upgrade` simple s’arrête donc au premier pod,
+  sans perte de données : suivez la page de mise à jour.
+- **Clients.** Les clients Java et Python 0.9.0 fonctionnent avec des serveurs 0.10.0. Un client 0.10.0 sur des serveurs
+  0.9.0 refuse les nouvelles opérations par une `UnsupportedCapabilityException`, sans rien changer.
+
+### Corrections importantes de la 0.9.0
+
+- **CP, démarrage.** Un membre qui rejoignait plusieurs groupes en même temps pouvait rester bloqué. (#218)
+- **CP, redémarrage.** Un membre qui revient sur son disque sous un autre identifiant garde sa place. Un groupe
+  pouvait compter deux fois le même disque. (#221)
+- **CP, maps.** Une écriture dont la réponse se perdait pouvait, dans de rares cas, être appliquée deux fois.
+- **Maps, écriture différée.** Une valeur en attente d’écriture vers le stockage externe pouvait être perdue.
+- **CP, arrêt.** Quand un membre s’arrête sans majorité joignable, ses appels CP en cours se terminent tous par une
+  erreur. Ils pouvaient rester bloqués.
+- **Maps, expirations.** La fin de vie d’une entrée donne toujours son événement `EXPIRED`, même si le primaire change au
+  même moment. (#229)
+- **Maps, écouteurs.** Un écouteur ou un cache local ne reste plus sourd quand toutes les copies d’une partition ont été
+  perdues : il reçoit `onLost`, puis les changements suivants. (#228)
+- **Lots durables.** Un lot garde son identifiant d’exécution après l’arrêt de tous les membres, même si un autre membre
+  l’a remis en marche pendant sa soumission. (#231)
+- **Datasets, JDBC.** `JdbcSink` annule la transaction quelle que soit l’erreur. Avec certains pilotes, une partition
+  incomplète pouvait être notée comme écrite. (#224)
+- **Datasets, annulation.** Un calcul annulé ou arrêté par son délai ne repart plus. (#203)
+- **Topics.** Un abonnement ne relit plus les anciens messages après certaines coupures. (#213)
+
+### Un même contrat sur un membre et par HTTP
+
+- `Legio` et `LegioMap` décrivent les opérations communes. Le même code Java fonctionne sur un membre, un membre
+  lite et un client Nuntius. Le client Python propose les mêmes opérations.
+- `Legio.capabilities()` indique ce que le serveur sait faire. Un serveur trop ancien donne une
+  `UnsupportedCapabilityException`, jamais une réponse fausse.
+- Files, ensembles, topics et maps CP ont des vues typées par un `Codec`.
+
+### Maps
+
+- **Écouteurs.** `addEntryListener` accepte une clé ou un prédicat, évalué sur le membre primaire. `onLost` annonce ce
+  qui n’a pas pu être livré.
+- **Durées de vie.** `setTtl` change la durée de vie sans renvoyer la valeur. `put`, `putIfAbsent`, `set` et
+  `putChecked` acceptent une durée de vie et une inactivité propres à l’entrée.
+- **Prédicats.** `removeAll(predicate)` et `executeOnEntries(processor, predicate)` agissent sur les entrées qui le
+  vérifient au moment du changement.
+- **Stockage externe.** `evict`, `evictAll`, `putTransient`, `flush` et `loadAll(clés)`.
+- **Sans attendre.** `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` et `putAllAsync`.
+- **Vue locale.** Le module `legio-query-cache` garde dans l’application les entrées qui vérifient un prédicat et
+  les tient à jour.
+- **Maps répliquées.** Une durée de vie par entrée, avec la même échéance sur tous les membres.
+
+### Collections et topics
+
+- `multiMap` associe plusieurs valeurs distinctes à une clé.
+- `ringBuffer` garde les derniers éléments d’un flux et les relit par numéro de séquence.
+- `list` : une liste ordonnée avec doublons, lue et modifiée par indice, jusqu’à 10 000 éléments et 1 Mio.
+- Topics : `addMessageListener`, `publishAsync`, `publishAllAsync` et `publishAll`.
+- Écouteurs des maps répliquées, des files et des ensembles.
+- Files : `addAll`, `drainTo` et `clear` travaillent par lots. Si la réponse de `drainTo` se perd, jusqu’à 128 éléments
+  peuvent avoir quitté la file. Demandez un maximum plus petit pour limiter cette perte.
+- Files : `offer` avec attente. Ensembles : `contains` et `size`.
+
+### Coordination (CP)
+
+- **Verrous.** `lockInterruptibly`, `isLockedByCurrentThread`, `getLockCount` et `getFence`.
+- **Sémaphores.** `increasePermits`, `reducePermits` et `drainPermits`.
+- **Compteurs.** `CpAtomicLong` a les opérations atomiques complètes, les changements par fonction et les variantes
+  asynchrones. Un changement sans réponse lève `UnknownOutcomeException`.
+- **Référence atomique.** `atomicReference` garde une valeur typée partagée.
+- **Compte à rebours.** `countDownLatch` fait attendre plusieurs membres ou clients la fin d’un nombre donné de tâches.
+- **Maps CP.** `putIfAbsent`, `set` et `delete`.
+- Compteurs CRDT : arithmétique complète, et `session()` pour relire ses propres changements.
+
+### Workflows durables
+
+- Le nouveau module `legio-workflow` enchaîne des étapes Batch et Dataset, avec des branches parallèles. Un workflow
+  reprend après la perte d’un membre ou l’arrêt de tous, sans recalculer les étapes finies.
+- Une étape d’export écrit un résultat dans une base ou des fichiers, une seule fois même après un arrêt complet.
+  Les identifiants de la destination restent sur les membres.
+- `forget` efface un workflow terminé et ce que ses étapes ont laissé.
+- `dataset.write(identifiant, sink)` relance un export après un arrêt sans doublon, en CSV, Parquet et JDBC.
+
+### Tâches
+
+- `schedule` accepte une exécution après un délai, à fréquence fixe ou avec un délai après chaque fin. `runs` donne les
+  dix dernières exécutions, et `cancel` arrête une planification.
+- `ClusterExecutor.submitToMembers` choisit les membres par liste ou par attributs.
+
+### Exploitation
+
+- `GET /metrics` nomme le membre mesuré et donne les ressources de la JVM. Un client peut recevoir ce seul droit
+  (`nom:jeton:metrics` dans `LEGIO_HTTP_CLIENTS`).
+- Chart Helm : `legio.ui: false` coupe la console web des pods. L’API HTTP et `/metrics` restent.
+- `legio.objects()` liste les objets distribués, les mesure et les détruit, sur un membre, par Nuntius et en Python. Une
+  destruction est définitive : une copie isolée moins longtemps que `tombstoneTtl` ne ramène pas l’ancien contenu.
+
 ## 0.9.0
 
 Première bêta publique de Legio, une grille de données et de calcul distribuée pour la JVM.

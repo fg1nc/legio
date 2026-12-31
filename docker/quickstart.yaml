@@ -9,7 +9,7 @@
 name: legio-quickstart
 
 x-server: &server
-  image: ghcr.io/fg1nc/legio:0.9.0
+  image: ghcr.io/fg1nc/legio:0.10.0
   environment:
     LEGIO_CLUSTER_NAME: quickstart
     # A seed that does not resolve yet is skipped: the two servers can start in any order.
