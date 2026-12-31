@@ -161,4 +161,34 @@ class JdbcProcessTest {
             assertFalse(failure.getMessage().contains("supersecret"));
         }
     }
+
+    @Test
+    void catalogAndDataSurviveACompleteRestart() throws Exception {
+        String url = "jdbc:legio://127.0.0.1:" + ports[2];
+        String[] flags = {
+            "--jdbc",
+            "--jdbc-writable-tables=customers",
+            "--jdbc-persistent-catalog",
+            "--persistent-maps=customers",
+            "--data-dir=" + dir.resolve("disk")
+        };
+        start(flags);
+        ready();
+        try (var c = DriverManager.getConnection(url);
+                var s = c.createStatement()) {
+            assertEquals(0, s.executeUpdate("CREATE TABLE customers (id BIGINT PRIMARY KEY, city VARCHAR(64))"));
+            assertEquals(1, s.executeUpdate("INSERT INTO customers VALUES(42,'Lyon')"));
+        }
+        stop();
+        start(flags);
+        ready();
+        try (var c = DriverManager.getConnection(url);
+                var s = c.createStatement()) {
+            try (var rs = s.executeQuery("SELECT city FROM customers WHERE id=42")) {
+                assertTrue(rs.next(), log());
+                assertEquals("Lyon", rs.getString(1));
+            }
+            assertEquals(1, s.executeUpdate("UPDATE customers SET city='Paris' WHERE id=42"));
+        }
+    }
 }

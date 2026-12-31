@@ -5,6 +5,7 @@ import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.sql.LegioSql;
 import io.fginc.legio.sql.SqlColumn;
 import io.fginc.legio.sql.SqlDataset;
+import io.fginc.legio.sql.SqlMaps;
 import io.fginc.legio.sql.SqlRefusedException;
 import io.fginc.legio.sql.SqlSchema;
 import io.fginc.legio.sql.SqlStep;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +43,8 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
 
     private final Supplier<Map<String, SqlSchema>> catalog;
     private final LegioSql empty;
+    private final LegioNode node;
+    private final Set<String> writable;
     private final int maxRows;
     private final AtomicInteger ids = new AtomicInteger();
     private final Semaphore slots = new Semaphore(16);
@@ -48,8 +52,14 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private boolean stopped;
 
     ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows) {
+        this(node, catalog, maxRows, Set.of());
+    }
+
+    ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows, Set<String> writable) {
         // MetaImpl's default statement methods assume a backing JDBC connection. We supply our own.
         super(null);
+        this.node = node;
+        this.writable = writable;
         this.empty = LegioSql.on(Datasets.on(node));
         this.catalog = catalog;
         this.maxRows = maxRows;
@@ -62,6 +72,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private static final class Session {
         final Map<Integer, Query> statements = new HashMap<>();
         long lastAccess = System.nanoTime();
+        volatile boolean readOnly;
 
         void close() {
             statements.values().forEach(Query::close);
@@ -112,9 +123,12 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     }
 
     @Override
-    public ConnectionProperties connectionSync(ConnectionHandle ch, ConnectionProperties ignored) {
-        session(ch.id);
-        return new ConnectionPropertiesImpl(true, true, Connection.TRANSACTION_NONE, null, null);
+    public ConnectionProperties connectionSync(ConnectionHandle ch, ConnectionProperties requested) {
+        var owner = session(ch.id);
+        if (Boolean.FALSE.equals(requested.isAutoCommit())) throw error("0A000", "Transactions disabled");
+        if (requested.isReadOnly() != null) owner.readOnly = requested.isReadOnly();
+        return new ConnectionPropertiesImpl(
+                true, writable.isEmpty() || owner.readOnly, Connection.TRANSACTION_NONE, null, null);
     }
 
     @Override
@@ -148,13 +162,31 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private LegioSql planner(Map<String, SqlSchema> tables) {
         var sql = empty;
         for (var table : tables.entrySet()) {
-            sql = sql.withMap(table.getKey(), table.getValue(), table.getKey());
+            String name = table.getKey();
+            sql = tables instanceof MapCatalog.Snapshot snapshot && snapshot.scalar(name)
+                    ? sql.withMapEntries(name, table.getValue(), name)
+                    : sql.withMap(name, table.getValue(), name);
         }
         return sql;
     }
 
     private record Prepared(
-            Signature signature, JdbcParameters parameters, long limit, Map<String, SqlSchema> inputs) {}
+            Signature signature,
+            JdbcParameters parameters,
+            long limit,
+            Map<String, SqlSchema> inputs,
+            SqlMutation mutation) {
+        Prepared(Signature signature, JdbcParameters parameters, long limit, Map<String, SqlSchema> inputs) {
+            this(signature, parameters, limit, inputs, null);
+        }
+    }
+
+    private ExecuteResult mutate(StatementHandle h, SqlMutation mutation, List<TypedValue> args) {
+        if (writable.isEmpty() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+        var bound = mutation.parameters().bind(args);
+        int count = mutation.apply(node, bound);
+        return new ExecuteResult(List.of(MetaResultSet.count(h.connectionId, h.id, count)));
+    }
 
     private static Signature signature(SqlDataset plan, String text, List<AvaticaParameter> parameters) {
         var columns = new ArrayList<ColumnMetaData>();
@@ -226,6 +258,12 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
                     ch, owner, new Prepared(ping.signature(text), new JdbcParameters(List.of()), max, Map.of()));
         }
         try {
+            var mutation = SqlMutation.prepare(text, node, writable);
+            if (mutation != null) {
+                var signature = Signature.create(
+                        List.of(), text, mutation.parameters().parameters(), CursorFactory.LIST, mutation.kind());
+                return register(ch, owner, new Prepared(signature, mutation.parameters(), max, Map.of(), mutation));
+            }
             var tables = catalog.get();
             var sql = planner(tables);
             var parameters = JdbcParameters.prepare(text, sql);
@@ -307,6 +345,8 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             var ping = Ping.parse(text);
             if (ping != null) return ping.result(h, ping.signature(text), max);
             try {
+                var mutation = SqlMutation.prepare(text, node, writable);
+                if (mutation != null) return mutate(h, mutation, List.of());
                 var tables = catalog.get();
                 var plan = planner(tables).query(text);
                 return q.run(h, signature(plan, text, List.of()), plan, tables, max, size);
@@ -328,6 +368,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         synchronized (q) {
             var prepared = q.prepared;
             if (prepared == null) throw error("07000", "Statement was not prepared");
+            if (prepared.mutation() != null) return mutate(h, prepared.mutation(), args);
             q.discard();
             // Neither SQL nor result metadata supplied in the wire handle are trusted.
             var values = prepared.parameters().bind(args == null ? List.of() : args);
@@ -360,12 +401,12 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
 
     @Override
     public ExecuteBatchResult prepareAndExecuteBatch(StatementHandle h, List<String> commands) {
-        throw error("0A000", "Read-only JDBC connection, batches disabled");
+        throw error("0A000", "JDBC batches disabled");
     }
 
     @Override
     public ExecuteBatchResult executeBatch(StatementHandle h, List<List<TypedValue>> args) {
-        throw error("0A000", "Read-only JDBC connection, batches disabled");
+        throw error("0A000", "JDBC batches disabled");
     }
 
     @Override
@@ -548,11 +589,15 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         if ((cat == null || cat.isEmpty()) && matches("", schema)) {
             new TreeMap<>(catalog.get()).forEach((name, definition) -> {
                 if (!matches(name, table)) return;
+                var managed = SqlMaps.of(node).managed(name);
                 int position = 0;
                 for (var c : definition.columns()) {
                     position++;
                     if (!matches(c.name(), col)) continue;
                     var t = c.type();
+                    boolean required =
+                            managed.isPresent() && managed.get().required().contains(c.name());
+                    int size = managed.map(m -> m.lengths().get(c.name())).orElse(precision(t));
                     String kind = t.kind().name();
                     addMetadata(
                             rows,
@@ -563,13 +608,13 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
                                     c.name(),
                                     JDBCType.valueOf(kind).getVendorTypeNumber(),
                                     kind,
-                                    precision(t),
+                                    size,
                                     t.scale(),
                                     10,
-                                    DatabaseMetaData.columnNullable,
+                                    required ? DatabaseMetaData.columnNoNulls : DatabaseMetaData.columnNullable,
                                     null,
                                     position,
-                                    "YES",
+                                    required ? "NO" : "YES",
                                     "NO",
                                     "NO"));
                 }

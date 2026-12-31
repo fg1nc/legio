@@ -93,6 +93,54 @@ l’API HTTPS et utilise alors une URL comme `jdbc:legio:https://sql.example.org
 Le port `--jdbc-port` doit être libre. La valeur 0 demande un port attribué par le système et affiché au démarrage.
 `--jdbc-max-rows` limite chaque résultat à 100 000 lignes par défaut.
 
+### Tables gérées et écritures
+
+Pour créer la table `customers` et conserver son schéma et ses données sur ce poste, lancez
+
+```bash
+./gradlew :legio-server:run --args='--jdbc --jdbc-writable-tables=customers --jdbc-persistent-catalog --persistent-maps=customers --data-dir=./legio-data'
+```
+
+Connectez-vous à `jdbc:legio://127.0.0.1:8765`. Exécutez les instructions une à une.
+
+```sql
+CREATE TABLE customers (id BIGINT PRIMARY KEY, name VARCHAR(100) NOT NULL, city VARCHAR(100));
+INSERT INTO customers (id, name, city) VALUES (42, 'Camille', 'Lyon');
+UPDATE customers SET city = 'Paris' WHERE id = 42;
+SELECT * FROM customers WHERE id = 42;
+DELETE FROM customers WHERE id = 42;
+```
+
+La table réserve un nom dans `SqlMaps`. La map distribuée `customers` contient des valeurs
+`Row` indexées par une clé Java `Long`. Une déclaration Java existante ou une map non vide
+bloque la création. Réservez ces noms aux tables gérées. Une écriture Java directe peut
+contourner le schéma. Les [limites SQL](../legio-jdbc-server/README.md#écritures-par-clé)
+s’appliquent aussi aux requêtes préparées.
+
+`--jdbc-writable-tables` accorde la lecture, la création et les écritures à tous les clients locaux.
+Pour les comptes nommés, utilisez uniquement le fichier de lecteurs et ajoutez par exemple
+`:write=customers` à la fin de la ligne du compte autorisé. Les autres comptes restent en lecture seule.
+La persistance du catalogue s’active sur **tous** les membres de stockage, même sans écoute JDBC.
+Elle conserve les définitions de `SqlMaps`. Les données nécessitent aussi `--persistent-maps=customers`.
+Pour tester le redémarrage, arrêtez le serveur avant le DELETE, relancez la même commande et refaites le SELECT.
+Cette configuration ne sauvegarde pas le catalogue avec les archives de données.
+
+### Découverte des maps
+
+`--jdbc-discover` active la détection des maps compatibles, en lecture seule. Avec des comptes ou
+une liste locale, elle se limite aux noms autorisés. **Sans liste en local, toutes les maps applicatives
+compatibles deviennent lisibles**, y compris les futures maps. Les noms réservés à Legio sont exclus.
+Une déclaration `SqlMaps` est prioritaire. Sinon, le service examine au plus 32 entrées.
+Les valeurs `Row` donnent leurs colonnes. Les clés et valeurs scalaires donnent `map_key` et `map_value`.
+
+```sql
+SELECT map_key, map_value FROM prices;
+```
+
+Une map vide, des types incompatibles ou une colonne toujours nulle dans l’échantillon empêchent
+l’inférence. Une ligne incompatible hors échantillon peut faire échouer la lecture. Déclarez le
+schéma explicitement pour garantir la stabilité des colonnes et éviter le coût de la découverte.
+
 ## Maintenance
 
 Pour un arrêt planifié, suivez le [guide de maintenance](../docs/guides/maintenance.fr.md).

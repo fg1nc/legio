@@ -181,6 +181,11 @@ public final class LegioServer {
                 .service(io.fginc.legio.stream.api.Streams.SERVICE)
                 .service(io.fginc.legio.files.api.LegioFiles.SERVICE)
                 .environment(env);
+        // Storage members need the same policy even when only a gateway accepts JDBC.
+        if (LegioConfig.Builder.booleanOf(
+                "LEGIO_JDBC_PERSISTENT_CATALOG", env.getOrDefault("LEGIO_JDBC_PERSISTENT_CATALOG", "false"))) {
+            builder.persistentMaps(JdbcServer.CATALOG_MAP);
+        }
         // A batch can only move to another coordinator with the registry that fixed voters keep.
         LegioConfig.Builder.ifSet(env, "LEGIO_CP_VOTERS", v -> builder.service(Batch.COORDINATION));
         extensionServices.forEach(builder::service);

@@ -5,18 +5,18 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.sql.SqlMaps;
-import io.fginc.legio.sql.SqlSchema;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Semaphore;
@@ -31,8 +31,7 @@ import org.apache.calcite.avatica.remote.ProtobufTranslationImpl;
 import org.apache.calcite.avatica.remote.Service;
 
 /**
- * Read-only Avatica endpoint on an existing Legio member. Only maps explicitly selected here
- * and declared through {@link SqlMaps} are visible. The server never owns or closes the member.
+ * Avatica endpoint on an existing Legio member. Maps are read-only unless explicitly granted for writing. The server never owns or closes the member.
  *
  * <pre>{@code
  * try (var server = JdbcServer.on(node).localTables("orders").start()) {
@@ -41,6 +40,9 @@ import org.apache.calcite.avatica.remote.Service;
  * }</pre>
  */
 public final class JdbcServer implements AutoCloseable {
+    /** Map to persist on all members for recovery of SQL definitions, independently of table data. */
+    public static final String CATALOG_MAP = SqlMaps.DECLARED;
+
     private static final String PATH = "/avatica";
     private static final int REQUEST_LIMIT = 1024 * 1024;
     private static final String LOCAL = "";
@@ -77,6 +79,24 @@ public final class JdbcServer implements AutoCloseable {
         private InetSocketAddress address = new InetSocketAddress("127.0.0.1", 8765);
         private int maxRows = 100_000;
         private SSLContext tls;
+        private boolean discover;
+        private final Map<String, Set<String>> grants = new HashMap<>();
+
+        /** Discover Row maps in each grant. An empty local list discovers all application maps. */
+        public Builder discoverMaps(boolean enabled) {
+            discover = enabled;
+            return this;
+        }
+
+        /** Allow creation and single-key writes on named tables for an existing identity.
+         * Use the empty name for anonymous local access. */
+        public Builder writableTables(String identity, String... names) {
+            var set = Set.of(names);
+            if (set.stream().anyMatch(n -> n.isBlank() || n.startsWith(LegioConfig.RESERVED_MAP_PREFIX)))
+                throw new IllegalArgumentException("Invalid writable table");
+            grants.put(identity, set);
+            return this;
+        }
 
         private Builder(LegioNode node) {
             this.node = node;
@@ -132,15 +152,29 @@ public final class JdbcServer implements AutoCloseable {
             if (!address.getAddress().isLoopbackAddress() && (anonymous || tls == null)) {
                 throw new IllegalStateException("Remote JDBC requires TLS and named readers");
             }
-            return new JdbcServer(node, address, tls, maxRows, Map.copyOf(readers));
+            if (!readers.keySet().containsAll(grants.keySet()))
+                throw new IllegalStateException("Unknown JDBC identity");
+            return new JdbcServer(node, address, tls, maxRows, Map.copyOf(readers), discover, grants);
         }
     }
 
     private JdbcServer(
-            LegioNode node, InetSocketAddress address, SSLContext tls, int maxRows, Map<String, Reader> readers)
+            LegioNode node,
+            InetSocketAddress address,
+            SSLContext tls,
+            int maxRows,
+            Map<String, Reader> readers,
+            boolean discover,
+            Map<String, Set<String>> grants)
             throws IOException {
         var maps = SqlMaps.of(node);
-        readers.forEach((name, reader) -> endpoints.put(name, new Endpoint(maps, node, reader.tables(), maxRows)));
+        readers.forEach((name, reader) -> {
+            var writes = grants.getOrDefault(name, Set.of());
+            var selected = new HashSet<>(reader.tables());
+            selected.addAll(writes);
+            endpoints.put(
+                    name, new Endpoint(new MapCatalog(node, maps, Set.copyOf(selected), discover), writes, maxRows));
+        });
         if (tls == null) {
             http = HttpServer.create(address, 32);
         } else {
@@ -211,21 +245,8 @@ public final class JdbcServer implements AutoCloseable {
         private final ProtobufTranslationImpl wire = new ReadProtobuf();
         private final ProtobufHandler handler;
 
-        Endpoint(SqlMaps maps, LegioNode node, Set<String> tables, int limit) {
-            meta = new ReadMeta(
-                    node,
-                    () -> {
-                        Map<String, SqlSchema> allowed = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-                        for (String name : tables) {
-                            maps.schema(name).ifPresent(schema -> {
-                                if (allowed.put(name, schema) != null) {
-                                    throw new IllegalStateException("Ambiguous SQL table name");
-                                }
-                            });
-                        }
-                        return allowed;
-                    },
-                    limit);
+        Endpoint(MapCatalog catalog, Set<String> writes, int limit) {
+            meta = new ReadMeta(catalog.node(), catalog, limit, writes);
             handler = new ProtobufHandler(new LocalService(meta), wire, NoopMetricsSystem.getInstance());
         }
 

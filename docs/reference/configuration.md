@@ -106,6 +106,9 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_JDBC_MAX_ROWS` | `100000` | Maximum rows per result |
 | `LEGIO_JDBC_TABLES` | `none` | Local anonymous SQL maps, comma-separated |
 | `LEGIO_JDBC_READERS` | `none` | One `user:password:map,other` line per account, minimum 16 password characters. Replaces JDBC_TABLES. Prefer `LEGIO_JDBC_READERS_FILE` |
+| `LEGIO_JDBC_WRITABLE_TABLES` | `none` | Local names granted for creation and single-key writes. For an account append `:write=map,other` in JDBC_READERS |
+| `LEGIO_JDBC_DISCOVER` | `false` | Detect compatible maps within grants. Without a local list, all compatible application maps become readable |
+| `LEGIO_JDBC_PERSISTENT_CATALOG` | `false` | Retain SQL definitions on disk. Set on all members. Row persistence depends on LEGIO_PERSISTENT_MAPS |
 | `LEGIO_JMX` | `false` | `legio-server` only. `true` registers the local MXBean (without a remote JMX port); `/metrics` stays in all cases |
 | `LEGIO_<NOM>_FILE` | none | `legio-server` and `legio-console`: reads `LEGIO_<NOM>` from this file, without its final line break. A secret mounted as a file (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) stays out of the environment of the process. Setting both forms stops the server |
 | `LEGIO_HTTP_ADVERTISE` | announced address and bound port | `legio-server` only: URL of the console published to the other members, for the links between consoles, behind a proxy or a NAT. A URL (`https://legio-0.example.com/`) kept as it is, or `hôte[:port]` (scheme of the API, `https` with `LEGIO_HTTP_TLS`; bound port by default) |

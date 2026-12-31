@@ -1,4 +1,4 @@
-# Publier des tables en lecture seule sur un membre Legio
+# Publier des tables JDBC sur un membre Legio
 
 Avec [legio-server](../legio-server/README.md#jdbc), activez directement le service avec `--jdbc --jdbc-tables=orders`.
 
@@ -25,7 +25,7 @@ try (var jdbc = JdbcServer.on(node).localTables("orders").start()) {
 ```
 
 `JdbcServer` se trouve dans `io.fginc.legio.jdbc.server`. Les déclarations sont partagées entre
-membres et doivent être renouvelées après l’arrêt complet du cluster. Fermer le service laisse le membre actif.
+membres. Sans persistance du catalogue, renouvelez-les après l’arrêt complet du cluster. Fermer le service laisse le membre actif.
 Le membre planifie une seule requête et le moteur Dataset distribue le travail sur les partitions.
 
 ## Accès distant
@@ -52,6 +52,26 @@ Le mode local anonyme est incompatible avec les lecteurs nommés.
 Un lecteur voit toutes les lignes et colonnes des seules maps autorisées. Le serveur vérifie à nouveau
 les déclarations avant chaque page. Retirer une déclaration avec `SqlMaps.remove` rend les lectures suivantes
 indisponibles et conserve les données. Les lignes déjà reçues par le client restent lisibles.
+
+## Écritures par clé
+
+Sur [legio-server](../legio-server/README.md#tables-gérées-et-écritures), les écritures exigent une autorisation par nom de map.
+Dans une application embarquée, ajoutez `.writableTables("reporting", "customers")` après `.reader(...)` pour
+le compte concerné, ou `.writableTables("", "customers")` après `.localTables()` en local.
+Le droit inclut la création et la lecture. `.discoverMaps(true)` ne donne aucun droit d’écriture.
+
+- `CREATE TABLE` accepte des identifiants simples sans guillemets. Les colonnes sont normalisées en minuscules.
+  La clé primaire simple, indiquée sur la colonne, est de type INTEGER, BIGINT ou VARCHAR.
+  Autres types possibles pour les valeurs BOOLEAN, DATE, DOUBLE et DECIMAL(p,s).
+  VARCHAR accepte une longueur maximale. `NOT NULL` est vérifié lors des écritures.
+- `INSERT` prend une seule ligne et refuse les doublons avec SQLState `23505`.
+  `UPDATE` et `DELETE` exigent une égalité sur la clé primaire immuable et renvoient 0 ou 1.
+  Les valeurs et la clé acceptent des marqueurs `?`. Utilisez `PreparedStatement` pour les entrées externes.
+- L’écriture conditionnelle s’applique à une clé. En cas de conflit, `40001` signale la modification concurrente.
+  Après `40003` ou une perte de connexion, relisez la ligne avant de décider de réessayer.
+  Les transactions, les écritures en lot, les expressions de mise à jour et `DROP TABLE` sont exclus.
+- Utilisez la même version sur tous les membres avant de créer des tables. Les déclarations Java restent
+  distinctes. Les tables gérées ne peuvent être remplacées ou retirées avec `SqlMaps.declare` ou `remove`.
 
 ## Limites d’exécution
 

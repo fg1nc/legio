@@ -247,8 +247,8 @@ Chaque membre agrège ses lignes avant de les envoyer : le réseau transporte un
   ligne si la requête en a besoin.
 - **Map, colonnes déclarées pour tout le cluster.** `SqlMaps.of(legio).declare("clients", schéma)` partage les colonnes d’une map
   avec tous les membres. [SQL Studio](../legio-console/README.md#sql-studio) la propose alors comme une table, et
-  `SqlMaps.of(legio).schema("clients")` rend le schéma à donner à `withMap`. Déclarez-la à chaque démarrage de l’application : la
-  déclaration est répliquée en mémoire, sans être écrite sur disque ni dans les sauvegardes. Elle ne contrôle pas les lignes : une
+  `SqlMaps.of(legio).schema("clients")` rend le schéma à donner à `withMap`. Par défaut, renouvelez la déclaration à chaque démarrage.
+  Le [catalogue persistant](../legio-server/README.md#tables-gérées-et-écritures) permet de retrouver les définitions sur disque. Elle ne contrôle pas les lignes : une
   requête échoue sur une ligne qui n’y correspond pas.
 - **CSV et sources maison.** Toute `DataSource<Row, ?>` convient si ses lignes ont les types déclarés.
 
