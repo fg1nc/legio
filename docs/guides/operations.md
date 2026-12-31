@@ -44,6 +44,7 @@ The CP groups keep their Raft terms separately.
 ## HTTP diagnosis
 
 Use the same version of the client and of the server (0.9.0 for the first public beta).
+During an upgrade, see [which clients work with which servers](upgrade.md#clients-of-the-other-version).
 Run the diagnosis from a terminal. If the server
 requires authentication, give the file of the operator token in `LEGIO_TOKEN_FILE`.
 

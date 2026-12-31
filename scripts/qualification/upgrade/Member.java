@@ -128,6 +128,7 @@ final class Member {
             case "cp-fill" -> cpFill();
             case "cp-hold" -> cpHold();
             case "cp-digest" -> cpDigest();
+            case "permits" -> say("free permits", node.cp().semaphore(command[1]).availablePermits());
             case "volatile-fill" -> volatileFill();
             case "volatile-digest" -> volatileDigest();
             case "batch" -> batch(command[1], Long.parseLong(command[2]), Long.parseLong(command[3]));
@@ -226,7 +227,8 @@ final class Member {
         var cp = node.cp();
         cp.atomicLong("sequence").set(1_000);
         for (int i = 0; i < 60; i++) cp.atomicLong("sequence").incrementAndGet();
-        cp.atomicLong("other").addAndGet(-5);
+        cp.atomicLong("other").set(-3);
+        cp.atomicLong("other").addAndGet(-2);
         cp.semaphore("slots").init(5);
         cp.semaphore("slots").acquire(2);
         cp.semaphore("slots").release(2);

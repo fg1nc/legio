@@ -41,6 +41,7 @@ SECTIONS = {
         "Nœuds de confiance": "guides/trusted-nodes.md",
         "Kubernetes": "guides/kubernetes.md",
         "Maintenance": "guides/maintenance.md",
+        "Mise à jour": "guides/upgrade.md",
         "Simuler un retrait": "guides/maintenance-simulation.md",
         "Redémarrage un par un": "guides/rolling-restart.md",
         "Diagnostic": "guides/operations.md",

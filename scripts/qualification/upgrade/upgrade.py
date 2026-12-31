@@ -179,7 +179,7 @@ class Cluster:
         """The distinct warnings of a member and the exceptions that go with them."""
         text = re.sub(r"\x1b\[[0-9;]*m", "", (self.directory / f"{name}.log").read_text(errors="replace"))
         found = re.findall(r"^\S+ \S+ +(?:WARN|ERROR).* - (.*)$|^((?:java|io)\.[\w.$]+(?:Exception|Error).*)$", text, re.M)
-        return sorted({re.sub(r"\d{3,}", "N", first or second)[:200] for first, second in found})
+        return sorted({re.sub(r"\d{3,}", "N", first or second)[:200] for first, second in found} - {"Request failed"})
 
 
 class Report:
@@ -196,7 +196,7 @@ class Report:
         self._add(case, promised, observed, "-")
 
     def _add(self, case, promised, observed, verdict):
-        cells = [str(cell).replace("|", "\\|").replace("\n", " ")[:700] for cell in (case, promised, observed, verdict)]
+        cells = [str(cell).replace("|", "\\|").replace("\n", " ")[:1500] for cell in (case, promised, observed, verdict)]
         self.rows.append("| " + " | ".join(cells) + " |")
         print(f"[{cells[3]}] {cells[0]}: {cells[2]}", flush=True)
         self.path.write_text("\n".join(["| Case | Promised | Observed | |", "|---|---|---|---|", *self.rows]) + "\n")
@@ -222,11 +222,11 @@ def pairs(text):
     return dict(item.split("=", 1) for item in text.split())
 
 
-def brief(problems, limit=3):
+def brief(problems):
+    """The operations that fail, and why the first ones do."""
     if not problems:
         return "every operation right"
-    return f"{len(problems)} operations fail: " + "; ".join(f"{k} ({v[:150]})" for k, v in list(problems.items())[:limit]) + (
-        "; also " + ", ".join(list(problems)[limit:]) if len(problems) > limit else "")
+    return f"{', '.join(problems)} fail: " + "; ".join(f"{name}: {why[:200]}" for name, why in list(problems.items())[:3])
 
 
 def fill(cluster):
@@ -363,7 +363,7 @@ def back(old, new, work, report):
         trial = Cluster(work / ("back-" + re.sub(r"\W+", "-", title)), cluster).start(new).settled()
         for command in commands:
             trial["A"].ask(command)
-        before = {**trial["A"].ask("digest"), **trial["A"].ask("cp-digest")}
+        before = {**trial["A"].ask("digest"), **trial["A"].ask("cp-digest"), **trial["A"].ask("permits permits-new")}
         trial.stop()
         for log in trial.directory.glob("*.log"):
             log.unlink()
@@ -375,9 +375,9 @@ def back(old, new, work, report):
 def returned(trial, before):
     try:
         trial.settled(seconds=40)
-        answers = {n: {**trial[n].ask("digest"), **trial[n].ask("cp-digest")} for n in NAMES}
+        answers = {n: {**trial[n].ask("digest"), **trial[n].ask("cp-digest"), **trial[n].ask("permits permits-new")} for n in NAMES}
         wrong = {n: answers[n].get("error") or d for n in NAMES
-                 if (d := differences(before, answers[n], MAPS + STATE)) or "error" in answers[n]}
+                 if (d := differences(before, answers[n], (*MAPS, *STATE, "free permits"))) or "error" in answers[n]}
         outcome = f"wrong answers {wrong}" if wrong else "same maps and CP state"
     except (TimeoutError, RuntimeError, OSError, queue.Empty) as failure:
         outcome = f"does not start: {failure}"
@@ -393,7 +393,7 @@ def mixed(old, new, work, report):
 
     def probe(member, tag, title):
         answers = cluster[member].ask(f"probe {tag}", 900)
-        report.note(title, brief(failures(answers), 6), SAME)
+        report.note(title, brief(failures(answers)), SAME)
         kept = pairs(answers["acknowledged"])
         for name in NAMES:
             seen = cluster[name].ask(f"check {tag}", 900)
@@ -422,6 +422,15 @@ def mixed(old, new, work, report):
         except TimeoutError as late:
             return str(late)
 
+    def led_by_b():
+        """Restarts the leader of the CP objects, on the version it has, until B leads."""
+        for _ in range(20):
+            leader = re.search(r"cp-structures=\w+/(.)", cluster["B"].ask("state")["cp"])[1]
+            if leader == "B":
+                return
+            replace(leader, new)
+        raise RuntimeError("B never leads")
+
     # The same restart without another version, to compare the time the structures take.
     replace("C", old)
     took = time.monotonic()
@@ -444,11 +453,19 @@ def mixed(old, new, work, report):
     report.note("leaders seen by the old member", cluster["B"].ask("state")["cp"], SAME)
     newer("two", "new operations, two members upgraded")
     cp("with two members upgraded")
+    permits = cluster["C"].ask("permits permits-two")
+    led_by_b()
+    report.note("semaphore changed by a new member, read once the old member leads its CP group",
+                differences(permits, cluster["B"].ask("permits permits-two")) or "same permits", "every member upgraded first")
+    cluster["B"].ask("cp-fill")  # the old member writes a snapshot of what it holds
     report.note("the old member after the new operations", cluster.warnings("B") or "no warning", SAME)
     report.note("the old member restarted after the new operations", replace("B", old), SAME)
     cp("after that restart")
     report.note("the last member upgraded", replace("B", new), SAME)
     after = {**cluster["B"].ask("digest"), **cluster["B"].ask("cp-digest")}
+    led_by_b()
+    report.note("the same semaphore, once that member is upgraded and leads",
+                differences(permits, cluster["B"].ask("permits permits-two")) or "same permits", "every member upgraded first")
     report.check("persistent maps and CP state after the last member", "kept",
                  not (d := differences(before, after, MAPS + STATE)), d or "same maps and CP state")
     report.note("structures in memory after the last member",
@@ -536,7 +553,7 @@ def clients(old, new, work, report):
                 if age == side or side == "new":
                     report.check(case, promised if age == side else "old clients accepted", not bad, brief(bad))
                 else:
-                    report.note(case, brief(bad, 6), promised)
+                    report.note(case, brief(bad), promised)
         alone = servers.urls.split(",")[0]
         for language, urls in (("Java", servers.urls), ("Java", alone), ("Python", servers.urls), ("Python", alone)):
             tag = f"{side}-{'one' if urls == alone else 'all'}"
@@ -548,10 +565,10 @@ def clients(old, new, work, report):
             if side == "old":
                 bad = failures(answers, ("unsupported",))
                 report.check(f"new operations, {language} client on old servers", "UnsupportedCapability, nothing changed",
-                             not bad, brief(bad, 20) if bad else f"{sum(answer == 'unsupported' for answer in answers.values())} operations refused by name")
+                             not bad, brief(bad) if bad else f"{sum(answer == 'unsupported' for answer in answers.values())} operations refused by name")
             else:
                 bad = failures(answers)
-                report.check(f"new operations, {language} client on new servers", "right", not bad, brief(bad, 20))
+                report.check(f"new operations, {language} client on new servers", "right", not bad, brief(bad))
             if side == "old":
                 report.check(f"map after these refusals, {language} client", "nothing changed",
                              "absent" not in (left := answers["map after the refusals"]) and "idle" not in left, left)

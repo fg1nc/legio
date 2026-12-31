@@ -7,7 +7,7 @@
 The lite console lets you renew the JVMs of a cluster without running each
 command by hand. It waits until each server has taken its place again and
 the data has all its copies back before it moves on to the next one.
-The procedure reuses the installed binary. It installs no new version.
+The procedure reuses the installed binary. It installs no new version: to change version, [stop every member first](upgrade.md).
 
 ## Prepare the cluster
 

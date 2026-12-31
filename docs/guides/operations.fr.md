@@ -44,6 +44,7 @@ Les groupes CP conservent séparément leurs termes Raft.
 ## Diagnostic HTTP
 
 Utilisez la même version du client et du serveur (0.9.0 pour la première bêta publique).
+Pendant une mise à jour, voyez [quels clients fonctionnent avec quels serveurs](upgrade.fr.md#clients-de-lautre-version).
 Lancez le diagnostic depuis un terminal. Si le serveur
 exige une authentification, indiquez le fichier du jeton opérateur dans `LEGIO_TOKEN_FILE`.
 
