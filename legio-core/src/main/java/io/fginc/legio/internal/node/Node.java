@@ -303,7 +303,7 @@ public final class Node {
         this.membership = new SwimMembership(
                 config, self, clock.millis(), clock, scheduler, machine.random(), messenger, discovery);
         this.majority = new Majority(membership);
-        this.partitions = new PartitionService(config, membership, dataStore, scheduler, messenger);
+        this.partitions = new PartitionService(config, membership, dataStore, scheduler, messenger, clock);
         if (journal != null)
             for (int p = 0; p < partitionCount; p++) partitions.floors().recover(p);
         if (journal != null) {

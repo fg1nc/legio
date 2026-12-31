@@ -18,11 +18,14 @@ class FloorsTest {
     /** Holds one object per first byte of the key. */
     private static final String SHARED = "__legio.shared";
 
+    private static final long TTL = 1_000;
+
+    private long now;
     private final InMemoryPartitionStore store = new InMemoryPartitionStore(2);
     private final Floors floors = declared(store);
 
-    private static Floors declared(InMemoryPartitionStore store) {
-        Floors floors = new Floors(store);
+    private Floors declared(InMemoryPartitionStore store) {
+        Floors floors = new Floors(store, () -> now, TTL);
         floors.declare(SHARED, key -> Arrays.copyOf(key, 1));
         return floors;
     }
@@ -86,6 +89,26 @@ class FloorsTest {
         raise(SHARED, "a", 60);
         assertTrue(floors.cover(0, SHARED, b("a1"), value(70, since)), "then destroyed again");
         assertFalse(floors.cover(0, SHARED, b("a1"), removal(70)), "a later removal is kept: it only removes");
+    }
+
+    @Test
+    void anOldFloorOfASharedMapOnlyDatesThenGoes() {
+        long date = 50_000L << 16;
+        byte[] key = Floors.key(SHARED, b("a"));
+        store.put(0, SHARED, b("a1"), value(date + 1, "m"));
+        now = 50_000 + TTL + 1;
+        assertTrue(raise(SHARED, "a", date));
+        assertNotNull(store.get(0, SHARED, b("a1")), "may belong to an object created once the floor was forgotten");
+        assertFalse(floors.cover(0, SHARED, b("a1"), value(date + 1, "m")));
+        assertEquals(date, floors.of(0, SHARED, b("a1")), "a new entry still follows it");
+        assertFalse(floors.forgotten(key, date));
+
+        now = 50_000 + TTL + TTL / 10 + 1;
+        assertTrue(floors.forgotten(key, date));
+        store.remove(0, Floors.MAP, key);
+        assertFalse(raise(SHARED, "a", date), "no copy takes it back");
+        assertEquals(0, floors.of(0, SHARED, b("a1")));
+        assertFalse(floors.forgotten(Floors.key(MAP, b("")), date), "goes as any removal marker");
     }
 
     @Test

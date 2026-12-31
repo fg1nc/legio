@@ -197,9 +197,14 @@ class DestroyedObjectsSimulationTest {
     }
 
     private static Simulation.Builder members(Simulation.Builder b) {
+        return members(b, Duration.ofMinutes(10));
+    }
+
+    private static Simulation.Builder members(Simulation.Builder b, Duration tombstoneTtl) {
         return b.clockSkew(Duration.ofSeconds(2))
                 .nodes(c -> c.partitionCount(7)
                         .backupCount(2)
+                        .tombstoneTtl(tombstoneTtl)
                         .persistentMaps(NAME)
                         .persistenceSync(LegioConfig.PersistenceSync.ALWAYS));
     }
@@ -288,6 +293,39 @@ class DestroyedObjectsSimulationTest {
             settled(sim, a, b, back);
             assertHolds(subject, expected, List.of(a, b, back), random);
         });
+    }
+
+    /**
+     * The others forgot the destruction, {@code tombstoneTtl} after it. A member that was away for less than that
+     * still has it, on its disk or in memory: it removes nothing written meanwhile.
+     */
+    @Test
+    void aDestructionThatTheOthersForgotRemovesNothingWrittenSince() {
+        for (Subject subject : Subject.values())
+            Seeds.check(b -> members(b, Duration.ofMinutes(1)), sim -> {
+                var random = new SplittableRandom(sim.seed());
+                try {
+                    SimNode a = sim.start(), b = sim.start(), away = sim.start();
+                    sim.awaitMembers(3, a, b, away);
+                    SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+                    write(random, subject, "old", a, b, away);
+                    sim.runFor(Duration.ofSeconds(6));
+                    assertTrue(destroy(a, subject));
+                    sim.runFor(Duration.ofSeconds(25));
+                    boolean restarts = random.nextBoolean();
+                    if (restarts) away.crash();
+                    else sim.partition(List.of(away), List.of(a, b));
+                    sim.awaitMembers(2, a, b);
+                    sim.runFor(Duration.ofSeconds(random.nextInt(32, 48)));
+                    Set<String> expected = write(random, subject, "new", a, b);
+                    if (restarts) away = sim.start(away.host());
+                    else sim.heal();
+                    settled(sim, a, b, away);
+                    assertHolds(subject, expected, List.of(a, b, away), random);
+                } catch (AssertionError | Exception e) {
+                    throw new AssertionError(subject + ": " + e.getMessage(), e);
+                }
+            });
     }
 
     /** Everybody restarts on its disk, the member that missed the destruction first or last. */
