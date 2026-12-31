@@ -24,6 +24,8 @@ include("legio-query")
 include("legio-query-cache")
 include("legio-batch")
 include("legio-workflow")
+// Workflows described in YAML files, with ready-made steps.
+include("legio-workflow-yaml")
 include("legio-backup", "legio-collections", "legio-compute", "legio-coordination", "legio-dataset", "legio-files")
 include("legio-dataset-files", "legio-dataset-csv", "legio-dataset-jdbc", "legio-dataset-parquet")
 

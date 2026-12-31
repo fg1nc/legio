@@ -27,7 +27,13 @@ final class Conductors implements Conducting {
     static final Duration LEASE = Duration.ofSeconds(10);
     private static final Duration WARNING = Duration.ofMinutes(1);
     /// Packages the frozen code sees besides those of a batch: the tasks and the datasets.
-    private static final String[] PACKAGES = {Workflows.class.getPackageName(), Datasets.class.getPackageName()};
+    /// Packages the members give to the frozen code. The last one holds the ready-made steps of the optional module
+    /// `legio-workflow-yaml`: only a workflow described in a file needs it.
+    private static final String[] PACKAGES = {
+        Workflows.class.getPackageName(),
+        Datasets.class.getPackageName(),
+        Workflows.class.getPackageName() + ".yaml.internal"
+    };
     /// Codes this member keeps open for the tasks of the Dataset steps.
     private static final int OPENED = 16;
 

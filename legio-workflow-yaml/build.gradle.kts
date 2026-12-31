@@ -1,0 +1,16 @@
+plugins { `java-library` }
+
+// Workflows described in YAML files. SnakeYAML Engine, without dependencies of its own, gives the lines of
+// what it reads; the formulas are parsed here.
+dependencies {
+    api(project(":legio-workflow"))
+    implementation(project(":legio-dataset-csv"))
+    implementation(libs.snakeyaml.engine)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(project(":legio-testing"))
+    testRuntimeOnly(libs.junit.launcher)
+    testRuntimeOnly(project(":legio-persistence"))
+    testRuntimeOnly(project(":legio-dataset"))
+}
