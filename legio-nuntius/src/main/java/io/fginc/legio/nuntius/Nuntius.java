@@ -1196,8 +1196,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             Long idleMillis,
             String capability)
             throws IOException, InterruptedException {
-        var request = request(endpoint(capability), method, path, body, timeout, consistency, ttlMillis, idleMillis);
-        return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return request(endpoint(capability), method, path, body, timeout, consistency, ttlMillis, idleMillis);
     }
 
     /** {@link #endpoint()} without waiting. */
