@@ -94,7 +94,14 @@ de `127.0.0.1`, `localhost` et `[::1]`. Il se connecte directement, sans proxy s
 Pour tester le service local avec le pilote Apache Avatica standard, utilisez
 `jdbc:avatica:remote:url=http://127.0.0.1:8765/avatica;serialization=protobuf`.
 
-## Périmètre
+## Tables gérées
+
+Avec les [autorisations d’écriture](../legio-server/README.md#tables-gérées-et-écritures), le même pilote accepte
+`CREATE TABLE`, `INSERT`, `UPDATE` et `DELETE` par clé. Utilisez `executeUpdate`, en autocommit. Pas de lots.
+Après une coupure, vérifiez l’état de la ligne ou du catalogue avant toute nouvelle tentative.
+Les maps Java existantes restent en lecture seule.
+
+## Périmètre de la démo en lecture seule
 
 - En dehors des deux sondes, une seule instruction `SELECT` du [dialecte Legio SQL](../legio-sql/README.md) par appel.
   Pas d’écriture, de transaction, de lot ni de création de table. Les maps Java ne déclarent pas de clé primaire SQL.

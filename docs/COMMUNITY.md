@@ -63,8 +63,8 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-dataset-parquet`](../legio-dataset-parquet) | Dataset Parquet | ✓ |
 | [`legio-dataset-jdbc`](../legio-dataset-jdbc) | Dataset sur une base de données | ✓ |
 | [`legio-sql`](../legio-sql) | SQL | ✓ |
-| [`legio-jdbc`](../legio-jdbc) | Pilote JDBC de lecture (Java 17) | ✓ |
-| [`legio-jdbc-server`](../legio-jdbc-server) | Accès JDBC aux maps déclarées en SQL | ✓ |
+| [`legio-jdbc`](../legio-jdbc) | Pilote JDBC (Java 17) | ✓ |
+| [`legio-jdbc-server`](../legio-jdbc-server) | Découverte des maps et tables JDBC avec écritures par clé | ✓ |
 | [`legio-stream`](../legio-stream) | Moteur de streaming | ✓ |
 | [`legio-stream-client`](../legio-stream-client) | Client de streaming | ✓ |
 | [`legio-stream-kafka`](../legio-stream-kafka) | Kafka | ✓ |

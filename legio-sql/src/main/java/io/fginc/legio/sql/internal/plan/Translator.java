@@ -466,6 +466,10 @@ final class Translator {
         List<String> pushed = new ArrayList<>();
         List<String> remaining = new ArrayList<>();
         Dataset<Object[]> read = switch (table.origin()) {
+            case Table.MapEntries(String map) -> {
+                remaining.addAll(Text.conditions(condition, fields));
+                yield datasets.fromMap(map).entries().map(new MapReader.Entries(reader));
+            }
             case Table.MapValues(String map) -> {
                 remaining.addAll(Text.conditions(condition, fields));
                 yield datasets.fromMap(map).values().map(new MapReader(reader));

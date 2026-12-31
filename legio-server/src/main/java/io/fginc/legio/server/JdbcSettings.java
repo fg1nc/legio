@@ -15,8 +15,14 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 
 /** Validated before joining. No credentials in diagnostics or generated toString methods. */
-record JdbcSettings(InetSocketAddress address, int maxRows, List<String> tables, Map<String, Reader> readers) {
-    record Reader(Predicate<String> verify, List<String> tables) {}
+record JdbcSettings(
+        InetSocketAddress address,
+        int maxRows,
+        List<String> tables,
+        List<String> writes,
+        boolean discover,
+        Map<String, Reader> readers) {
+    record Reader(Predicate<String> verify, List<String> tables, List<String> writes) {}
 
     static JdbcSettings fromEnvironment(Map<String, String> env, HttpSecurity security) {
         if (!LegioConfig.Builder.booleanOf("LEGIO_JDBC", env.getOrDefault("LEGIO_JDBC", "false"))) return null;
@@ -26,14 +32,20 @@ record JdbcSettings(InetSocketAddress address, int maxRows, List<String> tables,
             throw new IllegalArgumentException("Invalid LEGIO_JDBC_BIND_ADDRESS");
         int limit = number(env, "LEGIO_JDBC_MAX_ROWS", 100_000, 1, Integer.MAX_VALUE);
         var tables = env.containsKey("LEGIO_JDBC_TABLES") ? tables(env.get("LEGIO_JDBC_TABLES")) : List.<String>of();
+        var writes = env.containsKey("LEGIO_JDBC_WRITABLE_TABLES")
+                ? tables(env.get("LEGIO_JDBC_WRITABLE_TABLES"))
+                : List.<String>of();
+        boolean discover =
+                LegioConfig.Builder.booleanOf("LEGIO_JDBC_DISCOVER", env.getOrDefault("LEGIO_JDBC_DISCOVER", "false"));
         var readers = new HashMap<String, Reader>();
         if (env.containsKey("LEGIO_JDBC_READERS") || env.containsKey("LEGIO_JDBC_READERS_FILE")) {
-            if (!tables.isEmpty()) throw new IllegalArgumentException("Choose LEGIO_JDBC_TABLES or LEGIO_JDBC_READERS");
+            if (!tables.isEmpty() || !writes.isEmpty())
+                throw new IllegalArgumentException("Choose local JDBC tables or LEGIO_JDBC_READERS");
             for (String line :
                     env.getOrDefault("LEGIO_JDBC_READERS", "").lines().toList()) {
                 if (line.isBlank()) continue;
                 var parts = line.split(":", -1);
-                if (parts.length != 3
+                if ((parts.length != 3 && (parts.length != 4 || !parts[3].startsWith("write=")))
                         || !parts[0].matches("[a-zA-Z0-9._-]+")
                         || readers.containsKey(parts[0])
                         || parts[1].isBlank()
@@ -46,7 +58,8 @@ record JdbcSettings(InetSocketAddress address, int maxRows, List<String> tables,
                         parts[0],
                         new Reader(
                                 candidate -> MessageDigest.isEqual(secret, candidate.getBytes(StandardCharsets.UTF_8)),
-                                tables(parts[2])));
+                                tables(parts[2]),
+                                parts.length == 4 ? tables(parts[3].substring(6)) : List.of()));
             }
             if (readers.isEmpty()) throw new IllegalArgumentException("Empty LEGIO_JDBC_READERS");
         }
@@ -55,7 +68,7 @@ record JdbcSettings(InetSocketAddress address, int maxRows, List<String> tables,
         }
         if (security.authenticator() != null && readers.isEmpty())
             throw new IllegalArgumentException("Authenticated HTTP requires LEGIO_JDBC_READERS for JDBC");
-        return new JdbcSettings(address, limit, tables, Map.copyOf(readers));
+        return new JdbcSettings(address, limit, tables, writes, discover, Map.copyOf(readers));
     }
 
     private static int number(Map<String, String> env, String key, int fallback, int min, int max) {
@@ -83,15 +96,16 @@ record JdbcSettings(InetSocketAddress address, int maxRows, List<String> tables,
     }
 
     JdbcServer start(LegioNode node, HttpSecurity security) throws IOException {
-        var builder = JdbcServer.on(node).bind(address).maxRows(maxRows);
+        var builder = JdbcServer.on(node).bind(address).maxRows(maxRows).discoverMaps(discover);
         if (security.tls() != null) builder.tls(node.followTls(security.tls()));
         if (readers.isEmpty()) {
             if (security.authenticator() != null)
                 throw new IllegalArgumentException("Authenticated HTTP requires LEGIO_JDBC_READERS for JDBC");
-            builder.localTables(tables.toArray(String[]::new));
+            builder.localTables(tables.toArray(String[]::new)).writableTables("", writes.toArray(String[]::new));
         } else {
-            readers.forEach((name, reader) ->
-                    builder.reader(name, reader.verify(), reader.tables().toArray(String[]::new)));
+            readers.forEach((name, reader) -> builder.reader(
+                            name, reader.verify(), reader.tables().toArray(String[]::new))
+                    .writableTables(name, reader.writes().toArray(String[]::new)));
         }
         return builder.start();
     }

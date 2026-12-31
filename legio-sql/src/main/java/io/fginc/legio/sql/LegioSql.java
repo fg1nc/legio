@@ -103,6 +103,17 @@ public final class LegioSql {
         return with(new Table(name, schema, new Table.Source(Objects.requireNonNull(source, "source"))));
     }
 
+    /// Adds a table made of the scalar entries of a map, one row per key.
+    ///
+    /// @param name SQL table name
+    /// @param schema two columns in key, value order
+    /// @param map name of the map
+    /// @return the planner with this table
+    public LegioSql withMapEntries(String name, SqlSchema schema, String map) {
+        if (schema.columns().size() != 2) throw new IllegalArgumentException("Expected key and value columns");
+        return with(new Table(name, schema, new Table.MapEntries(Objects.requireNonNull(map, "map"))));
+    }
+
     /// Adds a table made of the values of a map, each a [Row]. The keys of the map are not a column.
     ///
     /// @param name name of the table in queries, in any case

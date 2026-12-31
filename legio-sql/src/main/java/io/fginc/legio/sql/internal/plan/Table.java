@@ -21,6 +21,9 @@ public record Table(String name, SqlSchema schema, Origin origin) {
     /** Files or a database. */
     public record Source(DataSource<Row, ?> rows) implements Origin {}
 
+    /** The scalar keys and values of a map. */
+    public record MapEntries(String map) implements Origin {}
+
     /** The values of a map. */
     public record MapValues(String map) implements Origin {}
 }
