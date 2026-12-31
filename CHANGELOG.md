@@ -13,6 +13,8 @@
 - **Parquet dans un fichier YAML.** `ParquetReader` et `ParquetWriter` lisent et écrivent des fichiers Parquet. (#241)
 - **Bases de données dans un fichier YAML.** `JdbcReader` et `JdbcWriter` lisent et remplissent une table. Le fichier ne
   donne que le nom de la base : l’adresse et le mot de passe restent sur les membres. (#241)
+- **Maps dans un fichier YAML.** `MapReader` lit une copie de la map, faite à la soumission. `MapWriter` range chaque ligne
+  sous la valeur d’une colonne. (#241)
 - **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
   `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
 - **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Calculs → Workflows** : le graphe, la

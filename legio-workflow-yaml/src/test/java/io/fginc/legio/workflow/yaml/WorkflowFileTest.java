@@ -183,6 +183,37 @@ class WorkflowFileTest {
         assertEquals(line, problem.line(), refused.getMessage());
     }
 
+    /// Each line replaces one text of the file.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+                    map: stocks          | table: stocks         | 5 | missing 'map'
+                    map: stocks          | map: " "              | 5 | 'map' is empty
+                    map: stocks          | map: __legio.jobs     | 5 | '__legio.jobs' is a map of Legio itself
+                    { id: long,          | { id: entier,         | 5 | unknown type 'entier'
+                    map: archives        | map: __legio.jobs     | 6 | '__legio.jobs' is a map of Legio itself
+                    , key: id            |                       | 6 | missing 'key'
+                    key: id              | key: di               | 6 | unknown column 'di'. Expected one of: id, prix
+                    key: id              | key: prix             | 6 | 'prix' is a decimal, and a key is a string, a long or a date
+                    key: id              | key: id, clear: true  | 6 | unknown setting 'clear'
+                    """)
+    void saysWhatToCorrectWithAMap(String text, String wrong, int line, String expected) {
+        String file = """
+                format: 1
+                workflow: maps
+                parameters: { day: date }
+                steps:
+                  lues: { type: MapReader, map: stocks, columns: { id: long, prix: decimal } }
+                  sortie: { type: MapWriter, from: lues, map: archives, key: id }
+                """;
+        assertDoesNotThrow(() -> check(file));
+        assertTrue(file.contains(text), text);
+        var refused =
+                assertThrows(WorkflowFileException.class, () -> check(file.replace(text, wrong == null ? "" : wrong)));
+        var problem = refused.problems().getFirst();
+        assertTrue(problem.message().contains(expected), refused.getMessage());
+        assertEquals(line, problem.line(), refused.getMessage());
+    }
+
     /// Each line is a step that reads `ventes`, `villes` and `objectifs`.
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """

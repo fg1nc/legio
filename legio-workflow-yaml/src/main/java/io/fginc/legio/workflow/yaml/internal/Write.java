@@ -8,13 +8,14 @@ import io.fginc.legio.workflow.Output;
 import java.util.List;
 
 /// A step that writes outside the cluster.
-public record Write(Plan plan, List<Output<Row, Stored>> from) implements ExportTask {
+public record Write(Plan plan, List<Output<Row, Stored>> from, List<Output<Object, Row>> maps) implements ExportTask {
     public Write {
         from = List.copyOf(from);
+        maps = List.copyOf(maps);
     }
 
     @Override
     public Dataset<Row> rows(DatasetInputs in) {
-        return plan.rows(in, from);
+        return plan.rows(new Inputs(in, from, maps));
     }
 }

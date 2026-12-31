@@ -2,17 +2,21 @@ package io.fginc.legio.workflow.yaml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.MapConfig;
 import io.fginc.legio.PersistenceInfo;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.Topology;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.dataset.api.Datasets;
+import io.fginc.legio.dataset.api.Row;
+import io.fginc.legio.spi.KeyProvider;
 import io.fginc.legio.workflow.Workflow;
 import io.fginc.legio.workflow.WorkflowStatus;
 import io.fginc.legio.workflow.Workflows;
@@ -25,6 +29,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +46,12 @@ import org.junit.jupiter.api.io.TempDir;
 class WorkflowFileRunTest {
     private static final List<String> MEMBERS = List.of("A", "B", "C");
     private static final List<String> CITIES = List.of("Lyon", "Lille", "Brest", "Nîmes", "Saint-Lô, centre");
+
+    private static final KeyProvider KEYS = KeyProvider.builder()
+            .key("k", new byte[KeyProvider.KEY_BYTES])
+            .current("k")
+            .hmacKey(new byte[KeyProvider.KEY_BYTES])
+            .build();
 
     @TempDir
     Path tmp;
@@ -67,6 +78,8 @@ class WorkflowFileRunTest {
                     .banner(false)
                     .dataDir(tmp.resolve(MEMBERS.get(i)))
                     .topology(Topology.of("", "machine-" + i))
+                    .keyProvider(KEYS)
+                    .map("secret", MapConfig.builder().encrypted(true).build())
                     .persistentMaps("objects*")
                     .persistenceSync(PersistenceSync.ALWAYS)
                     .service(Workflows.COORDINATION)
@@ -560,6 +573,132 @@ class WorkflowFileRunTest {
                 assertTrue(error.contains(refusal.getValue().getLast()), refusal.getKey() + ": " + error);
                 assertFalse(error.contains("jdbc:"), error);
             }
+        }
+    }
+
+    private static Row stock(String product, Object quantity, Object price, LocalDate day) {
+        return Row.of(List.of("produit", "quantité", "prix", "jour", "note"), product, quantity, price, day, null);
+    }
+
+    /// The map is read as it was at the first submission, even by the step that fills it.
+    @Test
+    void readsAndWritesMaps() throws Exception {
+        var stocks = nodes.get(1).<String, Row>memberMap("stocks");
+        var day = LocalDate.parse("2026-12-31");
+        for (int i = 0; i < 500; i++) {
+            Object quantity = i % 9 == 0 ? null : i % 2 == 0 ? (Object) i : (Object) (long) i;
+            stocks.put("p" + i, stock("p" + i, quantity, new BigDecimal("1.50"), day.minusDays(i % 4)));
+        }
+        var perDay = nodes.get(2).<LocalDate, Row>memberMap("par jour");
+        var before = Row.of(List.of("jour"), day.plusDays(1));
+        perDay.put(day.plusDays(1), before);
+        String text = """
+                format: 1
+                workflow: inventaire
+                steps:
+                  stocks:
+                    type: MapReader
+                    map: stocks
+                    columns: { jour: date, produit: string, quantité: long, prix: decimal }
+                  remplis: { type: Fill, from: stocks, columns: { quantité: 0 } }
+                  retour: { type: MapWriter, from: remplis, map: stocks, key: produit }
+                  par-jour: { type: Aggregate, from: stocks, groupBy: [jour], agg: { quantité: sum } }
+                  sortie: { type: MapWriter, from: par-jour, map: par jour, key: jour }
+                """;
+        var status = run(text);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+
+        assertEquals(500, stocks.size());
+        for (int i = 0; i < 500; i++) {
+            var expected = Row.of(
+                    List.of("jour", "produit", "quantité", "prix"),
+                    day.minusDays(i % 4),
+                    "p" + i,
+                    i % 9 == 0 ? 0L : (long) i,
+                    new BigDecimal("1.50"));
+            assertEquals(expected, stocks.get("p" + i));
+        }
+        assertEquals(5, perDay.size());
+        assertEquals(before, perDay.get(day.plusDays(1)));
+        for (int back = 0; back < 4; back++) {
+            long sum = 0;
+            for (int i = back; i < 500; i += 4) if (i % 9 != 0) sum += i;
+            assertEquals(
+                    Row.of(List.of("jour", "quantité"), day.minusDays(back), sum), perDay.get(day.minusDays(back)));
+        }
+
+        var file = WorkflowFile.parse(text);
+        var steps = file.workflow(DurableBatches.on(nodes.get(0), "objects"), Map.of())
+                .steps();
+        assertEquals(
+                List.of("stocks", "par-jour", "retour", "sortie"),
+                steps.stream().map(Workflow.Step::name).toList());
+        assertEquals(
+                steps,
+                file.workflow(DurableBatches.on(nodes.get(2), "objects"), Map.of())
+                        .steps());
+    }
+
+    private static final String COPY = """
+            format: 1
+            workflow: ${nom}
+            parameters: { nom: string, lue: string, vers: string }
+            steps:
+              lues: { type: MapReader, map: "${lue}", columns: { %s } }
+              sortie: { type: MapWriter, from: lues, map: "${vers}", key: %s }
+            """;
+
+    @Test
+    void saysWhyAMapIsRefused() throws Exception {
+        var node = nodes.getFirst();
+        var day = LocalDate.parse("2026-12-31");
+        var stocks = node.<String, Row>memberMap("stocks");
+        for (int i = 0; i < 20; i++) stocks.put("p" + i, stock("p" + i, i / 2 + 0.5, new BigDecimal(i), day));
+        node.<String, Row>memberMap("sans produit").put("a", stock(null, 1, null, day));
+        node.<String, String>memberMap("textes").put("a", "b");
+        String columns = "produit: string";
+        var refusals = Map.of(
+                "texte", List.of("textes", columns, "copie", "map 'textes' holds a String, not a Row"),
+                "colonne", List.of("stocks", "produits: string", "copie", "without a column 'produits'"),
+                "nature", List.of("stocks", "quantité: long", "copie", "column 'quantité' holds a Double, not a long"),
+                "vide", List.of("sans produit", columns, "copie", "has no value in the key column 'produit'"),
+                "double", List.of("stocks", "jour: date", "copie", "several rows have the key 2026-12-31 in 'jour'"),
+                "secret", List.of("stocks", columns, "secret", "map 'secret' is encrypted"));
+        for (var refusal : refusals.entrySet()) {
+            var given = refusal.getValue();
+            String key = given.get(1).substring(0, given.get(1).indexOf(':'));
+            var status = run(
+                    COPY.formatted(given.get(1), key),
+                    "nom",
+                    refusal.getKey(),
+                    "lue",
+                    given.get(0),
+                    "vers",
+                    given.get(2));
+            assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+            String error = status.step("sortie").error();
+            assertTrue(error.contains(given.getLast()), refusal.getKey() + ": " + error);
+        }
+        assertEquals(0, node.memberMap("copie").size());
+    }
+
+    /// Before anything is submitted.
+    @Test
+    void saysWhichMapCannotBeCopied() {
+        var objects = DurableBatches.on(nodes.getFirst(), "objects");
+        var file = WorkflowFile.parse(COPY.formatted("id: long", "id"));
+        for (var refusal : Map.of(
+                        List.of("inconnue", "copie"), "line 5, step 'lues': Map 'inconnue' is empty or unknown",
+                        List.of("secret", "copie"), "line 5, step 'lues': Map 'secret' is encrypted",
+                        List.of("objects.rows", "copie"),
+                                "line 5, step 'lues': 'objects.rows' keeps the frozen objects",
+                        List.of("a", "objects"), "line 6, step 'sortie': 'objects' keeps the frozen objects")
+                .entrySet()) {
+            var maps = refusal.getKey();
+            var refused = assertThrows(
+                    WorkflowFileException.class,
+                    () -> file.workflow(objects, Map.of("nom", "copie", "lue", maps.get(0), "vers", maps.get(1))));
+            assertTrue(refused.getMessage().startsWith(refusal.getValue()), refused.getMessage());
         }
     }
 

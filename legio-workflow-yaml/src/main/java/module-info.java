@@ -15,5 +15,6 @@ module io.fginc.legio.workflow.yaml {
     provides io.fginc.legio.spi.Connector with
             io.fginc.legio.workflow.yaml.internal.CsvFolder,
             io.fginc.legio.workflow.yaml.internal.ParquetFolder,
-            io.fginc.legio.workflow.yaml.internal.JdbcTables;
+            io.fginc.legio.workflow.yaml.internal.JdbcTables,
+            io.fginc.legio.workflow.yaml.internal.MapEntries;
 }

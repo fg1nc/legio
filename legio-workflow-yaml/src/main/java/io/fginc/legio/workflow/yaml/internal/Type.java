@@ -2,9 +2,11 @@ package io.fginc.legio.workflow.yaml.internal;
 
 import io.fginc.legio.dataset.csv.CsvType;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /// What a column, a parameter or a formula holds. Any of them can also be null.
@@ -56,6 +58,37 @@ public enum Type {
                     default -> throw new IllegalArgumentException("neither true nor false");
                 };
             case DATE -> LocalDate.parse(text.strip());
+        };
+    }
+
+    /// {@return the same value in this type, or null if it would lose something}
+    Object of(Object value) {
+        return switch (this) {
+            case STRING -> value instanceof String ? value : value instanceof UUID ? value.toString() : null;
+            case BOOLEAN -> value instanceof Boolean ? value : null;
+            case DATE -> value instanceof LocalDate ? value : null;
+            case DOUBLE -> value instanceof Double || value instanceof Float ? ((Number) value).doubleValue() : null;
+            case DECIMAL -> decimal(value);
+            case LONG -> {
+                var number = decimal(value);
+                try {
+                    yield number == null ? null : (Object) number.longValueExact();
+                } catch (ArithmeticException notALong) {
+                    yield null;
+                }
+            }
+        };
+    }
+
+    private static BigDecimal decimal(Object value) {
+        return switch (value) {
+            case BigDecimal number -> number;
+            case BigInteger number -> new BigDecimal(number);
+            case Long number -> BigDecimal.valueOf(number);
+            case Integer number -> BigDecimal.valueOf(number);
+            case Short number -> BigDecimal.valueOf(number);
+            case Byte number -> BigDecimal.valueOf(number);
+            default -> null;
         };
     }
 

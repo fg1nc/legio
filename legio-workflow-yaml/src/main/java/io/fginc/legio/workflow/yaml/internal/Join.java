@@ -2,8 +2,6 @@ package io.fginc.legio.workflow.yaml.internal;
 
 import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Row;
-import io.fginc.legio.workflow.DatasetInputs;
-import io.fginc.legio.workflow.Output;
 import java.util.Arrays;
 import java.util.List;
 
@@ -48,10 +46,10 @@ public record Join(Plan left, Plan right, Kind kind, Match match) implements Pla
     }
 
     @Override
-    public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+    public Dataset<Row> rows(Inputs in) {
         var both = match;
-        var a = both.left(left.rows(in, from), kind == Kind.LEFT || kind == Kind.OUTER || kind == Kind.ANTI);
-        var b = both.right(right.rows(in, from), kind == Kind.RIGHT || kind == Kind.OUTER);
+        var a = both.left(left.rows(in), kind == Kind.LEFT || kind == Kind.OUTER || kind == Kind.ANTI);
+        var b = both.right(right.rows(in), kind == Kind.RIGHT || kind == Kind.OUTER);
         return switch (kind) {
             case INNER -> a.join(b).values().map(pair -> both.row(pair.left(), pair.right()));
             case LEFT ->

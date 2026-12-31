@@ -1,5 +1,6 @@
 package io.fginc.legio.workflow.yaml;
 
+import io.fginc.legio.LegioConfig;
 import io.fginc.legio.workflow.yaml.internal.Column;
 import io.fginc.legio.workflow.yaml.internal.CsvFolder;
 import io.fginc.legio.workflow.yaml.internal.Database;
@@ -9,6 +10,7 @@ import io.fginc.legio.workflow.yaml.internal.JdbcRows;
 import io.fginc.legio.workflow.yaml.internal.JdbcTables;
 import io.fginc.legio.workflow.yaml.internal.Join;
 import io.fginc.legio.workflow.yaml.internal.Lookup;
+import io.fginc.legio.workflow.yaml.internal.MapEntries;
 import io.fginc.legio.workflow.yaml.internal.Match;
 import io.fginc.legio.workflow.yaml.internal.ParquetFolder;
 import io.fginc.legio.workflow.yaml.internal.Plan;
@@ -70,6 +72,13 @@ enum Component {
         }
     },
 
+    MAP_READER("MapReader") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            return Shape.map(map(settings), declared(settings));
+        }
+    },
+
     ROW_FILTER("RowFilter", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
@@ -83,6 +92,7 @@ enum Component {
                         ports,
                         false,
                         (port, plans) -> new Plan.Where(plans.getFirst(), condition, port.equals(ON)),
+                        null,
                         null);
             } catch (IllegalArgumentException wrong) {
                 throw settings.wrong("filter", "in '" + text + "', " + wrong.getMessage());
@@ -379,6 +389,26 @@ enum Component {
             }
             return Shape.writer(JdbcTables.NAME, target, plan -> plan);
         }
+    },
+
+    MAP_WRITER("MapWriter", "from") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            String map = map(settings);
+            String key = settings.text("key");
+            int place = column(settings, "key", key, input);
+            var type = input.get(place).type();
+            if (type != Type.STRING && type != Type.LONG && type != Type.DATE) {
+                throw settings.wrong(
+                        "key",
+                        "'" + key + "' is a " + type + ", and a key is a string, a long or a date: change it before"
+                                + " with Cast");
+            }
+            String target = MapEntries.target(map, key);
+            if (target.length() > MAX_TARGET)
+                throw settings.wrong("map", "the names of the map and the key are too long");
+            return Shape.writer(MapEntries.NAME, target, plan -> new Plan.Keyed(plan, place, key), map);
+        }
     };
 
     /// Digits after the point of a decimal column in a Parquet file, unless the step says otherwise.
@@ -387,6 +417,8 @@ enum Component {
     private static final int MAX_DIGITS = 30;
     /// The most a workflow accepts.
     private static final int MAX_TARGET = 4_000;
+
+    private static final int MAX_MAP = 1_000;
 
     static final String ON = "filter_on";
     static final String OFF = "filter_off";
@@ -458,22 +490,41 @@ enum Component {
     /// @param ports columns of each output, by name. A step that writes has none
     /// @param exchanged whether the members exchange rows to compute it, so that the result is worth keeping
     /// @param target where it writes, or null
-    record Shape(SequencedMap<String, List<Column>> ports, boolean exchanged, Planner planner, Target target) {
+    /// @param map map of the cluster that it reads or writes, or null. A reader of a map has no planner
+    record Shape(
+            SequencedMap<String, List<Column>> ports, boolean exchanged, Planner planner, Target target, String map) {
         private static final String OUTPUT = "output";
 
+        /// Whether it reads the frozen copy of its map.
+        boolean frozen() {
+            return map != null && target == null;
+        }
+
         static Shape writer(String destination, String target, UnaryOperator<Plan> planner) {
+            return writer(destination, target, planner, null);
+        }
+
+        static Shape writer(String destination, String target, UnaryOperator<Plan> planner, String map) {
             return new Shape(
                     new LinkedHashMap<>(),
                     false,
                     (port, inputs) -> planner.apply(inputs.getFirst()),
-                    new Target(destination, target));
+                    new Target(destination, target),
+                    map);
         }
 
         /// A result that is not worth keeping when only one step reads it.
         static Shape of(List<Column> columns, Function<List<Plan>, Plan> planner) {
             var ports = new LinkedHashMap<String, List<Column>>();
             ports.put(OUTPUT, List.copyOf(columns));
-            return new Shape(ports, false, (port, inputs) -> planner.apply(inputs), null);
+            return new Shape(ports, false, (port, inputs) -> planner.apply(inputs), null, null);
+        }
+
+        /// The rows of a map.
+        static Shape map(String map, List<Column> columns) {
+            var ports = new LinkedHashMap<String, List<Column>>();
+            ports.put(OUTPUT, List.copyOf(columns));
+            return new Shape(ports, false, null, null, map);
         }
 
         static Shape single(List<Column> columns, boolean exchanged, UnaryOperator<Plan> planner) {
@@ -483,6 +534,7 @@ enum Component {
                     ports,
                     exchanged,
                     (port, inputs) -> planner.apply(inputs.isEmpty() ? null : inputs.getFirst()),
+                    null,
                     null);
         }
     }
@@ -494,6 +546,14 @@ enum Component {
                 "database",
                 "invalid name '" + name + "': give the name that the members know, in lower case letters, digits and"
                         + " '_', never an address");
+    }
+
+    private static String map(Settings settings) {
+        String name = settings.text("map");
+        if (name.isBlank()) throw settings.wrong("map", "'map' is empty: name a map");
+        if (name.length() > MAX_MAP) throw settings.wrong("map", "'map' is over " + MAX_MAP + " characters");
+        if (!name.startsWith(LegioConfig.RESERVED_MAP_PREFIX)) return name;
+        throw settings.wrong("map", "'" + name + "' is a map of Legio itself: name one of an application");
     }
 
     private static String sqlName(Settings settings, String setting) {
