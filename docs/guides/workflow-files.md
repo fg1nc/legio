@@ -122,6 +122,8 @@ Run it with `-Pvalues=version=v3`. `shelves-v3/part-00000.csv` holds 14.40 for `
 
 `Lookup` completes rows from a small table. To combine two large tables, use `Join`. To put the rows of several files one after the other, use `Union`.
 
+To read or write Parquet instead of CSV, use `ParquetReader` and `ParquetWriter`.
+
 ## 7. Run it on your cluster
 
 A member submits the file:

@@ -122,6 +122,8 @@ Lancez avec `-Pvalues=version=v3`. `rayons-v3/part-00000.csv` contient 14.40 pou
 
 `Lookup` complète des lignes avec une petite table. Pour croiser deux grandes tables, prenez `Join`. Pour mettre bout à bout les lignes de plusieurs fichiers, prenez `Union`.
 
+Pour lire ou écrire du Parquet au lieu du CSV, prenez `ParquetReader` et `ParquetWriter`.
+
 ## 7. Le lancer sur votre cluster
 
 Le fichier se soumet depuis un membre :
