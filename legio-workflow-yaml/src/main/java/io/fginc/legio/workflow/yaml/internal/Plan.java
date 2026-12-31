@@ -21,6 +21,7 @@ public sealed interface Plan extends Serializable
                 Plan.Csv,
                 Plan.Each,
                 Plan.Grouped,
+                Plan.Jdbc,
                 Plan.Kept,
                 Plan.Parquet,
                 Plan.Plain,
@@ -76,6 +77,18 @@ public sealed interface Plan extends Serializable
         @Override
         public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
             return in.read(new ParquetFiles(path, columns));
+        }
+    }
+
+    /// See [JdbcRows].
+    record Jdbc(Database database, String table, List<Column> columns, JdbcRows.Ranges ranges) implements Plan {
+        public Jdbc {
+            columns = List.copyOf(columns);
+        }
+
+        @Override
+        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+            return in.read(new JdbcRows(database, table, columns, ranges));
         }
     }
 

@@ -1,2 +1,3 @@
 io.fginc.legio.workflow.yaml.internal.CsvFolder
 io.fginc.legio.workflow.yaml.internal.ParquetFolder
+io.fginc.legio.workflow.yaml.internal.JdbcTables

@@ -110,7 +110,7 @@ Gradle and Maven fetch these dependencies without you declaring them.
 | `legio-compute` | `legio-query` |
 | `legio-batch` | `legio-compute`, `legio-query`, `legio-operations-api`, `legio-coordination`, `legio-raft` |
 | `legio-workflow` | `legio-batch` and its modules, `legio-dataset-client` |
-| `legio-workflow-yaml` | `legio-workflow` and its modules, `legio-dataset-csv`, `legio-dataset-parquet`, SnakeYAML Engine |
+| `legio-workflow-yaml` | `legio-workflow` and its modules, `legio-dataset-csv`, `legio-dataset-parquet`, `legio-dataset-jdbc`, SnakeYAML Engine |
 | `legio-cp` | `legio-raft` |
 | `legio-dataset` | `legio-dataset-client`, `legio-compute`, `legio-query`, `legio-coordination`, `legio-raft` |
 | `legio-stream` | `legio-stream-client`, `legio-compute`, `legio-query`, `legio-coordination`, `legio-raft` |

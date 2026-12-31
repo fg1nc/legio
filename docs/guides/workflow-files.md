@@ -122,7 +122,7 @@ Run it with `-Pvalues=version=v3`. `shelves-v3/part-00000.csv` holds 14.40 for `
 
 `Lookup` completes rows from a small table. To combine two large tables, use `Join`. To put the rows of several files one after the other, use `Union`.
 
-To read or write Parquet instead of CSV, use `ParquetReader` and `ParquetWriter`.
+To read or write Parquet instead of CSV, use `ParquetReader` and `ParquetWriter`. For a table of a database, use `JdbcReader` and `JdbcWriter`: the file only gives the name of the database, and [the members hold its address and its password](../../legio-workflow-yaml/README.md#donner-accès-à-une-base).
 
 ## 7. Run it on your cluster
 

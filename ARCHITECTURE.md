@@ -65,7 +65,7 @@ legio-dataset → legio-compute → legio-core → legio-api
 legio-dataset → legio-coordination → legio-core
 legio-stream → legio-compute, legio-coordination
 legio-workflow → legio-batch, legio-coordination, legio-dataset-client → legio-core
-legio-workflow-yaml → legio-workflow, legio-dataset-csv, legio-dataset-parquet
+legio-workflow-yaml → legio-workflow, legio-dataset-csv, legio-dataset-parquet, legio-dataset-jdbc
 legio-files → legio-core
 legio-raft → legio-core
 legio-cp → legio-core
@@ -210,7 +210,7 @@ legio-stream-client   io.fginc.legio.stream.api, client, protocol          core
 legio-dataset    io.fginc.legio.dataset                            dataset-client, compute, coordination, operations-api
 legio-stream     io.fginc.legio.stream                             stream-client, core, compute, coordination, operations-api
 legio-workflow   io.fginc.legio.workflow                           batch, coordination, dataset-client
-legio-workflow-yaml  io.fginc.legio.workflow.yaml                  workflow, dataset-csv, dataset-parquet, SnakeYAML Engine
+legio-workflow-yaml  io.fginc.legio.workflow.yaml                  workflow, dataset-csv, dataset-parquet, dataset-jdbc, SnakeYAML Engine, slf4j
 legio-files      io.fginc.legio.files, api                         core, operations-api
 legio-metrics    sonde JVM, MXBean et format Prometheus         core, java.management
 legio-spring-boot-starter   nœud embarqué géré par Spring Boot, cache Spring  core, spring-boot-starter ; spring-boot-cache et Micrometer facultatifs

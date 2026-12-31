@@ -2,8 +2,11 @@ package io.fginc.legio.workflow.yaml;
 
 import io.fginc.legio.workflow.yaml.internal.Column;
 import io.fginc.legio.workflow.yaml.internal.CsvFolder;
+import io.fginc.legio.workflow.yaml.internal.Database;
 import io.fginc.legio.workflow.yaml.internal.Expr;
 import io.fginc.legio.workflow.yaml.internal.Folder;
+import io.fginc.legio.workflow.yaml.internal.JdbcRows;
+import io.fginc.legio.workflow.yaml.internal.JdbcTables;
 import io.fginc.legio.workflow.yaml.internal.Join;
 import io.fginc.legio.workflow.yaml.internal.Lookup;
 import io.fginc.legio.workflow.yaml.internal.Match;
@@ -44,6 +47,26 @@ enum Component {
             String path = path(settings, "path");
             var columns = declared(settings);
             return Shape.single(columns, false, plan -> new Plan.Parquet(path, columns));
+        }
+    },
+
+    JDBC_READER("JdbcReader") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var database = database(settings);
+            String table = sqlName(settings, "table");
+            var columns = declared(settings);
+            var ranges = settings.has("ranges") ? ranges(settings.under("ranges")) : null;
+            return Shape.single(columns, false, plan -> new Plan.Jdbc(database, table, columns, ranges));
+        }
+
+        private static JdbcRows.Ranges ranges(Settings settings) {
+            String column = sqlName(settings, "column");
+            long from = settings.number("from", Long.MIN_VALUE, Long.MAX_VALUE - 1);
+            long to = settings.number("to", from + 1, Long.MAX_VALUE);
+            int parts = (int) settings.number("parts", 1, 1_000);
+            settings.requireAllRead();
+            return new JdbcRows.Ranges(column, from, to, parts);
         }
     },
 
@@ -330,7 +353,7 @@ enum Component {
                                 "'" + name + "' is a " + input.get(place).type() + ", only a decimal takes a number"
                                         + " of digits");
                     }
-                    digits.put(name, given.number(name, 0, MAX_DIGITS));
+                    digits.put(name, (int) given.number(name, 0, MAX_DIGITS));
                 }
             }
             String target =
@@ -340,6 +363,21 @@ enum Component {
                         "folder", "the names of the columns are too long together: keep fewer, or rename some");
             }
             return Shape.writer(ParquetFolder.NAME, target, plan -> plan);
+        }
+    },
+
+    JDBC_WRITER("JdbcWriter", "from") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            String target = JdbcTables.target(database(settings), sqlName(settings, "table"));
+            for (var column : input) {
+                if (Database.isSqlName(column.name()) && !column.name().contains(".")) continue;
+                throw settings.wrong(
+                        "table",
+                        "the column '" + column.name() + "' cannot be written: change its name before with Rename, to"
+                                + " letters without accents, digits and '_'");
+            }
+            return Shape.writer(JdbcTables.NAME, target, plan -> plan);
         }
     };
 
@@ -447,6 +485,23 @@ enum Component {
                     (port, inputs) -> planner.apply(inputs.isEmpty() ? null : inputs.getFirst()),
                     null);
         }
+    }
+
+    private static Database database(Settings settings) {
+        String name = settings.text("database");
+        if (Database.isName(name)) return new Database(name);
+        throw settings.wrong(
+                "database",
+                "invalid name '" + name + "': give the name that the members know, in lower case letters, digits and"
+                        + " '_', never an address");
+    }
+
+    private static String sqlName(Settings settings, String setting) {
+        String name = settings.text(setting);
+        if (Database.isSqlName(name)) return name;
+        throw settings.wrong(
+                setting,
+                "invalid name '" + name + "' for a " + setting + ": use letters without accents, digits and '_'");
     }
 
     /// The columns a reader declares.
