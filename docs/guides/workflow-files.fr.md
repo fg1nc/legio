@@ -98,7 +98,31 @@ Relancez avec `-Pvalues=version=v2`. `rapport-v2/part-00000.csv` contient les qu
 
 D’autres étapes retirent une colonne (`Drop`), la renomment (`Rename`), changent son type (`Cast`) ou retirent les lignes en double (`Distinct`).
 
-## 6. Le lancer sur votre cluster
+## 6. Croiser deux fichiers
+
+À côté du premier fichier, créez `rayons.csv` :
+
+```csv
+produit;rayon
+stylo;écriture
+cahier;papier
+classeur;papier
+```
+
+Ajoutez ensuite ces étapes :
+
+```yaml
+  rayons: { type: CsvReader, path: rayons.csv, delimiter: ;, columns: { produit: string, rayon: string } }
+  ranges: { type: Lookup, from: montants, lookup: rayons, keyColumns: [produit] }
+  par-rayon: { type: Aggregate, from: ranges, groupBy: [rayon], agg: { montant: sum } }
+  sortie-rayons: { type: CsvWriter, from: par-rayon, folder: "rayons-${version}" }
+```
+
+Lancez avec `-Pvalues=version=v3`. `rayons-v3/part-00000.csv` contient 14.40 pour `écriture` et 253.50 pour `papier`. `gomme` n’est dans aucun rayon : son montant, 0.00, est sur une ligne sans rayon.
+
+`Lookup` complète des lignes avec une petite table. Pour croiser deux grandes tables, prenez `Join`. Pour mettre bout à bout les lignes de plusieurs fichiers, prenez `Union`.
+
+## 7. Le lancer sur votre cluster
 
 Le fichier se soumet depuis un membre :
 

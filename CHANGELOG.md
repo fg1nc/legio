@@ -8,6 +8,8 @@
   lire un CSV, filtrer, totaliser, écrire. Une faute est signalée avec sa ligne et son étape avant tout calcul. (#241)
 - **Colonnes dans un fichier YAML.** Sept étapes de plus : `Select`, `Drop`, `Rename`, `Apply` pour calculer, `Cast` pour
   convertir, `Fill` pour remplacer les valeurs nulles et `Distinct` pour retirer les doublons. (#241)
+- **Croisements dans un fichier YAML.** `Join` croise deux étapes, `Lookup` complète des lignes avec une petite table et
+  `Union` réunit plusieurs étapes. (#241)
 - **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
   `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
 - **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Calculs → Workflows** : le graphe, la

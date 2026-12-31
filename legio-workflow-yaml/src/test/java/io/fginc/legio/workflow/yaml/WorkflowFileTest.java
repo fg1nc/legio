@@ -131,6 +131,50 @@ class WorkflowFileTest {
         assertEquals(11, problem.line(), refused.getMessage());
     }
 
+    /// Each line is a step that reads `ventes`, `villes` and `objectifs`.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+                    type: Join, left: ventes, right: villes                               | missing 'keyColumns'
+                    type: Join, left: ventes, keyColumns: [ville]                         | missing 'right'
+                    type: Join, from: ventes, left: ventes, right: villes, keyColumns: [ville] | unknown setting 'from'
+                    type: Join, left: ventes, right: viles, keyColumns: [ville]           | unknown step 'viles': did you mean 'villes'?
+                    type: Join, left: ventes, right: villes, keyColumns: []               | 'keyColumns' is empty
+                    type: Join, left: ventes, right: villes, keyColumns: [ville, ville]   | 'ville' is given twice
+                    type: Join, left: ventes, right: villes, keyColumns: [region]         | 'ventes' has no column 'region'
+                    type: Join, left: ventes, right: villes, keyColumns: [montant]        | 'villes' has no column 'montant'
+                    type: Join, left: ventes, right: villes, keyColumns: [ville], joinType: full | unknown join 'full'. Expected one of: inner, left, right, outer, semi, anti
+                    type: Join, left: ventes, right: objectifs, keyColumns: [ville]       | two columns would be named 'montant': rename that of 'objectifs' before
+                    type: Join, left: ventes, right: objectifs, keyColumns: [montant]     | 'montant' is a decimal in 'ventes' and a long in 'objectifs': change one before with Cast
+                    type: Join, left: ventes, right: x, keyColumns: [ville]               | loop: x <- x
+                    type: Lookup, from: ventes, keyColumns: [ville]                       | missing 'lookup'
+                    type: Lookup, from: ventes, lookup: villes, keyColumns: [ville], take: [regoin] | 'villes' has no column 'regoin': did you mean 'region'?
+                    type: Lookup, from: ventes, lookup: objectifs, keyColumns: [ville], take: [montant] | two columns would be named 'montant'
+                    type: Union, from: ventes                                             | must be a list
+                    type: Union, from: [ventes]                                           | name at least two steps
+                    type: Union, from: [ventes, ventes]                                   | 'ventes' is given twice
+                    type: Union, from: [ventes, ville]                                    | unknown step 'ville': did you mean 'villes'?
+                    type: Union, from: [ventes, villes]                                   | 'villes' has no column 'montant'
+                    type: Union, from: [objectifs, ventes]                                | 'montant' is a long in 'objectifs' and a decimal in 'ventes'
+                    type: Union, from: [objectifs, larges]                                | 'larges' has a column 'zone' that 'objectifs' does not have
+                    """)
+    void saysWhatToCorrectWhenAStepReadsSeveral(String step, String expected) {
+        var refused = assertThrows(WorkflowFileException.class, () -> check("""
+                format: 1
+                workflow: croisement
+                parameters: { day: date }
+                steps:
+                  ventes: { type: CsvReader, path: a, columns: { ville: string, montant: decimal } }
+                  villes: { type: CsvReader, path: b, columns: { ville: string, region: string } }
+                  objectifs: { type: CsvReader, path: c, columns: { ville: string, montant: long } }
+                  larges: { type: CsvReader, path: d, columns: { zone: string, montant: long, ville: string } }
+                  x: { %s }
+                  sortie: { type: CsvWriter, from: x, folder: x }
+                """.formatted(step)));
+        var problem = refused.problems().getFirst();
+        assertTrue(problem.message().contains(expected), refused.getMessage());
+        assertEquals(9, problem.line(), refused.getMessage());
+    }
+
     @Test
     void refusesWhatIsNotAFile() {
         for (String text : List.of("", "- a", "a: b: c", "a: 1\na: 2", "a: &x [1]\nb: *x", "a: &x [*x]", "\"")) {

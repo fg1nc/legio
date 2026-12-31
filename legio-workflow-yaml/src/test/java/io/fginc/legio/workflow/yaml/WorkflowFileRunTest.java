@@ -291,6 +291,146 @@ class WorkflowFileRunTest {
     }
 
     @Test
+    void joinsTwoTables() throws Exception {
+        write("ventes.csv", List.of("id,ville,prix", "1,Lyon,1.50", "2,Lille,2", "3,,3", "4,Brest,4", "5,Lyon,5"));
+        write("villes.csv", List.of("region,ville", "Rhône,Lyon", "Nord,Lille", "Flandre,Lille", "Vide,", "Var,Nice"));
+        var file = new StringBuilder("""
+                format: 1
+                workflow: jointures
+                steps:
+                  ventes: { type: CsvReader, path: ventes.csv, columns: { id: int, ville: string, prix: decimal } }
+                  villes: { type: CsvReader, path: villes.csv, columns: { region: string, ville: string } }
+                """);
+        for (String type : List.of("inner", "left", "right", "outer", "semi", "anti")) {
+            file.append("""
+                      j-%1$s: { type: Join, left: ventes, right: villes, joinType: %1$s, keyColumns: [ville] }
+                      %1$s: { type: CsvWriter, from: j-%1$s, folder: %1$s }
+                    """.formatted(type).indent(2).replaceAll("(?m)^ +", "  "));
+        }
+        var status = run(file.toString());
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        var pairs = List.of("1,Lyon,1.50,Rhône", "2,Lille,2,Flandre", "2,Lille,2,Nord", "5,Lyon,5,Rhône");
+        var left = List.of("3,,3,", "4,Brest,4,");
+        var right = List.of(",,,Vide", ",Nice,,Var");
+        assertEquals(sorted("id,ville,prix,region", pairs), read("inner"));
+        assertEquals(sorted("id,ville,prix,region", pairs, left), read("left"));
+        assertEquals(sorted("id,ville,prix,region", pairs, right), read("right"));
+        assertEquals(sorted("id,ville,prix,region", pairs, left, right), read("outer"));
+        assertEquals(sorted("id,ville,prix", List.of("1,Lyon,1.50", "2,Lille,2", "5,Lyon,5")), read("semi"));
+        assertEquals(sorted("id,ville,prix", List.of("3,,3", "4,Brest,4")), read("anti"));
+    }
+
+    @SafeVarargs
+    private static List<String> sorted(String header, List<String>... parts) {
+        var lines = new ArrayList<>(List.of(header));
+        for (var part : parts) lines.addAll(part);
+        lines.subList(1, lines.size()).sort(null);
+        return lines;
+    }
+
+    /// Three files with their columns in another order, put together, completed and added up in one step.
+    @Test
+    void unitesAndCompletes() throws Exception {
+        var expected = new TreeMap<String, BigDecimal>();
+        var regions = Map.of("Lyon", "Sud", "Lille", "Nord", "Brest", "Ouest", "Nîmes", "Sud");
+        for (int month = 1; month <= 3; month++) {
+            var lines = new ArrayList<>(List.of(month == 2 ? "montant,ville" : "ville,montant"));
+            for (int i = 0; i < 700; i++) {
+                String city = CITIES.get((i * 3 + month) % CITIES.size());
+                var amount = new BigDecimal((i * 31 + month * 17) % 900).movePointLeft(1);
+                String name = city.contains(",") ? '"' + city + '"' : city;
+                lines.add(month == 2 ? amount + "," + name : name + "," + amount);
+                expected.merge(regions.getOrDefault(city, ""), amount, BigDecimal::add);
+            }
+            write("mois/" + month + ".csv", lines);
+        }
+        var cities = new ArrayList<>(List.of("ville,region,habitants"));
+        regions.forEach((city, region) -> cities.add(city + "," + region + "," + city.length() * 1000));
+        cities.add("Lyon,Sud,7"); // the same region
+        write("villes.csv", cities);
+        var status = run("""
+                format: 1
+                workflow: trimestre
+                steps:
+                  janvier: { type: CsvReader, path: mois/1.csv, columns: { ville: string, montant: decimal } }
+                  fevrier: { type: CsvReader, path: mois/2.csv, columns: { montant: decimal, ville: string } }
+                  mars: { type: CsvReader, path: mois/3.csv, columns: { ville: string, montant: decimal } }
+                  villes:
+                    { type: CsvReader, path: villes.csv, columns: { ville: string, region: string, habitants: int } }
+                  tout: { type: Union, from: [janvier, fevrier, mars] }
+                  regions: { type: Lookup, from: tout, lookup: villes, keyColumns: [ville], take: [region] }
+                  total: { type: Aggregate, from: regions, groupBy: [region], agg: { montant: sum } }
+                  sortie: { type: CsvWriter, from: total, folder: trimestre }
+                """);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertEquals(2, status.steps().size(), status.toString());
+        var lines = new ArrayList<String>();
+        expected.forEach((region, sum) -> lines.add(region + "," + sum));
+        assertEquals(sorted("region,montant", lines), read("trimestre"));
+    }
+
+    /// Both sides come from one step, and the keys are numbers written in two ways.
+    @Test
+    void joinsAStepWithItself() throws Exception {
+        write("prix.csv", List.of("prix,ville,nom", "1.5,Lyon,a", "1.50,Lyon,b", "2,Lyon,c", "1.5,Brest,d"));
+        var status = run("""
+                format: 1
+                workflow: paires
+                steps:
+                  prix: { type: CsvReader, path: prix.csv, columns: { prix: decimal, ville: string, nom: string } }
+                  chers: { type: RowFilter, from: prix, filter: prix >= 2 }
+                  tous: { type: Union, from: [chers.filter_on, chers.filter_off] }
+                  autres: { type: Rename, from: prix, renames: { nom: autre } }
+                  paires: { type: Join, left: tous, right: autres, keyColumns: [ville, prix] }
+                  sortie: { type: CsvWriter, from: paires, folder: paires }
+                """);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertEquals(
+                sorted(
+                        "prix,ville,nom,autre",
+                        List.of(
+                                "1.5,Lyon,a,a",
+                                "1.5,Lyon,a,b",
+                                "1.50,Lyon,b,a",
+                                "1.50,Lyon,b,b",
+                                "2,Lyon,c,c",
+                                "1.5,Brest,d,d")),
+                read("paires"));
+    }
+
+    private static final String LOOKUP = """
+            format: 1
+            workflow: enrichir
+            steps:
+              ventes: { type: CsvReader, path: ventes.csv, columns: { id: int } }
+              noms: { type: CsvReader, path: noms.csv, columns: { id: int, nom: string } }
+              complet: { type: Lookup, from: ventes, lookup: noms, keyColumns: [id] }
+              sortie: { type: CsvWriter, from: complet, folder: complet }
+            """;
+
+    @Test
+    void refusesALookupThatHesitates() throws Exception {
+        write("ventes.csv", List.of("id", "1", "2"));
+        write("noms.csv", List.of("id,nom", "1,Ada", "2,Bob", "2,Bill"));
+        var status = run(LOOKUP);
+        assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+        String error = status.step("sortie").error();
+        assertTrue(error.contains("the lookup has several rows for {id=2}"), error);
+    }
+
+    /// Beyond 16 MiB, the table is not copied to the members.
+    @Test
+    void looksUpInALargeTable() throws Exception {
+        var names = new ArrayList<>(List.of("id,nom"));
+        for (int i = 0; i < 100_000; i++) names.add(i + "," + ("nom-" + i + "-").repeat(20));
+        write("noms.csv", names);
+        write("ventes.csv", List.of("id", "7", "99999", "100000"));
+        var status = run(LOOKUP);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertEquals(sorted("id,nom", List.of(names.get(8), names.get(100_000), "100000,")), read("complet"));
+    }
+
+    @Test
     void saysWhichValueCannotBeConverted() throws Exception {
         write("n.csv", List.of("n", "3", "2.5"));
         var status = run("""
