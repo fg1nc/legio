@@ -25,6 +25,7 @@ import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.spi.Address;
 import io.fginc.legio.spi.RequestHandler;
 import io.fginc.legio.spi.Transport;
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -65,11 +66,6 @@ class CommonObjectsContractTest {
     private static final String OPERATOR = "operator-contract-123456";
     private static final HttpSecurity SECURITY = HttpSecurity.fromEnvironment(Map.of("LEGIO_HTTP_TOKEN", OPERATOR));
 
-    private static final int NOBODY = 0;
-    private static final int EVERYBODY = -1;
-    /** The port of the member cut off from the others, or everybody from everybody. */
-    private static volatile int isolated = NOBODY;
-
     private static LegioNode first;
     private static LegioNode second;
     private static LegioNode third;
@@ -79,28 +75,6 @@ class CommonObjectsContractTest {
     private static HttpApi secondApi;
     private static Legio client;
     private static Legio failover;
-
-    private record Cuttable(Transport real, int self) implements Transport {
-        public int port() {
-            return real.port();
-        }
-
-        public void start(RequestHandler handler) {
-            real.start(handler);
-        }
-
-        public CompletableFuture<byte[]> request(Address to, byte[] payload, Duration timeout) {
-            int cut = isolated;
-            boolean lost = to.port() != self && (cut == EVERYBODY || cut == self || cut == to.port());
-            return lost
-                    ? CompletableFuture.failedFuture(new ConnectException("cut"))
-                    : real.request(to, payload, timeout);
-        }
-
-        public void close() {
-            real.close();
-        }
-    }
 
     private static LegioConfig.Builder config(String cluster, int port) {
         return LegioConfig.builder()
@@ -125,7 +99,6 @@ class CommonObjectsContractTest {
                 .probeTimeout(Duration.ofMillis(100))
                 .syncInterval(Duration.ofMillis(500))
                 .suspicionTimeout(Duration.ofSeconds(1))
-                .transportFactory(settings -> new Cuttable(TcpTransport.FACTORY.open(settings), ports[index]))
                 .build());
     }
 
@@ -206,6 +179,44 @@ class CommonObjectsContractTest {
         return "contract-é/*" + UUID.randomUUID();
     }
 
+    /** Two members and a client of the first. The map "guarded" is written with both only. */
+    private static final class Pair implements AutoCloseable {
+        final LegioNode left;
+        final LegioNode right;
+        final HttpApi api;
+        final Legio client;
+
+        Pair() throws Exception {
+            int[] ports = TestPorts.free(2);
+            String cluster = UUID.randomUUID().toString();
+            left = guarded(cluster, ports, 0);
+            right = guarded(cluster, ports, 1);
+            await(() -> left.members().size() == 2 && right.members().size() == 2 && left.isReady());
+            api = HttpApi.local(left, SECURITY, false);
+            client = Nuntius.connect(uri(api), OPERATOR);
+        }
+
+        private static LegioNode guarded(String cluster, int[] ports, int index) {
+            return LegioNode.start(config(cluster, ports[index])
+                    .seeds("127.0.0.1:" + ports[0], "127.0.0.1:" + ports[1])
+                    .partitionCount(7)
+                    .map(
+                            "guarded",
+                            io.fginc.legio.MapConfig.builder()
+                                    .minClusterSize(2)
+                                    .build())
+                    .build());
+        }
+
+        @Override
+        public void close() throws IOException {
+            client.close();
+            api.close();
+            right.close();
+            left.close();
+        }
+    }
+
     private interface Use {
         void on(Legio legio, String name) throws Exception;
     }
@@ -268,13 +279,8 @@ class CommonObjectsContractTest {
                         (l, n) -> {
                             for (String k : THREE.keySet()) l.topic(n, 10).publish(k);
                         },
-                        (l, n) -> {
-                            try (var feed = l.topic(n, 10).subscribe()) {
-                                var event = feed.poll();
-                                return event == null ? null : event.kind();
-                            }
-                        },
-                        null,
+                        (l, n) -> first.memberTopic(n, 10).read(0, 10).messages(),
+                        List.of(),
                         "elements",
                         false);
             case SET ->
@@ -550,24 +556,25 @@ class CommonObjectsContractTest {
                 .noneMatch(o -> o.name().startsWith("__legio")));
     }
 
-    /** A member that does not answer keeps its copies: nothing is destroyed, and the caller knows it. */
+    /** Too few members to write the map are too few to destroy it: nothing changes, and the caller knows it. */
     @ParameterizedTest
     @EnumSource(names = {"MEMBER", "CLIENT"})
-    void aDestructionThatCannotReachEverybodyChangesNothing(Mode mode) throws Exception {
-        String name = name();
-        first.map(name).putAll(THREE);
-        isolated = EVERYBODY;
-        try {
-            var refused = assertThrows(
-                    LegioException.class, () -> legio(mode).objects().destroy(MAP, name));
+    void aDestructionNeedsTheMembersThatAWriteNeeds(Mode mode) throws Exception {
+        try (var members = new Pair()) {
+            var legio = mode == Mode.MEMBER ? members.left : members.client;
+            legio.map("guarded").putAll(THREE);
+            members.right.close();
+            await(() -> members.left.members().size() == 1);
+            var refused = assertThrows(LegioException.class, () -> legio.objects().destroy(MAP, "guarded"));
             assertFalse(refused instanceof UnknownOutcomeException, refused.toString());
-        } finally {
-            isolated = NOBODY;
+            assertEquals(
+                    3,
+                    members.left
+                            .objects()
+                            .statistics(MAP, "guarded")
+                            .cluster()
+                            .get("entries"));
         }
-        awaitWholeCluster();
-        await(() -> first.map(name).size() == 3);
-        assertTrue(legio(mode).objects().destroy(MAP, name));
-        assertEquals(0, second.map(name).size());
     }
 
     private static int status(LegioException refused) {

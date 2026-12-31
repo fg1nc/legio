@@ -123,7 +123,7 @@ public interface LocalEvents extends io.fginc.legio.api.Services.Feed {
                 }
                 long first = batch.first();
                 if (cursor >= 0 && first > cursor) {
-                    pending.add(Event.lost(first, -1, first - cursor));
+                    pending.add(Event.lost(first, -1, cursor < batch.start() ? -1 : first - cursor));
                 }
                 cursor = first;
                 for (Object value : batch.messages()) {

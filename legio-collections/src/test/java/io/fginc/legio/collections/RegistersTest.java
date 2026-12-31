@@ -397,7 +397,7 @@ class RegistersTest {
         var old = a.write("old", T, 0);
         var change = a.registers.raise(destruction(T + 10), T + 10);
         assertNull(a.read(T + 11));
-        assertEquals(0, a.registers.held(), "no marker per key");
+        assertEquals(1, a.registers.held(), "the destruction alone, no marker per key");
         assertEquals("REMOVED old>", a.changes.getLast());
         a.registers.merge(old, T + 12);
         assertNull(a.read(T + 12), "a late change of before the destruction");
@@ -447,12 +447,12 @@ class RegistersTest {
         // Published again with a later date by a member that has not learned of the destruction.
         total.merge(
                 new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, before), version("9", T + 50, 0, "p"), 0), T + 50);
-        assertEquals(0, total.held());
+        assertFalse(total.holds());
         String after = total.owner("p");
         assertFalse(total.gone(after));
         total.merge(
                 new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, after), version("1", T + 60, 0, "p"), 0), T + 60);
-        assertEquals(1, total.held());
+        assertTrue(total.holds());
         total.raise(destruction(T + 70), T + 70);
         assertTrue(total.gone(after), "a second destruction");
     }

@@ -137,6 +137,6 @@ final class Topic<E> extends io.fginc.legio.ReliableTopic<E> {
         for (byte[] payload : slice.payloads()) {
             messages.add(buffer.decode(payload));
         }
-        return new Batch<>(slice.oldest(), slice.next(), slice.first(), messages);
+        return new Batch<>(slice.oldest(), slice.next(), slice.first(), messages, slice.start());
     }
 }
