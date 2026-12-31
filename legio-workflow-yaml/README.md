@@ -1,7 +1,7 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire un CSV, filtrer, totaliser, écrire. Le cluster mène ensuite le workflow comme un autre, avec les mêmes reprises.
+lire un CSV, préparer les colonnes, filtrer, totaliser, écrire. Le cluster mène ensuite le workflow comme un autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
@@ -78,6 +78,43 @@ Un champ vide est nul. Une valeur qui n’a pas le bon type fait échouer l’é
 `filter` est une condition. L’étape a deux sorties, à nommer dans `from` : `grosses.filter_on` donne les lignes où la
 condition est vraie, `grosses.filter_off` toutes les autres, y compris celles où une valeur nulle empêche de répondre.
 
+### Select, Drop et Rename
+
+| Étape | Réglage | Sens |
+| --- | --- | --- |
+| `Select` | `columns: [ville, montant]` | Ne garde que ces colonnes, dans cet ordre |
+| `Drop` | `columns: [note]` | Retire ces colonnes |
+| `Rename` | `renames: { ville: commune }` | L’ancien nom, puis le nouveau. Deux colonnes peuvent échanger leurs noms |
+
+### Apply
+
+`columns` donne une [formule](#formules) par colonne calculée : `columns: { ttc: montant * 1.2 }`. Un nom qui existe déjà
+remplace la colonne, à la même place. Les nouvelles colonnes viennent à la fin.
+
+Une formule voit les colonnes lues, pas celles que la même étape calcule. Pour réutiliser `ttc`, ajoutez un second
+`Apply`.
+
+### Cast
+
+| Réglage | Sens |
+| --- | --- |
+| `columns` | Le nouveau type de chaque colonne : `{ quantite: int }` |
+| `nullOnFail` | `false` par défaut : une valeur impossible à convertir fait échouer l’étape. Avec `true`, elle devient nulle |
+
+Tout se convertit en texte, un texte se lit comme dans un CSV, et les nombres se convertissent entre eux. Un nombre n’est
+jamais arrondi pour devenir un `long` : 2.5 est refusé. Un `double` garde la valeur la plus proche.
+
+### Fill
+
+`columns` donne la valeur qui remplace les nulles : `columns: { ville: inconnue, montant: 0 }`. C’est une constante ou un
+paramètre, du type de la colonne.
+
+### Distinct
+
+Garde une seule fois les lignes identiques. Avec `keyColumns: [ville]`, il reste une ligne par ville : la plus petite, en
+comparant les colonnes de gauche à droite, une valeur nulle en dernier. Le résultat est donc le même à chaque exécution.
+Deux nombres égaux, comme 1.5 et 1.50, comptent pour un seul.
+
 ### Aggregate
 
 | Réglage | Sens |
@@ -115,12 +152,13 @@ Une comparaison avec une valeur nulle ne répond ni vrai ni faux. Un dépassemen
 l’étape. Un texte comparé à une date est lu comme une date. Aucune fonction n’est encore disponible.
 
 Mettez la formule entre guillemets quand elle contient une virgule dans une étape écrite sur une ligne :
-`{ type: RowFilter, from: ventes, filter: "ville in ('Lyon', 'Lille')" }`.
+`{ type: RowFilter, from: ventes, filter: "ville in ('Lyon', 'Lille')" }`. Sur une ligne, une valeur qui contient `${…}`
+demande aussi des guillemets : `folder: "rapport-${version}"`.
 
 ## Ce que le cluster exécute
 
-Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur et un filtre sont calculés au passage, avec
-l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un total, et des lignes lues par plusieurs
-étapes. Le suivi montre donc `par-ville` et `sortie`, pas `ventes` ni `grosses`.
+Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre et les étapes sur les
+colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un total,
+un `Distinct`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas `ventes` ni `grosses`.
 
 Les classes des étapes viennent des membres. Un workflow en cours se termine avec la version de Legio qui l’a commencé.

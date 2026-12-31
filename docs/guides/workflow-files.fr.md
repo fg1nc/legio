@@ -83,7 +83,22 @@ Remplacez `prix >` par `pris >`, puis relancez. Rien n’est calculé, et le mes
 line 15, step 'gros': in 'quantite * pris > ${minimum}', unknown column 'pris': did you mean 'prix'?
 ```
 
-## 5. Le lancer sur votre cluster
+## 5. Préparer les colonnes
+
+Remettez `prix`, puis ajoutez ces étapes à la fin du fichier :
+
+```yaml
+  complet: { type: Fill, from: stock, columns: { quantite: 0 } }
+  montants: { type: Apply, from: complet, columns: { montant: quantite * prix } }
+  rapport: { type: Select, from: montants, columns: [produit, montant] }
+  sortie: { type: CsvWriter, from: rapport, folder: "rapport-${version}" }
+```
+
+Relancez avec `-Pvalues=version=v2`. `rapport-v2/part-00000.csv` contient les quatre produits et leur montant, avec 0.00 pour `gomme`.
+
+D’autres étapes retirent une colonne (`Drop`), la renomment (`Rename`), changent son type (`Cast`) ou retirent les lignes en double (`Distinct`).
+
+## 6. Le lancer sur votre cluster
 
 Le fichier se soumet depuis un membre :
 
