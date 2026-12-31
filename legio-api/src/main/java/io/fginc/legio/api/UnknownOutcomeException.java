@@ -16,8 +16,8 @@ package io.fginc.legio.api;
  * all; {@link #map()} is then {@code null}.
  *
  * <p>So does a change of a consensus-backed counter, reference or latch that got no answer from a majority
- * in time, or whose caller was interrupted: it is applied once or not at all, possibly shortly after
- * this failure. {@link #map()} is {@code null} there too.
+ * in time, whose caller was interrupted or whose member stopped meanwhile: it is applied once or not at
+ * all, possibly shortly after this failure. {@link #map()} is {@code null} there too.
  *
  * <p>A write of a consensus-backed map or a transaction ends this way in the same cases.
  */

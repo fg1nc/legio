@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -91,6 +92,9 @@ public final class RaftService implements Consensus {
     private final RaftStore store;
     private final Peer self;
     private final Map<String, RaftNode> groups = new LinkedHashMap<>();
+
+    /** The operations of this member in progress: their timers stop with it, so {@link #stop} ends them. */
+    private final Set<Operation> operations = ConcurrentHashMap.newKeySet();
 
     private volatile boolean running;
     private ServiceScheduler.Cancellable ticker;
@@ -281,6 +285,7 @@ public final class RaftService implements Consensus {
         if (ticker != null) {
             ticker.cancel();
         }
+        operations.forEach(Operation::stop);
         nodes().forEach(RaftNode::close);
     }
 
@@ -571,6 +576,15 @@ public final class RaftService implements Consensus {
         }
     }
 
+    /** A call on a member that has stopped. */
+    static final class Stopped extends LegioException implements io.fginc.legio.spi.ConsensusGroup.Stopped {
+        private static final long serialVersionUID = 1L;
+
+        Stopped(String group) {
+            super("This member has stopped: nothing was sent to CP group " + group);
+        }
+    }
+
     /** What an operation does on the leader. */
     enum Kind {
         SUBMIT,
@@ -582,7 +596,8 @@ public final class RaftService implements Consensus {
      * Runs a submit, a query or a watch waiting up to {@code wait} on the leader of {@code node},
      * from this member, retrying until the timeout; refuses at once a payload larger than a message
      * carries ({@link TooLarge}). {@code repeat} gives what to send in place of {@code payload} once an
-     * attempt may have been applied without an answer.
+     * attempt may have been applied without an answer. Fails when this member stops, at once with {@link
+     * Stopped} if it has.
      */
     CompletableFuture<byte[]> operate(
             RaftNode node, Kind kind, byte[] payload, Supplier<byte[]> repeat, Duration wait) {
@@ -599,6 +614,12 @@ public final class RaftService implements Consensus {
                 repeat,
                 wait,
                 now() + settings.operationTimeout().toNanos());
+        operations.add(op); // before the check: stop() sees it, or this call sees the stop
+        op.result.whenComplete((r, e) -> operations.remove(op));
+        if (!running) {
+            op.result.completeExceptionally(new Stopped(node.name()));
+            return op.result;
+        }
         op.timer = scheduler.schedule(settings.operationTimeout(), op::expire);
         op.attempt();
         return op.result;
@@ -638,12 +659,13 @@ public final class RaftService implements Consensus {
                     + (kind == Kind.SUBMIT ? " (the command may still be applied)" : "")));
         }
 
+        void stop() {
+            result.completeExceptionally(new LegioException("This member stopped before CP group " + node.name()
+                    + " answered" + (kind == Kind.SUBMIT ? " (the command may still be applied)" : "")));
+        }
+
         void attempt() {
             if (result.isDone()) {
-                return;
-            }
-            if (!running) {
-                result.completeExceptionally(new LegioException("The member stopped"));
                 return;
             }
             long remaining = deadline - now();

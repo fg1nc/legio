@@ -63,7 +63,8 @@ import java.util.Objects;
  * thread takes a place in the lock's queue, one command however long it waits, and is granted the
  * lock in its turn as soon as it is freed, first come first served; {@link #isLocked()} is a
  * linearizable read with no log entry. The operations throw
- * {@link LegioException} when no majority of the CP members answers within the operation timeout.
+ * {@link LegioException} when no majority of the CP members answers within the operation timeout, and
+ * a thread that waits for the lock gets one, holding nothing, when its member stops.
  */
 public abstract class FencedLock {
 

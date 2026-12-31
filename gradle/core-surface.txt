@@ -831,6 +831,7 @@ io.fginc.legio.spi.Connector.capability(): io.fginc.legio.spi.ServiceDirectory$C
 io.fginc.legio.spi.Connector.service(): io.fginc.legio.spi.ServiceDirectory$Capability
 io.fginc.legio.spi.ConsensusGroup
 io.fginc.legio.spi.ConsensusGroup$Refused
+io.fginc.legio.spi.ConsensusGroup$Stopped
 io.fginc.legio.spi.ConsensusGroup.query([B): java.util.concurrent.CompletableFuture<byte[]>
 io.fginc.legio.spi.ConsensusGroup.submit([B): java.util.concurrent.CompletableFuture<byte[]>
 io.fginc.legio.spi.ConsensusGroup.submit([B, java.util.function.Supplier<byte[]>): java.util.concurrent.CompletableFuture<byte[]>

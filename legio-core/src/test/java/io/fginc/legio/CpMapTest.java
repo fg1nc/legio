@@ -51,12 +51,17 @@ class CpMapTest {
     };
     /** Runs after the next submit was applied, before its caller learns anything. */
     private Runnable afterSubmit = () -> {};
+    /** The member has stopped: its group sends nothing any more. */
+    private boolean stopped;
     /** The bytes of the last answer. */
     private int answered;
 
     private final ConsensusGroup submits = new ConsensusGroup() {
         @Override
         public CompletableFuture<byte[]> submit(byte[] command) {
+            if (stopped) {
+                return CompletableFuture.failedFuture(new MemberStopped());
+            }
             CompletableFuture<byte[]> answer = group.submit(command);
             Runnable after = afterSubmit;
             afterSubmit = () -> {};
@@ -69,6 +74,9 @@ class CpMapTest {
 
         @Override
         public CompletableFuture<byte[]> query(byte[] query) {
+            if (stopped) {
+                return CompletableFuture.failedFuture(new MemberStopped());
+            }
             return group.query(query);
         }
 
@@ -77,6 +85,15 @@ class CpMapTest {
             return group.watch(query, wait);
         }
     };
+
+    private static final class MemberStopped extends LegioException implements ConsensusGroup.Stopped {
+        private static final long serialVersionUID = 1L;
+
+        MemberStopped() {
+            super("stopped");
+        }
+    }
+
     private final CpMaps maps =
             new CpMaps(submits, scheduler, clock, Duration.ofSeconds(5), () -> "tx-" + ids.incrementAndGet());
     private final CpMap<String, Long> accounts =
@@ -269,6 +286,22 @@ class CpMapTest {
         group.refuseSubmits(2);
         assertNull(accounts.put("a", 1L), "the third submit got through");
         assertEquals(1L, accounts.get("a"));
+    }
+
+    @Test
+    void aWriteIsUnknownOnlyIfItWasSentBeforeTheMemberStopped() {
+        stopped = true;
+        assertThrows(MemberStopped.class, () -> accounts.put("a", 1L), "nothing was sent");
+        assertThrows(MemberStopped.class, () -> accounts.get("a"));
+        stopped = false;
+        assertNull(accounts.get("a"));
+
+        group.loseAnswers(1);
+        afterSubmit = () -> stopped = true;
+        var unknown = assertThrows(UnknownOutcomeException.class, () -> accounts.put("a", 1L));
+        assertTrue(unknown.getMessage().contains("after 1 submit:"), unknown.getMessage());
+        stopped = false;
+        assertEquals(1L, accounts.get("a"), "applied after all");
     }
 
     @Test

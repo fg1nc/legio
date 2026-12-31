@@ -10,6 +10,11 @@ public interface ConsensusGroup {
     /// Marks a definitive failure that cannot be resolved by resubmission.
     interface Refused {}
 
+    /// Marks the failure of a call made on a member that has stopped: this call sent nothing. An earlier
+    /// call with the same command may have applied. A call in progress when the member stops fails
+    /// without this mark, and its command may be applied.
+    interface Stopped {}
+
     /**
      * Appends {@code command} to the group's log; the future completes with what {@link
      * StateMachine#apply} returned, once a majority holds the entry and the leader applied it.
