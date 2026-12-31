@@ -193,6 +193,7 @@ The table presents the methods of `LegioNode`. Each structure has its demo in
 | `set` | `legio.memberSet("tags")` | Replicated Set, the add wins over a concurrent remove |
 | `multimap` | `legio.multiMap("orders")` | Several [distinct values under one key](docs/reference/multimap.md), in the order they were added |
 | `list` | `legio.list("steps")` | An [ordered list](docs/reference/list.md) with duplicates, read and changed by index |
+| `objects` | `legio.objects()` | [List, statistics and final destruction](docs/reference/objects.md) of the objects of every type |
 | `ids` | `legio.nextId()` | Unique sortable strings, strict order locally and approximate order between members |
 
 [Collections and services](docs/reference/services.md) compares these methods with the common contract, for code that
@@ -495,6 +496,7 @@ and the limits are complete there.
 | [MultiMap](docs/reference/multimap.md) | Several values under one key: order, duplicates, limits, cost and failures |
 | [RingBuffer](docs/reference/ring-buffer.md) | Bounded log read by sequence: capacity, expired positions, promise on sequences, cost and failures |
 | [List](docs/reference/list.md) | Ordered list read by index: limits, concurrent changes, reading by pages, cost and failures |
+| [Distributed objects](docs/reference/objects.md) | List, measure and destroy the named objects: types, open handles, listeners, returning copies, rights |
 | [Serializers](docs/reference/serialization.md) | Formats of keys and values, type serializers |
 | [Security and encryption](docs/reference/security.md) | [Encryption](docs/reference/security.md#encryption) · [Security](docs/reference/security.md#security) |
 | [Cluster](docs/reference/cluster.md) | [Background repair](docs/reference/cluster.md#background-repair) · [Split-brain protection](docs/reference/cluster.md#split-brain-protection) · [Conflicts between copies](docs/reference/cluster.md#conflicts-between-copies) · [Cluster state](docs/reference/cluster.md#cluster-state) · [Topology](docs/reference/cluster.md#topology) · [“Lite” member](docs/reference/cluster.md#lite-member) · [CP mode](docs/reference/cluster.md#cp-mode-raft) |

@@ -49,6 +49,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Session CP : `putIfAbsent`, `set` et `delete` sur une map CP | oui | oui | capacité `cp-map-writes/1`, réservée à l'opérateur |
 | [Référence atomique](cluster.fr.md#références-atomiques), sans session | oui | oui | capacité `atomic-reference/1`, réservée à l'opérateur |
 | [Compte à rebours](cluster.fr.md#comptes-à-rebours), sans session | oui | oui | capacité `count-down-latch/1`, réservée à l'opérateur |
+| [Inventaire, statistiques et destruction](objects.fr.md) des objets de tout type | oui | oui | capacité `objects/1`, réservée à l'opérateur |
 | Tâches : `execute` sur un membre quelconque, sur tous, sur un membre ou sur une clé, `submit`, `submitDetached`, `schedule`, `service` | oui | oui | oui, réservées à l'opérateur |
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
 | Tâches : `schedule` avec un délai, une fréquence fixe ou un délai fixe, `cancel` d'une planification | oui | oui | capacité `schedule/1`, réservée à l'opérateur |

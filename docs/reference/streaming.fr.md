@@ -189,9 +189,9 @@ Streams.on(legio)
   chaque sous-tâche note son dernier checkpoint committé dans un fichier caché vide
   (`.<n>-part-<sous-tâche>-committed-<checkpoint>`), et une reprise qui committe de nouveau un
   fichier déjà pris par son lecteur n'échoue plus.
-- **Topic recréé.** Si un topic est détruit puis recréé, ses séquences repartent de zéro : une
-  position gardée au-delà de son dernier message fait relire le nouveau topic depuis son plus ancien
-  message, avec un avertissement, au lieu d'attendre en silence.
+- **Topic recréé.** Si un topic est [détruit](objects.fr.md) puis réutilisé, c’est un autre journal : avec une
+  position gardée de l’ancien, le nouveau topic est lu depuis son plus ancien
+  message, avec un avertissement, au lieu d’attendre en silence.
 - **Kafka.** `KafkaStreamSource` (une split par partition, position = offsets, `group(...)` engage les
   offsets des checkpoints complets, sans attendre Kafka : un engagement refusé est journalisé et le
   job continue) et `KafkaStreamSink` (producteur idempotent, au moins une fois). Un offset gardé que

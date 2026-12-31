@@ -49,6 +49,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | CP session: `putIfAbsent`, `set` and `delete` on a CP map | yes | yes | capability `cp-map-writes/1`, for the operator only |
 | [Atomic reference](cluster.md#atomic-references), without a session | yes | yes | capability `atomic-reference/1`, for the operator only |
 | [Count down latch](cluster.md#count-down-latches), without a session | yes | yes | capability `count-down-latch/1`, for the operator only |
+| [Inventory, statistics and destruction](objects.md) of the objects of every type | yes | yes | capability `objects/1`, for the operator only |
 | Tasks: `execute` on any member, on all, on one member or on a key, `submit`, `submitDetached`, `schedule`, `service` | yes | yes | yes, for the operator only |
 | Counter: `read` and `add` with the observation of another member | yes | yes | no, a session keeps it for you |
 | Tasks: `schedule` with a delay, a fixed rate or a fixed delay, `cancel` of a schedule | yes | yes | capability `schedule/1`, for the operator only |

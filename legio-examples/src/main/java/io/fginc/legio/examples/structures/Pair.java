@@ -27,7 +27,7 @@ final class Pair {
 
     /** Shows {@code actual}, checked against {@code expected}. */
     static void show(DemoOutput out, Object expected, Object actual) {
-        Expect.that(expected.equals(actual), "expected " + expected + ", got " + actual);
+        Expect.that(java.util.Objects.equals(expected, actual), "expected " + expected + ", got " + actual);
         out.println(actual);
     }
 }

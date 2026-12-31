@@ -28,6 +28,7 @@ from ._http import (
 )
 from ._latch import CountDownLatch
 from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, records
+from ._objects import DistributedObjects
 from ._reference import AtomicReference
 from ._v1 import _MAX_IDLE, _TTL, EntryTransport, _idle, _ttl
 from .compute import Compute, Coordination, Processor, _record
@@ -233,6 +234,10 @@ class Nuntius(EntryTransport):
     def count_down_latch(self, name: str) -> CountDownLatch:
         """Raises UnsupportedCapability at the first operation if the server lacks COUNT_DOWN_LATCH."""
         return CountDownLatch(self, name)
+
+    def objects(self) -> DistributedObjects:
+        """Raises UnsupportedCapability at the first operation if the server lacks OBJECTS."""
+        return DistributedObjects(self)
 
     def observe(self) -> Observation:
         return Observation(self)

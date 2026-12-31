@@ -313,6 +313,7 @@ Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec
 | `topic(nom, capacité)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` et `addMessageListener` avec curseur facultatif |
 | `ringBuffer(nom, capacité)` | `add`, `read` et `readOne` immédiats ou avec une `Duration`, `bounds`. Voir [RingBuffer](../docs/reference/ring-buffer.fr.md) |
 | `list(nom)` | `add` à la fin ou à un indice, `get`, `set`, `remove`, `size`, `page`, avec un codec facultatif. Voir [List](../docs/reference/list.fr.md) |
+| `objects()` | `list`, `statistics` et `destroy` pour les objets de tout type. Voir [Objets distribués](../docs/reference/objects.fr.md) |
 | `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |
 | `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
 | `observe()` | `info`, `clusterInfo`, `jvmInfo`, `persistence`, `maintenanceStatus`, `mapNames`, `maps`, `page`, `stats`, `route`, `indexes` |

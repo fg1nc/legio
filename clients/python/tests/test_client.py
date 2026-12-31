@@ -29,6 +29,7 @@ from legio_client import (
     MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
+    OBJECTS,
     QUEUE_ITEM_LISTENER,
     QUEUE_OFFER_WAIT,
     REPLICATED_ENTRY_LISTENER,
@@ -43,18 +44,22 @@ from legio_client import (
     UUID_TEXT,
     Codec,
     DurableRequest,
+    Inventory,
     ItemEvent,
     Legio,
     LegioError,
     MapEvent,
     Nuntius,
     Processor,
+    Ref,
     RingBuffer,
     Schedule,
     SequenceGone,
     SessionLost,
     StaleReplica,
+    Statistics,
     SubmissionUnknown,
+    Target,
     Task,
     TopicMessage,
     UnsupportedCapability,
@@ -1268,6 +1273,54 @@ class ClientTest(unittest.TestCase):
             with self.assertRaises(UnsupportedCapability):
                 client.count_down_latch("l").wait(0)
         self.assertEqual(["/health/ready"], [path for _, path, _, _ in self.server.requests])
+
+    def test_objects_are_listed_measured_and_destroyed_by_their_exact_name(self):
+        from legio_client.compute import _record
+
+        def lines(*records):
+            return "\n".join(_record(*r) for r in records).encode() + b"\n"
+
+        with Nuntius(self.url, token="secret") as client:
+            objects = client.objects()
+            self.server.reply = 200, lines(("false",), ("map", "été"), ("queue", "a*")), {}
+            self.assertEqual(Inventory(False, [Ref("map", "été"), Ref("queue", "a*")]), objects.list())
+            self.server.reply = 200, lines(("true",)), {}
+            self.assertEqual(Inventory(True, []), objects.list("queue"))
+            self.server.reply = (
+                200,
+                lines(
+                    ("map", "été", "node", "7"),
+                    ("cluster", "entries", "3"),
+                    ("local", "entries", "1"),
+                    ("later", "entries", "9"),
+                ),
+                {},
+            )
+            self.assertEqual(
+                Statistics(Ref("map", "été"), Target("node", 7), {"entries": 3}, {"entries": 1}),
+                objects.statistics("map", "été"),
+            )
+            self.server.reply = 200, lines(("true",)), {}
+            self.assertTrue(objects.destroy("queue", "a*"))
+            self.server.reply = 409, b'{"error":"held"}', {}
+            with self.assertRaises(LegioError) as held:
+                objects.destroy("lock", "l")
+            self.assertEqual(409, held.exception.status)
+            self.server.reply = 404, b"", {}
+            with self.assertRaises(UnsupportedCapability) as refused:
+                objects.destroy("queue", "q")
+            self.assertEqual(OBJECTS, refused.exception.capability)
+        self.assertEqual(
+            [
+                ("/portable/object/list", b"~"),
+                ("/portable/object/list", lines(("queue",)).strip()),
+                ("/portable/object/statistics", lines(("map", "été")).strip()),
+                ("/portable/object/destroy", lines(("queue", "a*")).strip()),
+                ("/portable/object/destroy", lines(("lock", "l")).strip()),
+                ("/portable/object/destroy", lines(("queue", "q")).strip()),
+            ],
+            [(path, body) for _, path, _, body in self.server.requests],
+        )
 
     def test_pool_picks_a_server_that_offers_the_capability(self):
         older = 200, b"", {"X-Legio-Protocol": "nuntius/1"}

@@ -527,6 +527,9 @@ class ServerTest(unittest.TestCase):
                 waiting = threads.submit(latch.wait, 60_000)
                 client.count_down_latch("été/étape").count_down()
                 self.assertTrue(waiting.result(30))
+            self.assertTrue(client.objects().destroy("atomic-reference", "été/version"))
+            self.assertFalse(client.objects().destroy("atomic-reference", "été/version"))
+            self.assertIsNone(reference.get())
             with client.open_session(lease_millis=2000) as owner:
                 fence = owner.try_lock("stock")
                 self.assertGreater(fence, 0)

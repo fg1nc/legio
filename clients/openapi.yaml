@@ -1887,6 +1887,45 @@ paths:
         '409': {description: Le cluster n’a pas de membres CP}
         '503': {description: 'Sans majorité joignable. {"error":"nothing_changed"} si rien n’a changé, issue inconnue sinon'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/object/{operation}:
+    post:
+      summary: Lister, mesurer ou détruire les objets du cluster avec le jeton opérateur
+      description: |
+        Capacité objects/1. Corps au format fields sans LF final. Le suffixe ?
+        indique une valeur nullable, codée ~. Un type est par exemple map, queue
+        ou cp-map. Un nom est exact, aucun caractère n’est un motif.
+
+        - list(String? type) → une ligne boolean complete, puis une ligne par objet : String type, String name
+        - statistics(String type, String name) → une ligne String type, String name, String uuid, long generation
+          du membre qui répond, puis une ligne par mesure : String groupe, String mesure, long valeur
+        - destroy(String type, String name) → boolean, vrai si l’objet contenait quelque chose
+
+        Le groupe vaut cluster, pour tout l’objet, ou local, pour le seul membre qui répond.
+        Ignorer les groupes inconnus. destroy est définitif et peut être rappelé. Il exige
+        un jeton configuré, même sur l’interface locale.
+        Un destroy qui reçoit une réponse 5xx, ou aucune réponse, a pu détruire une partie de
+        l’objet, sauf si le corps est {"error":"nothing_changed"} : le rappeler.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema: {type: string, enum: [list, statistics, destroy]}
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields, une ligne par enregistrement
+          content:
+            text/plain:
+              schema: {type: string}
+        '400': {description: 'Type inconnu de ce cluster, nom invalide ou réservé'}
+        '404': {description: Opération inconnue de ce serveur}
+        '409': {description: 'Verrou ou permis détenus ou attendus, rien n’a changé'}
+        '503': {description: 'Refus ou issue inconnue. {"error":"nothing_changed"} si rien n’a changé'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /portable/cp-map/{operation}:
     post:
       summary: Écrire dans une map CP sans la lire d’abord

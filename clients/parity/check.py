@@ -109,6 +109,11 @@ def portable_reply(path):
         return fields(*values).decode()
 
     op = path.split("/")[-1]
+    if path == "/portable/object/list":
+        return fields("false") + b"\n" + fields("cp-map", "é\nà") + b"\n" + fields("queue", "")
+    if path == "/portable/object/statistics":
+        measures = (("cluster", "size", 3), ("local", "hits", 7), ("later", "x", 1), ("cluster", "bytes", 9))
+        return b"\n".join([fields("map", "é", "uuid", 7), *(fields(*m) for m in measures)])
     if op == "open":
         return fields("1a688fb0-772c-4799-a0db-ba3e04871741")
     if op in ("renew", "close", "cancel-stream", "unlock", "release", "set", "count-down"):
@@ -588,6 +593,11 @@ def cases(local):
     yield ("latch.getCount",)
     for millis in (0, 250):
         yield "latch.await", millis
+    yield ("objects",)
+    yield ("objects.list",)
+    yield "objects.list", "cp-map"
+    yield "objects.statistics", "map", name
+    yield "objects.destroy", "queue", name
     yield "cp.tryLock", name, 650
     yield "cp.tryAcquire", name, 2, 500
     for op in ("unlock", "isLocked", "get", "availablePermits", "mapKeys", "mapSize"):
@@ -640,6 +650,8 @@ def render(value):
         return str(value).lower()
     if isinstance(value, list):
         return "[" + ", ".join(map(render, value)) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(k + "=" + render(v) for k, v in sorted(value.items())) + "}"
     if isinstance(value, (MapView, ReplicatedMap)):
         return "MapView"
     return "null" if value is None else str(value)
@@ -814,7 +826,7 @@ def run(server, local):
                 target = client.topic("typed", 5, codec=INTEGER)
             if kind == "typedSessionMap":
                 target = client.open_session(30000).map("typed", TEXT, INTEGER)
-            if kind in ("observe", "admin", "compute", "reports"):
+            if kind in ("observe", "admin", "compute", "reports", "objects"):
                 target = getattr(client, kind)()
             if types == ["Target"]:
                 args = [Target(args[0], 7)]
@@ -854,6 +866,7 @@ def run(server, local):
                     "openSession",
                     "reports",
                     "observe",
+                    "objects",
                     "admin",
                     "files",
                     "queue",

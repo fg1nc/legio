@@ -214,6 +214,9 @@ déclarées des maps. C’est aussi une opération facultative du serveur. Voir 
 `client.list("étapes")` lit et modifie une liste ordonnée par indice, et la parcourt page par page. C’est aussi une opération
 facultative du serveur. Voir [List](../docs/reference/list.fr.md).
 
+`client.objects()` liste, mesure et détruit les objets de tout type, sur les membres CP aussi, avec le jeton
+opérateur. C’est une opération facultative du serveur. Voir [Objets distribués](../docs/reference/objects.fr.md).
+
 Une file vide donne `null` après le délai demandé. Une chaîne vide reste une valeur.
 Le délai maximal est de cinq minutes. En cas d’interruption après l’envoi, le serveur
 peut déjà avoir retiré un élément. Évitez les relances automatiques des écritures.

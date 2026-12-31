@@ -3,6 +3,7 @@
 from ._http import LegioError, StaleReplica, UnsupportedCapability
 from ._latch import COUNT_DOWN_LATCH, CountDownLatch
 from ._maps import INTEGER, LONG, TEXT, UUID_TEXT, Codec, MapEvent, MapPage
+from ._objects import OBJECTS, DistributedObjects, Inventory, Ref, Statistics
 from ._reference import ATOMIC_REFERENCE, AtomicReference
 from ._v1 import Legio
 from .compute import (
@@ -90,6 +91,7 @@ __all__ = [
     "MAP_REMOVE_ALL_PREDICATE",
     "MAP_SET_TTL",
     "MULTIMAP",
+    "OBJECTS",
     "QUEUE_ITEM_LISTENER",
     "QUEUE_OFFER_WAIT",
     "REPLICATED_ENTRY_LISTENER",
@@ -108,10 +110,12 @@ __all__ = [
     "Codec",
     "CountDownLatch",
     "Destination",
+    "DistributedObjects",
     "DurableProgress",
     "DurableRequest",
     "Event",
     "FrozenMap",
+    "Inventory",
     "ItemEvent",
     "JobResult",
     "Legio",
@@ -126,6 +130,7 @@ __all__ = [
     "Protection",
     "Query",
     "Receipt",
+    "Ref",
     "Registration",
     "ReplicatedMap",
     "RingBuffer",
@@ -136,6 +141,7 @@ __all__ = [
     "SessionMap",
     "SharedList",
     "StaleReplica",
+    "Statistics",
     "SubmissionUnknown",
     "Target",
     "Task",

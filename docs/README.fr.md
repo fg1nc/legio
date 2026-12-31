@@ -61,6 +61,7 @@ Les réglages, les garanties et les limites de chaque fonction, sans parcours gu
 | plusieurs valeurs sous une clé | [MultiMap](reference/multimap.fr.md) |
 | journal borné lu par séquence | [RingBuffer](reference/ring-buffer.fr.md) |
 | liste ordonnée, lue et modifiée par indice | [List](reference/list.fr.md) |
+| lister, mesurer et détruire les objets d’un cluster | [Objets distribués](reference/objects.fr.md) |
 | formats des clés et des valeurs | [Sérialiseurs](reference/serialization.fr.md) |
 | secret du cluster, TLS, jetons HTTP, chiffrement des valeurs | [Sécurité et chiffrement](reference/security.fr.md) |
 | réparation, coupure réseau, états, topologie, mode CP | [Cluster](reference/cluster.fr.md) |

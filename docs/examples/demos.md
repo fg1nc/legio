@@ -146,6 +146,7 @@ Each name in the table runs with `./gradlew demo -Pdemo=<name>`. The classes are
 | `set` | `structures.SharedTags` | `memberSet`: each member finds the two colours added separately | < 1 s |
 | `multimap` | `structures.CustomerOrders` | `multiMap`: two members add orders to one customer, a repeated order is refused, then the key disappears with its last value | < 1 s |
 | `list` | `structures.DeliverySteps` | `list`: two members change the same steps by index, a duplicate is kept, and a traversal cut by an insertion is told to start again | < 1 s |
+| `objects` | `structures.ObjectLifecycle` | `objects()`: two members list and measure a map and a queue of the same name, the queue is destroyed once, then a handle opened before fills a new one | < 1 s |
 | `ids` | `structures.OrderedIds` | `nextId()`: three distinct identifiers, sorted by date | < 1 s |
 | `rostra` | `rostra.Rostra` | Interactive chat on three nodes. Open two tabs, vote, exchange a file, then stop the active node to watch the discussion carry on. | interactive |
 | `web-console` | `web.WebConsole` | Web console of two nodes, each linked to the other: maps, orders rendered without their classes, an encrypted map shown as “encrypted”, files; `-Pserve=600` keeps it open for 600 s for the browser | ~1 s |

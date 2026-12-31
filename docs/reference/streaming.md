@@ -189,8 +189,8 @@ Streams.on(legio)
   each subtask records its last committed checkpoint in an empty hidden file
   (`.<n>-part-<sous-tâche>-committed-<checkpoint>`), and a recovery that commits again a
   file already taken by its reader no longer fails.
-- **Recreated topic.** If a topic is destroyed then recreated, its sequences restart from zero: a
-  kept position beyond its last message makes the new topic be read again from its oldest
+- **Recreated topic.** If a topic is [destroyed](objects.md) then used again, it is another log: with a
+  position kept from the former one, the new topic is read from its oldest
   message, with a warning, instead of waiting silently.
 - **Kafka.** `KafkaStreamSource` (one split per partition, position = offsets, `group(...)` commits the
   offsets of the complete checkpoints, without waiting for Kafka: a refused commit is logged and the
