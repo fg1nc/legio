@@ -170,7 +170,7 @@ the map with a resolver keeps all the items, the one without a resolver only the
 
 ## Cluster state
 
-Read it with `legio.clusterState()` or `state` in legio-console. Use `legio.setClusterState(ClusterState.FROZEN)` or `state FROZEN` to suspend migrations, `PASSIVE` to forbid writes as well, and `ACTIVE` to resume. Wait until the state has spread to every member before you intervene. The setting is in memory. All members must be at the version that understands it: an older member ignores it.
+Read it with `legio.clusterState()` or `state` in legio-console. Use `legio.setClusterState(ClusterState.FROZEN)` or `state FROZEN` to suspend migrations, `PASSIVE` to forbid writes as well, and `ACTIVE` to resume. Wait until the state has spread to every member before you intervene. The setting is in memory.
 
 Over HTTP, `GET` and `PUT /cluster/state` of [`legio-server`](../../legio-server/README.md#sans-jeton) require
 the operator token. Without configured authentication, `GET` is open and `PUT` answers only on the loopback interface.

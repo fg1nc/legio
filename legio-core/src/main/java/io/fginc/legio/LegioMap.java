@@ -302,9 +302,7 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
     }
 
     /// [#putChecked(Object, Object, Class)] with a time to live, like [#put(Object, Object, Duration)]:
-    /// the value expires `ttl` after this write ([Duration#ZERO]: never). Replacing a value with an
-    /// explicit time to live needs every member at this version: a member of the previous version refuses
-    /// it.
+    /// the value expires `ttl` after this write ([Duration#ZERO]: never).
     ///
     /// @param key non-null key identifying the mapping
     /// @param value non-null value to store
@@ -575,8 +573,7 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
 
     /**
      * {@link #replace(Object, Object, Object)}, the new value expiring {@code ttl} after this write
-     * ({@link Duration#ZERO}: never, whatever the map's default time to live). Needs every member at
-     * this version: a member of a previous version refuses an explicit time to live.
+     * ({@link Duration#ZERO}: never, whatever the map's default time to live).
      *
      * @throws LegioException if the entry changed 100 times while it was compared; nothing is written
      */
