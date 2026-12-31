@@ -9,6 +9,7 @@ dependencies {
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.archunit.junit5)
     testImplementation(project(":legio-testing"))
     testRuntimeOnly(libs.junit.launcher)
     testRuntimeOnly(project(":legio-persistence"))

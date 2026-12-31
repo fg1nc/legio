@@ -80,7 +80,7 @@ Pour un second lancement, changez la version : un répertoire déjà écrit est 
 Remplacez `prix >` par `pris >`, puis relancez. Rien n’est calculé, et le message dit où regarder :
 
 ```
-line 14, step 'gros': in 'quantite * pris > ${minimum}', unknown column 'pris': did you mean 'prix'?
+line 15, step 'gros': in 'quantite * pris > ${minimum}', unknown column 'pris': did you mean 'prix'?
 ```
 
 ## 5. Le lancer sur votre cluster

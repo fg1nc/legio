@@ -80,7 +80,7 @@ For a second run, change the version: a directory already written is refused.
 Replace `price >` with `prize >`, then run it again. Nothing is computed, and the message says where to look:
 
 ```
-line 14, step 'large': in 'quantity * prize > ${minimum}', unknown column 'prize': did you mean 'price'?
+line 15, step 'large': in 'quantity * prize > ${minimum}', unknown column 'prize': did you mean 'price'?
 ```
 
 ## 5. Run it on your cluster
