@@ -71,6 +71,9 @@ public final class Capabilities {
     /** {@link Compute#schedule(String, Schedule, Compute.Task)}. */
     public static final String SCHEDULE = "schedule/1";
 
+    /** Detached task submission, tracking and conditional result disposal. */
+    public static final String DURABLE_TASKS = "durable-tasks/1";
+
     /** {@link Compute#runs(String)}. */
     public static final String SCHEDULE_RUNS = "schedule-runs/1";
 
@@ -134,6 +137,7 @@ public final class Capabilities {
             TOPIC_PUBLISH_ALL,
             SCHEDULE,
             SCHEDULE_RUNS,
+            DURABLE_TASKS,
             RINGBUFFER,
             REPLICATED_ENTRY_LISTENER,
             QUEUE_ITEM_LISTENER,

@@ -55,6 +55,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Compteur : `read` et `add` avec l'observation d'un autre membre | oui | oui | non, une session la garde pour vous |
 | Tâches : `schedule` avec un délai, une fréquence fixe ou un délai fixe, `cancel` d'une planification | oui | oui | capacité `schedule/1`, réservée à l'opérateur |
 | Tâches : `runs`, les dernières exécutions d'une planification | oui | oui | capacité `schedule-runs/1`, réservée à l'opérateur |
+| [Tâches durables](compute.fr.md#tâches-durables) avec `DurableTasks` | oui | oui | capacité `durable-tasks/1`, jeton opérateur |
 | `memberQueue` : `put` et `take` sans limite, parcours, `remainingCapacity`, [lots](#lots-sur-une-file-ou-un-topic) avec `addAll`, `drainTo` et `clear` | oui | oui | non |
 | `memberSet` : vue `Set`, objets Java | oui | oui | non |
 | `memberTopic` : position gardée sous un nom d'abonné, pour `subscribe` et `addMessageListener`, `read` par séquence, objets Java | oui | oui | non, gardez vous-même le curseur |

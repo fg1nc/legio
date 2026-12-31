@@ -331,6 +331,59 @@ records, a `TreeSet` or a `TreeMap` instead, otherwise a restarted client receiv
 to the `nodeId`: set it, or keep the identity on disk, to keep them after a restart.
 The full life cycle is in the [compute guide](../guides/compute.md#detach-a-computation-from-its-client).
 
+## Durable tasks
+
+Submit a one-shot task for immediate execution and disconnect after the receipt.
+For an embedded member add `io.fginc.legio:legio-operations-api` at the cluster version.
+The Nuntius HTTP client already includes this dependency.
+`DurableTasks.on(client)` uses the replicated `ClusterJobs` registry and deployed `Compute` tasks.
+Enable compute on all data members and keep the deployment available. Use
+[scheduling](#delayed-and-periodic-tasks) for delayed or recurring executions.
+
+This example uses two Java clients. The second connects to the member with `nodeId` equal to `ops`.
+The application implements `saveReport` to store the report durably and deduplicate by ID.
+
+```java
+import io.fginc.legio.api.Compute;
+import io.fginc.legio.operations.DurableTasks;
+import java.time.Duration;
+import java.util.List;
+
+String id = "closing-2026-12-24";
+var tasks = DurableTasks.on(client);
+var receipt = tasks.submitTask(id, new Compute.Task("billing-v1", "billing.Total"),
+        List.of("reporting"), List.of("ops"), Duration.ofHours(16));
+
+var other = DurableTasks.on(opsClient);
+var status = other.taskStatus(id);
+if (status != null && status.state().equals("SUCCEEDED")) {
+    Compute.JobResult result = other.readResult(id);
+    saveReport(id, result);
+    other.releaseResult(id);
+}
+```
+
+- Save a fresh ID before sending the request. After a lost receipt repeat the same request with
+  the same ID, grants and retention. The receipt reports `created() == false` for an existing task.
+  Submitting again after release would start a new execution.
+- `taskStatus` reports state, owner and attempt count. An unknown ID returns `null`.
+  Recovery requires a surviving copy and a majority of data members. Plan for three members to
+  continue after a crash. A task may run again, so make its effects idempotent.
+  In-memory replication cannot recover when every copy stops at once.
+- `readResult` reads without waiting or removing the value. Multiple readers can share a result.
+  The result is a possibly null string or a map reference. To retrieve a Java object on a member,
+  use `node.jobs().result(id)`. The [detached computation limits](#detached-computation) apply,
+  including 256 KiB and 24 hours of retention after success by default, configurable from 1 ms to 30 days.
+- `cancelTask` requests interruption and keeps the state. `releaseResult` removes a terminal task,
+  even on failure, cancellation or expiration. It frees the ID and leaves application maps intact.
+- `takeResult` reads an available result and conditionally removes that execution. In a connected
+  cluster only one consumer can take it. **Losing the response may lose the value permanently.**
+  Check the state before trying again. For valuable results, read, save and release as shown above.
+- With Nuntius all six operations require `durable-tasks/1` and an operator token. The server applies
+  the rights of the responding member. Readers can track and read. The submitter and controllers can
+  also cancel, release and take the result. Older servers reject calls with
+  `UnsupportedCapabilityException`. These operations never send application classes.
+
 ## Code and languages
 
 - `legio.applications().deploy("billing-v1", classes)` receives the bytes of each `.class`
