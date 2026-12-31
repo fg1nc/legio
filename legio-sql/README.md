@@ -46,6 +46,14 @@ List<Row> rows = large.rows().collect();
 que chaque source filtre elle-même.
 Un catalogue `LegioSql` est immuable, donc partageable entre threads.
 
+Pour comparer une colonne à une valeur dans `WHERE`, passez les paramètres positionnels séparément.
+`sql.parameterTypes(texte)` indique le type attendu dans l’ordre des marqueurs. Le planificateur lie
+les valeurs dans l’arbre SQL, sans les insérer dans le texte.
+
+```java
+SqlDataset rowsInCity = sql.query("SELECT id FROM orders WHERE city = ?", List.of("Lyon"));
+```
+
 Le schéma sert à déclarer une table qui contient ce résultat, sans recopier ses colonnes :
 
 ```java
@@ -366,6 +374,7 @@ for (SqlStep step : sql.query("""
 - Le pied de chaque fichier Parquet est relu à chaque requête.
 - Une map est lue partition par partition pendant que les écritures continuent, sans instantané global. Jointe à
   elle-même, elle est lue deux fois.
-- L’API est en Java. HTTP, la CLI, Python et JDBC ne donnent pas accès au SQL.
+- Le [pilote JDBC](../legio-jdbc/README.md) lit les maps déclarées dans `SqlMaps` et autorisées par le
+  [service JDBC](../legio-jdbc-server/README.md). HTTP, la CLI et Python ne donnent pas accès au SQL.
 
 Calcite planifie et Dataset exécute : l’[architecture](../ARCHITECTURE.md#sql) décrit cette séparation.

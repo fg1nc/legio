@@ -29,6 +29,7 @@ include("legio-dataset-files", "legio-dataset-csv", "legio-dataset-jdbc", "legio
 
 // SQL queries on datasets, planned by Apache Calcite.
 include("legio-sql")
+include("legio-jdbc", "legio-jdbc-server")
 
 include("legio-stream", "legio-stream-kafka")
 

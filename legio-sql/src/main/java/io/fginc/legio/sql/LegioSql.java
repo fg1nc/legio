@@ -9,6 +9,7 @@ import io.fginc.legio.sql.internal.plan.ParquetCheck;
 import io.fginc.legio.sql.internal.plan.SqlPlanner;
 import io.fginc.legio.sql.internal.plan.Table;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -27,13 +28,13 @@ import java.util.Objects;
  *
  * <p>This version runs {@code SELECT} expressions {@code FROM} tables {@code WHERE} a condition, with joins on
  * equalities, {@code GROUP BY}, {@code HAVING} and the aggregates {@code COUNT}, {@code SUM}, {@code AVG},
- * {@code MIN} and {@code MAX}. Anything else is refused by {@link #query} with a {@link SqlRefusedException},
+ * {@code MIN} and {@code MAX}. Anything else is refused by {@link #query(String)} with a {@link SqlRefusedException},
  * before any task starts.
  *
  * <p><b>Joins.</b> Both tables are shuffled by the columns they are joined on, unless one is small enough to be copied to
  * every member: see {@link #withBroadcastLimit}. {@link io.fginc.legio.dataset.api.Dataset#explain()} of its rows says which was chosen.
  *
- * <p>The query is planned on the member that calls {@link #query}. The members that run its tasks need
+ * <p>The query is planned on the member that calls {@link #query(String)}. The members that run its tasks need
  * this module on their class path, but not Calcite.
  *
  * <p>Immutable: {@code with} methods return a new catalog. Threads can share one.
@@ -156,8 +157,35 @@ public final class LegioSql {
     /// @return the columns of the result, and its rows, not computed yet
     /// @throws SqlRefusedException when the query is not valid or not supported
     public SqlDataset query(String sql) {
-        SqlPlanner.Result result =
-                SqlPlanner.plan(datasets, tables.values(), broadcastLimit, Objects.requireNonNull(sql, "sql"));
+        return query(sql, List.of());
+    }
+
+    /// The types of positional parameters in direct comparisons to columns in the WHERE clause.
+    /// Full validation of the query takes place in [#query(String, List)].
+    ///
+    /// @param sql a SELECT statement, for example `SELECT id FROM orders WHERE city = ? AND amount > ?`
+    /// @return one type per marker, in SQL order
+    /// @throws SqlRefusedException for unsupported syntax or a parameter with no unambiguous type
+    public List<SqlType> parameterTypes(String sql) {
+        return SqlPlanner.parameterTypes(tables.values(), Objects.requireNonNull(sql, "sql"));
+    }
+
+    /// Like [#query(String)], with positional values bound to literal nodes before planning.
+    /// Each marker must be compared directly to a column in WHERE with `=`, `<>`, `<`, `<=`, `>`, `>=`
+    /// or `IS [NOT] DISTINCT FROM`. A null element denotes SQL NULL. Doubles must be finite,
+    /// dates have years 1 to 9999 and decimals a scale between -38 and 38 and an exact fit.
+    ///
+    /// @param sql one SELECT statement
+    /// @param parameters values in [#parameterTypes(String)] order, each of the Java result type in [SqlType]
+    /// @return the columns and rows of the result, not computed yet
+    /// @throws SqlRefusedException if the syntax, number of values or their types do not match
+    public SqlDataset query(String sql, List<?> parameters) {
+        SqlPlanner.Result result = SqlPlanner.plan(
+                datasets,
+                tables.values(),
+                broadcastLimit,
+                Objects.requireNonNull(sql, "sql"),
+                Objects.requireNonNull(parameters, "parameters"));
         return new SqlDataset(result.schema(), result.rows(), result.steps());
     }
 }

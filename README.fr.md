@@ -76,7 +76,10 @@ renvoie aussi `monde`.
 
 ## Utiliser Legio depuis Java
 
-Une application accède au cluster de deux façons.
+Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC de lecture](legio-jdbc/README.md)
+en développement pour la 0.11.0. Il requiert le [service JDBC facultatif](legio-jdbc-server/README.md).
+
+En 0.10.0, une application accède au cluster de deux façons.
 
 | Usage | Point d’entrée | Java | Dépendance |
 | --- | --- | --- | --- |
