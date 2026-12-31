@@ -11,6 +11,7 @@ import app.flow.Sum;
 import app.flow.Tens;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.TestCrash;
+import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.workflow.WorkflowHistory.Cause;
 import io.fginc.legio.workflow.WorkflowHistory.Event;
@@ -52,6 +53,16 @@ class WorkflowHistoryTest extends WorkflowCluster {
         return history.events().stream()
                 .filter(event -> event.kind() == Kind.TAKEOVER)
                 .toList();
+    }
+
+    private static void awaitTakeovers(LegioNode node, int count) throws Exception {
+        await(count + " takeovers", () -> {
+            try {
+                return takeovers(workflows(node).history("close")).size() == count;
+            } catch (LegioException notYet) {
+                return false;
+            }
+        });
     }
 
     /// Asks as a console does, from a member that may have neither the service nor this module.
@@ -143,6 +154,8 @@ class WorkflowHistoryTest extends WorkflowCluster {
             await(
                     "attempt " + attempts,
                     () -> status(nodes.get(1), "close").step("held").attempts() == attempts);
+            // The batch goes on by itself, maybe before a member conducts the workflow again.
+            awaitTakeovers(nodes.get(1), stop);
         }
         open("held");
         awaitState(nodes.get(1), "close", State.SUCCEEDED);
