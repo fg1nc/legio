@@ -227,7 +227,7 @@ def brief(problems):
     """The operations that fail, and why the first ones do."""
     if not problems:
         return "every operation right"
-    return f"{', '.join(problems)} fail: " + "; ".join(f"{name}: {why[:200]}" for name, why in list(problems.items())[:3])
+    return f"{', '.join(problems)} fail: " + "; ".join(f"{name}: {why[:120]}" for name, why in problems.items())
 
 
 def fill(cluster):
@@ -401,12 +401,13 @@ def mixed(old, new, work, report):
     def probe(member, tag, title):
         answers = cluster[member].ask(f"probe {tag}", 900)
         report.note(title, brief(failures(answers)), SAME)
+        report.note(f"{title}: putAll", answers["map putAll"], SAME)
         kept = pairs(answers["acknowledged"])
         for name in NAMES:
             seen = cluster[name].ask(f"check {tag}", 900)
             found = pairs(seen["entries"])
             bad = {key: (value, found.get(key)) for key, value in kept.items() if found.get(key) != value}
-            report.check(f"{title}: the acknowledged writes, read from {name}", "never lost", not bad,
+            report.check(f"{title}: the acknowledged writes of one key, read from {name}", "never lost", not bad,
                          f"{len(kept) - len(bad)} of {len(kept)}" + (f", first {list(bad.items())[0]}" if bad else ""))
 
     def newer(tag, title):

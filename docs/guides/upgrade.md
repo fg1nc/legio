@@ -6,7 +6,7 @@
 
 Stop every member, then start them all on 0.10.0 with the same data directories. The persistent maps and the CP state
 open without conversion. Do not replace the members one by one: a member of 0.9.0 and a member of 0.10.0 accept each
-other in the same cluster, but a part of the operations between them fails.
+other in the same cluster, but writes between them fail or are lost.
 
 A member is any process that joins the cluster: a server, an application that embeds Legio, a console, a lite member.
 
@@ -73,9 +73,9 @@ tell what it offers, not what the other members offer.
 
 With both versions in one cluster:
 
-- `put`, `set`, `putIfAbsent`, `putAll` and the conditional `replace` fail with `UnknownOutcomeException` when the key
-  belongs to a member of the other version. Queues, topics, jobs and files fail in the same way. The writes that were
-  acknowledged stay readable from every member.
+- `putAll` from a member of 0.9.0 can return without an error although **entries are missing**.
+- `put`, `set`, `putIfAbsent`, and `putAll` from a member of 0.10.0, fail with `UnknownOutcomeException` when a key
+  belongs to a member of the other version. So do jobs, schedules and files, which rely on them.
 - The sets, the counters and the replicated maps are not copied to the member that joins. It answers 0 or empty,
   with no error.
 - A CP member of 0.9.0 skips the new commands on semaphores and atomic references. It then holds another value than the

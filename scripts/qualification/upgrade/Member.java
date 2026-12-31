@@ -37,7 +37,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.IntFunction;
+import java.util.function.BiFunction;
 
 /**
  * A member driven by the lines of its standard input. It is compiled once against the published version
@@ -373,12 +373,15 @@ final class Member {
             return tag + "-" + i;
         }
 
-        /** One write per key, all at once. {@code after}: the value it leaves, {@code answers}: it returns the previous one. */
-        private void write(String operation, IntFunction<String> after, boolean answers, Call call) {
+        /**
+         * One write per key, all at once. {@code after}: the value it leaves, from the key and the answer.
+         * {@code answers}: the answer is the previous value.
+         */
+        private void write(String operation, BiFunction<Integer, Object, String> after, boolean answers, Call call) {
             measure(operation, KEYS, true, i -> {
                 String before = model.remove(i);
                 Object answer = call.on(i);
-                model.put(i, after.apply(i));
+                model.put(i, after.apply(i, answer));
                 return before == null || !answers || Objects.equals(before.equals(ABSENT) ? null : before, answer)
                         ? null
                         : "expected " + before + " got " + answer;
@@ -419,6 +422,12 @@ final class Member {
                             + (wrong.isEmpty() ? refused : wrong).peek());
         }
 
+        /** Null when the member reads what the model holds, or when the model does not know. */
+        private Object read(int i) {
+            String value = node.<String, String>memberMap("probe-" + tag).get(key(i));
+            return model.containsKey(i) ? same(model.get(i), value == null ? ABSENT : value) : null;
+        }
+
         private Object same(Object expected, Object actual) {
             return Objects.equals(expected, actual) ? null : "expected " + expected + " got " + actual;
         }
@@ -427,25 +436,29 @@ final class Member {
             LegioMap<String, String> map = node.memberMap("probe-" + tag);
             var hour = Duration.ofHours(1);
             for (int i = 0; i < KEYS; i++) model.put(i, ABSENT);
-            write("map put", i -> "a" + i, true, i -> map.put(key(i), "a" + i));
-            write("map set", i -> "b" + i, false, i -> {
+            write("map put", (i, was) -> "a" + i, true, i -> map.put(key(i), "a" + i));
+            write("map set", (i, none) -> "b" + i, false, i -> {
                 map.set(key(i), "b" + i);
                 return null;
             });
-            write("map putIfAbsent, absent", i -> "b" + i, false, i -> map.putIfAbsent(key(i) + "-new", "n"));
-            write("map put with a time to live", i -> "c" + i, true, i -> map.put(key(i), "c" + i, hour));
-            write("map putIfAbsent, present", i -> "c" + i, true, i -> map.putIfAbsent(key(i), "never"));
-            write("map replace", i -> "d" + i, true, i -> map.replace(key(i), "d" + i));
-            write("map compare and set", i -> "e" + i, false, i -> map.replace(key(i), "d" + i, "e" + i));
-            write("map executeOnKey", i -> "e" + i + "!", true, i -> map.executeOnKey(key(i), new Append()));
-            write("map remove", i -> ABSENT, true, i -> map.remove(key(i)));
-            write("map put again", i -> "f" + i, true, i -> map.put(key(i), "f" + i));
-            measure("map get", KEYS, true, i -> model.containsKey(i) ? same(model.get(i), map.get(key(i))) : null);
-            measure("map putAll, getAll", 1, false, i -> {
+            measure("map putIfAbsent, absent", KEYS, true, i -> same(null, map.putIfAbsent(key(i) + "-new", "n")));
+            write("map put with a time to live", (i, was) -> "c" + i, true, i -> map.put(key(i), "c" + i, hour));
+            write("map putIfAbsent, present", (i, was) -> was == null ? "never" : "" + was, true, i -> map.putIfAbsent(key(i), "never"));
+            write("map replace", (i, was) -> was == null ? ABSENT : "d" + i, true, i -> map.replace(key(i), "d" + i));
+            write("map compare and set", (i, done) -> done.equals(true) ? "e" + i : ABSENT, false,
+                    i -> map.replace(key(i), "d" + i, "e" + i));
+            measure("map get after it", KEYS, true, this::read);
+            write("map executeOnKey", (i, was) -> was + "!", true, i -> map.executeOnKey(key(i), new Append()));
+            write("map remove", (i, was) -> ABSENT, true, i -> map.remove(key(i)));
+            write("map put again", (i, was) -> "f" + i, true, i -> map.put(key(i), "f" + i));
+            measure("map get", KEYS, true, this::read);
+            measure("map putAll", 1, false, i -> {
                 var all = new TreeMap<String, String>();
                 for (int k = 0; k < KEYS; k++) all.put("all-" + k, "g" + k);
                 map.putAll(all);
-                return same(all, new TreeMap<>(map.getAll(all.keySet())));
+                var found = map.getAll(all.keySet());
+                all.entrySet().removeAll(found.entrySet());
+                return all.isEmpty() ? null : "acknowledged, but " + all.size() + " of " + KEYS + " entries are missing";
             });
             measure("map query", 1, false, i -> same(
                     model.size(), map.keySet((key, value) -> value.startsWith("f")).size()));

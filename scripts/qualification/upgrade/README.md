@@ -15,7 +15,7 @@ python3 scripts/qualification/upgrade/upgrade.py --to 0.10.0     # les JAR publi
 |---|---|
 | `disk` | Trois membres de l’ancienne version sont tués (`SIGKILL`) avec une session CP ouverte et un lot durable en cours. La nouvelle version reprend leurs disques. Une copie des mêmes disques relancée dans l’ancienne version sert de témoin |
 | `back` | Retour à l’ancienne version sur les mêmes disques, sans puis avec chaque sorte de nouvel objet |
-| `mixed` | Les membres changent de version un par un. La documentation le déconseille : le rapport dit ce qui échoue, et le script vérifie qu’aucune écriture confirmée ne se perd |
+| `mixed` | Les membres changent de version un par un. La documentation le déconseille : le rapport dit ce qui échoue, et le script vérifie qu’aucune écriture confirmée d’une seule clé ne se perd |
 | `clients` | Clients Java et Python des deux versions, sur des `legio-server` des deux versions. Un nouveau client sur d’anciens serveurs doit recevoir `UnsupportedCapabilityException` sans rien changer |
 
 Chaque lancement écrit `report.md`, les disques et les logs dans `build/qualification/upgrade/<date>`. Dans la dernière colonne,
