@@ -137,8 +137,9 @@ final class Catalog {
             if (owner != null && asked == Decision.CANCEL) return receipt(id, acceptance, created);
             boolean paused = asked == Decision.PAUSE;
             boolean lost = jobs.state(id) == null;
-            // Read before asking again, which erases what was asked.
-            boolean continues = !lost || !created && interrupted(id, asked);
+            // Read before asking again, which erases what was asked. A batch just created may have an execution
+            // too: a member that put it back meanwhile recorded the one its job carries.
+            boolean continues = !lost || interrupted(id, asked);
             if (!paused && lost) {
                 // Asked again: neither a former cancellation nor the attempts already made hold it back.
                 // For a parent, nothing to erase means nothing to write: it may be cancelling right now.
