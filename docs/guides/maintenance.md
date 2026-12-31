@@ -100,7 +100,9 @@ does not detect a hang when the process does not exit.
 
 In the Gradle distribution, the parent launches Java directly for the server.
 Use `JAVA_TOOL_OPTIONS` for the JVM settings to pass to both processes.
-The options of the launch script alone, such as `JAVA_OPTS`, stay on the parent.
+The server also takes the memory options of the parent (`-Xmx`, `-XX:MaxRAMPercentage`, choice of the
+garbage collector). The other options of the launch script alone, such as an agent in `JAVA_OPTS`,
+stay on the parent.
 
 With systemd, Docker or Kubernetes, keep a single supervisor. Use the drain,
 then your usual replacement procedure. Depending on its policy, the external
@@ -166,7 +168,8 @@ cancels the removal.
 When the server shows **Prêt à arrêter** (Ready to stop) (`READY`), two buttons appear.
 
 - **Arrêter** (Stop) ends the JVM of the server and its Legio supervisor, if any.
-- **Redémarrer** (Restart) relaunches the JVM in maintenance. This button is grayed out if the server
+- **Redémarrer** (Restart) relaunches the JVM in maintenance, with [another Java heap](#change-the-java-heap) if you
+  give one. This button is grayed out if the server
   started without `--supervise`. After the relaunch, select the server again
   and click **Réintégrer le nœud** to give it partitions back.
 
@@ -208,6 +211,40 @@ An old observation is never enough. After a restart, the new JVM
 finds the maintenance marker in its directory before it joins the
 cluster. Read `maintenance status` again, use the **new generation** with
 `resume`, then check the redundancy and the rebalancing in Observatory.
+
+### Change the Java heap
+
+The size of the heap is set when the JVM starts. A server launched with `--supervise` and ready to stop
+(`READY`) can restart with another size, in megabytes (`512m`) or in gigabytes (`8g`).
+
+```bash
+legio maintenance restart "$id" "$generation" --heap=8g
+```
+
+In the web console, fill in **Mémoire Java** (Java heap) before you click **Redémarrer**. Leave the field empty
+to keep the current size. Then bring the server back, as after any restart.
+
+- Before it stops, the server refuses a size below `128m`, or one that does not fit in the memory of the
+  machine or of the container together with `LEGIO_OFFHEAP_MAX_BYTES`. It does not check that its data will fit in the
+  new heap: keep a margin.
+- If the server stops before it is ready with the new size, the supervisor starts it again with the previous one.
+  The console and the logs say so.
+- With `--data-dir` or a Trusted Nodes profile, the size is kept in `server.heap`, next to the identity of the
+  server. It also applies when you start the supervisor again, and comes before an `-Xmx` given at launch.
+  Delete this file to go back to the launch options. Without a given directory, the size lasts as long as the
+  supervisor.
+- An `-Xmx` written in the `legio-server.cfg` file of the archive, or in `_JAVA_OPTIONS`, would come before the
+  new size. The server then refuses the request: remove it first.
+
+With Docker or Kubernetes, use neither `--supervise` nor `--heap`. The image gives the heap 70 % of the memory limit
+of the container. Change this limit, then restart the container and leave it time to hand its data over.
+
+```bash
+docker update --memory 8g --memory-swap 8g <conteneur>
+docker restart -t 60 <conteneur>
+```
+
+With the [Helm chart](../../charts/legio/README.md), change `resources.requests.memory` and `resources.limits.memory`.
 
 ## Understand a refusal
 
