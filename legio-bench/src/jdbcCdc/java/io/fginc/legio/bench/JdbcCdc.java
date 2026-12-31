@@ -2,6 +2,7 @@ package io.fginc.legio.bench;
 
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.Row;
@@ -61,6 +62,11 @@ public final class JdbcCdc {
                 && node.members().size() == 3
                 && node.serviceDirectory().targets(Datasets.SERVICE).size() == 3
                 && node.info().partitionsAtRisk() == 0);
+        var context = MemberContext.of(node);
+        await(() -> {
+            context.watchSide();
+            return context.side().settled();
+        });
     }
 
     private static void worker(String[] args) throws Exception {
@@ -78,7 +84,7 @@ public final class JdbcCdc {
                 }
             } else {
                 if (System.in.read() < 0) return;
-                try (var capture = CHANGES.capture(node)) {
+                try (var capture = CHANGES.autoCapture(node)) {
                     capture.ready().toCompletableFuture().get(60, TimeUnit.SECONDS);
                     control.put("ready", 1);
                     System.in.read();
@@ -87,7 +93,21 @@ public final class JdbcCdc {
         }
     }
 
-    private record Peer(Process process) implements AutoCloseable {
+    private static final class Peer implements AutoCloseable {
+        private final Process process;
+        private boolean killed;
+
+        Peer(Process process) {
+            this.process = process;
+        }
+
+        void kill() throws InterruptedException {
+            if (!process.isAlive()) throw new IllegalStateException("Collector already stopped");
+            process.destroyForcibly();
+            if (!process.waitFor(10, TimeUnit.SECONDS)) throw new IllegalStateException("Collector still alive");
+            killed = true;
+        }
+
         static Peer start(String role, String name, int port, int seed) throws IOException {
             return new Peer(new ProcessBuilder(
                             Path.of(System.getProperty("java.home"), "bin", "java")
@@ -113,6 +133,7 @@ public final class JdbcCdc {
 
         @Override
         public void close() throws IOException {
+            if (killed) return;
             try {
                 process.getOutputStream().close();
                 if (!process.waitFor(15, TimeUnit.SECONDS)) throw new IOException("Member shutdown timeout");
@@ -131,7 +152,8 @@ public final class JdbcCdc {
             worker(args);
             return;
         }
-        int rows = args.length > 0 ? Integer.parseInt(args[0]) : 200;
+        boolean failover = args.length == 1 && args[0].equals("failover");
+        int rows = !failover && args.length > 0 ? Integer.parseInt(args[0]) : 200;
         int rounds = args.length > 1 ? Integer.parseInt(args[1]) : 4;
         if (rows < 20 || rows > 10000 || rows % BATCH != 0 || rounds < 1 || rounds > 50)
             throw new IllegalArgumentException("Expected 20..10000 rows in multiples of 20 and 1..50 rounds");
@@ -147,8 +169,8 @@ public final class JdbcCdc {
                     "members=%d pids=%d,%d,%d partitions=%d backup=1 java=%s%n",
                     node.members().size(),
                     ProcessHandle.current().pid(),
-                    gateway.process().pid(),
-                    collector.process().pid(),
+                    gateway.process.pid(),
+                    collector.process.pid(),
                     PARTITIONS,
                     Runtime.version());
             try (var connection = DriverManager.getConnection("jdbc:legio://" + LOOPBACK + ":" + control.get("port"));
@@ -163,6 +185,10 @@ public final class JdbcCdc {
                                     throw new IllegalStateException("Unexpected initial record " + e.kind());
                             })
                             != 2) throw new IllegalStateException("Incomplete image");
+                }
+                if (failover) {
+                    failover(node, collector, ports[2], ddl);
+                    return;
                 }
                 System.out.println(
                         "round,cdc,batch,rows,rows_per_s,call_p50_ms,call_p95_ms,cdc_p50_ms,cdc_p95_ms,drain_ms");
@@ -190,6 +216,72 @@ public final class JdbcCdc {
                 ready(node);
                 System.out.println("verified rows per table=" + base + ", CDC backlog=0");
             }
+        }
+    }
+
+    // Lose the actual primary for this row and the elected collector in the same process.
+    private static void failover(LegioNode node, Peer collector, int port, java.sql.Statement sql) throws Exception {
+        var orders = node.<Long, Row>memberMap(WATCHED);
+        long key = java.util.stream.LongStream.range(1, 10000)
+                .filter(k -> orders.ownerOf(k).orElseThrow().port() == port)
+                .findFirst()
+                .orElseThrow();
+        int partition = orders.partitionOf(key);
+        try (var standby = CHANGES.autoCapture(node)) {
+            await(() -> MemberContext.of(node).side().settled());
+            var image = new Image(key);
+            if (sql.executeUpdate("INSERT INTO " + WATCHED + " VALUES (" + key + ", 'first')") != 1)
+                throw new IllegalStateException("Missing insert");
+            await(() -> image.matches(node, partition, "first"));
+            if (standby.active() || image.reset) throw new IllegalStateException("Unexpected takeover");
+            long started = System.nanoTime();
+            collector.kill();
+            await(() -> node.members().size() == 2 && node.isReady() && standby.active());
+            standby.ready().toCompletableFuture().get(60, TimeUnit.SECONDS);
+            await(() -> image.matches(node, partition, "first") && image.reset);
+            long recovered = System.nanoTime();
+            if (sql.executeUpdate("UPDATE " + WATCHED + " SET label = 'second' WHERE id = " + key) != 1)
+                throw new IllegalStateException("Missing update");
+            await(() -> image.matches(node, partition, "second"));
+            if (sql.executeUpdate("DELETE FROM " + WATCHED + " WHERE id = " + key) != 1)
+                throw new IllegalStateException("Missing delete");
+            await(() -> image.matches(node, partition, null));
+            if (!image.deleted || !standby.active()) throw new IllegalStateException("Incomplete recovery");
+            System.out.printf(
+                    "verified failover partition=%d recovery_ms=%d RESET UPSERT READY UPDATE DELETE%n",
+                    partition, TimeUnit.NANOSECONDS.toMillis(recovered - started));
+        }
+    }
+
+    private static final class Image {
+        private final long key;
+        private boolean ready = true;
+        private boolean reset;
+        private boolean deleted;
+        private String label;
+
+        Image(long key) {
+            this.key = key;
+        }
+
+        boolean matches(LegioNode node, int partition, String expected) {
+            CHANGES.consume(node, CURSOR, partition, 128, event -> {
+                switch (event.kind()) {
+                    case BEGIN -> throw new IllegalStateException("Lost original log");
+                    case RESET -> {
+                        reset = true;
+                        ready = false;
+                        label = null;
+                    }
+                    case READY -> ready = true;
+                    case UPSERT, DELETE -> {
+                        if (event.key() != key) throw new IllegalStateException("Unexpected key");
+                        deleted = event.kind() == MapChangeSource.Kind.DELETE;
+                        label = deleted ? null : (String) event.value().get("label");
+                    }
+                }
+            });
+            return ready && java.util.Objects.equals(label, expected);
         }
     }
 
