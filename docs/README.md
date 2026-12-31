@@ -18,6 +18,7 @@ These guides and the reference by topic are also published on **[docs.getlegio.d
 | decide when to accept a write | [Data and consistency](guides/data.md) | I know how many copies must answer during a network partition |
 | process orders in Java | [Compute and streaming](guides/compute.md) | A Dataset counts two orders for Paris and one for Lyon |
 | chain computations up to an export | [Workflows](guides/workflows.md) | After all the members stopped, the table receives the report only once |
+| describe a job without writing Java | [Workflows in YAML](guides/workflow-files.md) | My file reads a CSV and writes the rows I want to keep |
 | get my data back after a full stop | [Persistence and restore](guides/persistence.md) | An empty target reads the saved order again |
 | test recovery with volumes | [Kubernetes](guides/kubernetes.md) | I find the 40 orders on an empty installation after the restore |
 | approve or remove a member | [Trusted Nodes](guides/trusted-nodes.md) | I can isolate a machine, then bring it back on mTLS links |

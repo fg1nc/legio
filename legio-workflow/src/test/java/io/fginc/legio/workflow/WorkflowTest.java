@@ -21,6 +21,7 @@ import io.fginc.legio.dataset.api.KeyedDataset;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -336,6 +337,26 @@ class WorkflowTest {
         refuseBatch(new Loss(1, "fx", null), "component 'positions'", "give it a handle");
         refuseBatch(new Holder(positions), "'positions' outside its Output components", "a component of its own");
         refuseBatch(new Holder(List.of(positions)), "'positions' outside its Output components");
+    }
+
+    record Several(List<Output<String, Position>> all) implements BatchTask<Double> {
+        @Override
+        public Double apply(long index, BatchInputs in) {
+            return 0.0;
+        }
+    }
+
+    @Test
+    void aListOfHandlesIsAComponent() {
+        var other = workflow.input("other", snapshot("other", digest('2')), String.class, Position.class);
+        workflow.batch("several", 0, 10, new Several(List.of(positions, other)), CREDITS);
+        workflow.batch("none", 0, 10, new Several(List.of()), CREDITS);
+        var byName = workflow.build().steps().stream().collect(Collectors.toMap(Workflow.Step::name, step -> step));
+        assertEquals(List.of("other", "positions"), byName.get("several").dependsOn());
+        assertEquals(List.of(), byName.get("none").dependsOn());
+
+        refuseBatch(new Several(null), "component 'all'", "give it a handle");
+        refuseBatch(new Several(Arrays.asList(positions, null)), "component 'all'", "give it a handle");
     }
 
     @Test

@@ -3,6 +3,7 @@ open module io.fginc.legio.examples {
     requires io.fginc.legio.query;
     requires io.fginc.legio.batch;
     requires io.fginc.legio.workflow;
+    requires io.fginc.legio.workflow.yaml;
     requires io.fginc.legio;
     requires io.fginc.legio.stream.client;
     requires io.fginc.legio.files;

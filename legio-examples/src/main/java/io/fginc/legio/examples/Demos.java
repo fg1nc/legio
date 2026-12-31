@@ -89,6 +89,7 @@ import io.fginc.legio.examples.structures.SharedTags;
 import io.fginc.legio.examples.structures.WorkQueue;
 import io.fginc.legio.examples.web.WebConsole;
 import io.fginc.legio.examples.workflow.ParcelWorkflow;
+import io.fginc.legio.examples.workflow.SalesFile;
 import java.util.List;
 import java.util.Optional;
 
@@ -280,6 +281,10 @@ public final class Demos {
                     "workflow",
                     "Batch, Dataset et export enchaînés, repris après l’arrêt de tous les membres",
                     ParcelWorkflow::run),
+            new Demo(
+                    "workflow-yaml",
+                    "Un workflow décrit dans un fichier YAML : lire un CSV, filtrer, additionner, écrire",
+                    SalesFile::run),
             new Demo(
                     "dataset",
                     "Datasets: lazy plan cut into stages, word count, totals saved to a map, join",

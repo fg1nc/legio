@@ -55,6 +55,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-compute`](../legio-compute) | Tâches et jobs | ✓ |
 | [`legio-batch`](../legio-batch) | Lots, détachés et durables | ✓ |
 | [`legio-workflow`](../legio-workflow) | Étapes Batch, Dataset et d’export enchaînées dans un workflow durable | ✓ |
+| [`legio-workflow-yaml`](../legio-workflow-yaml) | Workflows décrits dans un fichier YAML, avec des étapes toutes faites | ✓ |
 | [`legio-dataset`](../legio-dataset) | Moteur Dataset | ✓ |
 | [`legio-dataset-client`](../legio-dataset-client) | Client Dataset | ✓ |
 | [`legio-dataset-files`](../legio-dataset-files) | Dataset sur des fichiers | ✓ |

@@ -38,6 +38,7 @@ io.fginc.legio.compute              Module facultatif legio-compute, exécution 
 io.fginc.legio.coordination         Module legio-coordination, mandats et validation exclusive
 io.fginc.legio.dataset              Module facultatif legio-dataset, placement, échanges et résultats
 io.fginc.legio.workflow             Module facultatif legio-workflow, workflows durables d’étapes Batch, Dataset et d’export
+io.fginc.legio.workflow.yaml        Module facultatif legio-workflow-yaml, workflows décrits en YAML : lecture, contrôle, étapes toutes faites
 io.fginc.legio.stream               Module facultatif legio-stream, exécution des flux et checkpoints
 io.fginc.legio.files                Module facultatif legio-files, arborescences, blocs et système de fichiers `legio:`
 io.fginc.legio.internal.crypto      Adaptateur Maps vers ValueCipherProvider, opérations conditionnelles sur octets scellés
@@ -64,6 +65,7 @@ legio-dataset → legio-compute → legio-core → legio-api
 legio-dataset → legio-coordination → legio-core
 legio-stream → legio-compute, legio-coordination
 legio-workflow → legio-batch, legio-coordination, legio-dataset-client → legio-core
+legio-workflow-yaml → legio-workflow, legio-dataset-csv
 legio-files → legio-core
 legio-raft → legio-core
 legio-cp → legio-core
@@ -208,6 +210,7 @@ legio-stream-client   io.fginc.legio.stream.api, client, protocol          core
 legio-dataset    io.fginc.legio.dataset                            dataset-client, compute, coordination, operations-api
 legio-stream     io.fginc.legio.stream                             stream-client, core, compute, coordination, operations-api
 legio-workflow   io.fginc.legio.workflow                           batch, coordination, dataset-client
+legio-workflow-yaml  io.fginc.legio.workflow.yaml                  workflow, dataset-csv, SnakeYAML Engine
 legio-files      io.fginc.legio.files, api                         core, operations-api
 legio-metrics    sonde JVM, MXBean et format Prometheus         core, java.management
 legio-spring-boot-starter   nœud embarqué géré par Spring Boot, cache Spring  core, spring-boot-starter ; spring-boot-cache et Micrometer facultatifs
@@ -1971,6 +1974,9 @@ coordonne le job, et un autre membre le reprend s'il disparaît.
   Une étape Dataset d'un workflow joint à chaque pipeline un `StageCode`, la référence de son code figé : chaque
   membre l'ouvre pour décoder et calculer l'étage avec ces classes, au lieu des siennes. Une étape d'export y met un
   puits qui ne porte que le nom de sa destination : le membre qui écrit l'ouvre, avec ses classes et ses mots de passe.
+  Un workflow décrit en YAML ne fige qu'une classe témoin : ses étapes toutes faites viennent des membres. Son
+  compilateur réunit les étapes légères dans un même plan et ne garde un résultat que s'il a demandé un échange entre
+  membres ou si plusieurs étapes le lisent.
 - **Tâches.** Le coordinateur envoie les partitions manquantes du premier étage incomplet, regroupées
   en tâches de calcul (`Compute.submit` sur un membre, section 9). `JavaTaskRuntime` appelle le contrat
   `MemberContext.BinaryTask`. Son implémentation `JavaDatasetRuntime.Task` appelle `DatasetEngine.execute`, qui rend un `TaskOutcome` par

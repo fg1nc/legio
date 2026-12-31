@@ -1,0 +1,33 @@
+# Les ventes de plus de 100 € d'une journée, additionnées par ville.
+format: 1
+workflow: ventes-${day}
+
+# À donner à chaque lancement. `seuil` a une valeur par défaut.
+parameters:
+  day: date
+  seuil: { type: decimal, default: 100 }
+
+steps:
+  ventes:
+    type: CsvReader
+    path: ventes/${day}.csv
+    columns: { ville: string, vendeur: string, montant: decimal }
+
+  # Deux sorties : filter_on garde les lignes où la condition est vraie, filter_off toutes les autres.
+  grosses:
+    type: RowFilter
+    from: ventes
+    filter: montant > ${seuil}
+
+  par-ville:
+    type: Aggregate
+    from: grosses.filter_on
+    groupBy: [ville]
+    agg:
+      montant: sum
+      ventes: { column: montant, aggregate: count }
+
+  sortie:
+    type: CsvWriter
+    from: par-ville
+    folder: rapports/${day}
