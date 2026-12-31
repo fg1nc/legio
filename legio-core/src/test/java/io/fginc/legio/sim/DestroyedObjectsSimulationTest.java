@@ -12,6 +12,8 @@ import io.fginc.legio.api.Legio;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.Services;
+import io.fginc.legio.internal.store.InMemoryPartitionStore;
+import io.fginc.legio.spi.PartitionStore;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -20,6 +22,8 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -341,6 +345,55 @@ class DestroyedObjectsSimulationTest {
             sim.runFor(Duration.ofSeconds(10));
             assertHolds(subject, expected, nodes, random);
         });
+    }
+
+    /** On every copy: the elements, their removal markers, the positions of the readers, then the destruction itself. */
+    @Test
+    void aDestructionGivesTheMemoryBack() {
+        List<PartitionStore> stores = new CopyOnWriteArrayList<>();
+        UnaryOperator<Simulation.Builder> watched = b -> b.nodes(c -> c.partitionCount(7)
+                .backupCount(2)
+                .tombstoneTtl(Duration.ofSeconds(30))
+                .partitionStore(n -> {
+                    stores.add(new InMemoryPartitionStore(n));
+                    return stores.getLast();
+                }));
+        for (Subject subject : Subject.values()) {
+            if (subject.copiedEverywhere()) continue;
+            Seeds.check(watched, sim -> {
+                stores.clear();
+                try {
+                    var random = new SplittableRandom(sim.seed());
+                    SimNode a = sim.start(), b = sim.start(), c = sim.start();
+                    sim.awaitMembers(3, a, b, c);
+                    SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+                    write(random, subject, "old", a, b, c);
+                    if (subject == Subject.TOPICS)
+                        assertEquals(
+                                "old0",
+                                a.<String>topic(NAME, 1000).subscribe("reader").poll());
+                    assertTrue(held(stores, false) > 0);
+                    assertTrue(destroy(b, subject));
+                    sim.runFor(Duration.ofSeconds(2));
+                    assertEquals(0, held(stores, false), subject + " right after the destruction");
+                    assertTrue(held(stores, true) > 0, "the destruction is remembered");
+                    sim.runFor(Duration.ofSeconds(60));
+                    assertEquals(0, held(stores, true), subject + " once nobody can bring an old copy back");
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            });
+        }
+    }
+
+    /** How many versions the copies hold, removal markers included. */
+    private static int held(List<PartitionStore> stores, boolean destructions) {
+        int[] held = {0};
+        for (PartitionStore store : stores)
+            for (int p = 0; p < 7; p++)
+                for (String map : store.maps(p))
+                    if (destructions || !map.equals("__legio.destroyed")) store.forEach(p, map, entry -> held[0]++);
+        return held[0];
     }
 
     /** Writers never stop: an element acknowledged after the destruction returned is never lost. */

@@ -13,6 +13,7 @@ import io.fginc.legio.cp.CpMaps;
 import io.fginc.legio.cp.CpStructures;
 import io.fginc.legio.raft.RaftGroup;
 import io.fginc.legio.raft.RaftProbe;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,11 @@ class SimulatedCpDestructionTest {
 
     private static final UnaryOperator<Simulation.Builder> CP =
             b -> b.nodes(n -> n.cpMemberCount(3).operationTimeout(Duration.ofSeconds(5)));
+
+    private static final UnaryOperator<Simulation.Builder> PERSISTENT_CP = b -> b.nodes(n -> n.cpMemberCount(3)
+            .operationTimeout(Duration.ofSeconds(5))
+            .persistentMaps("kept")
+            .persistenceDir(Path.of(Simulation.MAPS_DIR).toAbsolutePath()));
 
     /** One type of object, that holds a number. An object that does not exist reads as zero. */
     private enum Subject {
@@ -112,9 +118,9 @@ class SimulatedCpDestructionTest {
         void run(Simulation sim, SplittableRandom random, Subject subject, List<SimNode> nodes);
     }
 
-    private static void eachSubject(ScenarioOf scenario) {
+    private static void eachSubject(UnaryOperator<Simulation.Builder> setup, ScenarioOf scenario) {
         for (Subject subject : Subject.values())
-            Seeds.check(CP, sim -> {
+            Seeds.check(setup, sim -> {
                 List<SimNode> nodes = new ArrayList<>();
                 for (int i = 0; i < 5; i++) nodes.add(sim.start());
                 sim.awaitMembers(5, nodes.toArray(SimNode[]::new));
@@ -143,7 +149,7 @@ class SimulatedCpDestructionTest {
 
     @Test
     void aLeaderThatCrashesDuringTheDestructionBringsNothingBack() {
-        eachSubject((sim, random, subject, nodes) -> {
+        eachSubject(CP, (sim, random, subject, nodes) -> {
             subject.write(nodes.getFirst().cp(), 7);
             SimNode leader = subject.leader(nodes);
             List<SimNode> alive = nodes.stream().filter(n -> n != leader).toList();
@@ -167,7 +173,7 @@ class SimulatedCpDestructionTest {
 
     @Test
     void aCpMemberCutOffDuringTheDestructionBringsNothingBack() {
-        eachSubject((sim, random, subject, nodes) -> {
+        eachSubject(CP, (sim, random, subject, nodes) -> {
             subject.write(nodes.getFirst().cp(), 7);
             // The leader itself half of the time: the others elect a new one.
             List<String> peers = RaftProbe.peers(subject.group(subject.leader(nodes)));
@@ -191,6 +197,29 @@ class SimulatedCpDestructionTest {
             sim.awaitMembers(5, nodes.toArray(SimNode[]::new));
             sim.runFor(Duration.ofSeconds(10));
             for (SimNode n : nodes) assertEquals(recreated ? 3 : 0, subject.read(n.cp()), subject + " on " + n);
+        });
+    }
+
+    @Test
+    void aRestartOfTheWholeClusterBringsNothingBack() {
+        eachSubject(PERSISTENT_CP, (sim, random, subject, nodes) -> {
+            subject.write(nodes.getFirst().cp(), 7);
+            sim.runFor(Duration.ofSeconds(1));
+            // One of the members misses the destruction, and restarts first or last.
+            SimNode stale = nodes.get(random.nextInt(5));
+            List<SimNode> others = new ArrayList<>(nodes);
+            others.remove(stale);
+            stale.crash();
+            sim.result(destroyUntilTold(others.getFirst(), subject), WITHIN);
+            boolean recreated = random.nextBoolean();
+            if (recreated) subject.write(others.getLast().cp(), 3);
+            others.forEach(SimNode::crash);
+            others.add(random.nextBoolean() ? 0 : 4, stale);
+            List<SimNode> back = new ArrayList<>();
+            for (SimNode n : others) back.add(sim.start(n.host()));
+            sim.awaitMembers(5, back.toArray(SimNode[]::new));
+            sim.await("a leader", () -> subject.leader(back) != null, WITHIN);
+            for (SimNode n : back) assertEquals(recreated ? 3 : 0, subject.read(n.cp()), subject + " on " + n);
         });
     }
 
