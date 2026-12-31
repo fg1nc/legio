@@ -6,6 +6,10 @@ module io.fginc.legio.stream.client {
             io.fginc.legio.stream.api.StreamOptions;
 
     exports io.fginc.legio.stream.api;
+
+    opens io.fginc.legio.stream.api to
+            io.fginc.legio;
+
     exports io.fginc.legio.stream.client;
     exports io.fginc.legio.stream.client.protocol to
             io.fginc.legio.stream;
