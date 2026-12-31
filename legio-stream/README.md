@@ -133,8 +133,9 @@ var resumed = plan.startFrom("orders-replay", 3, "orders-v1", verified);
 Le nom du nouveau job est libre. L’identifiant de schéma couvre les versions de vos
 fonctions, types et codecs. Utilisez le même plan sérialisé et des codecs compatibles.
 Une empreinte différente, un autre schéma, un fichier tronqué, une partition source
-manquante ou une destination incompatible font échouer la reprise. Un changement de
-checkpoint pendant la copie peut nécessiter un nouvel export. Tous les fragments lus
+manquante ou une destination incompatible font échouer la reprise. Si le nettoyage supprime un fragment pendant la copie, le moteur
+recommence tout l’export depuis un checkpoint complet plus récent, dans la limite du délai
+des opérations. Sans nouveau checkpoint ou après ce délai, l’export échoue. Tous les fragments lus
 appartiennent à une seule génération complète. La somme de contrôle détecte les
 altérations accidentelles. Réservez ces fichiers aux opérateurs de confiance. Ils
 peuvent contenir des valeurs métier et des informations sur les transactions préparées.
