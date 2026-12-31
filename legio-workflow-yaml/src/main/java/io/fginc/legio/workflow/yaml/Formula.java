@@ -62,12 +62,20 @@ final class Formula {
     /// {@return the condition, true, false or unknown for each row}
     /// @throws IllegalArgumentException with what to correct
     static Expr condition(String text, List<Column> columns, Values values) {
-        var formula = new Formula(text, columns, values);
-        var whole = formula.or();
-        if (formula.peek().kind() != Kind.END) throw refused("unexpected " + formula.peek());
+        var whole = value(text, columns, values);
         if (whole.type() != Type.BOOLEAN) {
             throw refused("it gives a " + whole.type() + ", not a condition such as montant > 100");
         }
+        return whole;
+    }
+
+    /// {@return the value for each row, of any type}
+    /// @throws IllegalArgumentException with what to correct
+    static Expr value(String text, List<Column> columns, Values values) {
+        var formula = new Formula(text, columns, values);
+        var whole = formula.or();
+        if (formula.peek().kind() != Kind.END) throw refused("unexpected " + formula.peek());
+        if (whole.type() == null) throw refused("null alone has no type");
         return whole;
     }
 

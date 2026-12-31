@@ -94,6 +94,42 @@ class WorkflowFileTest {
         assertEquals(line, problem.line(), refused.getMessage());
     }
 
+    /// Each line replaces the filter of [#SALES] by a step on its columns `ville`, `montant` and `jour`.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+                    type: Select, columns: [vile]                      | unknown column 'vile': did you mean 'ville'?
+                    type: Select, columns: [ville, ville]              | 'ville' is given twice
+                    type: Select, columns: []                          | 'columns' is empty
+                    type: Select                                       | missing 'columns'
+                    type: Drop, columns: [ville, montant, jour]        | no column is left
+                    type: Drop, columns: [villes]                      | did you mean 'ville'?
+                    type: Rename, renames: { vile: v }                 | did you mean 'ville'?
+                    type: Rename, renames: { ville: montant }          | two columns are named 'montant'
+                    type: Rename, renames: { ville: " " }              | a column needs a name
+                    type: Rename, renames: {}                          | 'renames' is empty
+                    type: Rename, renames: { ville: }                  | 'ville' must be one value
+                    type: Apply, columns: { ttc: montnat * 2 }         | in 'montnat * 2', unknown column 'montnat': did you mean 'montant'?
+                    type: Apply, columns: { ttc: montant * 2, tva: ttc - montant } | 'ttc' is computed by this same step
+                    type: Apply, columns: { ttc: "null" }              | null alone has no type
+                    type: Apply, columns: { ttc: ville * 2 }           | '*' takes two numbers
+                    type: Cast, columns: { jour: decimal }             | 'jour' is a date, which cannot become a decimal
+                    type: Cast, columns: { jour: texte }               | unknown type 'texte'
+                    type: Cast, columns: { montant: int }, nullOnFail: x | must be true or false
+                    type: Fill, columns: { montant: rien }             | 'montant' is a decimal, and 'rien' is not
+                    type: Fill, columns: { jour: "31/12/2026" }        | 'jour' is a date
+                    type: Fill, columns: { montan: 0 }                 | did you mean 'montant'?
+                    type: Distinct, keyColumns: []                     | 'keyColumns' is empty
+                    type: Distinct, columns: [ville]                   | unknown setting 'columns': did you mean 'keyColumns'?
+                    """)
+    void saysWhatToCorrectInTheColumns(String step, String expected) {
+        String text = SALES.replace("type: RowFilter, from: ventes, filter: \"montant > ${seuil}\"", "from: ventes, " + step)
+                .replace("grosses.filter_on", "grosses");
+        var refused = assertThrows(WorkflowFileException.class, () -> check(text));
+        var problem = refused.problems().getFirst();
+        assertTrue(problem.message().contains(expected), refused.getMessage());
+        assertEquals(11, problem.line(), refused.getMessage());
+    }
+
     @Test
     void refusesWhatIsNotAFile() {
         for (String text : List.of("", "- a", "a: b: c", "a: 1\na: 2", "a: &x [1]\nb: *x", "a: &x [*x]", "\"")) {
