@@ -3,6 +3,9 @@ module io.fginc.legio.collections {
 
     exports io.fginc.legio.collections.api;
 
+    opens io.fginc.legio.collections.api to
+            io.fginc.legio;
+
     provides io.fginc.legio.spi.MemberService with
             io.fginc.legio.collections.LiveTopics;
     provides io.fginc.legio.MemberStructures with

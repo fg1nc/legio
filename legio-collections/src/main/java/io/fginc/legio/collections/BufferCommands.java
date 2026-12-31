@@ -12,6 +12,7 @@ import java.util.List;
 
 public final class BufferCommands implements EntryCommand.Provider {
     public static final String QUEUES = "queues";
+    public static final String DURABLE_QUEUES = "durable-queues";
     public static final String TOPICS = "topics";
     public static final Capability SERVICE = new Capability("collections", 1);
 

@@ -12,7 +12,8 @@ public record CollectionCounts(long queues, long topics) {
         long queues = 0;
         long topics = 0;
         for (var map : info.maps()) {
-            if (map.name().equals(prefix + BufferCommands.QUEUES)) queues = map.entries();
+            if (map.name().equals(prefix + BufferCommands.QUEUES) || map.name().equals(DurableQueue.STORAGE))
+                queues += map.entries();
             if (map.name().equals(prefix + BufferCommands.TOPICS)) topics = map.entries();
         }
         return new CollectionCounts(queues, topics);
