@@ -16,10 +16,17 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-tasks.register<Sync>("driver") {
+val driver = tasks.register<Sync>("driver") {
     group = "distribution"
-    description = "Collects the Legio JDBC driver and its runtime jars for tools such as DBeaver"
+    description = "Collects the Legio JDBC driver and its runtime jars for SQL clients"
     into(layout.buildDirectory.dir("driver"))
     from(tasks.jar, configurations.runtimeClasspath)
     from(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+}
+
+tasks.register<Zip>("driverZip") {
+    group = "distribution"
+    description = "Packages the driver and its runtime jars for DBeaver, IntelliJ IDEA and DataGrip"
+    archiveClassifier.set("driver")
+    into("driver") { from(driver) }
 }

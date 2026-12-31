@@ -1,9 +1,25 @@
-# Lire les maps de Legio depuis DBeaver et Java
+# Interroger les maps de Legio par JDBC
 
 Le pilote `io.fginc.legio:legio-jdbc` (Java 17 ou plus récent) interroge un
 [membre équipé de legio-jdbc-server](../legio-jdbc-server/README.md) par Apache Avatica 1.28 et Protobuf.
 Le pilote fonctionne sur le classpath sans membre Legio, Calcite SQL ni moteur Dataset côté client.
 Ces modules sont en développement pour la 0.11.0.
+
+## Construire le pilote
+
+Sur la branche qui contient ce module, utilisez un JDK 25 à la racine du dépôt.
+Choisissez la commande selon le format souhaité.
+
+| Commande | Résultat |
+| --- | --- |
+| `./gradlew :legio-jdbc:driver` | Le pilote et toutes ses dépendances dans `legio-jdbc/build/driver/` |
+| `./gradlew :legio-jdbc:driverZip` | Une archive `legio-jdbc/build/distributions/legio-jdbc-<version>-driver.zip` à décompresser |
+| `./gradlew :legio-jdbc:publishToMavenLocal` | Le pilote et ses métadonnées dans le dépôt Maven local |
+
+Pour les outils SQL, chargez **tous les JAR** du dossier `driver/`. La tâche `jar` seule produit
+le pilote sans ses dépendances. Dans une application Gradle, après publication locale, ajoutez
+`mavenLocal()` et `mavenCentral()` aux dépôts, puis `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0-SNAPSHOT")`
+aux dépendances. Utilisez la version de votre branche.
 
 ## Essayer avec DBeaver
 
