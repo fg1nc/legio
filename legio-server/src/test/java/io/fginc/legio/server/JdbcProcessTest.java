@@ -137,14 +137,28 @@ class JdbcProcessTest {
 
     @Test
     void destructiveGrantsAreExplicitAndScopedToWritableTables() {
-        var named=JdbcSettings.fromEnvironment(Map.of("LEGIO_JDBC","true","LEGIO_JDBC_READERS",
-                "writer:abcdefghijklmnop:t:write=t\nadmin:abcdefghijklmnop:t:write=t:destroy=t"),HttpSecurity.NONE);
-        assertEquals(List.of("t"),named.readers().get("admin").destructive());
+        var named = JdbcSettings.fromEnvironment(
+                Map.of(
+                        "LEGIO_JDBC",
+                        "true",
+                        "LEGIO_JDBC_READERS",
+                        "writer:abcdefghijklmnop:t:write=t\nadmin:abcdefghijklmnop:t:write=t:destroy=t"),
+                HttpSecurity.NONE);
+        assertEquals(List.of("t"), named.readers().get("admin").destructive());
         assertTrue(named.readers().get("writer").destructive().isEmpty());
-        assertThrows(IllegalArgumentException.class,()->JdbcSettings.fromEnvironment(Map.of("LEGIO_JDBC","true",
-                "LEGIO_JDBC_READERS","user:abcdefghijklmnop:t:write=t:destroy=other"),HttpSecurity.NONE));
-        assertThrows(IllegalArgumentException.class,()->JdbcSettings.fromEnvironment(Map.of("LEGIO_JDBC","true",
-                "LEGIO_JDBC_DESTRUCTIVE_TABLES","t"),HttpSecurity.NONE));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> JdbcSettings.fromEnvironment(
+                        Map.of(
+                                "LEGIO_JDBC",
+                                "true",
+                                "LEGIO_JDBC_READERS",
+                                "user:abcdefghijklmnop:t:write=t:destroy=other"),
+                        HttpSecurity.NONE));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> JdbcSettings.fromEnvironment(
+                        Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_DESTRUCTIVE_TABLES", "t"), HttpSecurity.NONE));
     }
 
     @Test

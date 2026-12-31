@@ -36,7 +36,7 @@ record JdbcSettings(
         var writes = env.containsKey("LEGIO_JDBC_WRITABLE_TABLES")
                 ? tables(env.get("LEGIO_JDBC_WRITABLE_TABLES"))
                 : List.<String>of();
-        var destructive=destructive(writes,env.get("LEGIO_JDBC_DESTRUCTIVE_TABLES"));
+        var destructive = destructive(writes, env.get("LEGIO_JDBC_DESTRUCTIVE_TABLES"));
         boolean discover =
                 LegioConfig.Builder.booleanOf("LEGIO_JDBC_DISCOVER", env.getOrDefault("LEGIO_JDBC_DISCOVER", "false"));
         var readers = new HashMap<String, Reader>();
@@ -47,8 +47,10 @@ record JdbcSettings(
                     env.getOrDefault("LEGIO_JDBC_READERS", "").lines().toList()) {
                 if (line.isBlank()) continue;
                 var parts = line.split(":", -1);
-                if (parts.length<3 || parts.length>5 || (parts.length>=4 && !parts[3].startsWith("write="))
-                        || (parts.length==5 && !parts[4].startsWith("destroy="))
+                if (parts.length < 3
+                        || parts.length > 5
+                        || (parts.length >= 4 && !parts[3].startsWith("write="))
+                        || (parts.length == 5 && !parts[4].startsWith("destroy="))
                         || !parts[0].matches("[a-zA-Z0-9._-]+")
                         || readers.containsKey(parts[0])
                         || parts[1].isBlank()
@@ -56,14 +58,15 @@ record JdbcSettings(
                     throw new IllegalArgumentException(
                             "Invalid LEGIO_JDBC_READERS entry, expected user:password:tables with a unique user and at least 16 password characters");
                 }
-                var allowed = parts.length>=4 ? tables(parts[3].substring(6)) : List.<String>of();
+                var allowed = parts.length >= 4 ? tables(parts[3].substring(6)) : List.<String>of();
                 byte[] secret = parts[1].getBytes(StandardCharsets.UTF_8);
                 readers.put(
                         parts[0],
                         new Reader(
                                 candidate -> MessageDigest.isEqual(secret, candidate.getBytes(StandardCharsets.UTF_8)),
                                 tables(parts[2]),
-                                allowed,destructive(allowed,parts.length==5?parts[4].substring(8):null)));
+                                allowed,
+                                destructive(allowed, parts.length == 5 ? parts[4].substring(8) : null)));
             }
             if (readers.isEmpty()) throw new IllegalArgumentException("Empty LEGIO_JDBC_READERS");
         }
@@ -85,10 +88,11 @@ record JdbcSettings(
         throw new IllegalArgumentException(key + " must be between " + min + " and " + max);
     }
 
-    private static List<String> destructive(List<String> writes,String raw) {
-        if(raw==null) return List.of();
-        var names=tables(raw);
-        if(!writes.containsAll(names)) throw new IllegalArgumentException("DROP and TRUNCATE require explicit write access to the same tables");
+    private static List<String> destructive(List<String> writes, String raw) {
+        if (raw == null) return List.of();
+        var names = tables(raw);
+        if (!writes.containsAll(names))
+            throw new IllegalArgumentException("DROP and TRUNCATE require explicit write access to the same tables");
         return names;
     }
 
@@ -112,11 +116,14 @@ record JdbcSettings(
         if (readers.isEmpty()) {
             if (security.authenticator() != null)
                 throw new IllegalArgumentException("Authenticated HTTP requires LEGIO_JDBC_READERS for JDBC");
-            builder.localTables(tables.toArray(String[]::new)).writableTables("", writes.toArray(String[]::new)).destructiveTables("",destructive.toArray(String[]::new));
+            builder.localTables(tables.toArray(String[]::new))
+                    .writableTables("", writes.toArray(String[]::new))
+                    .destructiveTables("", destructive.toArray(String[]::new));
         } else {
             readers.forEach((name, reader) -> builder.reader(
                             name, reader.verify(), reader.tables().toArray(String[]::new))
-                    .writableTables(name, reader.writes().toArray(String[]::new)).destructiveTables(name,reader.destructive().toArray(String[]::new)));
+                    .writableTables(name, reader.writes().toArray(String[]::new))
+                    .destructiveTables(name, reader.destructive().toArray(String[]::new)));
         }
         return builder.start();
     }

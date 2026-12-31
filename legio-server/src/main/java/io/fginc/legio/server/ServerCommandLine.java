@@ -84,7 +84,11 @@ final class ServerCommandLine {
                     "<maps>",
                     JDBC,
                     "Local managed tables for CREATE, additive ALTER and single-key writes (default: none)"),
-            Setting.text("JDBC_DESTRUCTIVE_TABLES","<maps>",JDBC,"Writable tables also accepting DROP and TRUNCATE (default: none)"),
+            Setting.text(
+                    "JDBC_DESTRUCTIVE_TABLES",
+                    "<maps>",
+                    JDBC,
+                    "Writable tables also accepting DROP and TRUNCATE (default: none)"),
             Setting.bool(
                     "JDBC_DISCOVER",
                     JDBC,
