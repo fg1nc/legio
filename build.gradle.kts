@@ -219,7 +219,7 @@ subprojects {
                 }
             }
         }
-        val client = project.name in setOf("legio-api", "legio-operations-api", "legio-nuntius", "legio-query-cache", "legio-jdbc")
+        val client = project.name in setOf("legio-api", "legio-operations-api", "legio-nuntius", "legio-query-cache", "legio-jdbc", "legio-ids")
         val target = when {
             client -> JavaVersion.VERSION_17
             project.name == "legio-render" || project.name.startsWith("legio-nuntius-") -> JavaVersion.VERSION_21

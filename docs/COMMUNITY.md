@@ -52,6 +52,7 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 | [`legio-query-cache`](../legio-query-cache) | Vues locales d'un prédicat | ✓ |
 | [`legio-jcache`](../legio-jcache) | JCache (JSR-107) | ✓ |
 | [`legio-coordination`](../legio-coordination) | Coordination des calculs | ✓ |
+| [`legio-ids`](../legio-ids) | Identifiants numériques par blocs CP | ✓ |
 | [`legio-compute`](../legio-compute) | Tâches et jobs | ✓ |
 | [`legio-batch`](../legio-batch) | Lots, détachés et durables | ✓ |
 | [`legio-workflow`](../legio-workflow) | Étapes Batch, Dataset et d’export enchaînées dans un workflow durable | ✓ |
