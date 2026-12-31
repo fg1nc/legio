@@ -202,7 +202,7 @@ paths:
   /map-ops/{name}/page:
     parameters:
       - $ref: '#/components/parameters/MapName'
-      - $ref: '#/components/parameters/PageLimit'
+      - $ref: '#/components/parameters/EngineLimit'
     post:
       operationId: page
       summary: Lire une page dans l’ordre du moteur (read ou rw)
@@ -2151,7 +2151,7 @@ components:
       in: header
       description: Seuil appliqué à chaque clé, confirmé par le même en-tête en réponse.
       schema: {type: string, enum: [ONE, QUORUM, ALL, AVAILABLE]}
-    PageLimit:
+    EngineLimit:
       name: limit
       in: query
       required: true

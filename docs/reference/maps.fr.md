@@ -1285,7 +1285,6 @@ var large = QueryCache.<String, Order>open("large", 50_000, f -> orders.follow((
 - **Prédicat qui échoue.** L'entrée est laissée de côté, et `status().unreadable()` la compte. De même pour une valeur
   que le codec ne sait pas lire.
 - **Map chiffrée.** Une vue est refusée, car les membres n'ont que des valeurs scellées.
-- **Mise à jour progressive.** Ouvrez les vues une fois tous les membres de données mis à jour : avant, une vue reste `LOADING`.
 
 La vue repose sur `LegioMap.follow(prédicat, suiveur)`, qui donne l'état puis chaque différence à votre propre
 `MapFollower`. Utilisez-le pour garder les entrées dans une autre structure. Le client Python l'a aussi, mais pas la vue.

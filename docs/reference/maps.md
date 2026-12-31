@@ -1282,7 +1282,6 @@ var large = QueryCache.<String, Order>open("large", 50_000, f -> orders.follow((
 - **Predicate that fails.** The entry is left out, and `status().unreadable()` counts it. So does a value
   that the codec cannot read.
 - **Encrypted map.** A view is refused, because the members only have sealed values.
-- **Rolling upgrade.** Open views once every data member has been upgraded: before that, a view stays `LOADING`.
 
 The view stands on `LegioMap.follow(predicate, follower)`, which gives the state then each difference to your own
 `MapFollower`. Use it to keep the entries in another structure. The Python client has it too, not the view.

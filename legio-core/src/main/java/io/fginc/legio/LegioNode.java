@@ -474,6 +474,9 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     /// to 128 elements, or 1 MiB: prefer them when several elements are ready. When its answer is lost, a
     /// `drainTo` fails with [io.fginc.legio.api.UnknownOutcomeException], and the batch in progress may have
     /// left the queue. The batches before it are in the collection. A smaller maximum limits what can be lost.
+    /// An exception of the collection goes to the caller of `drainTo`, and the elements of the batch in progress
+    /// that it did not receive are lost. Without a maximum, `drainTo` goes on until it finds the queue empty, and
+    /// so does `clear`: while producers keep adding, the call can last.
     ///
     /// @param <E> type of elements exchanged through the structure
     /// @param name queue shared by producers and consumers
