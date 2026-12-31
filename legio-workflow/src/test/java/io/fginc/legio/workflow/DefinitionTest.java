@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import app.flow.Counted;
 import app.flow.Exposure;
 import app.flow.Position;
+import app.flow.ReportRows;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.batch.FrozenCode;
@@ -180,6 +181,25 @@ class DefinitionTest {
         var aa = (Definition.DatasetStep) valid.nodes().get(1);
         var forged = with(valid, aa, new Definition.DatasetStep("aa", forge(aa.task(), "xx", 0, "bb"), aa.dependsOn()));
         assertRefused(() -> forged.verify(member, CLASSES), "'aa' reads 'bb'", "declare that input or step");
+    }
+
+    @Test
+    void nothingReadsAnExport() {
+        var workflow = Workflow.named("test", new FrozenCode(digest('c')));
+        var input = workflow.input("xx", snapshot("positions", digest('1')), String.class, Position.class);
+        var first = workflow.dataset("aa", new Exposure(1, input));
+        workflow.export("bb", new ReportRows(first), "reporting", "daily");
+        workflow.dataset("cc", new WorkflowTest.Copy(input));
+        var valid = Definition.decode(workflow.build().definition().encode());
+        valid.verify(member, CLASSES);
+        var cc = (Definition.DatasetStep) valid.nodes().getLast();
+        var forged = with(valid, cc, new Definition.DatasetStep("cc", forge(cc.task(), "xx", 0, "bb"), List.of("bb")));
+        assertRefused(() -> forged.verify(member, CLASSES), "'cc' reads 'bb'", "does not declare");
+        // Neither the task of another kind.
+        var bb = (Definition.ExportStep) valid.nodes().get(2);
+        var other = with(
+                valid, bb, new Definition.ExportStep("bb", cc.task(), cc.dependsOn(), bb.destination(), bb.target()));
+        assertRefused(() -> other.verify(member, CLASSES), "'bb'", "named record implementing ExportTask");
     }
 
     // --- forged types and tasks

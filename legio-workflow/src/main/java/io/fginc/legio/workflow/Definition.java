@@ -19,6 +19,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -130,18 +131,51 @@ record Definition(String id, String code, List<Node> nodes) {
         }
     }
 
+    /// A step that nothing reads.
+    ///
+    /// @param destination name of an [ExportDestination]
+    /// @param target what it receives as it is
+    record ExportStep(String name, byte[] task, List<String> dependsOn, String destination, String target)
+            implements Task {
+        ExportStep {
+            dependsOn = checkedTask(name, task, dependsOn);
+            if (!Destinations.valid(destination)) {
+                throw refused(
+                        name,
+                        "has the invalid destination " + quoted(destination)
+                                + ": use 1 to 40 lower case letters, digits, '.', '_' or '-'");
+            }
+            if (target.isBlank() || target.length() > MAX_TEXT) {
+                throw refused(name, "has a blank target or one over " + MAX_TEXT + " characters: shorten it");
+            }
+        }
+
+        @Override
+        public Kind kind() {
+            return Kind.EXPORT;
+        }
+    }
+
     Definition {
         checkedId(id);
         checkedDigest("The frozen code", code);
         if (nodes.size() > MAX_NODES) throw tooManyNodes(id, nodes.size());
         if (nodes.stream().noneMatch(Task.class::isInstance)) {
-            throw new IllegalArgumentException("Workflow '" + id + "' has no step: declare a batch or a dataset");
+            throw new IllegalArgumentException(
+                    "Workflow '" + id + "' has no step: declare a batch, a dataset or an export");
         }
         nodes = sorted(nodes);
     }
 
     boolean needsDatasets() {
-        return nodes.stream().anyMatch(DatasetStep.class::isInstance);
+        return nodes.stream().anyMatch(node -> node instanceof DatasetStep || node instanceof ExportStep);
+    }
+
+    /// Names of the destinations of its exports.
+    Set<String> destinations() {
+        var names = new TreeSet<String>();
+        for (var node : nodes) if (node instanceof ExportStep export) names.add(export.destination());
+        return names;
     }
 
     // --- refusals
@@ -275,6 +309,11 @@ record Definition(String id, String code, List<Node> nodes) {
                         out.writeUTF(code);
                         Fields.writeBytes(out, step.task());
                     }
+                    case ExportStep step -> {
+                        out.writeByte(4);
+                        out.writeUTF(code);
+                        writeExport(out, step);
+                    }
                 }
                 for (String upstream : node.dependsOn()) out.writeUTF(keys.get(upstream));
             });
@@ -336,6 +375,12 @@ record Definition(String id, String code, List<Node> nodes) {
                 writeDependencies(out, step);
                 Fields.writeBytes(out, step.task());
             }
+            case ExportStep step -> {
+                out.writeByte(4);
+                out.writeUTF(step.name());
+                writeDependencies(out, step);
+                writeExport(out, step);
+            }
         }
     }
 
@@ -352,6 +397,12 @@ record Definition(String id, String code, List<Node> nodes) {
         out.writeInt(step.credits().maxPackets());
         out.writeLong(step.credits().maxBytes());
         out.writeInt(step.credits().maxReplyBytes());
+    }
+
+    private static void writeExport(DataOutput out, ExportStep step) throws IOException {
+        Fields.writeBytes(out, step.task());
+        out.writeUTF(step.destination());
+        out.writeUTF(step.target());
     }
 
     /// Reads the bytes of [#encode] and checks what does not need the classes of the application.
@@ -417,6 +468,10 @@ record Definition(String id, String code, List<Node> nodes) {
                 var dependsOn = readDependencies(in);
                 yield new DatasetStep(name, readTask(in), dependsOn);
             }
+            case 4 -> {
+                var dependsOn = readDependencies(in);
+                yield new ExportStep(name, readTask(in), dependsOn, in.readUTF(), in.readUTF());
+            }
             default -> throw new IOException("'" + name + "' has the unknown kind " + kind);
         };
     }
@@ -451,6 +506,7 @@ record Definition(String id, String code, List<Node> nodes) {
     /// @param classes loads the classes of the tasks and shares those of this module with the member
     /// @throws IllegalArgumentException naming the step refused
     void verify(MemberContext member, ClassLoader classes) {
+        // An export gives nothing, so a step that names one is refused as if it did not exist.
         var outputs = new HashMap<String, Types.Entry>();
         for (var node : nodes) {
             outputs.put(

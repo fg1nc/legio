@@ -4,6 +4,7 @@ import app.flow.Exposure;
 import app.flow.Loss;
 import app.flow.Position;
 import app.flow.Report;
+import app.flow.ReportRows;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
@@ -17,11 +18,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/// The workflow of the tests: `losses` and `exposure` read `positions`, `report` reads both, `alone` reads
-/// `rates`.
-record Close(String code, String positions, String rates, long seed, String desk, double factor, long to) {
+/// The workflow of the tests: `losses` and `exposure` read `positions`, `report` reads both, `publish`
+/// exports it, `alone` reads `rates`.
+record Close(
+        String code, String positions, String rates, long seed, String desk, double factor, long to, String target) {
     static final Batch.Credits CREDITS = new Batch.Credits(4, 1_000_000, 100_000);
-    static final Close USUAL = new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 1.5, 100);
+    static final Close USUAL = new Close(digest('c'), digest('1'), digest('2'), 42, "rates", 1.5, 100, "daily");
 
     static String digest(char digit) {
         return String.valueOf(digit).repeat(64);
@@ -38,7 +40,8 @@ record Close(String code, String positions, String rates, long seed, String desk
         var rates = workflow.input("rates", snapshot("rates", this.rates), String.class, Position.class);
         var losses = workflow.batch("losses", 0, to, new Loss(seed, desk, positions), CREDITS);
         var exposure = workflow.dataset("exposure", new Exposure(factor, positions));
-        workflow.dataset("report", new Report(losses, exposure));
+        var report = workflow.dataset("report", new Report(losses, exposure));
+        workflow.export("publish", new ReportRows(report), "reporting", target);
         workflow.dataset("alone", new Exposure(1, rates));
         return workflow.build();
     }

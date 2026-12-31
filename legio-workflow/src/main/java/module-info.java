@@ -5,6 +5,8 @@ module io.fginc.legio.workflow {
 
     exports io.fginc.legio.workflow;
 
+    uses io.fginc.legio.spi.Connector;
+
     provides io.fginc.legio.spi.MemberService with
             io.fginc.legio.workflow.internal.WorkflowProvider;
 }

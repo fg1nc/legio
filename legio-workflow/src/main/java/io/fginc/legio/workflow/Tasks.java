@@ -32,7 +32,7 @@ final class Tasks {
 
     /// @param task the record, serialized
     /// @param dependsOn names of the outputs it reads
-    /// @param output what it gives
+    /// @param output what it gives, or null for an export
     record Checked(byte[] task, List<String> dependsOn, Types.Entry output) {}
 
     /// Checks a task and copies its parameters.
@@ -69,7 +69,7 @@ final class Tasks {
 
     /// Checks the task of a decoded step.
     ///
-    /// @return what it gives
+    /// @return what it gives, or null for an export
     static Types.Entry verify(
             MemberContext member, ClassLoader classes, Definition.Task step, Map<String, Types.Entry> outputs) {
         Set<Output<?, ?>> handles = identities();
@@ -130,11 +130,17 @@ final class Tasks {
         if (!(object instanceof DataSource || object instanceof DataSink)) return;
         throw new IllegalArgumentException("a " + object.getClass().getName()
                 + " would be kept on disk with its credentials: load the data in a map before the workflow, freeze"
-                + " it and read it as an input, or write the output of the step once the workflow succeeded");
+                + " it and read it as an input. To write rows elsewhere, declare an export: it only names a"
+                + " destination of the members");
     }
 
     private static Class<?> contract(Kind kind) {
-        return kind == Kind.BATCH ? BatchTask.class : DatasetTask.class;
+        return switch (kind) {
+            case BATCH -> BatchTask.class;
+            case DATASET -> DatasetTask.class;
+            case EXPORT -> ExportTask.class;
+            case INPUT -> throw new AssertionError(kind);
+        };
     }
 
     private static void requireRecord(String step, Kind kind, Object task) {
@@ -149,6 +155,7 @@ final class Tasks {
     }
 
     private static Types.Entry output(String step, Kind kind, Class<?> task) {
+        if (kind == Kind.EXPORT) return null;
         var types = Types.arguments(task, contract(kind));
         if (types.contains(null)) {
             throw refused(

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/// Batch and Dataset steps linked by what they read, checked before anything runs.
+/// Batch, Dataset and export steps linked by what they read, checked before anything runs.
 ///
 /// ```java
 /// var workflow = Workflow.named("close-2026-12-24", code);
@@ -17,6 +17,7 @@ import java.util.Objects;
 /// var losses = workflow.batch("losses", 0, 100_000, new Scenario(42, positions), credits);
 /// var exposure = workflow.dataset("exposure", new Exposure(positions));
 /// var report = workflow.dataset("report", new Report(losses, exposure));
+/// workflow.export("publish", new ReportRows(report), "reporting", "daily_risk");
 /// var close = workflow.build();
 /// ```
 ///
@@ -60,14 +61,16 @@ public final class Workflow {
         return definition;
     }
 
-    /// What produces an [Output].
+    /// What an input or a step is.
     public enum Kind {
         /// An immutable copy of a map.
         INPUT,
         /// One result per index.
         BATCH,
         /// The entries of a dataset.
-        DATASET
+        DATASET,
+        /// Rows written outside the cluster. It produces no [Output].
+        EXPORT
     }
 
     /// One input or one step.
@@ -76,7 +79,8 @@ public final class Workflow {
     /// @param kind what it is
     /// @param dependsOn names of the inputs and steps it reads, in alphabetical order
     /// @param key SHA-256, in hexadecimal, of everything its result depends on: the code, the parameters,
-    ///     the range and the credits, the content of the inputs, and the keys of what it reads. Changing one
+    ///     the range and the credits, the destination, the content of the inputs, and the keys of what it
+    ///     reads. Changing one
     ///     of them changes this key and those of the steps downstream, and no other. The identifier of the
     ///     workflow and the name of the step itself do not count
     public record Step(String name, Kind kind, List<String> dependsOn, String key) {
@@ -168,6 +172,28 @@ public final class Workflow {
             var checked = Tasks.encode(this, step, Kind.DATASET, task, outputs);
             add(new Definition.DatasetStep(step, checked.task(), checked.dependsOn()));
             return output(step, checked.output());
+        }
+
+        /// Declares rows to write outside the cluster, once all that the task reads is computed.
+        ///
+        /// All the rows come from one computation and go in one partition, so the sinks of Legio show all of
+        /// them or none, even if the step starts again: one file, or one transaction. A single member writes
+        /// them. Split a large export in several steps.
+        ///
+        /// No step can read an export. If one of them must follow another, put them in two workflows.
+        ///
+        /// @param step name of the step
+        /// @param task a named record
+        /// @param destination [name][ExportDestination#name()] of a destination that every member that computes
+        ///     has
+        /// @param target what to write there, such as a table or a directory. The workflow keeps it on disk and
+        ///     shows it: never put a password in it
+        /// @throws IllegalArgumentException if the step is invalid
+        public void export(String step, ExportTask task, String destination, String target) {
+            Objects.requireNonNull(destination, "destination");
+            Objects.requireNonNull(target, "target");
+            var checked = Tasks.encode(this, step, Kind.EXPORT, task, outputs);
+            add(new Definition.ExportStep(step, checked.task(), checked.dependsOn(), destination, target));
         }
 
         private void add(Definition.Node node) {

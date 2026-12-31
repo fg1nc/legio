@@ -37,7 +37,7 @@ io.fginc.legio.collections          Réplication intégrale, compteurs, ensemble
 io.fginc.legio.compute              Module facultatif legio-compute, exécution et tentatives
 io.fginc.legio.coordination         Module legio-coordination, mandats et validation exclusive
 io.fginc.legio.dataset              Module facultatif legio-dataset, placement, échanges et résultats
-io.fginc.legio.workflow             Module facultatif legio-workflow, workflows durables d’étapes Batch et Dataset
+io.fginc.legio.workflow             Module facultatif legio-workflow, workflows durables d’étapes Batch, Dataset et d’export
 io.fginc.legio.stream               Module facultatif legio-stream, exécution des flux et checkpoints
 io.fginc.legio.files                Module facultatif legio-files, arborescences, blocs et système de fichiers `legio:`
 io.fginc.legio.internal.crypto      Adaptateur Maps vers ValueCipherProvider, opérations conditionnelles sur octets scellés
@@ -1935,7 +1935,8 @@ coordonne le job, et un autre membre le reprend s'il disparaît.
   Java fusionnées de l'étage, sérialisées par `TaskCodec`. `legio-dataset` ne lit jamais ce
   pipeline ; il le passe au `DatasetRuntime` (Java : `JavaDatasetRuntime`). `explain()` affiche les étages.
   Une étape Dataset d'un workflow joint à chaque pipeline un `StageCode`, la référence de son code figé : chaque
-  membre l'ouvre pour décoder et calculer l'étage avec ces classes, au lieu des siennes.
+  membre l'ouvre pour décoder et calculer l'étage avec ces classes, au lieu des siennes. Une étape d'export y met un
+  puits qui ne porte que le nom de sa destination : le membre qui écrit l'ouvre, avec ses classes et ses mots de passe.
 - **Tâches.** Le coordinateur envoie les partitions manquantes du premier étage incomplet, regroupées
   en tâches de calcul (`Compute.submit` sur un membre, section 9). `JavaTaskRuntime` appelle le contrat
   `MemberContext.BinaryTask`. Son implémentation `JavaDatasetRuntime.Task` appelle `DatasetEngine.execute`, qui rend un `TaskOutcome` par
