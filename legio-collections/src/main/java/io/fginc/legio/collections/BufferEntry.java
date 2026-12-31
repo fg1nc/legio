@@ -295,8 +295,8 @@ public final class BufferEntry {
         measured.put("elements", (long) items.size());
         measured.put("capacity", (long) capacity);
         measured.put("bytes", bytes);
-        measured.put("oldestSequence", oldest());
-        measured.put("nextSequence", next);
+        measured.put("oldest-sequence", oldest());
+        measured.put("next-sequence", next);
         return measured;
     }
 

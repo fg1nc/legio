@@ -538,8 +538,10 @@ public final class HttpApi implements AutoCloseable {
                 "/v1/",
                 admitted(legio, telemetry, new ClientApi(legio, keys, observatory)::handle)));
         var portable = new PortableApi(legio, keys);
-        audit.watch(
-                authenticated(server, security, guard, PortableApi.PATH, admitted(legio, telemetry, portable::handle)));
+        // Its destructions are administration changes, recorded even without an audit of the operations.
+        authenticated(server, security, guard, PortableApi.PATH, admitted(legio, telemetry, portable::handle))
+                .getFilters()
+                .addFirst(audit);
         WebUi ui = webUi ? WebUi.load(theme) : null;
         guarded(server, security, guard, "/", ex -> {
             if (ui == null) {

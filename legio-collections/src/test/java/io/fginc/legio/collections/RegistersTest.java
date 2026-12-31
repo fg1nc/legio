@@ -386,4 +386,74 @@ class RegistersTest {
                 List.of(new Change(new Replicas.Slot("set/s", KEY, "owner"), version("v", T, 100, "w"), 0)));
         assertThrows(RuntimeException.class, () -> Codec.decodeExact(Codec.encode(forged), Replicas.Batch::read));
     }
+
+    private static Versioned destruction(long at) {
+        return new Versioned(null, at << 16, "d");
+    }
+
+    @Test
+    void aDestructionRemovesWhatPrecedesItAndRefusesItLater() {
+        var a = new Copy();
+        var old = a.write("old", T, 0);
+        var change = a.registers.raise(destruction(T + 10), T + 10);
+        assertNull(a.read(T + 11));
+        assertEquals(0, a.registers.held(), "no marker per key");
+        assertEquals("REMOVED old>", a.changes.getLast());
+        a.registers.merge(old, T + 12);
+        assertNull(a.read(T + 12), "a late change of before the destruction");
+        a.write("new", T + 13, 0);
+        assertNull(a.registers.raise(destruction(T + 5), T + 14), "an earlier destruction changes nothing");
+        assertNull(a.registers.raise(destruction(T + 10), T + 14), "nor does the same one");
+        assertEquals("new", a.read(T + 14));
+
+        var b = new Copy();
+        b.registers.merge(old, T + 15);
+        b.registers.merge(change, T + 15);
+        assertNull(b.read(T + 15));
+    }
+
+    @Test
+    void copiesAgreeWhateverTheOrderTheyLearnOfTheDestruction() {
+        var a = new Copy();
+        var b = new Copy();
+        a.write("old", T, 0);
+        a.registers.raise(destruction(T + 10), T + 10);
+        a.write("new", T + 20, 0);
+        for (Change change : contents(a).reversed()) b.registers.merge(change, T + 30);
+        b.registers.merge(a.registers.contents(all()).getFirst(), T + 30);
+        assertSameParts(a, b, T + 30);
+        assertEquals("new", b.read(T + 30));
+        var empty = new Copy();
+        empty.registers.raise(destruction(T + 10), T + 10);
+        var never = new Copy();
+        assertFalse(java.util.Arrays.equals(
+                empty.registers.parts(T).hashes(), never.registers.parts(T).hashes()),
+                "a copy that ignores a destruction is found by comparison");
+    }
+
+    private static BitSet all() {
+        BitSet all = new BitSet();
+        all.set(0, Replicas.BUCKETS);
+        return all;
+    }
+
+    @Test
+    void theTotalOfAProcessThatIgnoresTheDestructionIsNotCounted() {
+        var total = new Registers(Counter.PREFIX + "c", (key, type, before, after) -> {});
+        String before = total.owner("p");
+        assertFalse(total.gone(before));
+        total.raise(destruction(T), T);
+        assertTrue(total.gone(before));
+        // Published again with a later date by a member that has not learned of the destruction.
+        total.merge(
+                new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, before), version("9", T + 50, 0, "p"), 0), T + 50);
+        assertEquals(0, total.held());
+        String after = total.owner("p");
+        assertFalse(total.gone(after));
+        total.merge(
+                new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, after), version("1", T + 60, 0, "p"), 0), T + 60);
+        assertEquals(1, total.held());
+        total.raise(destruction(T + 70), T + 70);
+        assertTrue(total.gone(after), "a second destruction");
+    }
 }

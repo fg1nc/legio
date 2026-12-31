@@ -244,4 +244,14 @@ class RingCommandsTest {
         }
         assertThrows(UnsupportedOperationException.class, () -> new RingCommands.Add(1, true, new byte[0]).apply(null));
     }
+
+    @Test
+    void theNumbersOfABufferCreatedAgainFollowItsDestruction() {
+        long floor = (2_000L << 16) + 7;
+        // The clock of the new primary is behind the destruction.
+        var primary = new Primary(1_000L << 16, "b/1", floor);
+        long first = sequence(add(null, primary, "v"));
+        assertTrue(first > START + (1L << 20), "far past the old numbers: " + first);
+        assertTrue(first >= RingCommands.start(at(2_000, "a/1")), first + " is before the destruction");
+    }
 }

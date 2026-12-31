@@ -277,4 +277,39 @@ class BufferOperationsTest {
         assertEquals(2, drained(before).oldest());
         assertEquals(List.of("m0", "m2", "m3"), texts(drained(drain(-1, 3, 1000).apply(holed.encode()))));
     }
+
+    private static EntryCommand.Primary since(long floor) {
+        return new EntryCommand.Primary(1_000L << 16, "a/1", floor);
+    }
+
+    @Test
+    void theNumbersOfATopicCreatedAgainFollowItsDestruction() {
+        long floor = 900L << 16;
+        var first = new BufferCommands.BufferAppend(3, true, payloads(0, 2)).apply(null, since(floor));
+        long start = BufferEntry.Appended.decode(first.value()).first();
+        assertTrue(start >= floor, start + " below " + floor);
+        var next = new BufferCommands.BufferAppend(3, true, payloads(2, 3)).apply(first.written(), since(floor));
+        assertEquals(start + 2, BufferEntry.Appended.decode(next.value()).first());
+
+        var slice = BufferEntry.Slice.decode(
+                new BufferCommands.BufferRead(3, 1, 10).apply(null, since(floor)).value());
+        assertEquals(start, slice.start(), "a reader of the old topic learns where the new one starts");
+        assertEquals(
+                0,
+                BufferEntry.Appended.decode(new BufferCommands.BufferAppend(3, true, payloads(0, 1))
+                                .apply(null, since(0))
+                                .value())
+                        .first(),
+                "never destroyed: from 0");
+    }
+
+    @Test
+    void theMeasuresOfABufferAreReadWithoutItsElements() {
+        byte[] entry = new BufferCommands.BufferAppend(3, true, payloads(0, 5)).apply(null).written();
+        assertEquals(
+                java.util.Map.of(
+                        "elements", 3L, "capacity", 3L, "bytes", 6L, "oldest-sequence", 2L, "next-sequence", 5L),
+                BufferEntry.measures(entry));
+        assertEquals(0L, BufferEntry.measures(null).get("elements"));
+    }
 }

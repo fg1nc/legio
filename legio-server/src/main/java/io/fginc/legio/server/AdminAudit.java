@@ -127,6 +127,7 @@ final class AdminAudit extends Filter {
             case "/cluster/attribute" -> "attribute.set";
             case "/cluster/logs" -> "logs.change";
             case "/cluster/tls" -> "tls.reload";
+            case "/portable/object/destroy" -> "object.destroy";
             case "/cluster/persistence/backup" -> "persistence.backup";
             case "/cluster/persistence/restore" -> "persistence.restore";
             case "/cluster/persistence/accept-loss" -> "persistence.accept-loss";

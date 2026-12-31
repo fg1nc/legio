@@ -473,4 +473,66 @@ class CpMapStateMachineTest {
             }
         }
     }
+
+    private static byte[] destroy(String id, boolean resent, String map) {
+        return new Out()
+                .writeByte(CpMapProtocol.DESTROY)
+                .writeString(id)
+                .writeBoolean(resent)
+                .writeString(map)
+                .toByteArray();
+    }
+
+    private boolean destroyed(byte[] answer) {
+        In in = new In(answer);
+        assertEquals(CpMapProtocol.COMMITTED, in.readByte());
+        return in.readBoolean();
+    }
+
+    private List<String> maps(CpMapStateMachine machine) {
+        List<String> names = new ArrayList<>();
+        boolean more = true;
+        while (more) {
+            In in = new In(machine.query(new Out()
+                    .writeByte(CpMapProtocol.MAPS)
+                    .writeString(names.isEmpty() ? "" : names.getLast())
+                    .writeBoolean(names.isEmpty())
+                    .toByteArray()));
+            more = in.readBoolean();
+            for (int i = in.readCount(); i > 0; i--) names.add(in.readString());
+        }
+        return names;
+    }
+
+    @Test
+    void aDestroyedMapIsEmptyAndTheOthersStay() {
+        commit(tx("1", Map.of(), Map.of(), writes("m/a", "1", "m/b", "22", "other/a", "3")));
+        assertEquals(List.of("m", "other"), maps(machine));
+        In measures = new In(machine.query(
+                new Out().writeByte(CpMapProtocol.MEASURES).writeString("m").toByteArray()));
+        assertEquals(2, measures.readLong());
+        assertEquals(5, measures.readLong(), "bytes of the keys and values");
+        long read = read("m/a").version();
+
+        assertTrue(destroyed(apply(destroy("2", false, "m"))));
+        assertEquals(List.of("other"), maps(machine));
+        assertNull(commit(tx("3", Map.of("m/a", read), Map.of(), writes("m/a", "9"))), "read before the destruction");
+        commit(tx("4", Map.of(), Map.of(), writes("m/a", "new")));
+        assertTrue(destroyed(apply(destroy("2", true, "m"))), "the first answer again");
+        assertEquals("new", read("m/a").value(), "a repetition does not destroy the new map");
+        assertTrue(read("m/a").version() > read, "versions never come back");
+
+        var restored = new CpMapStateMachine();
+        restored.restore(machine.snapshot());
+        assertEquals(List.of("m", "other"), maps(restored));
+        assertTrue(destroyed(restored.apply(++index, index * 10, destroy("2", true, "m"))));
+        assertEquals(1, size(restored, "m"), "nor after a snapshot");
+        assertFalse(destroyed(apply(destroy("5", false, "never"))));
+    }
+
+    @Test
+    void theNamesOfManyMapsComeInPages() {
+        for (int i = 0; i < 2_100; i++) commit(tx("t" + i, Map.of(), Map.of(), writes("m" + i + "/k", "v")));
+        assertEquals(2_100, maps(machine).stream().distinct().count());
+    }
 }
