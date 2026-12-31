@@ -5,6 +5,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)
     testRuntimeOnly(project(":legio-persistence"))
+    testRuntimeOnly(project(":legio-backup"))
     testRuntimeOnly(project(":legio-dataset"))
     testImplementation(project(":legio-testing"))
     testImplementation(project(":legio-dataset-csv"))

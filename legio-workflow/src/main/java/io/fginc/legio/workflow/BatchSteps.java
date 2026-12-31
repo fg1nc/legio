@@ -21,6 +21,8 @@ import java.util.function.Consumer;
 ///
 /// @param classes frozen classes of the tasks, already verified, or null to only settle steps
 /// @param keys key of each input and step
+/// @param registration name of the registration of the workflow. Once forgotten and accepted again, it has
+///     another one, so that what the former still writes does not meet the new
 /// @param conducting false once this member must stop
 record BatchSteps(
         MemberContext member,
@@ -28,6 +30,7 @@ record BatchSteps(
         Definition definition,
         ClassLoader classes,
         Map<String, String> keys,
+        String registration,
         BooleanSupplier conducting) {
     private static final int KEY_CHARACTERS = 16;
     private static final Duration FIRST_PAUSE = Duration.ofMillis(50);
@@ -37,17 +40,21 @@ record BatchSteps(
     /// Publications refused before the step fails: the rows then changed after the batch.
     private static final int PUBLICATIONS = 5;
 
-    static String child(String workflow, String step, String key) {
-        return workflow + "." + step + "." + key.substring(0, KEY_CHARACTERS);
+    static String child(String workflow, String step, String key, String registration) {
+        return workflow + "." + published(step, key, registration);
+    }
+
+    private static String published(String step, String key, String registration) {
+        return step + "." + key.substring(0, KEY_CHARACTERS) + "." + registration;
     }
 
     String child(Definition.Task step) {
-        return child(definition.id(), step.name(), keys.get(step.name()));
+        return child(definition.id(), step.name(), keys.get(step.name()), registration);
     }
 
     /// Name of the published output of a step. Another definition of the step would have another one.
     String published(String step) {
-        return step + "." + keys.get(step).substring(0, KEY_CHARACTERS);
+        return published(step, keys.get(step), registration);
     }
 
     void pause(int turn) throws InterruptedException {
@@ -63,7 +70,8 @@ record BatchSteps(
 
     Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
         String id = child(step);
-        long idle = member.clock().nanos();
+        // The first look at once: a batch that comes from a backup has no job yet.
+        long idle = member.clock().nanos() - WAITING.toNanos();
         int refused = 0;
         long attempts = 0;
         for (int turn = 0; ; turn++) {
@@ -93,7 +101,7 @@ record BatchSteps(
                         if (member.clock().nanos() - idle < WAITING.toNanos()) break;
                         // Its submitter may have stopped before giving it a job.
                         idle = member.clock().nanos();
-                        batches.resume();
+                        batches.resume(id);
                     }
                     case RUNNING -> {
                         waiting.accept(child.error());

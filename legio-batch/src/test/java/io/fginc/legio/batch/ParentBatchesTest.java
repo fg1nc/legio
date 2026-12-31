@@ -273,7 +273,7 @@ class ParentBatchesTest extends DurableCluster {
         var reached = new HashSet<String>();
         var cancelling = new Catalog(node, "objects", store, before("submit", id -> {
             reached.add(id);
-            assertTrue(parent.cancel(id));
+            assertTrue(unchecked(() -> parent.cancel(id)));
         }));
         assertTrue(cancelling.accept("submitted", plan, digest, "parent/close").created());
         assertEquals(State.CANCELLED, parent.child("submitted").state());
@@ -612,6 +612,169 @@ class ParentBatchesTest extends DurableCluster {
         assertEquals(List.of("definition " + digest), catalog.clean(System.currentTimeMillis() + FUTURE));
     }
 
+    /// What the objects hold, apart from what a cleaning deletes.
+    private static List<String> left(LegioNode node) {
+        var left = new ArrayList<>(node.<String, byte[]>memberMap("objects").keySet());
+        left.removeIf(key -> key.matches("(code|plan)/.*|snapshot/positions"));
+        for (var map : node.clusterInfo().join().maps()) {
+            if (map.name().matches("objects/(pages|outputs)/.*")
+                    && !node.memberMap(map.name()).isEmpty()) left.add(map.name());
+        }
+        return left;
+    }
+
+    @Test
+    void whatIsWrittenLateForAForgottenParentDoesNotStay() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var calls = tmp.resolve("calls");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(node, "close");
+        assertNull(parent.registration());
+        assertNull(parent.end());
+        parent.define(new byte[] {1});
+        var first = parent.registration();
+        assertFalse(first.ending());
+        assertEquals(1, first.definitions().size());
+        var late = parent(nodes.get(1), "close").under(first.name());
+        assertTrue(late.lasts());
+        assertEquals(1, late.attempt("rows"));
+        var published = late.publish("rows", "positions", 10);
+        var batch = new DurableBatch<>(
+                        0, 10, new Scenario(1, calls.toString(), 0), code, CREDITS, parent.output("late"))
+                .reading(positions);
+
+        var asked = parent.end();
+        assertTrue(asked.ending() && !asked.over());
+        assertEquals(asked, parent(nodes.get(2), "close").end(), "both ask the same");
+        parent.reopen(asked);
+        assertNull(parent.ended(asked), "given up meanwhile");
+        assertNotEquals(asked, parent.end());
+        assertNull(parent.ended(asked), "this one was asked later");
+        assertEquals(2, late.attempt("rows"), "nothing was lost");
+        var ended = parent.ended(parent.end());
+        assertTrue(ended.over() && !late.lasts());
+        assertEquals(ended, parent.end());
+        assertEquals(ended, parent.ended(asked));
+        parent.reopen(asked);
+        assertEquals(ended, parent.registration(), "too late to go on");
+        assertThrows(IllegalStateException.class, () -> parent.keep(List.of(), List.of()));
+        for (int again = 0; again < 2; again++) {
+            parent.erase("rows");
+            parent.erase("unknown");
+            node.memberMap("objects").put("asked/cut", "REMOVE".getBytes());
+            parent.erase("cut"); // the last trace of a call stopped before its end
+            parent.forgotten(ended);
+        }
+        assertEquals(List.of(), left(node));
+
+        // Registered again or not, the former registration does not come back.
+        for (int round = 0; round < 2; round++) {
+            assertFalse(late.lasts());
+            for (org.junit.jupiter.api.function.Executable write : List.<org.junit.jupiter.api.function.Executable>of(
+                    () -> late.attempt("rows"),
+                    () -> late.publish("rows", "positions", 10),
+                    () -> late.expose(positions, "rows", key -> key),
+                    () -> late.submit("late", batch),
+                    () -> late.cancel("late"))) {
+                assertThrows(IllegalStateException.class, write);
+            }
+            assertNull(node.jobs().status("late"));
+            int known = left(node).size();
+            assertEquals(round, known, () -> left(node).toString());
+            if (round == 0) parent.keep(List.of(code), List.of());
+        }
+        assertNotEquals(first.name(), parent.registration().name());
+        assertThrows(MissingArtifactException.class, () -> parent.rows(published));
+        parent.forgotten(ended);
+        assertNotNull(parent.registration(), "a call that comes late leaves the new one");
+    }
+
+    @Test
+    void aRunningBatchIsErasedWithAllItWrites() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var code = code(batches);
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(node, "close");
+        for (int round = 0; round < 8; round++) {
+            String id = "job-" + round;
+            var calls = tmp.resolve(id);
+            parent.submit(
+                    id,
+                    new DurableBatch<>(
+                                    0,
+                                    540,
+                                    new Scenario(1, calls.toString(), Long.MAX_VALUE),
+                                    code,
+                                    CREDITS,
+                                    parent.output(id))
+                            .reading(positions));
+            awaitCall(calls, 60L * round);
+            parent(nodes.get(1), "close").erase(id);
+            assertNull(node.jobs().status(id));
+        }
+        await("nothing left", () -> left(node).isEmpty());
+        Thread.sleep(1_000);
+        assertEquals(List.of(), left(node));
+    }
+
+    /// What a coordinator still running wrote after the pages and the output were erased.
+    @Test
+    void aLateCoordinatorOfAForgottenBatchUndoesItsWrites() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var positions = batches.freeze("positions", "positions");
+        var parent = parent(node, "close");
+        parent.submit(
+                "job",
+                new DurableBatch<>(
+                                0,
+                                10,
+                                new Scenario(1, tmp.resolve("calls").toString(), Long.MAX_VALUE),
+                                code(batches),
+                                CREDITS,
+                                parent.output("job"))
+                        .reading(positions));
+        await("its end", () -> parent.child("job").state() == ClusterJobs.State.SUCCEEDED);
+        var output = node.<Long, Object>memberMap(parent.output("job"));
+        Catalog.undoLate(node, "objects", "job", parent.output("job"));
+        assertEquals(10, output.size(), "a batch still known keeps everything");
+
+        parent.erase("job");
+        String pages = ObjectStore.pages("objects", "job");
+        node.<String, byte[]>memberMap(pages).put("late", new byte[1]);
+        output.put(1L, "late");
+        node.memberMap("usual").put(1L, "kept");
+        Catalog.undoLate(node, "objects", "job", "usual");
+        assertEquals(1, output.size(), "the output of an application is not its own");
+        Catalog.undoLate(node, "objects", "job", parent.output("job"));
+        assertEquals(List.of(), left(node));
+        assertEquals("kept", node.memberMap("usual").get(1L));
+    }
+
+    @Test
+    void aForgottenParentLeavesACopyThatAnotherBatchReads() throws Exception {
+        var node = startAll();
+        load(node);
+        var batches = DurableBatches.on(node, "objects");
+        var parent = parent(node, "close");
+        parent.keep(List.of(code(batches)), List.of());
+        var read = parent.publish("read", "positions", 10);
+        var alone = parent.publish("alone", "positions", 10);
+        parent(nodes.get(1), "other").keep(List.of(), List.of(read));
+        parent.forgotten(parent.ended(parent.end()));
+        var store = new ObjectStore(node, "objects");
+        assertNotNull(store.header(read.name()));
+        store.check(read, (key, value) -> {});
+        assertNull(store.header(alone.name()));
+        assertNull(parent.registration());
+    }
+
     @Test
     void aFailedBatchThatAParentCancelsDoesNotStartAgain() throws Exception {
         var node = startAll();
@@ -691,7 +854,7 @@ class ParentBatchesTest extends DurableCluster {
 
         // It registers after the cleaning looked for parents, before it deletes anything.
         assertEquals(List.of(), store.clean(future, () -> {
-            var seen = store.kept();
+            var seen = store.kept(null);
             assertEquals(Set.of(), seen);
             parent.keep(List.of(code), List.of(positions));
             return seen;
@@ -703,7 +866,7 @@ class ParentBatchesTest extends DurableCluster {
         parent.release();
         assertEquals(List.of(), store.clean(future, () -> {
             store.keep("close", Set.of("code/" + code.digest(), "snapshot/positions"), true);
-            return store.kept();
+            return store.kept(null);
         }));
 
         // Both at once, for real: either the object is there, or the parent was told.

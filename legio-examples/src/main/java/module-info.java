@@ -2,6 +2,7 @@
 open module io.fginc.legio.examples {
     requires io.fginc.legio.query;
     requires io.fginc.legio.batch;
+    requires io.fginc.legio.workflow;
     requires io.fginc.legio;
     requires io.fginc.legio.stream.client;
     requires io.fginc.legio.files;
@@ -32,4 +33,6 @@ open module io.fginc.legio.examples {
 
     provides io.fginc.legio.server.spi.ServerExtension.Provider with
             io.fginc.legio.examples.security.BadgeExtension;
+    provides io.fginc.legio.spi.Connector with
+            io.fginc.legio.examples.workflow.ParcelDatabase;
 }

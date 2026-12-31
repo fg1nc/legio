@@ -83,6 +83,8 @@ abstract class WorkflowCluster {
     /// Tasks a member runs at once. Freezing and publishing a map need one of these places on each member, which
     /// blocked indices keep.
     int slots = 4;
+    /// Set to another prefix, it gives blank disks to the members that start.
+    String home = "";
 
     @TempDir
     Path tmp;
@@ -111,7 +113,7 @@ abstract class WorkflowCluster {
                 .publicAddress("127.0.0.1")
                 .multicast(false)
                 .banner(false)
-                .dataDir(tmp.resolve(name))
+                .dataDir(tmp.resolve(home + name))
                 .topology(Topology.of("", "machine-" + name))
                 .registerType(Position.class, 100)
                 .registerType(Desk.class, 101)

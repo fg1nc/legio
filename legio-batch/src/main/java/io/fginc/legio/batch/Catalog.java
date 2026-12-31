@@ -20,7 +20,6 @@ import io.fginc.legio.compute.protocol.DurableJobs;
 import io.fginc.legio.compute.protocol.DurableJobs.Decision;
 import io.fginc.legio.coordination.Mandates;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -31,6 +30,9 @@ import java.util.UUID;
 final class Catalog {
     private static final System.Logger LOG = System.getLogger(DurableBatches.class.getName());
     private static final String KEY = "durable/";
+    /// Looks at a batch being cancelled, before giving up.
+    private static final int STOPS = 100;
+    private static final int STOP_MILLIS = 100;
 
     private final LegioNode node;
     private final MemberContext local;
@@ -272,12 +274,14 @@ final class Catalog {
 
     /// Writes in the registry the decisions a restored archive has and this cluster never took.
     List<String> recover() {
-        var resumed = new ArrayList<String>();
-        for (String id : log.ids()) {
-            if (registry.read(key(id)) == null && restored(id) == null) continue;
-            if (jobs.state(id) == null && restart(id)) resumed.add(id);
-        }
-        return List.copyOf(resumed);
+        return log.ids().stream().filter(this::recover).toList();
+    }
+
+    /// Gives a job back to a batch without one, that the registry or a restored archive knows.
+    /// @return whether it needed one
+    boolean recover(String id) {
+        if (registry.read(key(id)) == null && restored(id) == null) return false;
+        return jobs.state(id) == null && restart(id);
     }
 
     /// {@return the record made again from what a restored archive says of the batch, or null if it says
@@ -409,8 +413,8 @@ final class Catalog {
         var entry = registry.read(key(id));
         String accepted = entry == null ? log.acceptance(id) : entry.plan();
         if (accepted == null) {
-            // What a parent cancelled before submitting it.
-            if (Parent.owns(who) && log.asked(id) == Decision.CANCEL) log.ask(id, Decision.RUN);
+            // What a parent cancelled before submitting it, or the last trace of an interrupted call.
+            if (Parent.owns(who) && log.asked(id) != Decision.RUN) log.ask(id, Decision.RUN);
             return false;
         }
         var acceptance = Acceptance.decode(accepted);
@@ -430,11 +434,51 @@ final class Catalog {
         log.ask(id, Decision.REMOVE);
         if (state != null) jobs.remove(id, who);
         while (entry != null && !registry.forget(entry)) entry = registry.read(key(id));
+        erasePages(id);
+        log.erase(id);
+        return true;
+    }
+
+    /// Undoes what a coordinator wrote for a batch of a parent forgotten meanwhile. Whoever forgets a batch
+    /// deletes its decision before its maps: one of the two sees the other.
+    static void undoLate(LegioNode node, String objects, String id, String output) {
+        if (!output.startsWith(ObjectStore.outputs(objects))) return;
+        // The cancellation of the job interrupts its thread.
+        boolean interrupted = Thread.interrupted();
+        try {
+            var catalog = new Catalog(node, objects, new ObjectStore(node, objects));
+            if (catalog.registry.read(key(id)) != null) return;
+            catalog.erasePages(id);
+            catalog.store.erase(output);
+            catalog.log.erase(id);
+        } catch (RuntimeException unavailable) {
+            LOG.log(
+                    System.Logger.Level.DEBUG,
+                    "Late writes of batch " + id + " may remain: " + unavailable.getMessage());
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private void erasePages(String id) {
         node.<String, byte[]>memberMap(ObjectStore.pages(objects, id))
                 .withConsistency(Consistency.QUORUM)
                 .clear();
-        log.erase(id);
-        return true;
+    }
+
+    /// Forgets a batch of a parent, stopped first if it is not over.
+    /// @throws SecurityException if it belongs to someone else
+    void erase(String id, String owner) throws InterruptedException {
+        for (int turn = 1; ; turn++) {
+            try {
+                forget(id, owner);
+                return;
+            } catch (IllegalStateException running) {
+                if (turn == STOPS) throw new LegioException("Batch " + id + " does not stop: try again", running);
+                cancel(id, owner);
+            }
+            Thread.sleep(STOP_MILLIS);
+        }
     }
 
     private void requireControl(String id, Acceptance acceptance, String who) {
@@ -444,11 +488,12 @@ final class Catalog {
     }
 
     List<String> clean(long limit) {
-        return store.clean(limit, this::used);
+        return store.clean(limit, () -> used(null));
     }
 
     /// Objects the known batches need and those a parent keeps, by key. Fails rather than forget one.
-    private Set<String> used() {
+    /// @param except as in [ObjectStore#kept]
+    Set<String> used(String except) {
         var digests = new TreeSet<String>();
         for (String key : registry.ids(false)) {
             if (!key.startsWith(KEY)) continue;
@@ -462,7 +507,7 @@ final class Catalog {
             String accepted = log.acceptance(id);
             if (accepted != null) digests.add(Acceptance.decode(accepted).digest());
         }
-        var used = new TreeSet<>(store.kept());
+        var used = new TreeSet<>(store.kept(except));
         for (String digest : digests) {
             var plan = Plan.decode(store.get(Plan.KIND, digest));
             used.add(Plan.KIND + "/" + digest);

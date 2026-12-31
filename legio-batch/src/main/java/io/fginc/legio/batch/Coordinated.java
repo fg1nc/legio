@@ -87,7 +87,11 @@ record Coordinated<T>(
         var profile = new DiskProfile(context.legio(), maps);
         var log = BatchLog.of(context.legio(), frozen.objects());
         var durable = new Durable(Catalog.id((String) previous), frozen.digest(), profile, log);
-        return opened.loader().run(() -> run(context, (String) previous, durable));
+        try {
+            return opened.loader().run(() -> run(context, (String) previous, durable));
+        } finally {
+            Catalog.undoLate(context.legio(), frozen.objects(), durable.id(), output);
+        }
     }
 
     /// @param durable null when the maps may stay in memory: the first attempt then opens the record

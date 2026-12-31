@@ -314,10 +314,6 @@ public final class DurableBatches {
         return catalog;
     }
 
-    void resume() {
-        resume(node);
-    }
-
     /// The map kept for the rows of a batch of a parent.
     String output(String id) {
         return ObjectStore.outputs(objects) + id;

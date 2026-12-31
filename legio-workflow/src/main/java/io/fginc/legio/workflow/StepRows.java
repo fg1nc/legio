@@ -8,6 +8,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.dataset.api.DataSink;
 import io.fginc.legio.dataset.api.Dataset;
+import io.fginc.legio.workflow.internal.WorkflowProvider;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -37,7 +38,9 @@ final class StepRows {
     /// machine stays away.
     ///
     /// @param map map of this attempt
-    record Sink<K, V>(String map) implements DataSink<Map.Entry<K, V>> {
+    /// @param workflow workflow it computes for, with the prefix of its frozen objects and its registration
+    record Sink<K, V>(String map, String workflow, String objects, String registration)
+            implements DataSink<Map.Entry<K, V>> {
         private static final int PAGE = 1024 * 1024;
 
         @Override
@@ -65,7 +68,8 @@ final class StepRows {
         }
 
         private void write(TaskContext task, Map<byte[], byte[]> page) throws Exception {
-            var rows = MemberContext.of(task.legio()).storedMap(map).withConsistency(Consistency.QUORUM);
+            var member = MemberContext.of(task.legio());
+            var rows = member.storedMap(map).withConsistency(Consistency.QUORUM);
             try {
                 rows.putAll(page);
             } catch (LegioException missing) {
@@ -77,6 +81,15 @@ final class StepRows {
                     });
                 }
             }
+            // Its conductor may be gone, and the workflow forgotten since: these rows would stay for ever.
+            var conductors = (Conductors) member.engine(WorkflowProvider.class).conducting();
+            var parent = conductors.batches(workflow, objects).under(registration);
+            if (ParentBatches.confirmed(parent::lasts)) return;
+            ParentBatches.confirmed(() -> {
+                rows.clear();
+                return null;
+            });
+            throw new IllegalStateException("Workflow " + workflow + " was forgotten");
         }
     }
 }
