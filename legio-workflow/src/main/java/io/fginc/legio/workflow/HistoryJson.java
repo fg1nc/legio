@@ -1,0 +1,164 @@
+package io.fginc.legio.workflow;
+
+import io.fginc.legio.workflow.WorkflowStatus.StepState;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+/// The answers of [Conductors#answer], as JSON. Times are in milliseconds since 1970, an unknown number is `null`.
+final class HistoryJson {
+    private final StringBuilder out = new StringBuilder();
+    private boolean comma;
+
+    private HistoryJson() {}
+
+    /// A workflow in the list, without its steps.
+    ///
+    /// @param steps number of steps in each state
+    /// @param takeovers those still in its history
+    record Line(WorkflowHistory history, Map<StepState, Long> steps, long takeovers) {}
+
+    /// @param total workflows of the registry, those left out of the list included
+    static String list(List<Line> lines, int total, long now) {
+        var json = new HistoryJson();
+        json.open('{').number("now", now).number("total", total).open("workflows", '[');
+        for (var line : lines) {
+            json.open('{').head(line.history()).number("takeovers", line.takeovers());
+            json.open("steps", '{');
+            line.steps().forEach((state, count) -> json.number(state.name(), count));
+            json.close('}').close('}');
+        }
+        return json.close(']').close('}').out.toString();
+    }
+
+    static String one(WorkflowHistory history, long now) {
+        var json = new HistoryJson();
+        json.open('{')
+                .number("now", now)
+                .head(history)
+                .text("code", history.code())
+                .number("dropped", history.dropped());
+        json.open("steps", '[');
+        for (var step : history.steps()) {
+            json.open('{')
+                    .text("name", step.name())
+                    .text("key", step.key())
+                    .text("kind", step.kind().name());
+            json.open("dependsOn", '[');
+            for (String upstream : step.dependsOn()) json.element().quoted(upstream);
+            json.close(']')
+                    .text("state", step.state().name())
+                    .text("child", step.child())
+                    .number("attempts", step.attempts())
+                    .time("startedAt", step.startedAt())
+                    .time("endedAt", step.endedAt());
+            var usage = step.usage();
+            if (usage != null) {
+                json.open("usage", '{')
+                        .text("job", usage.job())
+                        .measure("done", usage.done())
+                        .measure("total", usage.total())
+                        .measure("failed", usage.failed())
+                        .measure("tasks", usage.tasks())
+                        .measure("retries", usage.retries())
+                        .measure("stageMillis", usage.stageMillis())
+                        .measure("shuffledBytes", usage.shuffledBytes())
+                        .measure("receivedBytes", usage.receivedBytes())
+                        .close('}');
+            }
+            json.close('}');
+        }
+        json.close(']').open("events", '[');
+        for (var event : history.events()) {
+            json.open('{')
+                    .text("kind", event.kind().name())
+                    .text("step", event.step())
+                    .time("from", event.from())
+                    .time("until", event.until())
+                    .text("member", event.member())
+                    .text("cause", event.cause() == null ? null : event.cause().name())
+                    .number("attempt", event.attempt())
+                    .number("count", event.count())
+                    .text("error", event.error())
+                    .close('}');
+        }
+        return json.close(']').close('}').out.toString();
+    }
+
+    private HistoryJson head(WorkflowHistory history) {
+        return text("id", history.id())
+                .text("state", history.state().name())
+                .time("acceptedAt", history.acceptedAt())
+                .text("submitter", history.submitter())
+                .text("conductor", history.conductor())
+                .time("decidedAt", history.decidedAt());
+    }
+
+    private HistoryJson element() {
+        if (comma) out.append(',');
+        comma = true;
+        return this;
+    }
+
+    private HistoryJson open(char bracket) {
+        element();
+        out.append(bracket);
+        comma = false;
+        return this;
+    }
+
+    private HistoryJson open(String name, char bracket) {
+        name(name);
+        out.append(bracket);
+        comma = false;
+        return this;
+    }
+
+    private HistoryJson close(char bracket) {
+        out.append(bracket);
+        comma = true;
+        return this;
+    }
+
+    private void name(String name) {
+        element();
+        quoted(name);
+        out.append(':');
+    }
+
+    private HistoryJson text(String name, String value) {
+        name(name);
+        if (value == null) out.append("null");
+        else quoted(value);
+        return this;
+    }
+
+    private HistoryJson number(String name, long value) {
+        name(name);
+        out.append(value);
+        return this;
+    }
+
+    private HistoryJson measure(String name, long value) {
+        name(name);
+        out.append(value < 0 ? "null" : Long.toString(value));
+        return this;
+    }
+
+    private HistoryJson time(String name, Instant time) {
+        name(name);
+        out.append(time == null ? "null" : Long.toString(time.toEpochMilli()));
+        return this;
+    }
+
+    private void quoted(String text) {
+        out.append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            else if (c < ' ' || c > '~') out.append(String.format("\\u%04x", (int) c));
+            else out.append(c);
+        }
+        out.append('"');
+    }
+}

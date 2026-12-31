@@ -455,7 +455,7 @@ class DatasetStepsTest extends WorkflowCluster {
 
     static Progress.Step run(DatasetSteps steps, Definition.DatasetStep step) {
         try {
-            return steps.run(step, reason -> {});
+            return steps.run(step, Conductor.Report.NONE);
         } catch (InterruptedException stopped) {
             throw new IllegalStateException(stopped);
         }

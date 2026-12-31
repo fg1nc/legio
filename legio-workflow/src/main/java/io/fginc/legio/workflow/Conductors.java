@@ -5,17 +5,27 @@ import io.fginc.legio.JobRefusedException.Reason;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.PersistenceInfo;
+import io.fginc.legio.batch.MissingArtifactException;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.coordination.Mandates.Entry;
 import io.fginc.legio.dataset.api.Datasets;
+import io.fginc.legio.workflow.WorkflowHistory.Cause;
 import io.fginc.legio.workflow.internal.Conducting;
 import io.fginc.legio.workflow.internal.WorkflowProvider;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /// The workflows this member conducts, and the takeover of those nobody conducts.
 ///
@@ -35,6 +45,9 @@ final class Conductors implements Conducting {
     };
     /// Codes this member keeps open for the tasks of the Dataset steps.
     private static final int OPENED = 16;
+
+    /// Workflows of one list: each one is a question to the voters.
+    private static final int LISTED = 200;
 
     private static final System.Logger LOG = System.getLogger(Workflows.class.getName());
 
@@ -160,7 +173,9 @@ final class Conductors implements Conducting {
 
     private void inspect(String id) {
         var entry = provider.mandates().read(id);
-        if (entry == null || !entry.active() || !abandoned(entry)) return;
+        if (entry == null || !entry.active()) return;
+        var cause = abandoned(entry);
+        if (cause == null) return;
         var progress = Progress.decode(entry.checkpoint());
         var acceptance = Acceptance.of(entry);
         // Stopping needs no code, so any version can do it.
@@ -186,26 +201,31 @@ final class Conductors implements Conducting {
                 return;
             }
         }
-        var claimed = provider.mandates().claim(entry, entry.checkpoint());
+        var host = provider.host();
+        var history = progress.history()
+                .takenOver(host.membership().self().uuid(), cause, host.clock().millis());
+        var claimed = provider.mandates().claim(entry, progress.with(history).encode());
         if (claimed == null) return;
         seen.remove(id);
         LOG.log(System.Logger.Level.INFO, "This member now conducts workflow " + id);
         launch(claimed, loaded);
     }
 
-    private boolean abandoned(Entry entry) {
+    /// {@return why nobody conducts this workflow any more, or null if someone may}
+    private Cause abandoned(Entry entry) {
         var membership = provider.host().membership();
         var view = membership.view();
         // This member stopped and came back, or lost the answer to its own claim.
-        if (entry.owner().equals(membership.self().uuid())) return true;
-        if (!view.contains(entry.owner()) || view.maintenance().contains(entry.owner())) return true;
+        if (entry.owner().equals(membership.self().uuid())) return Cause.RESTARTED;
+        if (!view.contains(entry.owner())) return Cause.LEFT;
+        if (view.maintenance().contains(entry.owner())) return Cause.MAINTENANCE;
         long now = provider.host().clock().nanos();
         var last = seen.get(entry.id());
         if (last == null || last.revision() != entry.revision()) {
             seen.put(entry.id(), new Seen(entry.revision(), now));
-            return false;
+            return null;
         }
-        return now - last.since() >= LEASE.toNanos();
+        return now - last.since() >= LEASE.toNanos() ? Cause.SILENT : null;
     }
 
     private void warn(String id, String message) {
@@ -271,6 +291,127 @@ final class Conductors implements Conducting {
                 running.remove(entry.id(), conductor);
             }
         });
+    }
+
+    // --- history
+
+    /// {@return the facts of a workflow, or null if it is unknown or not among those shown}
+    WorkflowHistory history(String id, Predicate<Entry> shown) {
+        var entry = provider.mandates().read(id);
+        if (entry == null || !shown.test(entry)) return null;
+        try {
+            return history(entry);
+        } catch (MissingArtifactException missing) {
+            var next = provider.mandates().read(id);
+            if (next != null && next.plan().equals(entry.plan())) throw missing;
+            return history(id, shown); // forgotten meanwhile
+        }
+    }
+
+    private WorkflowHistory history(Entry entry) {
+        var acceptance = Acceptance.of(entry);
+        var progress = Progress.decode(entry.checkpoint());
+        // No class of the application is loaded, as for a status.
+        var batches = batches(entry.id(), acceptance.objects());
+        var definition = Definition.decode(batches.definition(acceptance.digest()));
+        var tasks = Progress.tasks(definition);
+        var statuses = Workflows.steps(definition, acceptance.registration(), progress, batches);
+        var keys = definition.keys();
+        var history = progress.history();
+        var steps = new ArrayList<WorkflowHistory.Step>();
+        for (int i = 0; i < tasks.size(); i++) {
+            var span = history.steps().get(i);
+            var status = statuses.get(i);
+            steps.add(new WorkflowHistory.Step(
+                    status.name(),
+                    keys.get(status.name()),
+                    tasks.get(i).kind(),
+                    tasks.get(i).dependsOn(),
+                    status.state(),
+                    status.child(),
+                    status.attempts(),
+                    time(span.started()),
+                    time(span.ended()),
+                    span.usage()));
+        }
+        var events = history.events().stream()
+                .map(event -> new WorkflowHistory.Event(
+                        event.kind(),
+                        event.step() == History.WHOLE
+                                ? null
+                                : tasks.get(event.step()).name(),
+                        time(event.from()),
+                        event.lasts() ? null : time(event.until()),
+                        event.member(),
+                        event.cause(),
+                        event.attempt(),
+                        event.count(),
+                        event.error()))
+                .toList();
+        return history(entry, definition.code(), acceptance, progress, steps, events);
+    }
+
+    /// @param code null for a line of the list, which does not read the definition
+    private static WorkflowHistory history(
+            Entry entry,
+            String code,
+            Acceptance acceptance,
+            Progress progress,
+            List<WorkflowHistory.Step> steps,
+            List<WorkflowHistory.Event> events) {
+        var history = progress.history();
+        return new WorkflowHistory(
+                entry.id(),
+                code,
+                progress.state(entry.active()),
+                Instant.ofEpochMilli(acceptance.millis()),
+                history.submitter(),
+                entry.owner(),
+                Instant.ofEpochMilli(history.last()),
+                steps,
+                events,
+                history.dropped());
+    }
+
+    private static Instant time(long millis) {
+        return millis == History.NEVER ? null : Instant.ofEpochMilli(millis);
+    }
+
+    @Override
+    public byte[] answer(String operation, byte[] payload) {
+        long now = provider.host().clock().millis();
+        String json = switch (operation) {
+            case WorkflowProvider.LIST -> list(now);
+            case WorkflowProvider.HISTORY -> {
+                var history = history(new String(payload, StandardCharsets.UTF_8), entry -> true);
+                yield history == null ? "" : HistoryJson.one(history, now);
+            }
+            default -> throw new IllegalArgumentException("Unknown workflow operation " + operation);
+        };
+        return json.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /// Those in progress first, then the others by descending identifier: the latest first when it holds a date.
+    private String list(long now) {
+        var mandates = provider.mandates();
+        var ids = new LinkedHashSet<>(mandates.ids(true));
+        var all = new TreeSet<>(mandates.ids(false));
+        ids.addAll(all.descendingSet());
+        var lines = new ArrayList<HistoryJson.Line>();
+        for (String id : ids) {
+            if (lines.size() == LISTED) break;
+            var entry = mandates.read(id);
+            if (entry == null) continue; // forgotten meanwhile
+            var progress = Progress.decode(entry.checkpoint());
+            var steps = progress.steps().stream()
+                    .collect(Collectors.groupingBy(Progress.Step::state, TreeMap::new, Collectors.counting()));
+            long takeovers = progress.history().events().stream()
+                    .filter(event -> event.kind() == WorkflowHistory.Event.Kind.TAKEOVER)
+                    .count();
+            lines.add(new HistoryJson.Line(
+                    history(entry, null, Acceptance.of(entry), progress, List.of(), List.of()), steps, takeovers));
+        }
+        return HistoryJson.list(lines, ids.size(), now);
     }
 
     @Override

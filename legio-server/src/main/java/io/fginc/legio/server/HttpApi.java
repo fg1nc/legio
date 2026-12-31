@@ -36,6 +36,7 @@ import io.fginc.legio.reports.Reports;
 import io.fginc.legio.reports.SupportBundle;
 import io.fginc.legio.reports.TrafficReport;
 import io.fginc.legio.reports.WebTheme;
+import io.fginc.legio.reports.WorkflowReport;
 import io.fginc.legio.reports.spi.Telemetry;
 import java.io.IOException;
 import java.net.BindException;
@@ -469,6 +470,7 @@ public final class HttpApi implements AutoCloseable {
             });
             guarded(server, security, guard, ComputeReport.PATH, new ComputeReport(legio));
             guarded(server, security, guard, DurableReport.PATH, new DurableReport(legio));
+            guarded(server, security, guard, WorkflowReport.PATH, new WorkflowReport(legio));
             guarded(server, security, guard, JvmReport.PATH, new JvmReport(legio));
             guarded(server, security, guard, TrafficReport.PATH, new TrafficReport(legio));
             guarded(server, security, guard, Observatory.PATH, ex -> {

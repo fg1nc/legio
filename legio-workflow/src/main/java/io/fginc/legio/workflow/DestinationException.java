@@ -12,9 +12,17 @@ final class DestinationException extends Exception {
     /// Whether trying again would give the same answer.
     private final boolean refusal;
 
-    private DestinationException(String message, boolean refusal) {
+    /// Class of the original, or null when the destination threw nothing.
+    private final String type;
+
+    private DestinationException(String message, boolean refusal, String type) {
         super(message);
         this.refusal = refusal;
+        this.type = type;
+    }
+
+    String type() {
+        return type;
     }
 
     boolean refusal() {
@@ -22,7 +30,7 @@ final class DestinationException extends Exception {
     }
 
     static DestinationException refused(String destination, String reason) {
-        return new DestinationException("Destination '" + destination + "' " + reason, true);
+        return new DestinationException("Destination '" + destination + "' " + reason, true, null);
     }
 
     /// The sinks of Legio refuse with these exceptions a directory or an identifier already used.
@@ -37,7 +45,8 @@ final class DestinationException extends Exception {
         return new DestinationException(
                 "Destination '" + destination.name() + "' " + (refusal ? "refuses" : "fails") + ": " + classes(failure)
                         + (described == null || described.isBlank() ? "" : ": " + described),
-                refusal);
+                refusal,
+                failure.getClass().getName());
     }
 
     private static String classes(Throwable failure) {

@@ -201,6 +201,14 @@ class WebConsoleTest {
     }
 
     @Test
+    void aClusterWithoutWorkflowsHasAnEmptyList() throws Exception {
+        var reply = get("/api/observatory/workflows");
+        assertEquals(200, reply.statusCode());
+        assertEquals("{\"total\":0,\"workflows\":[]}", reply.body());
+        assertEquals(404, get("/api/observatory/workflows?id=close").statusCode());
+    }
+
+    @Test
     void observesRemoteTasksWithoutValuesOrFailureMessages() throws Exception {
         String path = "/api/observatory/compute";
         assertEquals(
@@ -373,6 +381,7 @@ class WebConsoleTest {
             assertEquals(404, get(off, "/api/observatory").statusCode());
             assertEquals(404, get(off, "/api/observatory/compute").statusCode());
             assertEquals(404, get(off, "/api/observatory/jvm").statusCode());
+            assertEquals(404, get(off, "/api/observatory/workflows").statusCode());
             assertEquals(404, get(off, "/api/observatory/cp").statusCode());
             assertEquals(404, get(off, "/ui/app.js").statusCode());
             assertEquals(200, get(off, "/api/maps").statusCode());

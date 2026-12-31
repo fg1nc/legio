@@ -136,6 +136,7 @@ class WebConsoleTest {
                 "/ui/common.js",
                 "/api/observatory",
                 "/api/observatory/compute",
+                "/api/observatory/workflows",
                 "/api/observatory/jvm",
                 "/api/observatory/cp",
                 "/api/events",
@@ -226,6 +227,8 @@ class WebConsoleTest {
         assertTrue(index.body().contains("href=\"#members\""));
         assertTrue(withCookie(base + "/api/observatory/cp", cookie).body().contains("\"clusterScope\":true"));
         assertEquals(405, post(page, "/api/observatory/cp", "").statusCode());
+        assertTrue(
+                withCookie(base + "/api/observatory/workflows", cookie).body().contains("\"workflows\":[]"));
         var history = withCookie(base + "/api/observatory/history", cookie);
         assertEquals(200, history.statusCode());
         assertEquals("no-store", history.headers().firstValue("Cache-Control").orElseThrow());

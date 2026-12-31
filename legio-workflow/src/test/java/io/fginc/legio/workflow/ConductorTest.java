@@ -10,6 +10,9 @@ import io.fginc.legio.coordination.Mandates;
 import io.fginc.legio.engine.EngineHost;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceScheduler;
+import io.fginc.legio.workflow.WorkflowHistory.Cause;
+import io.fginc.legio.workflow.WorkflowHistory.Event.Kind;
+import io.fginc.legio.workflow.WorkflowHistory.Usage;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Duration;
@@ -23,7 +26,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -126,7 +128,7 @@ class ConductorTest {
         final ConcurrentLinkedQueue<String> asked = new ConcurrentLinkedQueue<>();
 
         @Override
-        public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
+        public Progress.Step run(Definition.Task step, Conductor.Report report) throws InterruptedException {
             asked.add("run " + step.name());
             return DONE;
         }
@@ -140,10 +142,11 @@ class ConductorTest {
 
     private final Slot slot = new Slot();
     private final AtomicLong nanos = new AtomicLong();
+    private final AtomicLong millis = new AtomicLong(1_000);
     private final Clock clock = new Clock() {
         @Override
         public long millis() {
-            return 0;
+            return millis.get();
         }
 
         @Override
@@ -174,7 +177,7 @@ class ConductorTest {
     private final Mandates b = new Mandates(slot, "B");
 
     private Mandates.Entry created() {
-        return a.create("test", "plan", Progress.first(DEFINITION).encode());
+        return a.create("test", "plan", Progress.first(DEFINITION, "A", 1_000).encode());
     }
 
     private Conductor conductor(Mandates mandates, Mandates.Entry entry, Conductor.Work work) {
@@ -196,8 +199,8 @@ class ConductorTest {
         var released = new CountDownLatch(1);
         var slow = new Fake() {
             @Override
-            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
-                super.run(step, waiting);
+            public Progress.Step run(Definition.Task step, Conductor.Report report) throws InterruptedException {
+                super.run(step, report);
                 started.countDown();
                 released.await();
                 return new Progress.Step(StepState.FAILED, 9, "too late");
@@ -214,7 +217,7 @@ class ConductorTest {
         thread.join();
         assertFalse(late.conducting());
         assertEquals(claimed.revision(), b.read("test").revision());
-        assertEquals(Progress.first(DEFINITION), progress());
+        assertEquals(Progress.first(DEFINITION, "A", 1_000), progress());
         assertEquals(List.of("run one"), List.copyOf(slow.asked));
 
         var work = new Fake();
@@ -230,8 +233,8 @@ class ConductorTest {
     void anotherConductorTakesOverBetweenTwoSteps() {
         var work = new Fake() {
             @Override
-            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
-                var end = super.run(step, waiting);
+            public Progress.Step run(Definition.Task step, Conductor.Report report) throws InterruptedException {
+                var end = super.run(step, report);
                 var entry = b.read("test");
                 b.claim(entry, entry.checkpoint());
                 return end;
@@ -268,8 +271,8 @@ class ConductorTest {
     void theBatchOfAFailedStepIsStoppedBeforeTheEnd() {
         var work = new Fake() {
             @Override
-            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
-                super.run(step, waiting);
+            public Progress.Step run(Definition.Task step, Conductor.Report report) throws InterruptedException {
+                super.run(step, report);
                 return new Progress.Step(StepState.FAILED, 1, "No price");
             }
 
@@ -295,7 +298,7 @@ class ConductorTest {
         var calls = new AtomicInteger();
         var work = new Fake() {
             @Override
-            public Progress.Step run(Definition.Task step, Consumer<String> waiting) {
+            public Progress.Step run(Definition.Task step, Conductor.Report report) {
                 if (whileStopping) return new Progress.Step(StepState.FAILED, 1, "No price");
                 calls.incrementAndGet();
                 throw new StackOverflowError();
@@ -344,8 +347,8 @@ class ConductorTest {
         var released = new CountDownLatch(1);
         var work = new Fake() {
             @Override
-            public Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException {
-                waiting.accept("a machine is away");
+            public Progress.Step run(Definition.Task step, Conductor.Report report) throws InterruptedException {
+                report.waits(Cause.UNAVAILABLE, "a machine is away");
                 released.await();
                 return DONE;
             }
@@ -363,5 +366,84 @@ class ConductorTest {
         released.countDown();
         thread.join();
         assertNull(progress().steps().getFirst().error());
+    }
+
+    private History history() {
+        return progress().history();
+    }
+
+    @Test
+    void theHistoryTellsWhenEachStepRanWhatItWaitedForAndWhatItConsumed() throws Exception {
+        var waits = new CountDownLatch(1);
+        var goesOn = new CountDownLatch(1);
+        var released = new CountDownLatch(1);
+        var usage = Usage.ofBatch(1, 1, 0);
+        var work = new Fake() {
+            @Override
+            public Progress.Step run(Definition.Task step, Conductor.Report report) throws InterruptedException {
+                if (step.name().equals("two")) return DONE;
+                report.waits(Cause.QUEUED, null);
+                millis.addAndGet(Conductor.BRIEF.toMillis() - 1);
+                report.waits(Cause.UNAVAILABLE, "secret");
+                report.failed(1, Cause.CLUSTER, "java.io.IOException");
+                waits.countDown();
+                goesOn.await();
+                report.waits(Cause.UNAVAILABLE, "another text");
+                report.proceeds();
+                report.used(usage);
+                released.await();
+                millis.set(20_000);
+                return DONE;
+            }
+        };
+        var thread = Thread.ofVirtual().start(conductor(a, created(), work)::run);
+        waits.await();
+        long since = millis.get();
+        millis.set(5_000);
+        nanos.addAndGet(Conductor.RENEWAL.toNanos());
+        while (history().events().size() < 2) Thread.sleep(1);
+        assertEquals(
+                List.of(
+                        History.Event.waits(0, Cause.UNAVAILABLE, since),
+                        History.Event.failed(0, since, Cause.CLUSTER, 1, "java.io.IOException")),
+                history().events().stream()
+                        .sorted(java.util.Comparator.comparing(event -> !event.lasts()))
+                        .toList(),
+                "less than one second in the queue is not worth an event");
+        assertEquals(
+                new History.Span(1_000, History.NEVER, null), history().steps().getFirst());
+
+        millis.set(9_000);
+        goesOn.countDown();
+        while (history().steps().getFirst().usage() == null) {
+            nanos.addAndGet(Conductor.RENEWAL.toNanos());
+            Thread.sleep(1);
+        }
+        assertTrue(history().events().contains(History.Event.waited(0, Cause.UNAVAILABLE, since, 9_000)));
+        released.countDown();
+        thread.join();
+        assertEquals(new History.Span(1_000, 20_000, usage), history().steps().getFirst());
+        assertEquals(new History.Span(20_000, 20_000, null), history().steps().getLast());
+        assertEquals(20_000, history().last());
+        assertEquals(2, history().events().size());
+    }
+
+    @Test
+    void aClockLateOnTheFormerOneNeverGoesBack() {
+        millis.set(8_000);
+        var entry = created();
+        var progress = Progress.first(DEFINITION, "A", 8_000);
+        millis.set(2_000); // the clock of B
+        var claimed = b.claim(
+                a.read("test"),
+                progress.with(progress.history().takenOver("B", Cause.SILENT, millis.get()))
+                        .encode());
+        assertTrue(claimed.revision() > entry.revision());
+        conductor(b, claimed, new Fake()).run();
+        for (var span : history().steps()) assertEquals(new History.Span(8_000, 8_000, null), span);
+        var takeover = history().events().getFirst();
+        assertEquals(Kind.TAKEOVER, takeover.kind());
+        assertEquals(8_000, takeover.from());
+        assertEquals(8_000, takeover.until());
     }
 }

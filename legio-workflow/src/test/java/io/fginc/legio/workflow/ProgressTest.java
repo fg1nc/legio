@@ -51,7 +51,7 @@ class ProgressTest {
 
     @Test
     void aStepStartsOnceAllItReadsSucceeded() {
-        var progress = Progress.first(DIAMOND);
+        var progress = Progress.first(DIAMOND, "A", 1_000);
         assertStates(progress, "RPPPPP");
         assertEquals(progress, progress.advanced(DIAMOND));
         progress = end(progress, "a", DONE);
@@ -70,7 +70,7 @@ class ProgressTest {
 
     @Test
     void aFailureBlocksWhatIsBelowAndNothingElse() {
-        var progress = end(end(Progress.first(DIAMOND), "a", DONE), "b", FAILED);
+        var progress = end(end(Progress.first(DIAMOND, "A", 1_000), "a", DONE), "b", FAILED);
         assertStates(progress, "SFRBBP");
         progress = end(progress, "c", DONE);
         assertStates(progress, "SFSBBR");
@@ -83,7 +83,9 @@ class ProgressTest {
 
     @Test
     void aCancellationLeavesOnlyTheStepsInProgressToStop() {
-        var progress = end(Progress.first(DIAMOND), "a", DONE).asCancelled().advanced(DIAMOND);
+        var progress = end(Progress.first(DIAMOND, "A", 1_000), "a", DONE)
+                .asCancelled()
+                .advanced(DIAMOND);
         assertStates(progress, "SRRCCC");
         assertEquals(State.CANCELLING, progress.state(true));
         var cancelled = new Step(StepState.CANCELLED, 1, null);
@@ -99,7 +101,7 @@ class ProgressTest {
             workflow.batch("step-" + i, 0, 1, new app.flow.Counted(i), Close.CREDITS);
         }
         var definition = workflow.build().definition();
-        var progress = Progress.first(definition);
+        var progress = Progress.first(definition, "A", 1_000);
         assertEquals(Progress.MAX_RUNNING, running(progress));
         progress = progress.with(Map.of(0, DONE, 1, FAILED)).advanced(definition);
         assertEquals(Progress.MAX_RUNNING, running(progress));
@@ -118,10 +120,27 @@ class ProgressTest {
 
     @Test
     void theBytesGiveTheSameProgress() {
-        var progress = end(end(Progress.first(DIAMOND), "a", DONE), "b", FAILED);
+        var progress = end(end(Progress.first(DIAMOND, "A", 1_000), "a", DONE), "b", FAILED);
         assertEquals(progress, Progress.decode(progress.encode()));
         assertEquals(
                 progress.asCancelled(), Progress.decode(progress.asCancelled().encode()));
+        var history = progress.history()
+                .cancelled("B", 2_000)
+                .takenOver("C", WorkflowHistory.Cause.LEFT, 3_000)
+                .decided(
+                        progress.steps(),
+                        List.of(
+                                History.Event.waits(1, WorkflowHistory.Cause.QUEUED, 2_500),
+                                History.Event.failed(2, 2_600, WorkflowHistory.Cause.TASK, 1, "app.No")),
+                        Map.of(
+                                0,
+                                WorkflowHistory.Usage.ofBatch(3, 4, 1),
+                                2,
+                                new WorkflowHistory.Usage("job", 1, 2, 3, 4, 5, 6, 7, 8)),
+                        4_000);
+        assertEquals(4, history.events().size());
+        assertEquals(
+                progress.with(history), Progress.decode(progress.with(history).encode()));
         var longest = new Step(StepState.FAILED, 1, "é".repeat(5_000));
         assertTrue(longest.error().length() <= 301, "the record stays small");
         progress = end(progress, "c", longest);

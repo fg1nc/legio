@@ -134,12 +134,14 @@ public final class Workflows {
         }
         var classes = conductors.verified(definition, batches);
         String registration = register(definition, bytes, batches);
-        var acceptance =
-                new Acceptance(digest, local.clock().millis(), ParentBatches.environment(), registration, objects);
+        long now = local.clock().millis();
+        var acceptance = new Acceptance(digest, now, ParentBatches.environment(), registration, objects);
         Entry entry;
         try {
             entry = registry.create(
-                    id, acceptance.encode(), Progress.first(definition).encode());
+                    id,
+                    acceptance.encode(),
+                    Progress.first(definition, self(), now).encode());
             if (entry == null) {
                 // Another submission came first.
                 known = registry.read(id);
@@ -276,11 +278,23 @@ public final class Workflows {
                 steps(definition, acceptance.registration(), progress, batches));
     }
 
+    /// {@return what happened to a workflow, or null if no workflow of these objects has this identifier} It
+    /// stays readable once the workflow is over and after the stop of every member, as [#status].
+    ///
+    /// @throws LegioException if the voters or the maps do not answer: call again
+    public WorkflowHistory history(String id) {
+        return conductors.history(id, this::mine);
+    }
+
+    private String self() {
+        return provider.host().membership().self().uuid();
+    }
+
     private boolean mine(Entry entry) {
         return entry != null && Acceptance.of(entry).objects().equals(objects);
     }
 
-    private static List<WorkflowStatus.Step> steps(
+    static List<WorkflowStatus.Step> steps(
             Definition definition, String registration, Progress progress, ParentBatches batches) {
         var keys = definition.keys();
         var steps = new ArrayList<WorkflowStatus.Step>();
@@ -346,7 +360,9 @@ public final class Workflows {
             Entry claimed;
             try {
                 // A new mandate, so that the former conductor starts nothing more.
-                claimed = registry.claim(entry, progress.asCancelled().encode());
+                var history = progress.history().cancelled(self(), local.clock().millis());
+                claimed = registry.claim(
+                        entry, progress.asCancelled().with(history).encode());
             } catch (LegioException lost) {
                 throw new UnknownOutcomeException(
                         "Workflow " + id + " may be cancelled; ask again (" + lost.getMessage() + ")", lost);

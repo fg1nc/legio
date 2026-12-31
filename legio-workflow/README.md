@@ -207,6 +207,7 @@ if (status.state() == WorkflowStatus.State.SUCCEEDED) {
 | --- | --- |
 | `submit` | La même demande rend le même reçu, depuis tout membre et même une fois le workflow fini. Un autre code, une autre entrée ou une autre étape sous le même identifiant est refusé par une `JobRefusedException` de motif `CONFLICT` : prenez un nouvel identifiant, ou effacez l’ancien workflow |
 | `status` | L’état du workflow et, pour chaque étape, son état, l’identifiant de son lot ou de son export (`null` pour une étape Dataset), le nombre de tentatives, l’erreur et la map de sortie. `null` si le workflow est inconnu |
+| `history` | Ce qui s’est passé et quand : voir [Comprendre une exécution](#comprendre-une-exécution). `null` si le workflow est inconnu |
 | `cancel` | L’annulation est enregistrée avant tout, puis les calculs en cours s’arrêtent, en quelques secondes. Elle tient après un arrêt complet. Un export en cours s’annule aussi, mais il peut encore aboutir quelques secondes : l’étape est alors `CANCELLED` et les lignes sont dans la destination. Rend `false` si le workflow est inconnu ou déjà terminé |
 | `forget` | Efface un workflow réussi, en échec ou annulé, avec tout ce que ses étapes ont écrit dans le cluster. Lance une `IllegalStateException` tant qu’il n’est pas terminé. Rend `false` s’il n’y a rien à effacer. Voir [ci-dessous](#effacer-un-workflow) |
 
@@ -228,6 +229,34 @@ Tout membre qui a le service peut suivre, annuler et effacer tous les workflows.
 Une étape en échec ne bloque que ce qui la lit : les autres branches vont au bout, puis le workflow passe à `FAILED`.
 Un workflow en échec ou annulé ne repart pas. Pour le refaire, soumettez-le sous un autre identifiant, ou
 effacez-le d’abord.
+
+### Comprendre une exécution
+
+`workflows.history("close-2026-12-24")` rend les faits datés de l’exécution, pendant et après elle. Ils
+suffisent pour dessiner la chronologie, expliquer les attentes et comparer deux workflows. Ils sont écrits avec l’état
+du workflow : ils survivent à un arrêt complet et disparaissent avec lui.
+
+| Fait | Contenu |
+| --- | --- |
+| Étape | Ce qu’elle lit, sa clé, son début, sa fin, ses tentatives et ce qu’elle a consommé |
+| `TAKEOVER` | Le nouveau conducteur, pourquoi l’ancien ne conduit plus, et l’intervalle où personne ne conduisait. Un arrêt complet se voit ainsi |
+| `WAIT` | Une étape retenue une seconde ou plus : lot en file ou en pause, votants ou copies qui ne répondent pas, destination muette, nouvel essai après une erreur du cluster |
+| `FAILURE` | Des tentatives en échec : leur nombre, la dernière, la cause et la classe de l’exception |
+| `CANCELLATION` | Le membre à qui l’annulation a été demandée |
+
+- **Consommation.** Une étape Batch donne ses indices calculés et en échec, toutes tentatives comprises. Une étape Dataset
+  ou d’export donne, pour sa dernière tentative, les entrées écrites, les tâches et celles relancées, le temps passé dans les
+  phases et les octets échangés. `-1` veut dire non mesuré. Le processeur et la mémoire ne sont pas mesurés par étape.
+- **Rien de confidentiel.** Ni valeur, ni paramètre, ni message d’exception : le message reste dans `status`.
+- **Taille bornée.** Un workflow garde ses 300 derniers événements, et l’étape la plus bavarde perd d’abord les siens.
+  `dropped` compte les événements perdus. Des échecs de même cause qui se suivent n’en font qu’un.
+- **Précision.** Les heures sont celles du membre qui conduit, et ne reculent jamais. Une attente ou un échec est écrit
+  avec la décision suivante, trois secondes plus tard au plus : la perte du conducteur entre les deux l’efface.
+
+`GET /api/observatory/workflows` donne les mêmes faits à l’exploitation, et `?id=close-2026-12-24` un seul workflow, avec
+les droits du [suivi des lots durables](../legio-server/README.md#jobs-dataset-et-suivi-des-étapes). La liste commence par
+les workflows en cours, puis suit l’ordre décroissant des identifiants, 200 au plus. Un membre qui a le service répond :
+le serveur et la console n’ont pas besoin de ce module.
 
 ### Pannes
 

@@ -13,7 +13,8 @@ import java.util.Map;
 ///
 /// @param cancelled whether the cancellation is recorded. It never goes back to false
 /// @param steps in the order of [Definition#nodes], without the inputs
-record Progress(boolean cancelled, List<Step> steps) {
+/// @param history when all this happened. Decides nothing
+record Progress(boolean cancelled, List<Step> steps, History history) {
     /// Steps in progress at once. The others wait for a place, ready or not.
     static final int MAX_RUNNING = 32;
 
@@ -36,9 +37,14 @@ record Progress(boolean cancelled, List<Step> steps) {
     }
 
     /// {@return the first record of a workflow, with the steps that can start}
-    static Progress first(Definition definition) {
+    ///
+    /// @param submitter member that accepts it
+    /// @param now time of the acceptance
+    static Progress first(Definition definition, String submitter, long now) {
         var steps = tasks(definition).stream().map(task -> Step.PENDING).toList();
-        return new Progress(false, steps).advanced(definition);
+        var history = History.first(steps.size(), submitter, now);
+        var first = new Progress(false, steps, history).advanced(definition);
+        return first.with(history.decided(first.steps(), List.of(), Map.of(), now));
     }
 
     static List<Definition.Task> tasks(Definition definition) {
@@ -50,7 +56,12 @@ record Progress(boolean cancelled, List<Step> steps) {
 
     /// The same, asked to stop.
     Progress asCancelled() {
-        return new Progress(true, steps);
+        return new Progress(true, steps, history);
+    }
+
+    /// The same, with these facts.
+    Progress with(History history) {
+        return new Progress(cancelled, steps, history);
     }
 
     /// The same, with the end of some steps.
@@ -62,7 +73,7 @@ record Progress(boolean cancelled, List<Step> steps) {
         ends.forEach((i, end) -> {
             if (!next.get(i).state().terminal()) next.set(i, end);
         });
-        return new Progress(cancelled, next);
+        return new Progress(cancelled, next, history);
     }
 
     /// Decides what the steps not started become: they start once all they read succeeded, are blocked as
@@ -86,7 +97,7 @@ record Progress(boolean cancelled, List<Step> steps) {
             states.put(task.name(), step.state());
             next.add(step);
         }
-        return new Progress(cancelled, next);
+        return new Progress(cancelled, next, history);
     }
 
     private StepState ready(Definition.Task task, Map<String, StepState> states) {
@@ -122,6 +133,7 @@ record Progress(boolean cancelled, List<Step> steps) {
                 out.writeLong(step.attempts());
                 Codec.writeString(out, step.error());
             }
+            history.write(out);
         });
     }
 
@@ -134,7 +146,7 @@ record Progress(boolean cancelled, List<Step> steps) {
             for (int i = BoundedInput.count(in, 2); i > 0; i--) {
                 steps.add(new Step(StepState.valueOf(in.readUTF()), in.readLong(), Codec.readString(in)));
             }
-            return new Progress(cancelled, steps);
+            return new Progress(cancelled, steps, History.read(in, steps.size()));
         });
     }
 }

@@ -8,6 +8,11 @@ public interface Conducting {
     /// Takes over the workflows nobody conducts. Called every second by one thread at a time, and never throws.
     void scan();
 
+    /// Answers [WorkflowProvider#LIST] and [WorkflowProvider#HISTORY], for the whole cluster.
+    ///
+    /// @throws IllegalArgumentException for another operation
+    byte[] answer(String operation, byte[] payload);
+
     /// Stops conducting. The other members take over once this one has left.
     void close();
 
