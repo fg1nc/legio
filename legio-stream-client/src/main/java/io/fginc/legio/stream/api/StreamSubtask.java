@@ -136,7 +136,9 @@ final class StreamSubtask implements StreamRuntime.Logic {
                     reader.ended = kept.ended;
                 }
                 if (!reader.ended) {
-                    reader.reader = source.open(split, reader.position, runtime);
+                    reader.reader = plan.seed() == null
+                            ? source.open(split, reader.position, runtime)
+                            : source.openFromSavepoint(split, reader.position, runtime);
                 }
                 readers.add(reader);
             }

@@ -135,6 +135,22 @@ public final class DataStream<T> {
         return streams.start(name, plan, parallelism);
     }
 
+    /// Starts a new job from an exported checkpoint, redistributing keys, timers and windows.
+    /// The original job must have stopped cleanly. Use replay-safe output, because effects
+    /// after the exported checkpoint can be repeated. Sink transactions are job-local.
+    /// @param name display name
+    /// @param parallelism positive target parallelism
+    /// @param schema expected application state schema identifier
+    /// @param savepoint checkpoint from this same plan
+    /// @return the new job
+    public StreamJob startFrom(String name, int parallelism, String schema, StreamSavepoint savepoint) {
+        Objects.requireNonNull(name);
+        if (parallelism < 1) throw new IllegalArgumentException("Expected positive parallelism");
+        StreamPlan restored = savepoint.apply(plan, schema);
+        streams.requireStopped(savepoint.job());
+        return streams.start(name, restored, parallelism);
+    }
+
     /// {@return what the stream does, one step per line, for logs}
     public String explain() {
         return Streams.explain(plan);

@@ -55,6 +55,17 @@ public interface StreamSource<T, S extends StreamSource.Split> extends Serializa
     /// @throws Exception fails the subtask, which is started again
     Reader<T> open(S split, byte[] position, TaskContext task) throws Exception;
 
+    /// Opens a split for a job started from a user savepoint. Retention-aware sources
+    /// can require strict continuity instead of accepting gaps.
+    /// @param split split assigned to the reader
+    /// @param position saved position or null for a new split
+    /// @param task member facilities
+    /// @return reader positioned for replay
+    /// @throws Exception if the position cannot be used
+    default Reader<T> openFromSavepoint(S split, byte[] position, TaskContext task) throws Exception {
+        return open(split, position, task);
+    }
+
     /// {@return A few words on what is read, for the stream's description}
     default String describe() {
         return getClass().getSimpleName();
