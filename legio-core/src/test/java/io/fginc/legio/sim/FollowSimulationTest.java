@@ -80,7 +80,7 @@ class FollowSimulationTest {
      */
     private static final ArrayDeque<QueryCache<?, ?>> KEPT = new ArrayDeque<>();
 
-    private static QueryCache<String, Integer> view(String name, int maxEntries, QueryCache.Source<String, Integer> s) {
+    static QueryCache<String, Integer> view(String name, int maxEntries, QueryCache.Source<String, Integer> s) {
         QueryCache<String, Integer> view = QueryCache.open(name, maxEntries, s);
         synchronized (KEPT) {
             KEPT.addLast(view);

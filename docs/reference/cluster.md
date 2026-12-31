@@ -652,8 +652,6 @@ if (!loads.await(Duration.ofMinutes(5))) {
   twice: if its server stops, `await` throws a `LegioException`.
 - **Without CP members**, the call throws `IllegalStateException`: at once on a member, at the
   first operation on a client.
-- **Rolling upgrade.** Upgrade every CP member before the first use of a latch: a CP member of an
-  earlier version cannot apply it.
 
 Demo: `./gradlew demo -Pdemo=cp-latch`.
 
@@ -713,7 +711,7 @@ comptes.delete("carol");                     // like remove, without bringing ba
 - **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
   reads and writes the maps that hold text, or a type that a `Codec` writes as text. `putIfAbsent`, `set` and `delete` need a server
   with the capability `cp-map-writes/1`. A transaction is written as a list of expected and new values.
-- **Upgrade from 0.9.0.** The log and the snapshots on disk open unchanged. `putIfAbsent` needs this version on
-  every CP member, since an older one does not return the value present: upgrade them all before calling it.
+- **Upgrade from 0.9.0.** The log and the snapshots on disk open unchanged, once
+  [every member runs this version](../guides/upgrade.md).
 
 Demo: `./gradlew demo -Pdemo=cp-transactions`.

@@ -20,9 +20,11 @@ import java.util.TreeMap;
  * exists while it holds something. Opening a handle creates nothing, and destroying an empty object changes
  * nothing. The types below are those of this version. A client may meet others, from a newer server.
  *
- * <p><b>Destruction.</b> {@link #destroy} removes the content of one object, on every member and on disk. It is
- * final: no copy brings the content back, neither a member that was cut off nor one that restarts on its disk.
- * The name can be used again at once, for an empty object. In detail:
+ * <p><b>Destruction.</b> {@link #destroy} removes the content of one object, on every member and on disk. It
+ * cannot be undone. A member that restarts on its disk does not bring the content back, nor does one that was cut
+ * off for less than {@code tombstoneTtl} (10 minutes by default). After a longer cut, a member that kept running
+ * can bring entries of a map, a queue, a topic, a list, a multimap or a ring buffer back: call {@link #destroy}
+ * again. The name can be used again at once, for an empty object. In detail:
  * <ul>
  *   <li><b>Handles</b> stay valid, here and on the other members. The next write through any of them creates a
  *       new object. A handle opened with another capacity may then set the new one.</li>

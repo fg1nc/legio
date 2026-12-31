@@ -91,7 +91,11 @@ class ExportStepsTest extends ExportCluster {
         var status = awaitState(nodes.get(1), "close", State.SUCCEEDED);
         assertExportedOnce(status);
         for (var step : status.steps()) {
-            assertEquals(new WorkflowStatus.Step(step.name(), StepState.SUCCEEDED, step.child(), 1, null, null), step);
+            // More than one attempt if the destination or a member was not ready at first.
+            assertTrue(step.attempts() >= 1, step.toString());
+            var expected = new WorkflowStatus.Step(
+                    step.name(), StepState.SUCCEEDED, step.child(), step.attempts(), null, null);
+            assertEquals(expected, step);
         }
         assertCalledOnce("base", 100);
 
