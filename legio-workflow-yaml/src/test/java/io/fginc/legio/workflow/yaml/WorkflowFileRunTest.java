@@ -1,6 +1,7 @@
 package io.fginc.legio.workflow.yaml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioConfig;
@@ -20,6 +21,9 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -81,6 +85,8 @@ class WorkflowFileRunTest {
     void stop() {
         nodes.forEach(LegioNode::close);
         System.clearProperty(Folder.PROPERTY);
+        System.clearProperty(DATABASE + "url");
+        System.clearProperty(DATABASE + "user");
     }
 
     private static void await(Callable<Boolean> condition) throws Exception {
@@ -463,6 +469,97 @@ class WorkflowFileRunTest {
             assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
             String error = status.step("sortie").error();
             assertTrue(error.contains(expected.getValue()), error);
+        }
+    }
+
+    private static final String DATABASE = "legio.workflow.database.ventes.";
+
+    /// A database in memory, which the members know by its name.
+    private static Connection database() throws SQLException {
+        String url = "jdbc:h2:mem:yaml;DB_CLOSE_DELAY=-1";
+        System.setProperty(DATABASE + "url", url);
+        System.setProperty(DATABASE + "user", "sa");
+        var connection = DriverManager.getConnection(url, "sa", "");
+        connection.createStatement().execute("DROP ALL OBJECTS");
+        return connection;
+    }
+
+    @Test
+    void readsAndWritesADatabase() throws Exception {
+        try (var database = database();
+                var sql = database.createStatement()) {
+            sql.execute(
+                    "CREATE TABLE commandes (id INT, ville VARCHAR(40), prix DECIMAL(10, 2), taux REAL, payee BOOLEAN,"
+                            + " jour DATE, ref UUID, vu TIMESTAMP)");
+            sql.execute(
+                    "INSERT INTO commandes SELECT x, CASE MOD(x, 3) WHEN 0 THEN 'Lyon' WHEN 1 THEN 'Lille' END, x * 0.25,"
+                            + " 0.5, MOD(x, 2) = 0, DATE '2026-12-31', RANDOM_UUID(), NOW() FROM SYSTEM_RANGE(-50, 949)");
+            sql.execute("CREATE TABLE totaux (ville VARCHAR(40), prix DECIMAL(20, 2), nombre INT, jour DATE)");
+            var status = run("""
+                    format: 1
+                    workflow: base
+                    steps:
+                      commandes:
+                        type: JdbcReader
+                        database: ventes
+                        table: commandes
+                        columns:
+                          { id: long, ville: string, prix: decimal, taux: double, payee: boolean, jour: date, ref: string }
+                        ranges: { column: id, from: 0, to: 900, parts: 4 }
+                      payees: { type: RowFilter, from: commandes, filter: payee and taux = 0.5 and ref like '%-%' }
+                      totaux:
+                        type: Aggregate
+                        from: payees.filter_on
+                        groupBy: [ville]
+                        agg: { prix: sum, nombre: { column: id, aggregate: count }, jour: max }
+                      sortie: { type: JdbcWriter, from: totaux, database: ventes, table: totaux }
+                    """);
+            assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+            String all = " (SELECT ville, SUM(prix), COUNT(id), MAX(jour) FROM commandes WHERE payee GROUP BY ville)";
+            for (String missing : List.of("SELECT * FROM totaux EXCEPT" + all, all + " EXCEPT SELECT * FROM totaux")) {
+                assertFalse(sql.executeQuery(missing).next(), missing);
+            }
+            var count = sql.executeQuery("SELECT COUNT(*) FROM totaux");
+            assertTrue(count.next());
+            assertEquals(3, count.getInt(1));
+        }
+    }
+
+    /// The status is kept on disk: no address in it.
+    @Test
+    void saysWhyADatabaseRefuses() throws Exception {
+        String file = """
+                format: 1
+                workflow: ${nom}
+                parameters: { nom: string }
+                steps:
+                  a: { type: JdbcReader, database: %s, table: %s, columns: %s }
+                  sortie: { type: JdbcWriter, from: a, database: ventes, table: %s }
+                """;
+        try (var database = database();
+                var sql = database.createStatement()) {
+            sql.execute("CREATE TABLE t (id INT, vu TIMESTAMP)");
+            sql.execute("INSERT INTO t VALUES (1, NOW())");
+            sql.execute("CREATE TABLE unique_t (id INT NOT NULL CHECK (id > 1))");
+            var refusals = Map.of(
+                    "inconnue",
+                            List.of(
+                                    file.formatted("autre", "t", "{ id: long }", "t"),
+                                    "LEGIO_WORKFLOW_DATABASE_AUTRE_URL"),
+                    "table", List.of(file.formatted("ventes", "rien", "{ id: long }", "t"), "it refuses the request"),
+                    "colonne", List.of(file.formatted("ventes", "t", "{ ie: long }", "t"), "ie"),
+                    "type",
+                            List.of(
+                                    file.formatted("ventes", "t", "{ vu: date }", "t"),
+                                    "column 'vu' holds a LocalDateTime, not a date"),
+                    "ligne", List.of(file.formatted("ventes", "t", "{ id: long }", "unique_t"), "breaks a constraint"));
+            for (var refusal : refusals.entrySet()) {
+                var status = run(refusal.getValue().getFirst(), "nom", refusal.getKey());
+                assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+                String error = status.step("sortie").error();
+                assertTrue(error.contains(refusal.getValue().getLast()), refusal.getKey() + ": " + error);
+                assertFalse(error.contains("jdbc:"), error);
+            }
         }
     }
 
