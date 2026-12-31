@@ -39,8 +39,9 @@ record SqlMutation(
         return new Parser(sql).parse(SqlMaps.of(node), grants);
     }
 
+    @SuppressWarnings("try")
     int apply(LegioNode node, List<Object> args) {
-        try {
+        try (var access = TableAccess.enter(node, name, kind)) {
             var maps = SqlMaps.of(node);
             var data = node.<Object, Object>memberMap(name);
             if (kind == StatementType.CREATE) {

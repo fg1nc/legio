@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -174,9 +175,9 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             Signature signature,
             JdbcParameters parameters,
             long limit,
-            Map<String, SqlSchema> inputs,
+            Map<String, Input> inputs,
             SqlMutation mutation) {
-        Prepared(Signature signature, JdbcParameters parameters, long limit, Map<String, SqlSchema> inputs) {
+        Prepared(Signature signature, JdbcParameters parameters, long limit, Map<String, Input> inputs) {
             this(signature, parameters, limit, inputs, null);
         }
     }
@@ -194,18 +195,32 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         return Signature.create(columns, text, parameters, CursorFactory.LIST, StatementType.SELECT);
     }
 
-    private static Map<String, SqlSchema> inputs(SqlDataset plan, Map<String, SqlSchema> tables) {
-        var inputs = new HashMap<String, SqlSchema>();
+    // Identical column names and types can refer to an entirely different table after DROP/CREATE.
+    private record Input(SqlSchema schema, UUID generation, boolean scalar) {
+        static Input of(Map<String, SqlSchema> tables, String name) {
+            SqlSchema schema = tables.get(name);
+            if (tables instanceof MapCatalog.Snapshot snapshot) {
+                var definition = snapshot.managed(name);
+                return new Input(schema, definition == null ? null : definition.id(), snapshot.scalar(name));
+            }
+            return new Input(schema, null, false);
+        }
+    }
+
+    private static Map<String, Input> inputs(SqlDataset plan, Map<String, SqlSchema> tables) {
+        var inputs = new HashMap<String, Input>();
         for (var step : plan.plan()) {
-            if (step instanceof SqlStep.Read read) inputs.put(read.table(), tables.get(read.table()));
+            if (step instanceof SqlStep.Read read) inputs.put(read.table(), Input.of(tables, read.table()));
         }
         return Map.copyOf(inputs);
     }
 
-    private static void validate(Map<String, SqlSchema> tables, Map<String, SqlSchema> inputs) {
-        if (!tables.entrySet().containsAll(inputs.entrySet())) {
-            throw error("42000", "JDBC table is unavailable or its schema has changed");
-        }
+    private static void validate(Map<String, SqlSchema> tables, Map<String, Input> inputs) {
+        inputs.forEach((name, expected) -> {
+            if (!expected.equals(Input.of(tables, name))) {
+                throw error("42000", "JDBC table is unavailable or its definition has changed");
+            }
+        });
     }
 
     private static AvaticaRuntimeException refused(SqlRefusedException failure) {
@@ -280,7 +295,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         final Prepared prepared;
         volatile ReadCursor cursor;
         volatile boolean closed;
-        Map<String, SqlSchema> inputs;
+        Map<String, Input> inputs;
 
         Query(Prepared prepared) {
             this.prepared = prepared;
@@ -587,17 +602,19 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         session(ch.id);
         List<Object> rows = new ArrayList<>();
         if ((cat == null || cat.isEmpty()) && matches("", schema)) {
-            new TreeMap<>(catalog.get()).forEach((name, definition) -> {
+            var current = catalog.get();
+            new TreeMap<>(current).forEach((name, definition) -> {
                 if (!matches(name, table)) return;
-                var managed = SqlMaps.of(node).managed(name);
+                SqlMaps.Managed managed =
+                        current instanceof MapCatalog.Snapshot snapshot ? snapshot.managed(name) : null;
                 int position = 0;
                 for (var c : definition.columns()) {
                     position++;
                     if (!matches(c.name(), col)) continue;
                     var t = c.type();
-                    boolean required =
-                            managed.isPresent() && managed.get().required().contains(c.name());
-                    int size = managed.map(m -> m.lengths().get(c.name())).orElse(precision(t));
+                    boolean required = managed != null && managed.required().contains(c.name());
+                    int size =
+                            managed == null ? precision(t) : managed.lengths().getOrDefault(c.name(), precision(t));
                     String kind = t.kind().name();
                     addMetadata(
                             rows,

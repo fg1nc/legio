@@ -74,6 +74,22 @@ public final class SqlMaps {
         return previous instanceof SqlSchema && declared.remove(map, previous);
     }
 
+    /** A single catalogue read. Java declarations have no managed identity.
+     * @param schema declared columns
+     * @param managed constraints and identity of a managed table, if any
+     */
+    public record Definition(SqlSchema schema, Optional<Managed> managed) {}
+
+    /** Read the schema and the creation identity together, even during concurrent DDL.
+     * @param map exact map name
+     * @return the current declaration, if any
+     */
+    public Optional<Definition> definition(String map) {
+        return Optional.ofNullable(declared.get(map))
+                .map(value -> new Definition(
+                        columns(value), value instanceof Managed managed ? Optional.of(managed) : Optional.empty()));
+    }
+
     /// The columns declared for a map.
     ///
     /// @param map name of the map, in its exact case
