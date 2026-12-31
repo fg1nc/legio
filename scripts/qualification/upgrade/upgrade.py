@@ -1,6 +1,6 @@
 """Move real Legio processes from a published version to the one of this checkout, and back.
 
-    python3 scripts/qualification/upgrade/upgrade.py                  every case, about twenty minutes
+    python3 scripts/qualification/upgrade/upgrade.py                  every case, about ten minutes
     python3 scripts/qualification/upgrade/upgrade.py disk clients     some of them: disk, back, mixed, clients
     python3 scripts/qualification/upgrade/upgrade.py --to 0.10.0      the published JARs instead of the checkout
 

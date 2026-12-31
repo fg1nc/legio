@@ -2,7 +2,7 @@
 
 Ce parcours lance de vrais processus dans deux versions de Legio, sur les mêmes disques, et compare ce qu’ils
 rendent avec ce que promet la [page de mise à jour](../../../docs/guides/upgrade.fr.md). Il reste hors de `./gradlew build` :
-il télécharge la version publiée et dure une vingtaine de minutes. Il demande un JDK 25 dans `JAVA_HOME`, Python 3.10
+il télécharge la version publiée et dure une dizaine de minutes. Il demande un JDK 25 dans `JAVA_HOME`, Python 3.10
 ou plus récent et le réseau la première fois. Depuis la racine du dépôt :
 
 ```sh
