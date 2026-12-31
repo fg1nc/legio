@@ -1036,7 +1036,7 @@ class WebConsoleTest {
         assertEquals("false", browser.eval("!!document.querySelector('#maintenance-stop, #maintenance-restart')"));
         // Exercise a snapshot without sending destructive commands to the shared test cluster.
         String controls = browser.eval("""
-                (() => {
+                (async () => {
                   const peer = state.info.members.find(m => m.attributes?.["legio.type"] === "Server");
                   const original = peer.attributes;
                   const prompts = [];
@@ -1070,7 +1070,7 @@ class WebConsoleTest {
                         !document.querySelector(".maintenance [role=status]")?.textContent.includes("à revérifier"))
                       return "stale confirmation";
                     const sent = [], original_run = window.run;
-                    window.run = async words => { sent.push(words.join(" ")); return { code: 0, output: "" }; };
+                    window.run = async words => { sent.push(words.join(" ")); return { code: 1, errors: "Refused" }; };
                     try {
                       window.confirm = text => { prompts.push(text); return true; };
                       show("READY");
@@ -1088,6 +1088,7 @@ class WebConsoleTest {
                       if (heap("8G")) return "heap lost";
                       if (!prompts.at(-1).includes("Mémoire Java : 8g") || !sent.at(-1)?.endsWith(" --heap=8g"))
                         return "heap not sent " + sent;
+                      await new Promise(done => setTimeout(done));
                     } finally { window.run = original_run; }
                     show("READY", 0, false);
                     if (document.getElementById("maintenance-heap")) return "heap without supervision";
