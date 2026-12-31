@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
 
 /**
@@ -40,6 +41,7 @@ import java.util.random.RandomGenerator;
 public final class SimNetwork {
 
     private Consumer<byte[]> observer;
+    private UnaryOperator<byte[]> rewriter;
     private Consumer<byte[]> answerObserver;
     private java.util.function.Predicate<byte[]> droppedAnswers;
 
@@ -61,6 +63,11 @@ public final class SimNetwork {
     /** Observe outgoing wire requests without changing the order of simulation events. */
     void observeRequests(Consumer<byte[]> listener) {
         observer = listener;
+    }
+
+    /** Sends what {@code rewriter} returns in place of every request; {@code null} sends them as they are again. */
+    void rewriteRequests(UnaryOperator<byte[]> rewriter) {
+        this.rewriter = rewriter;
     }
 
     /** Observe the answers members send back, as they leave, without changing the order of simulation events. */
@@ -219,7 +226,8 @@ public final class SimNetwork {
     }
 
     /** Carries one request from {@code from} to {@code to}, and its response back. */
-    private void deliver(Endpoint from, Address to, byte[] payload, CompletableFuture<byte[]> response) {
+    private void deliver(Endpoint from, Address to, byte[] request, CompletableFuture<byte[]> response) {
+        byte[] payload = rewriter == null ? request : rewriter.apply(request);
         if (observer != null) observer.accept(payload);
         String what = describe(payload) + " " + from.address + " > " + to;
         scheduler.at(null, delay(from.address.host(), to.host(), payload.length), "send " + what, () -> {
