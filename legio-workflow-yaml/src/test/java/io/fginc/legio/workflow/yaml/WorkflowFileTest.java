@@ -131,6 +131,29 @@ class WorkflowFileTest {
         assertEquals(11, problem.line(), refused.getMessage());
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+                    folder: x, decimals: { montant: deux }  | 'montant' must be a whole number from 0 to 30
+                    folder: x, decimals: { montant: 31 }    | 'montant' must be a whole number from 0 to 30
+                    folder: x, decimals: { montan: 2 }      | did you mean 'montant'?
+                    folder: x, decimals: { ville: 2 }       | 'ville' is a string, only a decimal takes a number of digits
+                    folder: x, header: true                 | unknown setting 'header'
+                    folder: ../x                            | cannot contain '..'
+                    """)
+    void saysWhatToCorrectInAParquetWriter(String settings, String expected) {
+        var refused = assertThrows(WorkflowFileException.class, () -> check("""
+                format: 1
+                workflow: parquet
+                parameters: { day: date }
+                steps:
+                  ventes: { type: ParquetReader, path: a, columns: { ville: string, montant: decimal } }
+                  sortie: { type: ParquetWriter, from: ventes, %s }
+                """.formatted(settings)));
+        var problem = refused.problems().getFirst();
+        assertTrue(problem.message().contains(expected), refused.getMessage());
+        assertEquals(6, problem.line(), refused.getMessage());
+    }
+
     /// Each line is a step that reads `ventes`, `villes` and `objectifs`.
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
