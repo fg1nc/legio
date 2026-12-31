@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioMap;
+import io.fginc.legio.MapConfig;
+import io.fginc.legio.NearCacheConfig;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.sim.SimulatedEntryListenerTest.Recorder;
 import java.nio.ByteBuffer;
@@ -277,5 +279,35 @@ class EntryListenerAfterLossSimulationTest {
                     recorder.events().stream().map(e -> e.newValue()).toList();
             assertEquals(heard.stream().distinct().toList(), heard);
         });
+    }
+
+    /** A near cache drops what it read of the lost copies, and hears the changes of the new primary. */
+    @Test
+    void aNearCacheHearsTheNewPrimary() {
+        NearCacheConfig near =
+                NearCacheConfig.builder().timeToLive(Duration.ZERO).build();
+        Seeds.check(
+                b -> b.nodes(c -> c.partitionCount(PARTITIONS)
+                                .map("m", MapConfig.builder().nearCache(near).build()))
+                        .node("node-2", c -> c.liteMember(true)),
+                sim -> {
+                    SimNode data = sim.start();
+                    SimNode lite = sim.start();
+                    sim.awaitMembers(2, data, lite);
+                    LegioMap<Integer, Integer> read = lite.map("m");
+                    read.get(0);
+                    for (int i = 0; i < 20; i++) data.<Integer, Integer>map("m").put(0, i);
+                    sim.await("the last change", () -> Integer.valueOf(19).equals(read.get(0)), SOON);
+                    data.crash();
+                    SimNode anew = sim.start();
+                    sim.awaitMembers(2, anew, lite);
+                    LegioMap<Integer, Integer> map = anew.map("m");
+                    for (int i = 100; i < 106; i++) {
+                        map.put(0, i);
+                        int now = i;
+                        sim.await(
+                                "the change to " + i, () -> Integer.valueOf(now).equals(read.get(0)), SOON);
+                    }
+                });
     }
 }
