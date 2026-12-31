@@ -42,7 +42,8 @@ final class WebUi {
     static WebUi load(WebTheme theme) {
         Map<String, byte[]> content = new HashMap<>(WebAssets.shared(theme));
         content.putAll(WebAssets.read(
-                List.of("index.html", "app.js"), name -> WebUi.class.getResourceAsStream(RESOURCES + name)));
+                List.of("index.html", "app.js", "stream-monitor.js"),
+                name -> WebUi.class.getResourceAsStream(RESOURCES + name)));
         return new WebUi(Map.copyOf(content));
     }
 
