@@ -4,6 +4,8 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -110,7 +112,7 @@ public final class SqlMaps {
     }
 
     /** Immutable definition of a SQL-owned map. Its primary key is also a column in each row.
-     * @param id unique identity of the creation
+     * @param id unique identity of this version of the definition
      * @param schema ordered columns
      * @param key primary key column
      * @param required non-null columns including the key
@@ -144,6 +146,23 @@ public final class SqlMaps {
         if (map.isBlank() || map.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
             throw new IllegalArgumentException("Invalid table name");
         return declared.putIfAbsent(map, Objects.requireNonNull(table)) == null;
+    }
+
+    /// Append one nullable column without rewriting the map. A different definition, including
+    /// one created again under the same name, can never be overwritten by this operation.
+    ///
+    /// @param map exact name of the managed table
+    /// @param expected definition at preparation time
+    /// @param column new column
+    /// @param length maximum number of code points for a bounded VARCHAR, null otherwise
+    /// @return false if the table has changed or no longer exists
+    public boolean addColumn(String map, Managed expected, SqlColumn column, Integer length) {
+        var columns = new ArrayList<>(expected.schema().columns());
+        columns.add(new SqlColumn(column.name(), column.type(), true));
+        var lengths = new HashMap<>(expected.lengths());
+        if (length != null) lengths.put(column.name(), length);
+        var next = new Managed(UUID.randomUUID(), new SqlSchema(columns), expected.key(), expected.required(), lengths);
+        return declared.replace(map, expected, next);
     }
 
     /** Look up a managed definition. A Java schema alone never authorizes mutations.

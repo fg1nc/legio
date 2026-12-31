@@ -25,8 +25,15 @@ import org.apache.calcite.avatica.Meta.StatementType;
 
 /** The complete statement and its parameter types are checked before any write. */
 record SqlMutation(
-        StatementType kind, String name, SqlMaps.Managed table, Map<String, Value> values, JdbcParameters parameters) {
-    private static final Pattern START = Pattern.compile("(?i)\\s*(create|insert|update|delete)\\b");
+        StatementType kind,
+        String name,
+        SqlMaps.Managed table,
+        Map<String, Value> values,
+        JdbcParameters parameters,
+        Column addition) {
+    private static final Pattern START = Pattern.compile("(?i)\\s*(create|alter|insert|update|delete)\\b");
+
+    private record Column(SqlColumn definition, Integer length) {}
 
     private record Value(int index, Object literal) {
         Object resolve(List<Object> args) {
@@ -48,6 +55,11 @@ record SqlMutation(
                 if (!data.isEmpty() || !maps.create(name, table)) throw error("42S01", "Table or map already exists");
                 return 0;
             }
+            if (kind == StatementType.ALTER) {
+                if (!maps.addColumn(name, table, addition.definition(), addition.length()))
+                    throw error("40001", "Managed definition changed");
+                return 0;
+            }
             if (maps.managed(name).filter(table::equals).isEmpty()) throw error("42S02", "Managed definition changed");
             Object key = checked(table.key(), values.get(table.key()).resolve(args));
             var columns = table.schema().columns().stream().map(SqlColumn::name).toList();
@@ -55,9 +67,7 @@ record SqlMutation(
             if (kind != StatementType.INSERT) {
                 Object previous = data.get(key);
                 if (previous == null) return 0;
-                if (!(previous instanceof Row row)
-                        || !columns.equals(row.columns())
-                        || !key.equals(row.get(table.key()))) {
+                if (!(previous instanceof Row row) || !compatible(row, columns) || !key.equals(row.get(table.key()))) {
                     throw error("22005", "Incompatible map entry");
                 }
                 old = row;
@@ -69,7 +79,9 @@ record SqlMutation(
                 var fields = new ArrayList<>();
                 for (var column : columns) {
                     var value = values.get(column);
-                    Object field = value == null ? (old == null ? null : old.get(column)) : value.resolve(args);
+                    Object field = value == null
+                            ? (old == null || !old.has(column) ? null : old.get(column))
+                            : value.resolve(args);
                     fields.add(checked(column, field));
                 }
                 var replacement = new Row(columns, fields);
@@ -84,6 +96,15 @@ record SqlMutation(
         } catch (UnknownOutcomeException uncertain) {
             throw error("40003", "Unknown write outcome. Check the key or catalogue before retrying");
         }
+    }
+
+    // A row written under a previous definition lacks only a suffix of columns added by ALTER.
+    private boolean compatible(Row row, List<String> names) {
+        if (row.size() > names.size() || !names.subList(0, row.size()).equals(row.columns())) return false;
+        for (int i = row.size(); i < names.size(); i++) {
+            if (!table.schema().columns().get(i).nullIfMissing()) return false;
+        }
+        return true;
     }
 
     private Object checked(String column, Object value) {
@@ -129,7 +150,7 @@ record SqlMutation(
         }
 
         private static RuntimeException syntax() {
-            return error("42000", "Expected CREATE TABLE or a single-row mutation by primary key");
+            return error("42000", "Expected CREATE TABLE, ALTER TABLE ADD or a single-row mutation by primary key");
         }
 
         private String next() {
@@ -164,7 +185,7 @@ record SqlMutation(
         SqlMutation parse(SqlMaps maps, Set<String> grants) {
             var kind = StatementType.valueOf(next().toUpperCase(Locale.ROOT));
             switch (kind) {
-                case CREATE -> require("table");
+                case CREATE, ALTER -> require("table");
                 case INSERT -> require("into");
                 case DELETE -> require("from");
                 default -> {}
@@ -176,6 +197,13 @@ record SqlMutation(
             var table = kind == StatementType.CREATE
                     ? definition()
                     : maps.managed(name).orElseThrow(() -> error("42S02", "Expected a managed table"));
+            Column addition = null;
+            if (kind == StatementType.ALTER) {
+                require("add");
+                accept("column");
+                addition = column(table.schema().columns());
+                accept("null");
+            }
             var values = new HashMap<String, Value>();
             if (kind == StatementType.INSERT) {
                 var columns = new ArrayList<String>();
@@ -213,7 +241,43 @@ record SqlMutation(
             }
             accept(";");
             if (index != tokens.size()) throw syntax();
-            return new SqlMutation(kind, name, table, Map.copyOf(values), new JdbcParameters(types));
+            return new SqlMutation(kind, name, table, Map.copyOf(values), new JdbcParameters(types), addition);
+        }
+
+        private Column column(List<SqlColumn> columns) {
+            if (columns.size() >= 256) throw syntax();
+            var name = identifier();
+            if (columns.stream().anyMatch(c -> c.name().equalsIgnoreCase(name)))
+                throw error("42S21", "Duplicate column");
+            Integer length = null;
+            var type = switch (identifier()) {
+                case "int", "integer" -> SqlType.INTEGER;
+                case "bigint" -> SqlType.BIGINT;
+                case "varchar" -> {
+                    if (accept("(")) {
+                        int size = number();
+                        if (size < 1) throw syntax();
+                        length = size;
+                        require(")");
+                    }
+                    yield SqlType.VARCHAR;
+                }
+                case "double" -> SqlType.DOUBLE;
+                case "boolean" -> SqlType.BOOLEAN;
+                case "date" -> SqlType.DATE;
+                case "decimal" -> {
+                    require("(");
+                    int precision = number();
+                    require(",");
+                    int scale = number();
+                    require(")");
+                    if (precision < 1 || precision > SqlType.MAX_PRECISION || scale < 0 || scale > precision)
+                        throw syntax();
+                    yield SqlType.decimal(precision, scale);
+                }
+                default -> throw syntax();
+            };
+            return new Column(new SqlColumn(name, type), length);
         }
 
         private SqlMaps.Managed definition() {
@@ -223,37 +287,11 @@ record SqlMutation(
             var lengths = new HashMap<String, Integer>();
             String key = null;
             do {
-                if (columns.size() >= 256) throw syntax();
-                var name = identifier();
-                var type = switch (identifier()) {
-                    case "int", "integer" -> SqlType.INTEGER;
-                    case "bigint" -> SqlType.BIGINT;
-                    case "varchar" -> {
-                        if (accept("(")) {
-                            int size = number();
-                            if (size < 1) throw syntax();
-                            lengths.put(name, size);
-                            require(")");
-                        }
-                        yield SqlType.VARCHAR;
-                    }
-                    case "double" -> SqlType.DOUBLE;
-                    case "boolean" -> SqlType.BOOLEAN;
-                    case "date" -> SqlType.DATE;
-                    case "decimal" -> {
-                        require("(");
-                        int precision = number();
-                        require(",");
-                        int scale = number();
-                        require(")");
-                        if (precision < 1 || precision > SqlType.MAX_PRECISION || scale < 0 || scale > precision)
-                            throw syntax();
-                        yield SqlType.decimal(precision, scale);
-                    }
-                    default -> throw syntax();
-                };
-                if (columns.stream().anyMatch(c -> c.name().equals(name))) throw syntax();
-                columns.add(new SqlColumn(name, type));
+                var field = column(columns);
+                var name = field.definition().name();
+                var type = field.definition().type();
+                if (field.length() != null) lengths.put(name, field.length());
+                columns.add(field.definition());
                 if (accept("not")) {
                     require("null");
                     required.add(name);

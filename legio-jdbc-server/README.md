@@ -73,6 +73,23 @@ Le droit inclut la création et la lecture. `.discoverMaps(true)` ne donne aucun
 - Utilisez la même version sur tous les membres avant de créer des tables. Les déclarations Java restent
   distinctes. Les tables gérées ne peuvent être remplacées ou retirées avec `SqlMaps.declare` ou `remove`.
 
+## Ajouter une colonne
+
+Sur une table gérée accessible en écriture, exécutez par exemple
+
+```sql
+ALTER TABLE customers ADD COLUMN postal_code VARCHAR(12);
+```
+
+La commande ajoute une seule colonne nullable à la fin du schéma, dans la limite de 256 colonnes.
+Les mots-clés `COLUMN` et `NULL` sont facultatifs. Les clauses `NOT NULL`, `DEFAULT` et
+`PRIMARY KEY` sont refusées. Une map déclarée depuis Java ou découverte reste en lecture seule.
+
+Seul le catalogue change. Les anciennes lignes restent intactes dans la map et SQL renvoie
+`NULL` pour la nouvelle colonne. La prochaine mise à jour de chaque ligne lui donne sa forme complète.
+Rafraîchissez les métadonnées JDBC et préparez à nouveau les instructions qui utilisent cette table.
+Pour continuer à insérer les données de l’ancien schéma, indiquez les noms des colonnes dans `INSERT`.
+
 ## Limites d’exécution
 
 | Ressource | Limite |
