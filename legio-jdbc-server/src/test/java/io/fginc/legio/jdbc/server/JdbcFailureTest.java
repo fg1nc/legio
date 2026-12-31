@@ -226,6 +226,7 @@ class JdbcFailureTest {
                 insert.setInt(1, key);
                 insert.setString(2, "confirmed");
                 var lost = assertThrows(SQLException.class, insert::executeUpdate);
+                assertEquals("40003", lost.getSQLState());
                 Throwable cause = lost;
                 while (cause.getCause() != null) cause = cause.getCause();
                 assertInstanceOf(java.io.IOException.class, cause);

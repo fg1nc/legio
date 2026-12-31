@@ -116,7 +116,9 @@ Pour tester le service local avec le pilote Apache Avatica standard, utilisez
 ## Tables gérées
 
 Avec les [autorisations d’écriture](../legio-server/README.md#tables-gérées-et-écritures), le même pilote accepte
-`CREATE TABLE`, `INSERT`, `UPSERT`, `UPDATE` et `DELETE` en autocommit.
+`CREATE TABLE`, `ALTER TABLE … ADD COLUMN`, `INSERT`, `UPSERT`, `UPDATE` et `DELETE` en autocommit.
+Pour [vider ou supprimer une table gérée](../legio-jdbc-server/README.md#vider-ou-supprimer-une-table-gérée)
+avec `TRUNCATE TABLE` ou `DROP TABLE`, le compte doit aussi disposer du droit de suppression.
 Les [lots JDBC](../legio-jdbc-server/README.md#upsert-et-lots-jdbc) regroupent jusqu’à 256 écritures par clé.
 `UPSERT` remplace toute la ligne. Une colonne nullable omise reprend la valeur `NULL`.
 
@@ -133,7 +135,8 @@ try (var p = connection.prepareStatement("UPSERT INTO customers (id, name) VALUE
 ```
 
 En cas d’erreur, `BatchUpdateException.getUpdateCounts()` contient les compteurs déjà confirmés.
-Après une coupure, vérifiez l’état de la ligne ou du catalogue avant toute nouvelle tentative.
+Si le pilote perd la réponse à une écriture, il signale `40003` et ne rejoue pas la requête.
+Vérifiez l’état de la ligne ou du catalogue avant toute nouvelle tentative.
 Les maps Java existantes restent en lecture seule.
 
 ## Périmètre de la démo en lecture seule

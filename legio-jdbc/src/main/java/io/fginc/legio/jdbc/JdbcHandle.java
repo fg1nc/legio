@@ -111,8 +111,14 @@ final class JdbcHandle implements InvocationHandler {
             if (cause instanceof AvaticaClientRuntimeException rpc) {
                 throw new SQLException(rpc.getMessage(), rpc.getSqlState(), rpc.getErrorCode(), rpc);
             }
-            if (cause instanceof UncheckedIOException io) {
-                throw new SQLRecoverableException("Lost the Legio SQL connection", "08006", io);
+            // Avatica sometimes wraps transport failures in a SQLException without a SQLState.
+            for (Throwable next = cause; next != null; next = next.getCause()) {
+                if (next instanceof UncheckedIOException) {
+                    if (name.equals("execute") || name.equals("executeUpdate") || name.equals("executeLargeUpdate")) {
+                        throw new SQLException("Unknown statement outcome. Check before retrying", "40003", cause);
+                    }
+                    throw new SQLRecoverableException("Lost the Legio SQL connection", "08006", cause);
+                }
             }
             throw cause;
         }
