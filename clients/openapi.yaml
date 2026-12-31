@@ -2231,7 +2231,7 @@ components:
             properties:
               file: {type: string, description: Texte YAML du workflow.}
             additionalProperties: {type: string}
-          example: {file: "legio: 1\nworkflow: ventes-${day}\n…", param.day: '2026-12-31'}
+          example: {file: "format: 1\nworkflow: ventes-${day}\n…", param.day: '2026-12-31'}
     Upload:
       required: true
       content:

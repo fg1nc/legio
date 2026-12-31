@@ -511,7 +511,7 @@ Le fichier est lu sur votre machine, puis contrôlé et lancé par le serveur. A
 paramètres, en `nom=valeur`. S’il y a des fautes, la commande les donne toutes, une par ligne, avec le code 7 :
 
 ```
-legio: line 11, step 'grosses': in 'montnat > 100', unknown column 'montnat': did you mean 'montant'?
+legio: line 20, step 'grosses': in 'montnat > ${seuil}', unknown column 'montnat': did you mean 'montant'?
 ```
 
 `submit` rend la main dès que le cluster a pris le workflow en charge. Relancer la même commande rend le même reçu, avec
