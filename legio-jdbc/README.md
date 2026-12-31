@@ -25,7 +25,7 @@ aux dépendances. Utilisez la version de votre branche.
 
 ## IntelliJ IDEA avec Database Tools
 
-1. Lancez `./gradlew :legio-jdbc:driverFatJar`. Pour démarrer les deux membres de démonstration, lancez ensuite `./gradlew :legio-jdbc-server:demo`.
+1. Lancez `./gradlew :legio-jdbc:driverFatJar`. Pour démarrer les deux membres de démonstration, lancez ensuite `./gradlew :legio-jdbc-server:jdbcDemo`.
 2. Dans **Data Sources and Drivers → Drivers**, créez un pilote nommé Legio.
 3. Dans **Driver Files → + → Custom JARs**, ajoutez uniquement `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
 4. Sélectionnez la classe `io.fginc.legio.jdbc.LegioDriver`. Créez une source avec ce pilote, **No auth** pour la démo et l’URL `jdbc:legio://127.0.0.1:8765`.
@@ -39,7 +39,7 @@ Si une ancienne démo renvoie `42000` à la sonde, mettez à jour le serveur et 
 Depuis la racine du dépôt avec un JDK 25, lancez la démonstration.
 
 ```sh
-./gradlew :legio-jdbc:driver :legio-jdbc-server:demo
+./gradlew :legio-jdbc:driver :legio-jdbc-server:jdbcDemo
 ```
 
 Deux membres dans la même JVM utilisent les ports locaux 18761 et 18762.

@@ -19,8 +19,9 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-// An isolated, loopback-only sample. The server library never starts a listener by itself.
-tasks.register<JavaExec>("demo") {
+// An isolated, loopback-only sample that runs until Ctrl+C. The server library never starts a listener by itself.
+// Not named "demo": `./gradlew demo` runs every task of that name.
+tasks.register<JavaExec>("jdbcDemo") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("io.fginc.legio.jdbc.server.JdbcDemo")
 }
