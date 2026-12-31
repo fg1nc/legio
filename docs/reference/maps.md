@@ -995,9 +995,10 @@ stock.addLocalEntryListener(e -> recompute(e.key()), false);  // the keys of whi
 - **Statistics.** `MapStats.events()` counts the events sent (one per listener reached),
   `MapStats.listeners()` the registered listeners; the web console displays them.
 - **Limits.** `clear()` does not publish an event per entry. A partition that changes primary
-  while the listener is being registered starts at its first received event. An expired entry
-  noticed by a copy during a synchronization, or purged by a backup copy, publishes
-  nothing. An event whose key or value cannot be read here is logged and reported by `onLost`.
+  while the listener is being registered starts at its first received event. An expiration is published
+  by the primary, once; if the primary crashes just after publishing it, the next one can publish it again.
+  A backup copy left without news of its primary purges an entry one minute after its end, without
+  an event. An event whose key or value cannot be read here is logged and reported by `onLost`.
 
 ### One key or a predicate
 

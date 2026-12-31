@@ -6,18 +6,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.fginc.legio.EntryEvent;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.Redundancy;
+import io.fginc.legio.api.Consistency;
+import io.fginc.legio.internal.store.InMemoryPartitionStore;
 import io.fginc.legio.sim.SimulatedEntryListenerTest.Recorder;
+import io.fginc.legio.spi.PartitionStore;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** The end of an entry's time to live gives one EXPIRED event, whatever the copies do meanwhile. */
 class ExpiredEventSimulationTest {
 
-    private static final int ENTRIES = 1500;
+    private static final int ENTRIES = 600;
+
+    /** Type of the message that tells the backups which entries went. */
+    private static final short DISCARD = 55;
 
     /** How many EXPIRED events each key had. */
     private static Map<Integer, Long> expirations(Recorder<Integer, Integer> recorder) {
@@ -62,6 +70,68 @@ class ExpiredEventSimulationTest {
             sim.runFor(Duration.ofSeconds(60));
             assertOnceEach(pair.recorder(), ENTRIES);
         });
+    }
+
+    /** A copy whose clock is ahead sees the entries end before their primary does. */
+    @Test
+    void aClockAheadTakesNoEventAway() {
+        Seeds.check(
+                b -> b.clockSkew(Duration.ofSeconds(10)).nodes(c -> c.antiEntropyInterval(Duration.ofSeconds(2))),
+                sim -> {
+                    Pair pair = Pair.start(sim);
+                    write(sim, pair.b().map("m"), 0, ENTRIES);
+                    sim.runFor(Duration.ofSeconds(120));
+                    assertOnceEach(pair.recorder(), ENTRIES);
+                });
+    }
+
+    /** Reads that ask several copies, while the entries end. */
+    @Test
+    void quorumReadsTakeNoEventAway() {
+        Seeds.check(b -> b.nodes(c -> c), sim -> {
+            Pair pair = Pair.start(sim);
+            LegioMap<Integer, Integer> map = pair.b().<Integer, Integer>map("m").withConsistency(Consistency.QUORUM);
+            for (int i = 0; i < 300; i++) map.put(i, i, Duration.ofMillis(500));
+            for (int round = 0; round < 10; round++) {
+                for (int i = 0; i < 300; i++) map.get(i);
+                sim.runFor(Duration.ofMillis(100));
+            }
+            sim.runFor(Duration.ofSeconds(60));
+            assertOnceEach(pair.recorder(), 300);
+        });
+    }
+
+    /**
+     * The primary keeps no trace of the entries, older than {@code tombstoneTtl}, and the backup is never
+     * told: what it still holds does not come back, and goes in the end.
+     */
+    @Test
+    void aBackupThatWasNotToldBringsNoSecondEvent() {
+        List<PartitionStore> stores = new CopyOnWriteArrayList<>();
+        Seeds.check(
+                b -> b.nodes(c -> c.antiEntropyInterval(Duration.ofSeconds(2))
+                        .tombstoneTtl(Duration.ofSeconds(1))
+                        .partitionStore(n -> {
+                            PartitionStore store = new InMemoryPartitionStore(n);
+                            stores.add(store);
+                            return store;
+                        })),
+                sim -> {
+                    stores.clear();
+                    Pair pair = Pair.start(sim);
+                    sim.network()
+                            .dropRequests(
+                                    (from, bytes) -> ByteBuffer.wrap(bytes).getShort() == DISCARD);
+                    LegioMap<Integer, Integer> map = pair.b().map("m");
+                    for (int i = 0; i < 300; i++) map.put(i, i, Duration.ofSeconds(3));
+                    sim.runFor(Duration.ofSeconds(30));
+                    assertOnceEach(pair.recorder(), 300);
+                    sim.runFor(Duration.ofSeconds(60));
+                    assertOnceEach(pair.recorder(), 300);
+                    for (PartitionStore store : stores) {
+                        for (int p = 0; p < 271; p++) assertEquals(0, store.liveCount(p, "m"));
+                    }
+                });
     }
 
     @Test

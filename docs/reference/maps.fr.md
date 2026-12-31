@@ -996,9 +996,10 @@ stock.addLocalEntryListener(e -> recompute(e.key()), false);  // les clés dont 
 - **Statistiques.** `MapStats.events()` compte les événements envoyés (un par écouteur atteint),
   `MapStats.listeners()` les écouteurs enregistrés ; la console web les affiche.
 - **Limites.** `clear()` ne publie pas d'événement par entrée. Une partition qui change de primaire
-  pendant l'enregistrement de l'écouteur commence à son premier événement reçu. Une entrée expirée
-  remarquée par une copie pendant une synchronisation, ou purgée par une copie de secours, ne publie
-  rien. Un événement dont la clé ou la valeur est illisible ici est écrit dans le journal et signalé par `onLost`.
+  pendant l'enregistrement de l'écouteur commence à son premier événement reçu. Une expiration est publiée
+  par le primaire, une fois ; s'il tombe juste après l'avoir publiée, le suivant peut la publier à nouveau.
+  Une copie de secours sans nouvelle de son primaire purge une entrée une minute après sa fin, sans
+  événement. Un événement dont la clé ou la valeur est illisible ici est écrit dans le journal et signalé par `onLost`.
 
 ### Une clé ou un prédicat
 
