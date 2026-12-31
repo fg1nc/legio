@@ -69,7 +69,7 @@ Le droit inclut la création et la lecture. `.discoverMaps(true)` ne donne aucun
   Les valeurs et la clé acceptent des marqueurs `?`. Utilisez `PreparedStatement` pour les entrées externes.
 - L’écriture conditionnelle s’applique à une clé. En cas de conflit, `40001` signale la modification concurrente.
   Après `40003` ou une perte de connexion, relisez la ligne avant de décider de réessayer.
-  Les transactions, les écritures en lot, les expressions de mise à jour et `DROP TABLE` sont exclus.
+  Les transactions, les écritures en lot et les expressions de mise à jour sont exclus.
 - Utilisez la même version sur tous les membres avant de créer des tables. Les déclarations Java restent
   distinctes. Les tables gérées ne peuvent être remplacées ou retirées avec `SqlMaps.declare` ou `remove`.
 
@@ -89,6 +89,28 @@ Seul le catalogue change. Les anciennes lignes restent intactes dans la map et S
 `NULL` pour la nouvelle colonne. La prochaine mise à jour de chaque ligne lui donne sa forme complète.
 Rafraîchissez les métadonnées JDBC et préparez à nouveau les instructions qui utilisent cette table.
 Pour continuer à insérer les données de l’ancien schéma, indiquez les noms des colonnes dans `INSERT`.
+
+## Vider ou supprimer une table gérée
+
+Ces commandes exigent deux autorisations sur le même nom. Dans une application embarquée,
+ajoutez `.destructiveTables("reporting", "customers")` après
+`.writableTables("reporting", "customers")`. Par défaut, même un compte avec accès en écriture
+ne peut ni vider ni supprimer la table. Une map déclarée depuis Java ou découverte est toujours protégée.
+
+- `TRUNCATE TABLE customers` vide les lignes et conserve les colonnes, leurs contraintes et la clé.
+- `DROP TABLE customers` vide les lignes puis retire la définition du catalogue. Recréer la table sous
+  le même nom lui donne une nouvelle identité.
+
+Les deux opérations renvoient 0. Préparez à nouveau les instructions concernées, y compris après
+`TRUNCATE`. Les autres écritures JDBC sur la table sont exclues pendant l’opération dans un cluster sain.
+Suspendez les accès Java directs et réservez la map à la table. Une ligne écrite en Java sous la même
+forme qu’une ligne JDBC est indiscernable et sera supprimée aussi. Les données hors de la map, par
+exemple dans un stockage externe chargé à la demande, ne sont pas parcourues.
+
+Le serveur vérifie toutes les lignes avant la première suppression, puis les relit et les retire
+conditionnellement, clé par clé. Prévoyez deux parcours de la map. La suppression sur plusieurs
+partitions n’est pas atomique. Une panne peut laisser une table partiellement vidée. En cas de
+coupure ou de SQLState `40003`, vérifiez les lignes restantes et le catalogue avant de réessayer.
 
 ## Limites d’exécution
 

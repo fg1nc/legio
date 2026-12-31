@@ -135,6 +135,11 @@ public final class SqlMaps {
                     throw new IllegalArgumentException("Invalid VARCHAR length");
             }
         }
+
+        /// {@return the same definition with a fresh identity, including on repeated CREATE execution}
+        public Managed renewed() {
+            return new Managed(UUID.randomUUID(), schema, key, required, lengths);
+        }
     }
 
     /** Reserve an unused catalogue name for a managed table.
@@ -163,6 +168,21 @@ public final class SqlMaps {
         if (length != null) lengths.put(column.name(), length);
         var next = new Managed(UUID.randomUUID(), new SqlSchema(columns), expected.key(), expected.required(), lengths);
         return declared.replace(map, expected, next);
+    }
+
+    /// Complete a managed table clear after the caller has validated and removed all rows.
+    /// The caller must prevent competing writes. A successful truncate invalidates old
+    /// statements while preserving the schema, constraints and primary key.
+    ///
+    /// @param data the backing map
+    /// @param expected managed definition observed before clearing the rows
+    /// @param drop remove the definition instead of keeping the empty table
+    /// @return false if the map is not empty or its definition changed
+    public boolean finishClear(LegioMap<?, ?> data, Managed expected, boolean drop) {
+        Objects.requireNonNull(expected);
+        if (!data.isEmpty()) return false;
+        if (drop) return declared.remove(data.name(), expected);
+        return declared.replace(data.name(), expected, expected.renewed());
     }
 
     /** Look up a managed definition. A Java schema alone never authorizes mutations.

@@ -2,6 +2,7 @@ package io.fginc.legio.jdbc.server;
 
 import static io.fginc.legio.jdbc.server.ReadMeta.error;
 
+import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.dataset.api.Row;
@@ -31,7 +32,8 @@ record SqlMutation(
         Map<String, Value> values,
         JdbcParameters parameters,
         Column addition) {
-    private static final Pattern START = Pattern.compile("(?i)\\s*(create|alter|insert|update|delete)\\b");
+    private static final Pattern START =
+            Pattern.compile("(?i)\\s*(create|alter|drop|truncate|insert|update|delete)\\b");
 
     private record Column(SqlColumn definition, Integer length) {}
 
@@ -52,7 +54,9 @@ record SqlMutation(
             var maps = SqlMaps.of(node);
             var data = node.<Object, Object>memberMap(name);
             if (kind == StatementType.CREATE) {
-                if (!data.isEmpty() || !maps.create(name, table)) throw error("42S01", "Table or map already exists");
+                // Reusing a prepared CREATE after DROP must never resurrect the previous identity.
+                if (!data.isEmpty() || !maps.create(name, table.renewed()))
+                    throw error("42S01", "Table or map already exists");
                 return 0;
             }
             if (kind == StatementType.ALTER) {
@@ -61,8 +65,11 @@ record SqlMutation(
                 return 0;
             }
             if (maps.managed(name).filter(table::equals).isEmpty()) throw error("42S02", "Managed definition changed");
-            Object key = checked(table.key(), values.get(table.key()).resolve(args));
             var columns = table.schema().columns().stream().map(SqlColumn::name).toList();
+            if (kind == StatementType.DROP || kind == StatementType.OTHER_DDL) {
+                return emptyTable(maps, data, columns);
+            }
+            Object key = checked(table.key(), values.get(table.key()).resolve(args));
             Row old = null;
             if (kind != StatementType.INSERT) {
                 Object previous = data.get(key);
@@ -95,6 +102,54 @@ record SqlMutation(
             return 1;
         } catch (UnknownOutcomeException uncertain) {
             throw error("40003", "Unknown write outcome. Check the key or catalogue before retrying");
+        }
+    }
+
+    // Two paged scans keep memory bounded. Inspect the entire map before the first removal,
+    // then recheck each entry because direct Java writers do not participate in TableAccess.
+    private int emptyTable(SqlMaps maps, LegioMap<Object, Object> data, List<String> columns) {
+        for (var entry : data.entrySet()) validateEntry(entry, columns);
+        boolean removed = false;
+        try {
+            for (var entry : data.entrySet()) {
+                validateEntry(entry, columns);
+                if (!data.remove(entry.getKey(), entry.getValue()))
+                    throw error("40001", "Concurrent change to this row");
+                removed = true;
+            }
+            if (!maps.finishClear(data, table, kind == StatementType.DROP)) {
+                throw error("40001", "Table changed during the operation");
+            }
+            return 0;
+        } catch (RuntimeException failure) {
+            if (!removed) throw failure;
+            throw error("40003", "Table may be partially cleared. Check its rows and definition before retrying");
+        }
+    }
+
+    private void validateEntry(Map.Entry<Object, Object> entry, List<String> columns) {
+        if (!(entry.getValue() instanceof Row row) || !compatible(row, columns)) {
+            throw error("22005", "Incompatible map entry");
+        }
+        // Only accept the canonical Java representation written by the JDBC service.
+        for (int i = 0; i < row.size(); i++) {
+            var column = table.schema().columns().get(i);
+            Object value = row.get(i);
+            if (value != null
+                    && !switch (column.type().kind()) {
+                        case BOOLEAN -> value instanceof Boolean;
+                        case INTEGER -> value instanceof Integer;
+                        case BIGINT -> value instanceof Long;
+                        case DOUBLE -> value instanceof Double number && Double.isFinite(number);
+                        case VARCHAR -> value instanceof String;
+                        case DATE -> value instanceof LocalDate;
+                        case DECIMAL ->
+                            value instanceof BigDecimal decimal
+                                    && decimal.scale() == column.type().scale();
+                    }) throw error("22005", "Incompatible column type");
+            checked(column.name(), value);
+            if (column.name().equals(table.key()) && !value.equals(entry.getKey()))
+                throw error("22005", "Incompatible map key");
         }
     }
 
@@ -150,7 +205,7 @@ record SqlMutation(
         }
 
         private static RuntimeException syntax() {
-            return error("42000", "Expected CREATE TABLE, ALTER TABLE ADD or a single-row mutation by primary key");
+            return error("42000", "Expected a supported table operation or a single-row mutation by primary key");
         }
 
         private String next() {
@@ -183,9 +238,11 @@ record SqlMutation(
         }
 
         SqlMutation parse(SqlMaps maps, Set<String> grants) {
-            var kind = StatementType.valueOf(next().toUpperCase(Locale.ROOT));
+            var kind = accept("truncate")
+                    ? StatementType.OTHER_DDL
+                    : StatementType.valueOf(next().toUpperCase(Locale.ROOT));
             switch (kind) {
-                case CREATE, ALTER -> require("table");
+                case CREATE, ALTER, DROP, OTHER_DDL -> require("table");
                 case INSERT -> require("into");
                 case DELETE -> require("from");
                 default -> {}
