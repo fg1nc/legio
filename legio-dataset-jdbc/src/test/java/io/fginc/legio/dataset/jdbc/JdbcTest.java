@@ -31,6 +31,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -45,6 +48,51 @@ class JdbcTest {
     private static LegioNode a;
     private static LegioNode b;
     private static Connection keepAlive;
+
+    @Test
+    void cancellingDuringConnectReleasesTheLateConnectionWithoutExecuting() throws Exception {
+        var opening = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var closed = new CountDownLatch(1);
+        var executed = new CountDownLatch(1);
+        JdbcConnector slow = () -> {
+            opening.countDown();
+            // A driver may consume an interrupt and still return a usable connection.
+            while (true) {
+                try {
+                    if (!release.await(10, TimeUnit.SECONDS)) throw new SQLException("not released");
+                    break;
+                } catch (InterruptedException ignored) {
+                    // still connecting
+                }
+            }
+            Connection db = DB.connect();
+            return (Connection) Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("prepareStatement")) executed.countDown();
+                        try {
+                            return method.invoke(db, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        } finally {
+                            if (method.getName().equals("close")) closed.countDown();
+                        }
+                    });
+        };
+        var source = JdbcSource.query(slow, "SELECT 1");
+        var read = new FutureTask<>(() -> assertThrows(
+                SQLException.class, () -> source.read(source.splits().getFirst(), null, TASK)));
+        Thread reader = Thread.startVirtualThread(read);
+        try {
+            assertTrue(opening.await(5, TimeUnit.SECONDS));
+            reader.interrupt();
+            assertEquals("The read was cancelled", read.get(5, TimeUnit.SECONDS).getMessage());
+        } finally {
+            release.countDown();
+        }
+        assertTrue(closed.await(5, TimeUnit.SECONDS));
+        assertEquals(1, executed.getCount());
+    }
 
     /** Drivers ignore the interruption of the task's thread: without help the database would go on. */
     @Test

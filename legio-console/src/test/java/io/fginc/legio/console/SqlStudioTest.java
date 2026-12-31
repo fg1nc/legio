@@ -771,12 +771,14 @@ class SqlStudioTest {
         String reading = open + " AND EXECUTING_STATEMENT LIKE 'SELECT \"N\" FROM%'";
         try (var studio = new SqlQueries(node, databases())) {
             for (boolean cancelled : new boolean[] {true, false}) {
-                try (var late = new SqlQueries(
-                        node, databases(), ParquetTables.MAX_LOOKUPS, java.time.Duration.ofSeconds(2), 1)) {
+                // Trigger the timeout only once H2 is actually reading, even on a busy machine.
+                var timeout = new java.util.concurrent.CompletableFuture<Runnable>();
+                try (var late = new SqlQueries(node, databases(), ParquetTables.MAX_LOOKUPS, timeout::complete, 1)) {
                     var used = cancelled ? studio : late;
                     used.run("SELECT n FROM lente", SqlStudio.Joins.AUTO);
                     awaitSessions(reading, 1);
                     if (cancelled) used.cancel(field(used.state().toString(), "id"));
+                    else timeout.get(5, java.util.concurrent.TimeUnit.SECONDS).run();
                     String state = ended(used);
                     assertTrue(state.contains(cancelled ? "\"cancelled\"" : "\"timeout\""), state);
                     awaitSessions(open, 0);

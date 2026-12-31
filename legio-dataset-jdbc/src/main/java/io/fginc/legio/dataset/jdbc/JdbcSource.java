@@ -18,10 +18,8 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -221,7 +219,37 @@ public record JdbcSource(
 
     @Override
     public Iterator<Row> read(Range range, Filter filter, TaskContext task) throws SQLException {
+        if (Thread.currentThread().isInterrupted()) throw new SQLException("The read was cancelled");
+        var read = new Read();
+        // Keep the task's interrupt away from drivers that consume it while opening the connection.
+        // An embedded database can compute without blocking, so do not occupy a virtual thread carrier.
+        Thread worker = Thread.ofPlatform().daemon().name("legio-jdbc-query").start(() -> {
+            try {
+                read.result.complete(open(range, filter, task, read));
+            } catch (Throwable e) {
+                read.result.completeExceptionally(e);
+            }
+        });
+        try {
+            return read.result.get();
+        } catch (ExecutionException e) {
+            throw failure(e.getCause());
+        } catch (InterruptedException e) {
+            try {
+                read.stop(worker);
+            } finally {
+                Thread.currentThread().interrupt();
+            }
+            throw new SQLException("The read was cancelled");
+        }
+    }
+
+    private Rows open(Range range, Filter filter, TaskContext task, Read read) throws SQLException {
         Connection connection = connector.connect();
+        if (read.cancelled) {
+            connection.close();
+            throw new SQLException("The read was cancelled");
+        }
         boolean autoCommit = true;
         try {
             // PostgreSQL, among others, honours the fetch size only within a transaction: in auto-commit
@@ -237,8 +265,10 @@ public record JdbcSource(
             for (int i = 0; i < statement.parameters().size(); i++) {
                 prepared.setObject(i + 1, statement.parameters().get(i));
             }
-            return new Rows(connection, execute(prepared), autoCommit, statement);
-        } catch (SQLException | RuntimeException e) {
+            read.statement = prepared;
+            if (read.cancelled) throw new SQLException("The read was cancelled");
+            return new Rows(connection, prepared.executeQuery(), autoCommit, statement);
+        } catch (SQLException | RuntimeException | Error e) {
             try (connection) {
                 Rows.release(connection, autoCommit);
             } catch (SQLException | RuntimeException suppressed) {
@@ -248,45 +278,35 @@ public record JdbcSource(
         }
     }
 
-    /**
-     * Runs the statement on another thread: drivers do not stop waiting for the database when their thread is
-     * interrupted, or drop the connection and leave the database at work. A platform thread: an embedded database
-     * computes on it without ever blocking, and would keep the few carriers of the virtual threads from the
-     * cancellation and from the member's own work.
-     */
-    private static ResultSet execute(PreparedStatement prepared) throws SQLException {
-        FutureTask<ResultSet> query = new FutureTask<>(prepared::executeQuery);
-        Thread.ofPlatform().daemon().name("legio-jdbc-query").start(query);
-        try {
-            return query.get();
-        } catch (ExecutionException e) {
-            throw failure(e.getCause());
-        } catch (InterruptedException e) {
-            stop(prepared, query);
-            Thread.currentThread().interrupt();
-            throw new SQLException("The read was cancelled");
-        }
-    }
+    private static final class Read {
+        final CompletableFuture<Rows> result = new CompletableFuture<>();
+        volatile boolean cancelled;
+        volatile PreparedStatement statement;
 
-    /** Cancels the statement until it ends: a cancellation sent before the statement started is lost. */
-    private static void stop(PreparedStatement prepared, FutureTask<ResultSet> query) throws SQLException {
-        long deadline = System.nanoTime() + CANCEL.toNanos();
-        try {
-            while (System.nanoTime() < deadline) {
-                prepared.cancel();
+        void stop(Thread worker) throws SQLException {
+            cancelled = true;
+            // Completion can race the interrupt. The caller will never take ownership of these rows.
+            result.thenAccept(rows -> {
                 try {
-                    query.get(100, TimeUnit.MILLISECONDS);
-                    return;
-                } catch (TimeoutException e) {
-                    // still running
-                } catch (ExecutionException e) {
-                    return;
+                    rows.close();
+                } catch (SQLException e) {
+                    LOG.debug("Cannot close a cancelled read", e);
                 }
+            });
+            PreparedStatement prepared = statement;
+            if (prepared == null) return; // still opening: the worker will see cancelled before executing
+            long deadline = System.nanoTime() + CANCEL.toNanos();
+            try {
+                // A cancellation sent before executeQuery starts can be lost.
+                while (!result.isDone() && System.nanoTime() < deadline) {
+                    prepared.cancel();
+                    if (worker.join(Duration.ofMillis(100))) return;
+                }
+            } catch (SQLException | InterruptedException e) {
+                LOG.debug("Statement not cancelled");
             }
-        } catch (SQLException | InterruptedException e) {
-            LOG.debug("Statement not cancelled");
+            if (!result.isDone()) prepared.getConnection().abort(Runnable::run);
         }
-        prepared.getConnection().abort(Runnable::run);
     }
 
     private static SQLException failure(Throwable cause) {
