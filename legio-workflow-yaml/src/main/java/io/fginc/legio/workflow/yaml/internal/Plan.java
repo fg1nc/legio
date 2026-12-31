@@ -7,7 +7,6 @@ import io.fginc.legio.workflow.DatasetInputs;
 import io.fginc.legio.workflow.Output;
 import java.io.Serializable;
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -36,11 +35,11 @@ public sealed interface Plan extends Serializable {
         @Override
         public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
             var names = columns;
-            return in.dataset(from.get(index)).entries().flatMap(entry -> {
-                var values = new ArrayList<>(entry.getKey().values());
-                values.addAll(entry.getValue().rest());
-                return Collections.nCopies(Math.toIntExact(entry.getValue().copies()), new Row(names, values));
-            });
+            return in.dataset(from.get(index))
+                    .entries()
+                    .flatMap(entry -> Collections.nCopies(
+                            Math.toIntExact(entry.getValue().copies()),
+                            entry.getValue().row(names, entry.getKey())));
         }
     }
 
@@ -64,6 +63,26 @@ public sealed interface Plan extends Serializable {
             var test = condition;
             boolean kept = on;
             return input.rows(in, from).filter(row -> Boolean.TRUE.equals(test.value(row)) == kept);
+        }
+    }
+
+    /// Other columns computed from those of each row.
+    ///
+    /// @param values one for each column
+    record Each(Plan input, List<Expr> values, List<String> columns) implements Plan {
+        public Each {
+            values = List.copyOf(values);
+            columns = List.copyOf(columns);
+        }
+
+        @Override
+        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+            var computed = values;
+            var names = columns;
+            return input.rows(in, from)
+                    .map(row -> new Row(
+                            names,
+                            computed.stream().map(value -> value.value(row)).toList()));
         }
     }
 
@@ -96,11 +115,7 @@ public sealed interface Plan extends Serializable {
         @Override
         public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
             var names = columns;
-            return stored(in, from).entries().map(entry -> {
-                var values = new ArrayList<>(entry.getKey().values());
-                values.addAll(entry.getValue().rest());
-                return new Row(names, values);
-            });
+            return stored(in, from).entries().map(entry -> entry.getValue().row(names, entry.getKey()));
         }
 
         @Override
@@ -128,13 +143,61 @@ public sealed interface Plan extends Serializable {
                                             computed.get(i).finish(state.rest().get(i)))
                                     .toList()));
         }
+    }
 
-        /// Equal numbers make one group, however they are written.
-        private static Object group(Object value) {
-            if (value instanceof Double number) return number == 0 ? (Double) 0.0 : number;
-            if (!(value instanceof BigDecimal number)) return value;
-            var shortest = number.stripTrailingZeros();
-            return shortest.scale() < 0 ? shortest.setScale(0) : shortest;
+    /// One row for each value of some columns.
+    ///
+    /// @param keys indices of these columns
+    /// @param columns names of all the columns, in the order of the rows
+    record Unique(Plan input, List<Integer> keys, List<String> columns) implements Plan {
+        public Unique {
+            keys = List.copyOf(keys);
+            columns = List.copyOf(columns);
         }
+
+        @Override
+        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+            var names = columns;
+            return stored(in, from).entries().map(entry -> entry.getValue().row(names, entry.getKey()));
+        }
+
+        @Override
+        public KeyedDataset<Row, Stored> stored(DatasetInputs in, List<Output<Row, Stored>> from) {
+            var indices = keys;
+            var names = keys.stream().map(columns::get).toList();
+            var others = IntStream.range(0, columns.size())
+                    .filter(i -> !keys.contains(i))
+                    .boxed()
+                    .toList();
+            return input.rows(in, from)
+                    .toKeyed(
+                            row -> new Row(
+                                    names,
+                                    indices.stream().map(i -> group(row.get(i))).toList()),
+                            row -> new Stored(1, others.stream().map(row::get).toList()))
+                    .reduceByKey((a, b) -> compare(a.rest(), b.rest()) <= 0 ? a : b);
+        }
+
+        /// An order without ties, so that a task that runs again keeps the same row.
+        private static int compare(List<Object> a, List<Object> b) {
+            for (int i = 0; i < a.size(); i++) {
+                Object x = a.get(i);
+                Object y = b.get(i);
+                if (x == null && y == null) continue;
+                if (x == null || y == null) return x == null ? 1 : -1;
+                int order = Expr.compare(x, y);
+                if (order == 0) order = x.toString().compareTo(y.toString()); // 1.5 and 1.50
+                if (order != 0) return order;
+            }
+            return 0;
+        }
+    }
+
+    /// Equal numbers make one group, however they are written.
+    private static Object group(Object value) {
+        if (value instanceof Double number) return number == 0 ? (Double) 0.0 : number;
+        if (!(value instanceof BigDecimal number)) return value;
+        var shortest = number.stripTrailingZeros();
+        return shortest.scale() < 0 ? shortest.setScale(0) : shortest;
     }
 }

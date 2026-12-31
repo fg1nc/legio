@@ -83,7 +83,22 @@ Replace `price >` with `prize >`, then run it again. Nothing is computed, and th
 line 15, step 'large': in 'quantity * prize > ${minimum}', unknown column 'prize': did you mean 'price'?
 ```
 
-## 5. Run it on your cluster
+## 5. Prepare the columns
+
+Put `price` back, then add these steps at the end of the file:
+
+```yaml
+  filled: { type: Fill, from: stock, columns: { quantity: 0 } }
+  amounts: { type: Apply, from: filled, columns: { amount: quantity * price } }
+  report: { type: Select, from: amounts, columns: [product, amount] }
+  report-file: { type: CsvWriter, from: report, folder: "report-${version}" }
+```
+
+Run it again with `-Pvalues=version=v2`. `report-v2/part-00000.csv` holds the four products and their amounts, with 0.00 for `eraser`.
+
+Other steps drop a column (`Drop`), rename it (`Rename`), change its type (`Cast`) or remove duplicate rows (`Distinct`).
+
+## 6. Run it on your cluster
 
 A member submits the file:
 

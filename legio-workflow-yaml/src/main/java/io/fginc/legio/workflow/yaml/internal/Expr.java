@@ -188,6 +188,56 @@ public sealed interface Expr extends Serializable {
         }
     }
 
+    /// The value in another type, see [#converts].
+    ///
+    /// @param name column shown when a value cannot be converted
+    /// @param lenient whether such a value gives null instead of an error
+    record Cast(Expr part, String name, Type type, boolean lenient) implements Expr {
+        /// {@return whether some values of the first type have an equivalent in the other}
+        public static boolean converts(Type from, Type to) {
+            return from == to || from == Type.STRING || to == Type.STRING || from.numeric() && to.numeric();
+        }
+
+        @Override
+        public Object value(Row row) {
+            Object value = part.value(row);
+            if (value == null || part.type() == type) return value;
+            try {
+                return converted(value);
+            } catch (RuntimeException impossible) {
+                if (lenient) return null;
+                throw new IllegalArgumentException("column " + name + ": '" + value + "' is not a " + type);
+            }
+        }
+
+        /// Never loses digits in silence: 2.5 is not a long.
+        private Object converted(Object value) {
+            if (type == Type.STRING)
+                return value instanceof BigDecimal number ? number.toPlainString() : value.toString();
+            if (value instanceof String text) return type.parse(text);
+            return switch (type) {
+                case DOUBLE -> ((Number) value).doubleValue();
+                case DECIMAL -> value instanceof Double real ? BigDecimal.valueOf(real) : decimal((Number) value);
+                default ->
+                    (value instanceof Double real ? BigDecimal.valueOf(real) : (BigDecimal) value).longValueExact();
+            };
+        }
+    }
+
+    /// The value, or another one when it is null.
+    record Filled(Expr part, Constant otherwise) implements Expr {
+        @Override
+        public Object value(Row row) {
+            Object value = part.value(row);
+            return value == null ? otherwise.value() : value;
+        }
+
+        @Override
+        public Type type() {
+            return part.type();
+        }
+    }
+
     static BigDecimal decimal(Number number) {
         return number instanceof BigDecimal exact ? exact : BigDecimal.valueOf(number.longValue());
     }

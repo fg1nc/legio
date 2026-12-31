@@ -191,6 +191,122 @@ class WorkflowFileRunTest {
     }
 
     @Test
+    void preparesColumns() throws Exception {
+        write(
+                "stock.csv",
+                List.of(
+                        "ref;nom;qte;prix;vu;note",
+                        "a1;Stylo;12;1.20;2026-12-01;x",
+                        "a2;;3;4.50;;y",
+                        "a3;Gomme;?;0.80;2026-12-03;",
+                        "a4;Règle;;2;2026-12-04;z"));
+        var status = run("""
+                format: 1
+                workflow: colonnes
+                parameters: { taux: { type: decimal, default: "1.2" } }
+                steps:
+                  stock:
+                    type: CsvReader
+                    path: stock.csv
+                    delimiter: ;
+                    columns: { ref: string, nom: string, qte: string, prix: decimal, vu: date, note: string }
+                  sans-note: { type: Drop, from: stock, columns: [note] }
+                  nombres: { type: Cast, from: sans-note, columns: { qte: int, vu: string }, nullOnFail: true }
+                  pleins: { type: Fill, from: nombres, columns: { nom: inconnu, qte: 0 } }
+                  calcul:
+                    type: Apply
+                    from: pleins
+                    columns:
+                      total: qte * prix * ${taux}
+                      prix: prix * ${taux}
+                      cher: prix > 2
+                  noms: { type: Rename, from: calcul, renames: { ref: nom, nom: ref } }
+                  choix: { type: Select, from: noms, columns: [total, nom, ref, prix, cher, vu, qte] }
+                  sortie: { type: CsvWriter, from: choix, folder: colonnes }
+                """);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertEquals(1, status.steps().size(), "no exchange, no step");
+        assertEquals(
+                List.of(
+                        "total,nom,ref,prix,cher,vu,qte",
+                        "0.0,a4,Règle,2.4,false,2026-12-04,0",
+                        "0.000,a3,Gomme,0.960,false,2026-12-03,0",
+                        "16.200,a2,inconnu,5.400,true,,3",
+                        "17.280,a1,Stylo,1.440,false,2026-12-01,12"),
+                read("colonnes"));
+    }
+
+    /// The rows come from several files, so that the members meet the same key.
+    @Test
+    void keepsOneRowPerKey() throws Exception {
+        for (int file = 0; file < 4; file++) {
+            var lines = new ArrayList<>(List.of("prix,ville,jour"));
+            for (int i = 0; i < 300; i++) {
+                String price = List.of("1.5", "1.50", "2", "").get((i + file) % 4);
+                lines.add(price + "," + CITIES.get(i % 4) + ",2026-12-" + (10 + (i * 7 + file) % 20));
+            }
+            write("double/" + file + ".csv", lines);
+        }
+        var status = run("""
+                format: 1
+                workflow: doublons
+                steps:
+                  lignes: { type: CsvReader, path: double, columns: { prix: decimal, ville: string, jour: date } }
+                  paires: { type: Select, from: lignes, columns: [prix, ville] }
+                  uniques: { type: Distinct, from: paires }
+                  a: { type: CsvWriter, from: uniques, folder: uniques }
+                  par-ville: { type: Distinct, from: lignes, keyColumns: [ville] }
+                  b: { type: CsvWriter, from: par-ville, folder: par-ville }
+                  tout: { type: Distinct, from: lignes, keyColumns: [jour, ville, prix] }
+                  jours: { type: Aggregate, from: tout, groupBy: [ville], agg: { jour: count } }
+                  c: { type: CsvWriter, from: jours, folder: jours }
+                """);
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        var pairs = new java.util.TreeSet<String>();
+        var first = new TreeMap<String, String>();
+        var days = new TreeMap<String, java.util.Set<String>>();
+        for (int file = 0; file < 4; file++) {
+            for (int i = 0; i < 300; i++) {
+                String price = List.of("1.5", "1.5", "2", "").get((i + file) % 4);
+                String city = CITIES.get(i % 4);
+                String day = "2026-12-" + (10 + (i * 7 + file) % 20);
+                pairs.add(price + "," + city);
+                days.computeIfAbsent(city, c -> new java.util.TreeSet<>()).add(price + day);
+                if (price.equals("1.5")) first.merge(city, day, (a, b) -> a.compareTo(b) <= 0 ? a : b);
+            }
+        }
+        assertEquals(new ArrayList<>(pairs), read("uniques").subList(1, pairs.size() + 1));
+        var kept = read("par-ville");
+        assertEquals("prix,ville,jour", kept.getFirst());
+        assertEquals(4, kept.size() - 1);
+        for (String line : kept.subList(1, 5)) {
+            var values = line.split(",");
+            assertTrue(values[0].startsWith("1.5"), "the smallest price: " + line);
+        }
+        assertEquals(
+                days.entrySet().stream()
+                        .map(d -> d.getKey() + "," + d.getValue().size())
+                        .toList(),
+                read("jours").subList(1, 5));
+    }
+
+    @Test
+    void saysWhichValueCannotBeConverted() throws Exception {
+        write("n.csv", List.of("n", "3", "2.5"));
+        var status = run("""
+                format: 1
+                workflow: conversion
+                steps:
+                  lignes: { type: CsvReader, path: n.csv, columns: { n: decimal } }
+                  entiers: { type: Cast, from: lignes, columns: { n: int } }
+                  sortie: { type: CsvWriter, from: entiers, folder: n }
+                """);
+        assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+        String error = status.step("sortie").error();
+        assertTrue(error.contains("column n: '2.5' is not a long"), error);
+    }
+
+    @Test
     void saysWhyAFileCannotBeRead() throws Exception {
         String copy = """
                 format: 1

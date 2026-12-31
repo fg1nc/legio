@@ -2,10 +2,12 @@ package io.fginc.legio.workflow.yaml;
 
 import io.fginc.legio.workflow.yaml.internal.Column;
 import io.fginc.legio.workflow.yaml.internal.CsvFolder;
+import io.fginc.legio.workflow.yaml.internal.Expr;
 import io.fginc.legio.workflow.yaml.internal.Folder;
 import io.fginc.legio.workflow.yaml.internal.Plan;
 import io.fginc.legio.workflow.yaml.internal.Total;
 import io.fginc.legio.workflow.yaml.internal.Type;
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -13,7 +15,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /// The ready-made steps, by the `type` a file gives.
 enum Component {
@@ -26,12 +30,7 @@ enum Component {
             var declared = settings.under("columns");
             var columns = new ArrayList<Column>();
             for (String name : declared.names()) {
-                var type = Type.named(declared.raw(name));
-                if (type == null) {
-                    throw declared.wrong(
-                            name, "unknown type '" + declared.raw(name) + "'. Expected one of: " + Type.names());
-                }
-                columns.add(new Column(name, type));
+                columns.add(new Column(name, type(declared, name)));
             }
             if (columns.isEmpty()) throw settings.wrong("columns", "'columns' is empty: name those to read");
             return Shape.single(columns, false, plan -> new Plan.Csv(path, delimiter, header, columns));
@@ -51,6 +50,121 @@ enum Component {
             } catch (IllegalArgumentException wrong) {
                 throw settings.wrong("filter", "in '" + text + "', " + wrong.getMessage());
             }
+        }
+    },
+
+    SELECT("Select", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var result = new Columns();
+            for (int i : columns(settings, "columns", input)) result.add(input.get(i), field(input, i));
+            return result.shape(settings, "columns");
+        }
+    },
+
+    DROP("Drop", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var dropped = columns(settings, "columns", input);
+            var result = new Columns();
+            for (int i = 0; i < input.size(); i++) if (!dropped.contains(i)) result.add(input.get(i), field(input, i));
+            return result.shape(settings, "columns");
+        }
+    },
+
+    RENAME("Rename", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var renames = settings.under("renames");
+            renames.names().forEach(name -> column(renames, name, name, input));
+            requireSome(settings, "renames", renames);
+            var result = new Columns();
+            for (int i = 0; i < input.size(); i++) {
+                var column = input.get(i);
+                String name = renames.names().contains(column.name()) ? renames.text(column.name()) : column.name();
+                result.add(new Column(name, column.type()), field(input, i));
+            }
+            return result.shape(settings, "renames");
+        }
+    },
+
+    APPLY("Apply", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var formulas = settings.under("columns");
+            requireSome(settings, "columns", formulas);
+            var computed = new LinkedHashMap<String, Expr>();
+            for (String name : formulas.names()) {
+                String text = formulas.raw(name);
+                try {
+                    computed.put(name, Formula.value(text, input, values));
+                } catch (IllegalArgumentException wrong) {
+                    throw formulas.wrong(
+                            name, "in '" + text + "', " + sibling(wrong.getMessage(), formulas.names(), input));
+                }
+            }
+            return Columns.replaced(input, computed).shape(settings, "columns");
+        }
+
+        /// A formula sees the columns the step reads, not those computed next to it.
+        private static String sibling(String message, Set<String> computed, List<Column> input) {
+            for (String name : computed) {
+                if (!message.startsWith("unknown column '" + name + "'")) continue;
+                return "'" + name + "' is computed by this same step: use it in another Apply, after this one";
+            }
+            return message;
+        }
+    },
+
+    CAST("Cast", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var types = settings.under("columns");
+            requireSome(settings, "columns", types);
+            boolean lenient = settings.flag("nullOnFail", false);
+            var converted = new LinkedHashMap<String, Expr>();
+            for (String name : types.names()) {
+                int place = column(types, name, name, input);
+                var from = input.get(place).type();
+                var to = type(types, name);
+                if (!Expr.Cast.converts(from, to)) {
+                    throw types.wrong(name, "'" + name + "' is a " + from + ", which cannot become a " + to);
+                }
+                converted.put(name, new Expr.Cast(field(input, place), name, to, lenient));
+            }
+            return Columns.replaced(input, converted).shape(settings, "columns");
+        }
+    },
+
+    FILL("Fill", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var fills = settings.under("columns");
+            requireSome(settings, "columns", fills);
+            var filled = new LinkedHashMap<String, Expr>();
+            for (String name : fills.names()) {
+                int place = column(fills, name, name, input);
+                var type = input.get(place).type();
+                String text = fills.text(name);
+                try {
+                    var value = new Expr.Constant(type, (Serializable) type.parse(text));
+                    filled.put(name, new Expr.Filled(field(input, place), value));
+                } catch (RuntimeException wrong) {
+                    throw fills.wrong(name, "'" + name + "' is a " + type + ", and '" + text + "' is not");
+                }
+            }
+            return Columns.replaced(input, filled).shape(settings, "columns");
+        }
+    },
+
+    DISTINCT("Distinct", true) {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var keys = settings.has("keyColumns")
+                    ? columns(settings, "keyColumns", input)
+                    : IntStream.range(0, input.size()).boxed().toList();
+            var names = input.stream().map(Column::name).toList();
+            return Shape.single(input, true, plan -> new Plan.Unique(plan, keys, names));
         }
     },
 
@@ -179,6 +293,76 @@ enum Component {
         String refusal = Folder.refusal(path);
         if (refusal != null) throw settings.wrong(name, "'" + name + "' " + refusal);
         return path;
+    }
+
+    /// The columns a light step gives, each with what computes it.
+    private record Columns(List<Column> columns, List<Expr> values) {
+        Columns() {
+            this(new ArrayList<>(), new ArrayList<>());
+        }
+
+        void add(Column column, Expr value) {
+            columns.add(column);
+            values.add(value);
+        }
+
+        /// The columns of `input`, where some are computed again. The new ones come last.
+        static Columns replaced(List<Column> input, Map<String, Expr> computed) {
+            var result = new Columns();
+            for (int i = 0; i < input.size(); i++) {
+                var column = input.get(i);
+                var value = computed.getOrDefault(column.name(), field(input, i));
+                result.add(new Column(column.name(), value.type()), value);
+            }
+            var known = input.stream().map(Column::name).toList();
+            computed.forEach((name, value) -> {
+                if (!known.contains(name)) result.add(new Column(name, value.type()), value);
+            });
+            return result;
+        }
+
+        /// @param setting the one that names the columns
+        Shape shape(Settings settings, String setting) {
+            if (columns.isEmpty()) throw settings.wrong(setting, "no column is left");
+            var names = new HashSet<String>();
+            for (var column : columns) {
+                if (column.name().isBlank()) throw settings.wrong(setting, "a column needs a name");
+                if (names.add(column.name())) continue;
+                throw settings.wrong(setting, "two columns are named '" + column.name() + "'");
+            }
+            return Shape.single(
+                    columns,
+                    false,
+                    plan -> new Plan.Each(
+                            plan, values, columns.stream().map(Column::name).toList()));
+        }
+    }
+
+    private static Expr field(List<Column> columns, int place) {
+        return new Expr.Field(
+                place, columns.get(place).name(), columns.get(place).type());
+    }
+
+    private static Type type(Settings settings, String name) {
+        var type = Type.named(settings.raw(name));
+        if (type != null) return type;
+        throw settings.wrong(name, "unknown type '" + settings.raw(name) + "'. Expected one of: " + Type.names());
+    }
+
+    private static void requireSome(Settings settings, String name, Settings under) {
+        if (under.names().isEmpty()) throw settings.wrong(name, "'" + name + "' is empty: name at least one column");
+    }
+
+    /// {@return the places of the columns that a list names, at least one}
+    private static List<Integer> columns(Settings settings, String setting, List<Column> columns) {
+        var places = new ArrayList<Integer>();
+        for (String name : settings.list(setting)) {
+            int place = column(settings, setting, name, columns);
+            if (places.contains(place)) throw settings.wrong(setting, "'" + name + "' is given twice");
+            places.add(place);
+        }
+        if (places.isEmpty()) throw settings.wrong(setting, "'" + setting + "' is empty: name at least one column");
+        return places;
     }
 
     private static int column(Settings settings, String setting, String name, List<Column> columns) {
