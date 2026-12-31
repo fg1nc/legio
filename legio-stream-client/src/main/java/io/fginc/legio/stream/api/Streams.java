@@ -127,6 +127,26 @@ public final class Streams {
         return new StreamJob(this, id, name);
     }
 
+    StreamSavepoint savepoint(String id,String schema) {
+        if(remote!=null) throw new UnsupportedOperationException("Export a savepoint on a stream member");
+        var saved=engine().savepoint(id);
+        StreamPlan plan;
+        try {
+            plan=(StreamPlan)node.decodeTask(saved.plan());
+        } catch(Exception failure) {
+            throw new LegioException("Cannot inspect the checkpoint plan",failure);
+        }
+        return StreamSavepoint.from(id,schema,saved,plan);
+    }
+
+    void requireStopped(String id) {
+        var old=info(id);
+        if(old!=null && switch(StreamJob.Status.valueOf(old.status())) {
+            case STARTING,RUNNING,RESTARTING -> true;
+            default -> false;
+        }) throw new IllegalStateException("Stop the original job before replay");
+    }
+
     private StreamEngine.JobInfo info(String id) {
         return remote == null ? engine().job(id) : await(remote.job(id), "inspect stream job " + id);
     }

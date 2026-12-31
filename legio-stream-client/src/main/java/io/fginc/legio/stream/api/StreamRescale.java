@@ -180,11 +180,7 @@ final class StreamRescale {
 
     // Same hash as the stream engine's Subtask.route.
     static int route(byte[] key, int parallelism) {
-        int h = Arrays.hashCode(key);
-        h ^= h >>> 16;
-        h *= 0x85ebca6b;
-        h ^= h >>> 13;
-        return Math.floorMod(h, parallelism);
+        return StreamRuntime.route(key,parallelism);
     }
 
     private byte[] encode() throws IOException {

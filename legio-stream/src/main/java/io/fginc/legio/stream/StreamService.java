@@ -317,6 +317,18 @@ public final class StreamService implements StreamEngine {
     }
 
     @Override
+    public Saved savepoint(String id) {
+        byte[] raw=readState(id);
+        if(raw==null) throw new IllegalStateException("Unknown job");
+        var state=StreamJobState.decode(raw);
+        if(!state.status().active() || !state.checkpointing())
+            throw new IllegalStateException("A running job with checkpoints is required");
+        var plan=readPlan(id);
+        if(plan==null) throw new IllegalStateException("Missing stream plan");
+        return checkpoints.export(id,plan,state.parallelism());
+    }
+
+    @Override
     public long lastCheckpoint(String job) {
         if (registry != null) return registry.lastComplete(job);
         Long known = completed.get(job);

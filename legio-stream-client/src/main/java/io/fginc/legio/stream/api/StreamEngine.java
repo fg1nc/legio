@@ -41,6 +41,14 @@ public interface StreamEngine extends MemberContext.Attachment {
         boolean awaitCheckpoint(String id, long checkpoint, Duration timeout, ServiceScheduler scheduler, Clock clock);
     }
 
+    /// A consistent set of snapshot pieces copied before cleanup. Rows are operators, columns subtasks.
+    record Saved(long checkpoint,byte[] plan,List<List<byte[]>> operators) {}
+
+    /// Copies the latest complete checkpoint for a local caller.
+    /// @param id job identifier
+    /// @return plan and ordered state from one completed generation
+    default Saved savepoint(String id) { throw new UnsupportedOperationException("Savepoints unavailable"); }
+
     /** Uses {@code runtime} to run stream plans on this node. Called once, before the node starts. */
     void runWith(StreamRuntime runtime);
 

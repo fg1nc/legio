@@ -15,6 +15,18 @@ import java.util.Set;
  * their key.
  */
 public interface StreamRuntime {
+    /// Routes a serialized key identically during live shuffles and savepoint redistribution.
+    /// @param key encoded key
+    /// @param parallelism number of operator subtasks
+    /// @return target subtask index
+    static int route(byte[] key,int parallelism) {
+        int h = java.util.Arrays.hashCode(key);
+        h ^= h >>> 16;
+        h *= 0x85ebca6b;
+        h ^= h >>> 13;
+        return Math.floorMod(h, parallelism);
+    }
+
     /** A task without a completed checkpoint starts at its initial position. */
     long NO_CHECKPOINT = -1;
 

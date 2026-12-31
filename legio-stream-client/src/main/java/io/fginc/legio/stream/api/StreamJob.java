@@ -63,6 +63,13 @@ public final class StreamJob {
         return streams.error(id);
     }
 
+    /// Exports the latest complete checkpoint while this job is still running.
+    /// @param schema application state schema identifier, including codec and function versions
+    /// @return independent savepoint for storage and later replay
+    public StreamSavepoint savepoint(String schema) {
+        return streams.savepoint(id,Objects.requireNonNull(schema));
+    }
+
     /** Stops the job: its subtasks stop on every member, its sinks are closed. Idempotent. */
     public void cancel() {
         streams.cancel(id);

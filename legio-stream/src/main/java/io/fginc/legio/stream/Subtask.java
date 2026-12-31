@@ -686,11 +686,7 @@ final class Subtask {
 
     /** The subtask of {@code parallelism} that receives the elements of {@code key}. */
     static int route(byte[] key, int parallelism) {
-        int h = Arrays.hashCode(key);
-        h ^= h >>> 16;
-        h *= 0x85ebca6b;
-        h ^= h >>> 13;
-        return Math.floorMod(h, parallelism);
+        return StreamRuntime.route(key,parallelism);
     }
 
     /** The channel to one downstream subtask. */
