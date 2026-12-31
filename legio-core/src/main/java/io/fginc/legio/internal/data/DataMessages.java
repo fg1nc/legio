@@ -559,7 +559,7 @@ public final class DataMessages {
     /**
      * Answers a {@link Destroy}.
      *
-     * @param partitions where the object is destroyed
+     * @param partitions where the object is destroyed, on every copy
      * @param existed    whether one of them held a live entry of it
      */
     public record Destroyed(BitSet partitions, boolean existed) implements Message {

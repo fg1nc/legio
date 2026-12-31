@@ -1798,8 +1798,9 @@ public final class MapService implements Maps, LocalPartitions {
             if (left.isEmpty()) return existed;
             if (clock.nanos() > deadline || !running) {
                 throw new UnknownOutcomeException(
-                        "The destruction did not reach " + left.cardinality() + " of the partitions within "
-                                + config.operationTimeout() + ": a part of the object may be left. Ask again.",
+                        "The copies of " + left.cardinality()
+                                + " partitions did not all confirm the destruction within " + config.operationTimeout()
+                                + ": a part of the object may be left. Ask again.",
                         null);
             }
             if (left.cardinality() == before) sleep(200);
@@ -1932,8 +1933,9 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     /**
-     * Destroys the object in the partitions of the request that this member serves. The answer names them: the
-     * caller asks for the others again.
+     * Destroys the object in the partitions of the request that this member serves. The answer names those where
+     * every copy knows it: whichever copy takes over, the content is gone. The caller asks for the others again, and
+     * where the object is destroyed already, that only sends the destruction to the copies again.
      */
     private Destroyed handleDestroy(Destroy request) {
         String map = request.map();
@@ -1942,9 +1944,11 @@ public final class MapService implements Maps, LocalPartitions {
         if (request.partitions().isEmpty() && !partitions.floors().declared(map)) counters.remove(map);
         Floors floors = partitions.floors();
         byte[] floorKey = Floors.key(map, request.object());
-        BitSet done = new BitSet();
+        // The writer of the floor names the call, and tells a repeated one what the first found.
+        String heldNothing = request.call() + "/0";
+        String heldSomething = request.call() + "/1";
         boolean[] existed = {false};
-        List<CompletableFuture<Void>> sent = new ArrayList<>();
+        Map<Integer, CompletableFuture<Boolean>> confirmed = new HashMap<>();
         request.partitions().stream().forEach(p -> {
             if (p >= partitions.partitionCount()) return;
             partitions.awaitReady(p);
@@ -1957,21 +1961,25 @@ public final class MapService implements Maps, LocalPartitions {
                 requireWritable();
                 long now = clock.millis();
                 Versioned known = store.get(p, Floors.MAP, floorKey);
-                if (known != null && known.writer().equals(request.call())) {
-                    existed[0] = true; // done already: the answer was lost
+                if (known != null
+                        && (known.writer().equals(heldSomething)
+                                || known.writer().equals(heldNothing))) {
+                    existed[0] |= known.writer().equals(heldSomething);
                     return new Backup(Floors.MAP, p, partitions.epoch(p), floorKey, known);
                 }
+                boolean held = false;
                 long at = Math.max(hybridClock.now(), known == null ? 0 : known.timestamp() + 1);
                 for (EntryVersion v : floors.entries(p, map, request.object())) {
                     at = Math.max(at, v.timestamp() + 1);
                     if (v.removed() || isExpired(p, map, v.key(), v.expiry(), v.writeMillis(), now)) continue;
-                    existed[0] = true;
+                    held = true;
                     if (floors.declared(map)) {
                         Versioned last = store.get(p, map, v.key());
                         publish(counters(map), p, map, EventType.REMOVED, v.key(), last.value(), null);
                     }
                 }
-                Versioned floor = new Versioned(null, at, request.call());
+                existed[0] |= held;
+                Versioned floor = new Versioned(null, at, held ? heldSomething : heldNothing);
                 floors.raise(p, floorKey, floor);
                 ownership[p].removals++;
                 if (!floors.declared(map)) {
@@ -1980,11 +1988,11 @@ public final class MapService implements Maps, LocalPartitions {
                 }
                 return new Backup(Floors.MAP, p, partitions.epoch(p), floorKey, floor);
             });
-            if (backup == null) return;
-            done.set(p);
-            sent.add(replication.send(table.replicas(p), List.of(backup)));
+            if (backup != null) confirmed.put(p, replication.confirm(table.replicas(p), backup));
         });
-        replication.await(sent, backupPatience);
+        replication.await(confirmed.values(), backupPatience);
+        BitSet done = new BitSet();
+        confirmed.forEach((p, everywhere) -> done.set(p, everywhere.getNow(false)));
         return new Destroyed(done, existed[0]);
     }
 

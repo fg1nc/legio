@@ -19,6 +19,7 @@ import io.fginc.legio.spi.Versioned;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -222,8 +223,19 @@ final class Replication {
         return CompletableFuture.allOf(all.toArray(CompletableFuture[]::new));
     }
 
+    /**
+     * Sends a backup without waiting for it; the future tells, once every copy answered or failed, whether all of
+     * them accepted it. A failure leaves a hint to replay, as with {@link #write}.
+     */
+    CompletableFuture<Boolean> confirm(List<Member> replicas, Backup backup) {
+        int backups = replicas.size() - 1;
+        Replies<Message> replies = new Replies<>(backups, backups);
+        for (Member m : replicas.subList(1, replicas.size())) send(m, backup, replies);
+        return replies.ready.thenApply(accepted -> accepted.size() == backups);
+    }
+
     /** Waits until every future completed, at most {@code patience} in all. */
-    void await(List<CompletableFuture<Void>> sent, Duration patience) {
+    void await(Collection<? extends CompletableFuture<?>> sent, Duration patience) {
         if (!sent.isEmpty()) await(CompletableFuture.allOf(sent.toArray(CompletableFuture[]::new)), patience);
     }
 

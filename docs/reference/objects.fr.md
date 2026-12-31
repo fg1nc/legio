@@ -71,6 +71,10 @@ lève une `LegioException` dans le même cas, plutôt qu’un nombre partiel.
 `destroy` retire le contenu de chaque membre, des copies de secours et des disques. **C’est irréversible.** Le nom peut resservir
 aussitôt, pour un objet vide.
 
+`destroy` rend la main une fois que chaque copie a confirmé : n’importe quel membre peut alors s’arrêter sans ramener le contenu. Les maps
+répliquées, ensembles et compteurs ont une copie sur chaque membre. Pour eux, il rend la main une fois que chaque membre a
+confirmé ou n’a pas pu être joint, et ces derniers apprennent la destruction par les autres.
+
 | Sujet | Après la destruction |
 |---|---|
 | Accès déjà ouverts | toujours valables, sur chaque membre et client. La prochaine écriture crée un nouvel objet, et son auteur fixe à nouveau la capacité |
@@ -93,7 +97,7 @@ aussitôt, pour un objet vide.
 
 | Échec | Sens | Que faire |
 |---|---|---|
-| `UnknownOutcomeException` | une partie de l’objet est peut-être détruite | rappeler |
+| `UnknownOutcomeException` | une copie n’a pas confirmé à temps : une partie de l’objet peut rester | rappeler |
 | `IllegalStateException` | le verrou ou le sémaphore est utilisé, ou le compte à rebours est au-dessus de zéro | le libérer, ou compter jusqu’à zéro |
 | `IllegalArgumentException` | type inconnu, nom invalide, ou nom réservé par Legio | corriger l’appel |
 | une autre `LegioException` | refus, rien n’a changé : membre plus ancien encore présent, cluster passif, [trop peu de membres](cluster.fr.md#protection-split-brain), droit absent | lever la cause |
