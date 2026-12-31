@@ -111,3 +111,55 @@ couvrent pertes de messages, coupures et redémarrages. Les [tests des sessions]
 déplacent une session de compteur entre des membres coupés les uns des autres. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
 couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente. Les [tests des écouteurs](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedCollectionListenerTest.java)
 couvrent écritures concurrentes, coupures, expirations, écouteur lent et panne du primaire d'une file.
+
+## Topic sans historique
+
+Pour diffuser des notifications éphémères, activez `LiveTopic.SERVICE` sur chaque membre Java
+participant. Déclarez `legio-collections` avec `implementation` pour accéder à son API.
+
+```java
+import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioNode;
+import io.fginc.legio.collections.api.LiveTopic;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+var config = LegioConfig.builder().service(LiveTopic.SERVICE).build();
+try (var node = LegioNode.start(config)) {
+    LiveTopic<String> prices = LiveTopic.on(node, "prices");
+    var received = new LinkedBlockingQueue<String>();
+    try (var registration = prices.addMessageListener(32, m -> received.add(m.value()))) {
+        var result = prices.publish("EUR 42");
+        System.out.println(result.acknowledged() + "/" + result.targeted());
+        System.out.println(received.poll(5, TimeUnit.SECONDS));
+    }
+}
+```
+
+- **Diffusion.** Chaque publication envoie en parallèle une requête à chaque membre visible
+  et disponible qui annonce le service, y compris le membre local. Le coût augmente avec le
+  nombre de participants, même en l’absence d’abonné. Le nom suit les règles d’une map
+  avec un maximum de 120 unités UTF-16. Utilisez des sérialiseurs compatibles.
+- **Confirmation et ordre.** `publish` attend les réponses ou les délais d’appel.
+  `acknowledged()` compte les membres qui ont traité la demande, y compris ceux sans abonné.
+  Les rappels sont asynchrones. Un destinataire ordonne les messages à leur arrivée.
+  Si l’appelant attend la confirmation de ce membre avant chaque nouvel envoi, celui-ci
+  conserve leur ordre. Les envois concurrents peuvent arriver dans des ordres différents.
+- **Pertes.** Un abonné reçoit les demandes traitées localement depuis son inscription.
+  Une coupure, la maintenance ou une vue incomplète du cluster peuvent masquer des messages.
+  Ces pertes réseau sont indétectables par l’abonné. Une réponse manquante laisse la livraison
+  incertaine. Le service ne réessaie jamais. Après un redémarrage, abonnez-vous de nouveau.
+  Les publications survenues pendant une absence ne sont pas rejouées.
+- **Abonné lent.** Chaque inscription a sa file et un seul rappel en cours.
+  La file contient par défaut 1 024 messages en attente, réglable de 1 à 10 000, avec un
+  seuil d’environ 64 Mio. Une fois pleine, elle refuse les arrivées suivantes jusqu'à
+  épuisement des éléments en attente, puis appelle `onLost(position, nombre)`.
+  Un message impossible à décoder déclenche aussi `onLost`.
+  La séquence démarre à zéro par inscription et compte les arrivées locales, pertes comprises.
+  Elle sert au diagnostic. Une exception du rappel est journalisée et le traitement continue.
+- **Fermeture.** `Registration.close()` est idempotent. Il écarte les messages en attente
+  et laisse finir le rappel en cours. L’arrêt du membre ferme ses inscriptions locales.
+
+Le topic fiable `memberTopic` reste indépendant, même si les noms coïncident. Utilisez-le pour la
+relecture par curseur. Depuis Nuntius, `topic` donne accès à ce journal fiable. La diffusion
+`LiveTopic` est réservée aux membres Java et ne propose aucune route HTTP.

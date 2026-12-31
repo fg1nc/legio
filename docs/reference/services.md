@@ -40,6 +40,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Set: `addItemListener` | yes | yes | capability `set-item-listener/1` |
 | Topic: `publish`, `publishAsync`, `subscribe` and `addMessageListener` at a cursor | yes | yes | yes |
 | Topic: `publishAll`, `publishAllAsync` | yes | yes | capability `topic-publish-all/1` |
+| [LiveTopic without history](../../legio-collections/README.md#topic-sans-historique) | with `LiveTopic.SERVICE` | with `LiveTopic.SERVICE` | no |
 | [Ring buffer](ring-buffer.md): `add`, `read`, `readOne`, `bounds` | yes | yes | capability `ringbuffer/1` |
 | [List](list.md): `add`, `get`, `set`, `remove`, `size`, `page` | yes | yes | capability `list/1` |
 | `watch`, `nextId` | yes | yes | yes |
@@ -138,6 +139,10 @@ comes at once. The arithmetic needs no capability, the session does. An observat
 characters for each process that has ever changed the counter, restarts included.
 
 ## Listen to a topic
+
+For transient notifications between Java members, enable `LiveTopic.SERVICE` on participants and use
+`LiveTopic.on(node, "news")`. Each registration starts at zero and receives only messages arriving while it is active.
+A slow listener can lose messages. For replay or Nuntius access, use the reliable topic described below.
 
 `addMessageListener` calls your code for each message, in the order of the sequences, until you close the registration.
 `subscribe` remains for code that prefers to ask with `poll`.
