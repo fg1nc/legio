@@ -237,7 +237,7 @@ const workflowMonitor = (() => {
     for (const n of inputs) depth.set(n, 0);
     for (const s of w.steps) depth.set(s.name, 1 + Math.max(0, ...s.dependsOn.map(n => depth.get(n))));
     for (const [n, x] of depth) (columns[x] ??= []).push(n);
-    const rows = Math.max(...columns.map(c => c?.length ?? 0));
+    const rows = Math.max(...Array.from(columns, c => c?.length ?? 0)); // no first column without inputs
     columns.forEach((names, x) => {
       // Near the middle of what each reads, to cross fewer lines.
       const middle = n => { const ys = (step(w, n)?.dependsOn ?? []).map(p => pos.get(p)?.y ?? 0); return ys.reduce((a, b) => a + b, 0) / (ys.length || 1); };

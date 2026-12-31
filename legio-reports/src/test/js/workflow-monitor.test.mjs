@@ -19,7 +19,7 @@ function monitor(answer, args = []) {
   const asked = [];
   const ui = vm.createContext({ AbortSignal, URLSearchParams, structuredClone, h, num: String, bytes: String, shortId: id => id.slice(0, 8), render() {}, location: {},
     window: { history: { pushState() {} } }, state: { info: { members: [] } }, memberLabel: m => m.host,
-    document: { createElementNS: (_, name) => ({ text: "", setAttribute() {}, addEventListener() {}, append(...c) { this.text += name === "title" ? "" : c.join(" "); }, toString() { return this.text; } }) },
+    document: { createElementNS: (_, name) => ({ text: "", setAttribute(key, value) { assert.doesNotMatch(String(value), /NaN|undefined/, `${name} ${key}`); }, addEventListener() {}, append(...c) { this.text += name === "title" ? "" : c.join(" "); }, toString() { return this.text; } }) },
     route: () => ({ view: "workflows", args }), page: (_, ...content) => h("div", {}, content), facts: items => items.map(([k, v]) => [k, " ", v, "\n"]),
     dataTable: (_, rows) => rows.join("\n"), sidePanel: (title, _, ...content) => ({ dataset: {}, text: title + "\n" + h("div", {}, content) }),
     datasetRequest: async path => { asked.push(path); return answer(path); } });
@@ -123,6 +123,11 @@ test("says that a workflow is unknown, and keeps the last facts when nobody answ
   down = true;
   await m.refresh();
   assert.match(String(m.view(["close"])), /derniers reçus.*Dépendances/s);
+});
+
+test("a workflow that reads no frozen input has its graph too", async () => {
+  const files = diamond([], { steps: [step("a", [], 0, 20000), step("c", ["a"], 20000, 100000)] });
+  assert.match(String(await shown(files)), /Dépendances.*Lot · 20 s.*Lot · 1 min 20/s);
 });
 
 test("a workflow that ended without a history is shown without dates", async () => {
