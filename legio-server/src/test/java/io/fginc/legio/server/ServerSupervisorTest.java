@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -89,7 +90,7 @@ class ServerSupervisorTest {
             Process parent = supervise(ports, dir, log, jvm);
             try {
                 String first = await("ACTIVE", null);
-                assertEquals(256, heap(a));
+                assertEquals(256, heap(a, first));
                 await("DRAINING", "start", first);
                 await("READY", null);
                 for (String refused : List.of("", "8", "64m", "9999999g", "320m%20-XX:%2BUseZGC"))
@@ -99,7 +100,7 @@ class ServerSupervisorTest {
 
                 assertEquals(200, change("restart&heap=320M", first).statusCode());
                 String second = await("BLOCKED", first);
-                assertEquals(320, heap(a));
+                assertEquals(320, heap(a, second));
                 assertEquals("320m", Files.readString(kept));
 
                 assertEquals(200, change("resume", second).statusCode());
@@ -107,8 +108,8 @@ class ServerSupervisorTest {
                 await("READY", null);
                 assertEquals(200, change("restart&heap=128m", second).statusCode());
                 String third = await("BLOCKED", second);
-                assertEquals(320, heap(a), "the previous size is back");
-                assertEquals("128m", attribute(a, "legio.heap.refused"));
+                assertEquals(320, heap(a, third), "the previous size is back");
+                assertEquals("128m", attributes(a, third).get("legio.heap.refused"));
                 assertEquals("320m", Files.readString(kept));
 
                 assertEquals(200, change("resume", third).statusCode());
@@ -118,8 +119,8 @@ class ServerSupervisorTest {
                 assertTrue(parent.waitFor(20, TimeUnit.SECONDS));
                 parent = supervise(ports, dir, log, jvm);
                 String fourth = await("BLOCKED", third);
-                assertEquals(320, heap(a), "another supervisor finds the size in the data directory");
-                assertNull(attribute(a, "legio.heap.refused"));
+                assertEquals(320, heap(a, fourth), "another supervisor finds the size in the data directory");
+                assertNull(attributes(a, fourth).get("legio.heap.refused"));
                 assertEquals(200, change("resume", fourth).statusCode());
             } catch (Exception | AssertionError error) {
                 throw new AssertionError(Files.readString(log), error);
@@ -160,20 +161,21 @@ class ServerSupervisorTest {
         children.forEach(ProcessHandle::destroyForcibly);
     }
 
-    /** Maximum heap of the supervised server, in MiB, as its peers see it. */
-    private static long heap(LegioNode peer) throws InterruptedException {
-        String bytes = attribute(peer, "legio.heap");
-        return bytes == null ? 0 : Long.parseLong(bytes) >> 20;
+    /** The attributes of this start of the server, once a peer sees its heap. */
+    private static Map<String, String> attributes(LegioNode peer, String server) throws InterruptedException {
+        long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (System.nanoTime() < end) {
+            for (MemberInfo m : peer.info().members())
+                if (server.equals(m.member().uuid() + "@" + m.generation())
+                        && m.attributes().containsKey("legio.heap")) return m.attributes();
+            Thread.sleep(50);
+        }
+        return fail("No heap published by " + server);
     }
 
-    private static String attribute(LegioNode peer, String name) throws InterruptedException {
-        Thread.sleep(1000); // the attributes follow the start of the API by gossip
-        return peer.info().members().stream()
-                .filter(m -> m.state() == MemberInfo.State.ALIVE
-                        && "true".equals(m.attributes().get("legio.supervised")))
-                .map(m -> m.attributes().get(name))
-                .findFirst()
-                .orElse(null);
+    /** Maximum heap of this start of the server, in MiB. */
+    private static long heap(LegioNode peer, String server) throws InterruptedException {
+        return Long.parseLong(attributes(peer, server).get("legio.heap")) >> 20;
     }
 
     private LegioNode peer(int port, int seed) {

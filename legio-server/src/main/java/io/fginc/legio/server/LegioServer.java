@@ -102,13 +102,13 @@ public final class LegioServer {
             legio.setMemberAttribute("legio.type", "Server");
             if (ServerSupervisor.supervised()) {
                 legio.setMemberAttribute("legio.supervised", "true");
-                legio.setMemberAttribute(
-                        "legio.heap", Long.toString(Runtime.getRuntime().maxMemory()));
                 String refused = System.getenv(ServerHeap.REFUSED);
                 if (refused != null) {
                     log.error("The server did not start with a heap of {}. Its previous size is back.", refused);
                     legio.setMemberAttribute("legio.heap.refused", refused);
                 }
+                legio.setMemberAttribute(
+                        "legio.heap", Long.toString(Runtime.getRuntime().maxMemory()));
             }
         } catch (LegioException e) {
             log.error("Not started: {}", options.explain(e.getMessage()), e.getCause());
