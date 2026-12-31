@@ -47,6 +47,15 @@ public interface OperatorReports {
     /** A mutation requires a target of the form uuid@generation. */
     String maintenance(String target, MaintenanceAction action, Format format) throws IOException, InterruptedException;
 
+    /**
+     * Restarts a supervised server that is ready to stop, with another Java heap. The server refuses a
+     * size it could not run with, and takes its previous one back when it does not start with this one.
+     *
+     * @param target server and generation, of the form uuid@generation
+     * @param heap   maximum heap, such as {@code 512m} or {@code 8g}
+     */
+    String restart(String target, String heap, Format format) throws IOException, InterruptedException;
+
     /** A null id lists jobs. A single poll returns both the document and its running state. */
     Progress datasets(String id, Format format) throws IOException, InterruptedException;
 

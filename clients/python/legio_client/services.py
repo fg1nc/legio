@@ -1604,6 +1604,18 @@ class OperatorReports(_View):
         )
         return self._client._request("GET" if action in ("STATUS", "PREVIEW") else "PUT", path)
 
+    def restart(self, target: str, heap: str, format: Format = "JSON") -> str:
+        """Restart a supervised server that is ready to stop, with a Java heap such as "8g"."""
+        if not re.fullmatch(r"[^@]+@[0-9]{1,19}", target):
+            raise ValueError("Expected uuid@generation")
+        return self._client._request(
+            "PUT",
+            f"/cluster/maintenance?format={_format(format)}"
+            + _option("key", target)
+            + _option("value", "restart")
+            + _option("heap", heap),
+        )
+
     def datasets(self, id: str | None = None, format: Format = "JSON") -> Progress:
         path = f"/api/datasets/jobs?format={_format(format)}" + _option("id", id)
         with self._client._open("GET", path) as response:

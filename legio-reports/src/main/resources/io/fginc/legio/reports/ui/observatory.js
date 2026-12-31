@@ -340,6 +340,8 @@ const observatory = (() => {
   }
 
   let pendingMaintenance, maintenanceFeedback;
+  /** The heap typed for one server: the panel is drawn again at each update. */
+  let nextHeap = {};
 
   function drainEstimate(plan) {
     return h("div", { class: "drain-estimate", role: "status" },
@@ -386,10 +388,18 @@ const observatory = (() => {
         render();
       }
     }
+    const heapMax = Number(m.attributes?.["legio.heap"]), heapRefused = m.attributes?.["legio.heap.refused"];
     async function apply(action, title, warning, success) {
       const exit = action === "stop" || action === "restart";
       if (disabled || pendingMaintenance || (exit && !ready())) return;
-      if (!confirm(title + " · " + memberLabel(m) + " ?\n" + key + "\n" + warning)) return;
+      const heap = action === "restart" && nextHeap.key === key ? nextHeap.size.trim().toLowerCase() : "";
+      if (heap && !/^[1-9][0-9]*[mg]$/.test(heap)) {
+        maintenanceFeedback = { key, text: "Mémoire Java invalide. Exemples : 512m, 8g." };
+        render();
+        return;
+      }
+      if (!confirm(title + " · " + memberLabel(m) + " ?\n" + key + "\n" + warning +
+          (heap ? "\nMémoire Java : " + heap + (heapMax ? " au lieu de " + bytes(heapMax) : "") : ""))) return;
       // The confirmation dialog can stay open longer than the observation is valid.
       const latest = state.info?.members.find(peer => peer.uuid === m.uuid);
       if (!live() || !latest || !alive(latest) || latest.generation !== m.generation ||
@@ -402,7 +412,7 @@ const observatory = (() => {
       maintenanceFeedback = { key, text: "Vérification en cours…" };
       render();
       try {
-        const result = await run(command("maintenance", [action, m.uuid, String(m.generation)]));
+        const result = await run(command("maintenance", [action, m.uuid, String(m.generation), ...(heap ? ["--heap=" + heap] : [])]));
         maintenanceFeedback = result.code ? { key, text: result.errors || result.output } :
           { key, action, phase, exiting: exit, text: success };
       } catch (error) {
@@ -422,6 +432,11 @@ const observatory = (() => {
         button("maintenance-action", "start", "Mettre en maintenance",
           "Les copies seront transférées. Le serveur restera démarré.", "Maintenance demandée."),
       ready() && [
+        supervised && h("label", { class: "maintenance-heap" }, "Mémoire Java ",
+          h("input", { id: "maintenance-heap", size: 8, disabled, autocomplete: "off", spellcheck: "false",
+            placeholder: heapMax ? "inchangée" : "8g", value: nextHeap.key === key ? nextHeap.size : "",
+            oninput: e => { nextHeap = { key, size: e.target.value }; } }),
+          h("small", {}, heapMax ? "Actuelle : " + bytes(heapMax) + ". Exemple : 8g" : "Exemple : 8g")),
         button("maintenance-restart", "restart", "Redémarrer",
           "La JVM redémarrera en maintenance. Il faudra réintégrer le nœud.", "Redémarrage demandé.", !supervised),
         button("maintenance-stop", "stop", "Arrêter",
@@ -437,6 +452,8 @@ const observatory = (() => {
         h("p", {}, remaining + " partitions restantes · " + blocks + " blocs (" + bytes(Number(size)) + ")"),
         Number.isFinite(Number(checked)) && h("small", {}, "Vérification à " + clock(Number(checked))),
         reason && h("p", { class: "muted" }, reason)],
+      heapRefused && h("p", { class: "error", role: "alert" },
+        "Le serveur n’a pas démarré avec " + heapRefused + " de mémoire Java. L’ancienne taille est rétablie."),
       actions, control && h("p", { class: "note" }, "Pour tous les serveurs à la suite, voir ",
         h("a", { href: "#maintenance" }, "Redémarrage"), "."), feedback?.plan ? drainEstimate(feedback.plan) : feedback && h("p", { role: "status" }, feedback.text));
   }

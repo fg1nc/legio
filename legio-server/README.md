@@ -154,7 +154,7 @@ après redémarrage jusqu’à la réintégration explicite.
 |---|---|---|
 | `/health/live`, `/health/ready` | `UP` pour live, `READY` ou 503 (`JOINING` ou `MAINTENANCE`) pour ready | toujours ouvert |
 | [`/cluster/audit`](../docs/guides/audit.fr.md) | GET des 256 dernières demandes de modification du cluster sur ce serveur | jeton opérateur obligatoire |
-| `/cluster/maintenance` | GET pour le suivi, PUT avec `key=uuid@génération` et `value=start`, `resume`, `stop` ou `restart` | [compte local, profil Trusted Nodes administrateur ou jeton opérateur](../docs/guides/maintenance.fr.md) |
+| `/cluster/maintenance` | GET pour le suivi, PUT avec `key=uuid@génération` et `value=start`, `resume`, `stop` ou `restart`, avec `heap=8g` pour [changer la mémoire Java](../docs/guides/maintenance.fr.md#changer-la-mémoire-java) au redémarrage | [compte local, profil Trusted Nodes administrateur ou jeton opérateur](../docs/guides/maintenance.fr.md) |
 | `/health/safe/<1–300>` | attend jusqu'à ce nombre de secondes que le cluster soit `SAFE` : `SAFE` ou 503 `NOT_SAFE` (avant un arrêt ou un redémarrage) ; une attente de 5 s au plus n'est jamais refusée (sonde readiness), une plus longue est limitée à 2 à la fois par adresse appelante, 429 au-delà | toujours ouvert |
 | `/maps/<map>[/<clé>]` | `GET`, `PUT` (`?ttl=<s>`, corps jusqu'à 1 Mio, 413 au-delà), `DELETE` sur des chaînes ; sans clé, une page d'entrées `clé=valeur` (`?limit=`, 1 000 par défaut, 10 000 au plus ; `?cursor=`), la suivante nommée par l'en-tête `Legio-Next-Cursor`, absent après la dernière. En-tête `X-Legio-Consistency` | droits par map |
 | `/stats/<map>` | statistiques de la map (`?local` : ce nœud seulement) | droits par map |

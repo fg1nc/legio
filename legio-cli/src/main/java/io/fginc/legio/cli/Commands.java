@@ -300,7 +300,21 @@ final class Commands {
                                 maintenance("start"),
                                 maintenance("resume"),
                                 maintenance("stop"),
-                                maintenance("restart"))),
+                                request(
+                                        "maintenance restart",
+                                        "<uuid> <generation>",
+                                        ordered(HEAP, JSON),
+                                        "Restart a supervised server, with another heap if given",
+                                        a -> {
+                                            String server = server(a), heap = a.value(HEAP, null);
+                                            if (heap == null)
+                                                return c -> c.reports()
+                                                        .maintenance(
+                                                                server,
+                                                                OperatorReports.MaintenanceAction.RESTART,
+                                                                format(a.json()));
+                                            return c -> c.reports().restart(server, heap, format(a.json()));
+                                        }))),
                 request("state", "[ACTIVE|FROZEN|PASSIVE]", "Read or publish the cluster state", Commands::state),
                 group(
                         "batch",
@@ -580,11 +594,16 @@ final class Commands {
     private static Syntax maintenance(String verb) {
         var action = OperatorReports.MaintenanceAction.valueOf(verb.toUpperCase(Locale.ROOT));
         return request("maintenance " + verb, "<uuid> <generation>", "", a -> {
-            a.requireText();
-            if (!a.get(1).matches("[0-9]{1,19}")) throw a.syntax().usage();
-            String server = a.get(0) + "@" + a.get(1);
+            String server = server(a);
             return c -> c.reports().maintenance(server, action, format(a.json()));
         });
+    }
+
+    /** The server and its generation, as {@code uuid@generation}. */
+    private static String server(Arguments a) throws UsageException {
+        a.requireText();
+        if (!a.get(1).matches("[0-9]{1,19}")) throw a.syntax().usage();
+        return a.get(0) + "@" + a.get(1);
     }
 
     private static Command.Operation state(Arguments a) throws UsageException {

@@ -352,6 +352,8 @@ Pour [évacuer un serveur](../docs/guides/maintenance.fr.md), ciblez son URL ave
 la génération avec `legio maintenance status`. Pour [simuler le retrait](../docs/guides/maintenance-simulation.fr.md)
 sans interrompre les écritures, exécutez `legio maintenance preview <uuid> <génération>`.
 Pour évacuer le serveur, lancez `legio maintenance start <uuid> <génération>`.
+Une fois prêt, il peut redémarrer avec une [autre mémoire Java](../docs/guides/maintenance.fr.md#changer-la-mémoire-java) :
+`legio maintenance restart <uuid> <génération> --heap=8g`.
 Une fois `READY`, choisissez entre `stop`, `restart` avec supervision ou `resume`
 avec les mêmes arguments. Après redémarrage, utilisez la nouvelle génération pour `resume`.
 

@@ -43,6 +43,16 @@ record RemoteReports(Nuntius client) implements OperatorReports {
                 null);
     }
 
+    public String restart(String target, String heap, Format format) throws IOException, InterruptedException {
+        MaintenanceAction.RESTART.validateTarget(target);
+        return client.required(
+                "PUT",
+                "/cluster/maintenance?format=" + wire(format) + option("key", target) + option("value", "restart")
+                        + option("heap", Objects.requireNonNull(heap)),
+                null,
+                null);
+    }
+
     public Progress datasets(String id, Format format) throws IOException, InterruptedException {
         return client.datasets("/api/datasets/jobs?format=" + wire(format) + option("id", id));
     }

@@ -60,6 +60,8 @@
 .resource { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
 .resource progress { grid-column: 1 / -1; width: 100%; }
 .maintenance-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.maintenance-heap { flex-basis: 100%; }
+.maintenance-heap small { display: block; }
 .drain-estimate { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius); background: var(--bg); }
 
 /* Home */

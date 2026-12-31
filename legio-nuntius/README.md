@@ -88,7 +88,7 @@ défaut des maps persistantes. Pour changer l’état du cluster ou un attribut,
 Pour afficher un rapport complet, gardez une référence de type `Nuntius` et importez
 `io.fginc.legio.operations.OperatorReports.Format`. Appelez `reports().info(Format.JSON)` pour le JSON
 ou `reports().info(Format.TEXT)` pour le texte. Les autres rapports sont `cluster`,
-`attribute`, `persistence`, `maintenance`, `datasets` et `outcome`.
+`attribute`, `persistence`, `maintenance`, `restart`, `datasets` et `outcome`.
 `reports().datasets(id, Format.TEXT)` fournit `body()` et `running()` dans une seule réponse.
 
 ## Calcul distant et sessions CP

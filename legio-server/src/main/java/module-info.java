@@ -13,6 +13,7 @@ module io.fginc.legio.server {
     requires ch.qos.logback.classic;
     requires ch.qos.logback.core;
     requires jdk.httpserver;
+    requires jdk.management;
 
     uses io.fginc.legio.reports.spi.Telemetry.Provider;
     uses io.fginc.legio.server.spi.ServerExtension.Provider;

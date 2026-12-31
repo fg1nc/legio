@@ -76,7 +76,7 @@ final class RollingRestart {
                     @Override
                     public String call(Target target, String action) throws IOException, InterruptedException {
                         return maintenance.call(
-                                target.member().uuid(), target.generation(), target.origin(), action, false);
+                                target.member().uuid(), target.generation(), target.origin(), action, null, false);
                     }
                 },
                 System::nanoTime);

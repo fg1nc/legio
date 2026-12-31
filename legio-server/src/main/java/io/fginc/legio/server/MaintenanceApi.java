@@ -7,15 +7,20 @@ import io.fginc.legio.MemberInfo;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.reports.Json;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 
 /** Only the server process listens for exit requests. The read-only web UI never sends them. */
 final class MaintenanceApi {
     final CompletableFuture<Integer> exit = new CompletableFuture<>();
     private final LegioNode legio;
+    private final long offHeapMax;
 
-    MaintenanceApi(LegioNode legio) {
+    /** @param offHeapMax most native memory of the maps kept off-heap, {@link Long#MAX_VALUE} without limit */
+    MaintenanceApi(LegioNode legio, long offHeapMax) {
         this.legio = legio;
+        this.offHeapMax = offHeapMax;
     }
 
     void handle(HttpExchange ex) throws IOException {
@@ -42,7 +47,9 @@ final class MaintenanceApi {
                 return;
             }
             int split = key == null ? -1 : key.lastIndexOf('@');
-            if (split < 1 || action == null) throw new IllegalArgumentException();
+            String heap = Http.queryParameter(ex, "heap");
+            if (split < 1 || action == null || (heap != null && !"restart".equals(action)))
+                throw new IllegalArgumentException();
             String uuid = key.substring(0, split);
             long generation = Long.parseLong(key.substring(split + 1));
             if (fields && (preview || "start".equals(action))) {
@@ -69,14 +76,19 @@ final class MaintenanceApi {
                     boolean restart = action.equals("restart");
                     if (restart && !ServerSupervisor.supervised())
                         throw new LegioException("Restart requires --supervise");
-                    legio.shutdownAfterMaintenance(uuid, generation);
-                    try {
-                        Http.send(ex, 200, json ? Json.quote(action) : action, type);
-                    } finally {
-                        exit.complete(
-                                restart
-                                        ? ServerSupervisor.RESTART
-                                        : ServerSupervisor.supervised() ? ServerSupervisor.STOP : 0);
+                    // One at a time: a refused request must not drop the heap size of the accepted one.
+                    synchronized (exit) {
+                        if (exit.isDone()) throw new LegioException("Already stopping");
+                        if (heap == null) legio.shutdownAfterMaintenance(uuid, generation);
+                        else shutdownForHeap(uuid, generation, heap);
+                        try {
+                            Http.send(ex, 200, json ? Json.quote(action) : action, type);
+                        } finally {
+                            exit.complete(
+                                    restart
+                                            ? ServerSupervisor.RESTART
+                                            : ServerSupervisor.supervised() ? ServerSupervisor.STOP : 0);
+                        }
                     }
                     return;
                 }
@@ -90,6 +102,25 @@ final class MaintenanceApi {
             Http.sendError(ex, 400, "Expected preview, start, resume, stop or restart with UUID@generation");
         } catch (LegioException e) {
             Http.sendError(ex, 409, e.getMessage());
+        }
+    }
+
+    /** Leaves the cluster once the supervisor has the size of the next heap. */
+    private void shutdownForHeap(String uuid, long generation, String heap) throws IOException, InterruptedException {
+        String fixed = ServerHeap.fixedBy(
+                ServerSupervisor.PACKAGED != null,
+                ManagementFactory.getRuntimeMXBean().getInputArguments(),
+                System.getenv());
+        if (fixed != null) throw new LegioException("The heap size is set in " + fixed + ". Remove it there first");
+        String size = ServerHeap.check(heap, offHeapMax, ServerHeap.memory());
+        var next = new ServerHeap(Path.of(System.getenv(ServerHeap.FILE)));
+        next.ask(size);
+        boolean stopped = false;
+        try {
+            legio.shutdownAfterMaintenance(uuid, generation);
+            stopped = true;
+        } finally {
+            if (!stopped) next.drop();
         }
     }
 

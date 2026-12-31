@@ -459,6 +459,7 @@ def cases(local):
             yield "reports.cluster", view, fmt
         for op in ("STATUS", "PREVIEW", "START", "RESUME", "STOP", "RESTART"):
             yield "reports.maintenance", "uuid" if op == "STATUS" else "uuid@7", op, fmt
+        yield "reports.restart", "uuid@7", "8g", fmt
         yield "reports.datasets", None, fmt
         yield "reports.datasets", name, fmt
         yield "reports.outcome", name, fmt
@@ -880,7 +881,7 @@ def run(server, local):
                     "list",
                 ):
                     result = "ServiceView"
-                if method == "restart":
+                if kind == "counterSession" and method == "restart":
                     target.get()
                 if isinstance(result, (SessionMap, CounterSession)):
                     result = "ServiceView"

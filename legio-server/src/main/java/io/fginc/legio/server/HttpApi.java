@@ -366,7 +366,7 @@ public final class HttpApi implements AutoCloseable {
                 .addFirst(audit);
         guarded(server, security, guard, "/cluster/observe/", ex -> observe(legio, ex));
         guarded(server, security, guard, "/cluster/audit", audit::read);
-        var maintenance = new MaintenanceApi(legio);
+        var maintenance = new MaintenanceApi(legio, config == null ? Long.MAX_VALUE : config.offHeapMaxBytes());
         var access = MaintenanceAccess.create(
                 legio, config, security, url, server.getAddress().getPort());
         var maintenanceContext = authenticated(server, security, guard, "/cluster/maintenance", maintenance::handle);
