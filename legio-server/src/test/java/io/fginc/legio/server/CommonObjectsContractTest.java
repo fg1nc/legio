@@ -267,6 +267,15 @@ class CommonObjectsContractTest {
                         0,
                         "elements",
                         false);
+            case LIST ->
+                new Usage(
+                        (l, n) -> {
+                            for (String k : THREE.keySet()) l.list(n).add(k);
+                        },
+                        (l, n) -> l.list(n).size(),
+                        0,
+                        "elements",
+                        false);
             case TOPIC ->
                 new Usage(
                         (l, n) -> {
@@ -349,6 +358,7 @@ class CommonObjectsContractTest {
             MULTIMAP,
             RING_BUFFER,
             QUEUE,
+            LIST,
             TOPIC,
             SET,
             COUNTER,
@@ -433,10 +443,19 @@ class CommonObjectsContractTest {
         var queue = legio.queue(name, 2);
         var ring = legio.ringBuffer(name, 2);
         assertTrue(queue.offer("old"));
+        var list = legio.list(name);
+        for (String element : List.of("1", "2", "3")) list.add(element);
+        String cursor = list.page(null, 1).next();
         long old = ring.add("old");
         assertThrows(Exception.class, () -> legio.queue(name, 5).offer("other capacity"));
         assertTrue(first.objects().destroy(QUEUE, name));
         assertTrue(first.objects().destroy(RING_BUFFER, name));
+        assertTrue(first.objects().destroy(LIST, name));
+        assertThrows(java.util.ConcurrentModificationException.class, () -> list.page(cursor, 1), "destroyed");
+        assertThrows(IndexOutOfBoundsException.class, () -> list.get(0));
+        for (String element : List.of("4", "5")) list.add(element);
+        assertThrows(java.util.ConcurrentModificationException.class, () -> list.page(cursor, 1), "another list");
+        assertEquals(List.of("4", "5"), list.page(null, 9).elements());
         assertNull(queue.peek());
         assertTrue(legio.queue(name, 5).offer("new"), "the first writer sets the capacity again");
         long next = ring.add("new");
@@ -528,6 +547,26 @@ class CommonObjectsContractTest {
             session.release(name, 1);
             assertFalse(objects.destroy(LOCK, name), "a free lock keeps nothing");
             assertTrue(objects.destroy(SEMAPHORE, name));
+            var latch = second.countDownLatch(name);
+            assertTrue(latch.trySetCount(2));
+            var waiting = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return legio(mode).countDownLatch(name).await(Duration.ofSeconds(30));
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            });
+            latch.countDown();
+            assertTrue(objects.list(COUNT_DOWN_LATCH).objects().contains(new Ref(COUNT_DOWN_LATCH, name)));
+            assertEquals(
+                    Map.of("count", 1L),
+                    objects.statistics(COUNT_DOWN_LATCH, name).cluster());
+            assertThrows(IllegalStateException.class, () -> objects.destroy(COUNT_DOWN_LATCH, name));
+            assertEquals(1, latch.getCount(), "nothing changed");
+            assertFalse(waiting.isDone(), "nobody is told that everything was counted");
+            latch.countDown();
+            assertTrue(waiting.get(30, TimeUnit.SECONDS));
+            assertFalse(objects.destroy(COUNT_DOWN_LATCH, name), "a latch at zero keeps nothing");
             assertTrue(session.tryLock(name, Duration.ofSeconds(5)) > fence, "tokens keep growing");
             session.unlock(name);
             assertTrue(session.initSemaphore(name, 7), "a new semaphore");

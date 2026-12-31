@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The operations of a list, run on its primary. The entry holds the order (long), the term of its last write
@@ -109,6 +110,12 @@ final class ListCommands {
             }
             return bytes.toByteArray();
         }
+    }
+
+    /** The measures of a list, zeros when it has no entry. */
+    static Map<String, Long> measures(byte[] entry) {
+        var list = Stored.of(entry);
+        return Map.of("elements", (long) list.count(), "bytes", list.count() == 0 ? 0L : list.bytes());
     }
 
     private static byte[] number(int number) {

@@ -70,7 +70,7 @@ final class CpStructuresProtocol {
 
     /**
      * name, {@link Kind} code; removes the object, answers whether it existed. {@link #REFUSED} while a session
-     * holds it or waits for it.
+     * holds it or waits for it, and for a latch above 0.
      */
     static final byte DESTROY = 48;
 
@@ -103,7 +103,8 @@ final class CpStructuresProtocol {
         LOCK(1),
         SEMAPHORE(2),
         ATOMIC_LONG(3),
-        ATOMIC_REFERENCE(4);
+        ATOMIC_REFERENCE(4),
+        COUNT_DOWN_LATCH(5);
 
         final byte code;
 

@@ -20,6 +20,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -34,6 +35,14 @@ class ListCommandsTest {
 
     private Primary primary(String term) {
         return new Primary(now++, term);
+    }
+
+    @Test
+    void theMeasuresCountTheElementsAndTheirBytes() {
+        assertEquals(Map.of("elements", 0L, "bytes", 0L), ListCommands.measures(null));
+        byte[] entry = written(null, new ListCommands.Insert(ListCommands.END, bytes("été")));
+        entry = written(entry, new ListCommands.Insert(ListCommands.END, bytes("a")));
+        assertEquals(Map.of("elements", 2L, "bytes", 6L), ListCommands.measures(entry));
     }
 
     private static byte[] bytes(String value) {

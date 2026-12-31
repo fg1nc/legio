@@ -224,6 +224,41 @@ class SimulatedCpDestructionTest {
         });
     }
 
+    /** A destruction must not tell the waiters of a latch that everything was counted. */
+    @Test
+    void aLatchAboveZeroIsNotDestroyed() {
+        Seeds.check(CP, sim -> {
+            List<SimNode> nodes = new ArrayList<>();
+            for (int i = 0; i < 5; i++) nodes.add(sim.start());
+            sim.awaitMembers(5, nodes.toArray(SimNode[]::new));
+            sim.await("a leader", () -> Subject.LONGS.leader(nodes) != null, WITHIN);
+            var objects = nodes.getLast().memberApi().objects();
+            var latch = nodes.getFirst().cp().countDownLatch(NAME);
+            assertTrue(latch.trySetCount(2));
+            var waited = new CompletableFuture<Boolean>();
+            nodes.get(1).run("waiter", () -> {
+                try {
+                    waited.complete(nodes.get(1).cp().countDownLatch(NAME).await(Duration.ofSeconds(60)));
+                } catch (Throwable e) {
+                    waited.completeExceptionally(e);
+                }
+            });
+            sim.runFor(Duration.ofSeconds(1));
+            if (new SplittableRandom(sim.seed()).nextBoolean()) latch.countDown();
+            int left = latch.getCount();
+            assertEquals(
+                    List.of(new Ref(COUNT_DOWN_LATCH, NAME)), objects.list().objects());
+            assertThrows(IllegalStateException.class, () -> objects.destroy(COUNT_DOWN_LATCH, NAME));
+            sim.runFor(Duration.ofSeconds(1));
+            assertFalse(waited.isDone());
+            assertEquals(left, latch.getCount());
+            for (int i = 0; i < left; i++) latch.countDown();
+            assertTrue(sim.result(waited, WITHIN));
+            assertFalse(objects.destroy(COUNT_DOWN_LATCH, NAME), "nothing is left at zero");
+            assertEquals(List.of(), objects.list().objects());
+        });
+    }
+
     @Test
     void aLockOrPermitsInUseAreNotDestroyed() {
         Seeds.check(CP, sim -> {

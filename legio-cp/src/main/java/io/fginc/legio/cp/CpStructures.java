@@ -52,7 +52,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -614,13 +613,17 @@ public final class CpStructures {
      * Forgets an object: the next command that names it starts a new one.
      *
      * @return whether it existed
-     * @throws IllegalStateException when a session holds the lock or permits, or waits for them; nothing changed
+     * @throws IllegalStateException when a session holds the lock or permits, or waits for them, or when the latch
+     *                               is above 0; nothing changed
      */
     boolean destroy(Kind kind, String name) {
         CpStructuresProtocol.checkedName(name);
         byte[] answer = awaitChange(change(DESTROY, out -> out.writeString(name).writeByte(kind.code)));
         if (answer[0] == REFUSED)
-            throw new IllegalStateException("\"" + name + "\" is held or waited for: release it before you destroy it");
+            throw new IllegalStateException(
+                    kind == Kind.COUNT_DOWN_LATCH
+                            ? "\"" + name + "\" still counts: only its last countDown ends it"
+                            : "\"" + name + "\" is held or waited for: release it before you destroy it");
         return payloadBoolean(answer);
     }
 

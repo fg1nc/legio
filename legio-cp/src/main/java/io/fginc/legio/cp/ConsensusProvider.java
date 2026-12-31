@@ -112,6 +112,7 @@ public final class ConsensusProvider implements MemberConsensus {
                 new StructureFamily("semaphore", Kind.SEMAPHORE),
                 new StructureFamily("atomic-long", Kind.ATOMIC_LONG),
                 new StructureFamily("atomic-reference", Kind.ATOMIC_REFERENCE),
+                new StructureFamily("count-down-latch", Kind.COUNT_DOWN_LATCH),
                 new MapFamily());
     }
 

@@ -65,6 +65,19 @@ class DestroyedObjectsSimulationTest {
                 return elements;
             }
         },
+        LISTS(LIST) {
+            @Override
+            void write(Legio node, String element) throws Exception {
+                node.list(NAME).add(element);
+            }
+
+            @Override
+            Set<String> read(Legio node) throws Exception {
+                var elements = node.list(NAME).page(null, 1000).elements();
+                assertEquals(elements.size(), Set.copyOf(elements).size(), "twice in " + elements);
+                return Set.copyOf(elements);
+            }
+        },
         TOPICS(TOPIC) {
             @Override
             void write(Legio node, String element) throws Exception {

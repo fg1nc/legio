@@ -32,6 +32,7 @@ public final class Structures implements MemberStructures {
                         false,
                         BufferEntry::measures,
                         ReplicatedBuffer.cursors(BufferCommands.TOPICS)),
+                new EntryFamily("list", maps, ListCommands.LISTS, false, ListCommands::measures),
                 new EntryFamily("multimap", maps, MultiMapCommands.MULTIMAPS, true, null),
                 new EntryFamily("ring-buffer", maps, RingCommands.RINGS, false, RingCommands::measures));
         return replicas;

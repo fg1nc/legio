@@ -32,6 +32,8 @@ import java.util.TreeMap;
  *   <li><b>Operations in progress</b> take effect before the destruction, and are then destroyed, or after it, in
  *       the new object. A wait for an element goes on.</li>
  *   <li><b>Locks and semaphores</b> are destroyed only when nobody holds them or waits for them.</li>
+ *   <li><b>Latches</b> are never destroyed above zero: their waiters would take it for the end of the count.
+ *       At zero nothing is left of them.</li>
  * </ul>
  *
  * <p>Handles are safe for concurrent use. On an HTTP client every operation needs the operator token.
@@ -48,6 +50,9 @@ public interface DistributedObjects {
 
     /** {@link Legio#ringBuffer(String, int)}. */
     String RING_BUFFER = "ring-buffer";
+
+    /** {@link Legio#list(String)}. */
+    String LIST = "list";
 
     /** {@link Services#queue(String, int)}. */
     String QUEUE = "queue";
@@ -72,6 +77,9 @@ public interface DistributedObjects {
 
     /** {@link Legio#atomicReference(String)}. */
     String ATOMIC_REFERENCE = "atomic-reference";
+
+    /** {@link Legio#countDownLatch(String)}. A latch exists while its count is above zero. */
+    String COUNT_DOWN_LATCH = "count-down-latch";
 
     /** {@link Coordination#map(String, Codec, Codec)}, the maps kept by the CP members. */
     String CP_MAP = "cp-map";
@@ -108,8 +116,8 @@ public interface DistributedObjects {
      * @return whether the object held something
      * @throws IllegalArgumentException if the cluster does not offer this type, or if the name is invalid or
      *                                  reserved
-     * @throws IllegalStateException    if a caller holds the lock or permits of the semaphore, or waits for them.
-     *                                  Nothing changed
+     * @throws IllegalStateException    if a caller holds the lock or permits of the semaphore, or waits for them,
+     *                                  or if the latch is above zero. Nothing changed
      * @throws UnknownOutcomeException  if a part of the cluster did not answer: the object may be destroyed in
      *                                  part. Call again
      * @throws LegioException           if the cluster refuses: nothing changed. For example, a member of an older

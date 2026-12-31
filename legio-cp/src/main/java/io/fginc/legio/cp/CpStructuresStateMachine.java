@@ -104,7 +104,7 @@ import java.util.function.Supplier;
  * are over cost nothing. A count down names the round it is for: a late one finds no such round and
  * changes nothing. A waiter watches the end of its round by the same name.
  *
- * <p><b>Destruction.</b> {@link CpStructuresProtocol#DESTROY} forgets one object that nobody holds or waits for.
+ * <p><b>Destruction.</b> {@link CpStructuresProtocol#DESTROY} forgets one object that nobody holds or waits for, never a latch above 0.
  * The next command that names it starts a new one. A destroyed lock or semaphore leaves nothing behind that a late
  * command could release: fencing tokens keep growing, and permits belong to the sessions that took them.
  *
@@ -578,10 +578,14 @@ final class CpStructuresStateMachine implements StateMachine {
             case SEMAPHORE -> semaphores;
             case ATOMIC_LONG -> longs;
             case ATOMIC_REFERENCE -> references;
+            case COUNT_DOWN_LATCH -> latches;
         };
     }
 
-    /** Whether a session holds something of the object or waits for it. */
+    /**
+     * Whether a session holds something of the object or waits for it. The state does not know who waits for a latch:
+     * a latch above 0 is in use, because its end would tell its waiters that everything was counted.
+     */
     private boolean inUse(Kind kind, String name) {
         return switch (kind) {
             case LOCK -> locks.containsKey(name);
@@ -589,6 +593,7 @@ final class CpStructuresStateMachine implements StateMachine {
                 Semaphore semaphore = semaphores.get(name);
                 yield semaphoreQueues.containsKey(name) || semaphore != null && !semaphore.held.isEmpty();
             }
+            case COUNT_DOWN_LATCH -> latches.containsKey(name);
             case ATOMIC_LONG, ATOMIC_REFERENCE -> false;
         };
     }
@@ -615,6 +620,10 @@ final class CpStructuresStateMachine implements StateMachine {
             case ATOMIC_REFERENCE -> {
                 byte[] value = references.get(name);
                 yield Map.of("bytes", value == null ? 0L : value.length);
+            }
+            case COUNT_DOWN_LATCH -> {
+                Latch latch = latches.get(name);
+                yield Map.of("count", latch == null ? 0L : latch.count());
             }
         };
     }

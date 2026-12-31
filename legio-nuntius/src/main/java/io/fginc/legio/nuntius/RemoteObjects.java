@@ -1,5 +1,6 @@
 package io.fginc.legio.nuntius;
 
+import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.DistributedObjects;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.TextEntries;
@@ -42,7 +43,8 @@ record RemoteObjects(Nuntius client) implements DistributedObjects {
         int status;
         String body;
         try {
-            var response = client.objects(operation, ServiceWire.fields(fields));
+            var response =
+                    client.portableOnce("object/" + operation, ServiceWire.fields(fields), 0, Capabilities.OBJECTS);
             status = response.statusCode();
             body = response.body();
             if (status == 200) return read.apply(Nuntius.text(response));
@@ -55,7 +57,7 @@ record RemoteObjects(Nuntius client) implements DistributedObjects {
         var refusal = new HttpStatusException(status, body);
         throw switch (status) {
             case 400 -> new IllegalArgumentException("The server refused the type or the name", refusal);
-            case 409 -> new IllegalStateException("The object is held or waited for: nothing changed", refusal);
+            case 409 -> new IllegalStateException("The object is in use: nothing changed", refusal);
             default -> {
                 boolean certain =
                         status / 100 == 4 || status == 503 && body.strip().equals(NOTHING_CHANGED);

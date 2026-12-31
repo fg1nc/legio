@@ -1307,6 +1307,22 @@ class CpStructuresStateMachineTest {
     }
 
     @Test
+    void aLatchAboveZeroIsNotDestroyed() {
+        long a = open();
+        command(LATCH_SET, a, ++sequence, out -> out.writeString("l").writeInt(1));
+        assertEquals(List.of("l"), names(machine, Kind.COUNT_DOWN_LATCH));
+        assertEquals(java.util.Map.of("count", 1L), measures(Kind.COUNT_DOWN_LATCH, "l"));
+        assertEquals(REFUSED, destroy(a, Kind.COUNT_DOWN_LATCH, "l")[0], "its waiters would take it for the end");
+        assertEquals(java.util.Map.of("count", 1L), measures(Kind.COUNT_DOWN_LATCH, "l"), "nothing changed");
+        In open = payload(machine.query(new Out(QUERY_LATCH).writeString("l").toBytes()));
+        long round = open.readLong();
+        command(LATCH_COUNT_DOWN, a, ++sequence, out -> out.writeString("l").writeLong(round));
+        assertFalse(payload(destroy(a, Kind.COUNT_DOWN_LATCH, "l")).readBoolean());
+        assertEquals(List.of(), names(machine, Kind.COUNT_DOWN_LATCH));
+        assertEquals(java.util.Map.of("count", 0L), measures(Kind.COUNT_DOWN_LATCH, "l"));
+    }
+
+    @Test
     void aLogWithDestructionsGivesTheSameStateFromASnapshotOrFromTheStart() {
         long a = open();
         for (int i = 0; i < 2_500; i++) {
