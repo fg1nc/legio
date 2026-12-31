@@ -136,6 +136,70 @@ class JdbcProcessTest {
     }
 
     @Test
+    void namedAccountsControlTheWholeTableLifecycle() throws Exception {
+        String password = "jdbc-accounts-12345";
+        var file = Files.writeString(
+                dir.resolve("grants"),
+                "operator:" + password + ":clients:write=clients:destroy=clients\n"
+                        + "editor:" + password + ":clients:write=clients\n"
+                        + "auditor:" + password + ":clients\n");
+        start("--jdbc", "--jdbc-readers-file=" + file);
+        ready();
+        String url = "jdbc:legio://127.0.0.1:" + ports[2];
+        try (var operator = DriverManager.getConnection(url, "operator", password);
+                var editor = DriverManager.getConnection(url, "editor", password);
+                var auditor = DriverManager.getConnection(url, "auditor", password);
+                var admin = operator.createStatement();
+                var write = editor.createStatement();
+                var read = auditor.createStatement()) {
+            assertEquals(0, write.executeUpdate("CREATE TABLE clients (id BIGINT PRIMARY KEY, label VARCHAR)"));
+            assertEquals(1, write.executeUpdate("INSERT INTO clients VALUES(1,'first')"));
+            String alter = "ALTER TABLE clients ADD COLUMN city VARCHAR(20)";
+            assertThrows(SQLException.class, () -> read.executeUpdate(alter));
+            assertEquals(0, write.executeUpdate(alter));
+            try (var keys = auditor.getMetaData().getPrimaryKeys(null, null, "clients")) {
+                assertTrue(keys.next());
+                assertEquals("id", keys.getString("COLUMN_NAME"));
+            }
+            try (var rows = read.executeQuery("SELECT city FROM clients WHERE id=1")) {
+                assertTrue(rows.next());
+                assertNull(rows.getString(1));
+            }
+            try (var batch = editor.prepareStatement("UPSERT INTO clients (id,label,city) VALUES(?,?,?)")) {
+                for (int id = 1; id <= 2; id++) {
+                    batch.setLong(1, id);
+                    batch.setString(2, "client " + id);
+                    batch.setString(3, "Lyon");
+                    batch.addBatch();
+                }
+                assertArrayEquals(new int[] {1, 1}, batch.executeBatch());
+            }
+            for (String ddl : List.of("TRUNCATE TABLE clients", "DROP TABLE clients")) {
+                assertEquals(
+                        "42501",
+                        assertThrows(SQLException.class, () -> write.executeUpdate(ddl))
+                                .getSQLState());
+            }
+            try (var rows = read.executeQuery("SELECT COUNT(*) FROM clients")) {
+                assertTrue(rows.next());
+                assertEquals(2, rows.getInt(1));
+            }
+            admin.executeUpdate("TRUNCATE TABLE clients");
+            try (var rows = read.executeQuery("SELECT COUNT(*) FROM clients")) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1));
+            }
+            admin.executeUpdate("DROP TABLE clients");
+            try (var keys = auditor.getMetaData().getPrimaryKeys(null, null, "clients")) {
+                assertFalse(keys.next());
+            }
+            assertThrows(SQLException.class, () -> read.executeQuery("SELECT id FROM clients"));
+        }
+        stop();
+        assertFalse(log().contains(password));
+    }
+
+    @Test
     void destructiveGrantsAreExplicitAndScopedToWritableTables() {
         var named = JdbcSettings.fromEnvironment(
                 Map.of(

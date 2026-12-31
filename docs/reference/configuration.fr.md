@@ -106,7 +106,8 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_JDBC_MAX_ROWS` | `100000` | Limite de lignes par résultat |
 | `LEGIO_JDBC_TABLES` | `aucune` | Maps SQL locales en lecture anonyme, séparées par des virgules |
 | `LEGIO_JDBC_READERS` | `aucun` | Une ligne `nom:mot-de-passe:map,autre` par compte, 16 caractères minimum pour le secret. Remplace JDBC_TABLES. Préférer `LEGIO_JDBC_READERS_FILE` |
-| `LEGIO_JDBC_WRITABLE_TABLES` | `aucune` | Noms locaux autorisés pour la création et les écritures par clé. Pour un compte, ajouter `:write=map,autre` dans JDBC_READERS |
+| `LEGIO_JDBC_WRITABLE_TABLES` | `aucune` | Noms locaux autorisés pour la création, l’ajout de colonnes nullables et les écritures par clé. Pour un compte, ajouter `:write=map,autre` dans JDBC_READERS |
+| `LEGIO_JDBC_DESTRUCTIVE_TABLES` | `aucune` | Sous-ensemble de JDBC_WRITABLE_TABLES autorisé pour DROP et TRUNCATE. Par compte, ajouter `:destroy=map` après `:write=map` dans JDBC_READERS |
 | `LEGIO_JDBC_DISCOVER` | `false` | Détecte les maps compatibles dans les droits accordés. Sans liste locale, toutes les maps applicatives compatibles deviennent lisibles |
 | `LEGIO_JDBC_PERSISTENT_CATALOG` | `false` | Conserve les définitions SQL sur disque. Activer sur tous les membres. Les lignes dépendent de LEGIO_PERSISTENT_MAPS |
 | `LEGIO_JMX` | `false` | `legio-server` seulement. `true` enregistre le MXBean local (sans port JMX distant) ; `/metrics` reste dans tous les cas |

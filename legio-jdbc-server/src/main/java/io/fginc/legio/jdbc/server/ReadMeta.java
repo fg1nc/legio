@@ -614,12 +614,13 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         if ((cat == null || cat.isEmpty()) && (schema == null || schema.isEmpty()) && table != null) {
             // Resolve the exact, case-insensitive name inside this identity's catalog first.
             // Unlike getColumns the JDBC table argument here is not a pattern.
-            for (String visible : catalog.get().keySet()) {
-                if (!visible.equalsIgnoreCase(table)) continue;
-                SqlMaps.of(node)
-                        .managed(visible)
-                        .ifPresent(definition ->
-                                rows.add(Arrays.asList(null, null, visible, definition.key(), (short) 1, null)));
+            if (catalog.get() instanceof MapCatalog.Snapshot snapshot) {
+                for (String visible : snapshot.keySet()) {
+                    if (!visible.equalsIgnoreCase(table)) continue;
+                    var definition = snapshot.managed(visible);
+                    if (definition != null)
+                        rows.add(Arrays.asList(null, null, visible, definition.key(), (short) 1, null));
+                }
             }
         }
         // MetaPrimaryKey's constructor is package-private. Use its standard column
