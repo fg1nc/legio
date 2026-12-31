@@ -4,7 +4,9 @@ import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.workflow.Output;
 import io.fginc.legio.workflow.Workflow;
+import io.fginc.legio.workflow.yaml.Component.Input;
 import io.fginc.legio.workflow.yaml.Component.Shape;
+import io.fginc.legio.workflow.yaml.Component.Source;
 import io.fginc.legio.workflow.yaml.WorkflowFileException.Problem;
 import io.fginc.legio.workflow.yaml.internal.Column;
 import io.fginc.legio.workflow.yaml.internal.Compute;
@@ -33,8 +35,8 @@ final class Compiler {
     /// One output of a step.
     private record Port(String step, String name) {}
 
-    /// @param input what it reads, or null
-    private record Step(String name, int line, Port input, Shape shape) {}
+    /// @param inputs what it reads
+    private record Step(String name, int line, List<Port> inputs, Shape shape) {}
 
     private final Settings steps;
     private final Values values;
@@ -91,49 +93,58 @@ final class Compiler {
         if (component == null) {
             throw settings.wrong("type", "unknown type '" + type + "'" + Words.expected(type, Component.types()));
         }
-        Port input = null;
-        List<Column> columns = null;
-        if (component.reads()) {
-            input = input(settings);
-            if (input == null) return null;
-            columns = checked.get(input.step()).shape().ports().get(input.name());
-        } else if (settings.has("from")) {
+        if (!component.reads() && settings.has("from")) {
             throw settings.wrong("from", "a " + type + " reads no other step: remove 'from'");
         }
-        var shape = component.shape(settings, values, columns);
+        var ports = new ArrayList<Port>();
+        var inputs = new ArrayList<Input>();
+        var sources = component.sources(settings);
+        for (var source : sources) {
+            var port = input(settings, source);
+            if (port == null) continue;
+            ports.add(port);
+            inputs.add(new Input(source.name(), columns(port)));
+        }
+        if (ports.size() < sources.size()) return null;
+        var shape = component.shape(inputs, settings, values);
         settings.requireAllRead();
-        return new Step(name, settings.line(), input, shape);
+        return new Step(name, settings.line(), List.copyOf(ports), shape);
     }
 
-    /// {@return the output named by `from`, or null if its step is wrong}
-    private Port input(Settings settings) {
-        String from = settings.raw("from");
+    private List<Column> columns(Port port) {
+        return checked.get(port.step()).shape().ports().get(port.name());
+    }
+
+    /// {@return the output that a setting names, or null if its step is wrong}
+    private Port input(Settings settings, Source source) {
+        String setting = source.setting();
+        String from = source.name();
         int dot = from.indexOf('.');
         String name = dot < 0 ? from : from.substring(0, dot);
         if (!steps.names().contains(name)) {
-            throw settings.wrong("from", "unknown step '" + name + "'" + Words.expected(name, steps.names()));
+            throw settings.wrong(setting, "unknown step '" + name + "'" + Words.expected(name, steps.names()));
         }
         if (path.contains(name)) {
             var loop = new ArrayList<>(path);
             loop.subList(0, loop.indexOf(name)).clear();
             loop.add(name);
-            throw settings.wrong("from", "the steps read each other in a loop: " + String.join(" <- ", loop));
+            throw settings.wrong(setting, "the steps read each other in a loop: " + String.join(" <- ", loop));
         }
         var read = step(name);
         if (read == null) return null;
         var ports = read.shape().ports().sequencedKeySet();
-        if (ports.isEmpty()) throw settings.wrong("from", "'" + name + "' writes its rows, no step can read them");
+        if (ports.isEmpty()) throw settings.wrong(setting, "'" + name + "' writes its rows, no step can read them");
         String port = dot < 0 ? ports.getFirst() : from.substring(dot + 1);
         if (dot < 0 && ports.size() > 1) {
             throw settings.wrong(
-                    "from",
+                    setting,
                     "'" + name + "' has several outputs: write "
                             + String.join(
                                     " or ",
                                     ports.stream().map(p -> name + "." + p).toList()));
         }
         if (!ports.contains(port)) {
-            throw settings.wrong("from", "'" + name + "' has no output '" + port + "'" + Words.expected(port, ports));
+            throw settings.wrong(setting, "'" + name + "' has no output '" + port + "'" + Words.expected(port, ports));
         }
         return new Port(name, port);
     }
@@ -153,9 +164,9 @@ final class Compiler {
     }
 
     private void count(Step step) {
-        if (step.input() == null) return;
-        if (readers.merge(step.input(), 1, Integer::sum) == 1)
-            count(checked.get(step.input().step()));
+        for (var input : step.inputs()) {
+            if (readers.merge(input, 1, Integer::sum) == 1) count(checked.get(input.step()));
+        }
     }
 
     // --- declaration
@@ -168,32 +179,37 @@ final class Compiler {
             var target = step.shape().target();
             if (target == null) continue;
             var from = new ArrayList<Output<Row, Stored>>();
-            var plan = step.shape().planner().plan(null, plan(step.input(), from, kept, builder));
+            var plan = step.shape().planner().plan(null, plans(step, from, kept, builder));
             builder.export(step.name(), new Write(plan, from), target.destination(), target.target());
         }
         return builder.build();
     }
 
+    private List<Plan> plans(
+            Step step, List<Output<Row, Stored>> from, Map<Port, Output<Row, Stored>> kept, Workflow.Builder builder) {
+        return step.inputs().stream()
+                .map(input -> plan(input, from, kept, builder))
+                .toList();
+    }
+
     /// {@return the rows of an output, for a step of the workflow that reads `from`}
     private Plan plan(
             Port port, List<Output<Row, Stored>> from, Map<Port, Output<Row, Stored>> kept, Workflow.Builder builder) {
-        if (port == null) return null;
         var step = checked.get(port.step());
         var planner = step.shape().planner();
         if (!step.shape().exchanged() && readers.get(port) == 1) {
-            return planner.plan(port.name(), plan(step.input(), from, kept, builder));
+            return planner.plan(port.name(), plans(step, from, kept, builder));
         }
         var output = kept.get(port);
         if (output == null) {
             var read = new ArrayList<Output<Row, Stored>>();
-            var plan = planner.plan(port.name(), plan(step.input(), read, kept, builder));
+            var plan = planner.plan(port.name(), plans(step, read, kept, builder));
             output = builder.dataset(name(port), new Compute(plan, read));
             kept.put(port, output);
         }
         if (!from.contains(output)) from.add(output);
         return new Plan.Kept(
-                from.indexOf(output),
-                step.shape().ports().get(port.name()).stream().map(Column::name).toList());
+                from.indexOf(output), columns(port).stream().map(Column::name).toList());
     }
 
     /// The first output of a step has its name.

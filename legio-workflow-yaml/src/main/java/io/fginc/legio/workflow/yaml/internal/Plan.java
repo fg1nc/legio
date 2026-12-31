@@ -7,13 +7,24 @@ import io.fginc.legio.workflow.DatasetInputs;
 import io.fginc.legio.workflow.Output;
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
 
 /// Rows that one step computes at once. A plan holds the light steps of a file that need nothing kept between
 /// them. Its rows have the columns the file gives, in order.
-public sealed interface Plan extends Serializable {
+public sealed interface Plan extends Serializable
+        permits Join,
+                Lookup,
+                Plan.All,
+                Plan.Csv,
+                Plan.Each,
+                Plan.Grouped,
+                Plan.Kept,
+                Plan.Plain,
+                Plan.Unique,
+                Plan.Where {
     /// @param from outputs of the step that computes this plan
     Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from);
 
@@ -63,6 +74,28 @@ public sealed interface Plan extends Serializable {
             var test = condition;
             boolean kept = on;
             return input.rows(in, from).filter(row -> Boolean.TRUE.equals(test.value(row)) == kept);
+        }
+    }
+
+    /// The rows of several plans, which have the same columns.
+    record All(List<Plan> inputs) implements Plan {
+        public All {
+            inputs = List.copyOf(inputs);
+        }
+
+        @Override
+        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+            var parts = inputs.stream().map(input -> input.rows(in, from)).toList();
+            // By halves: the rows can move at each union, so the fewest unions on the way of each row.
+            while (parts.size() > 1) {
+                var halves = new ArrayList<Dataset<Row>>();
+                for (int i = 0; i < parts.size(); i += 2) {
+                    boolean alone = i + 1 == parts.size();
+                    halves.add(alone ? parts.get(i) : parts.get(i).union(parts.get(i + 1)));
+                }
+                parts = halves;
+            }
+            return parts.getFirst();
         }
     }
 
@@ -194,7 +227,7 @@ public sealed interface Plan extends Serializable {
     }
 
     /// Equal numbers make one group, however they are written.
-    private static Object group(Object value) {
+    static Object group(Object value) {
         if (value instanceof Double number) return number == 0 ? (Double) 0.0 : number;
         if (!(value instanceof BigDecimal number)) return value;
         var shortest = number.stripTrailingZeros();

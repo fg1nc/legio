@@ -98,7 +98,31 @@ Run it again with `-Pvalues=version=v2`. `report-v2/part-00000.csv` holds the fo
 
 Other steps drop a column (`Drop`), rename it (`Rename`), change its type (`Cast`) or remove duplicate rows (`Distinct`).
 
-## 6. Run it on your cluster
+## 6. Combine two files
+
+Next to the first file, create `shelves.csv`:
+
+```csv
+product;shelf
+pen;writing
+notebook;paper
+binder;paper
+```
+
+Then add these steps:
+
+```yaml
+  shelves: { type: CsvReader, path: shelves.csv, delimiter: ;, columns: { product: string, shelf: string } }
+  placed: { type: Lookup, from: amounts, lookup: shelves, keyColumns: [product] }
+  per-shelf: { type: Aggregate, from: placed, groupBy: [shelf], agg: { amount: sum } }
+  shelf-file: { type: CsvWriter, from: per-shelf, folder: "shelves-${version}" }
+```
+
+Run it with `-Pvalues=version=v3`. `shelves-v3/part-00000.csv` holds 14.40 for `writing` and 253.50 for `paper`. `eraser` is on no shelf: its amount, 0.00, is on a line without a shelf.
+
+`Lookup` completes rows from a small table. To combine two large tables, use `Join`. To put the rows of several files one after the other, use `Union`.
+
+## 7. Run it on your cluster
 
 A member submits the file:
 

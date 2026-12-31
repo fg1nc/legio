@@ -4,6 +4,9 @@ import io.fginc.legio.workflow.yaml.internal.Column;
 import io.fginc.legio.workflow.yaml.internal.CsvFolder;
 import io.fginc.legio.workflow.yaml.internal.Expr;
 import io.fginc.legio.workflow.yaml.internal.Folder;
+import io.fginc.legio.workflow.yaml.internal.Join;
+import io.fginc.legio.workflow.yaml.internal.Lookup;
+import io.fginc.legio.workflow.yaml.internal.Match;
 import io.fginc.legio.workflow.yaml.internal.Plan;
 import io.fginc.legio.workflow.yaml.internal.Total;
 import io.fginc.legio.workflow.yaml.internal.Type;
@@ -16,12 +19,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /// The ready-made steps, by the `type` a file gives.
 enum Component {
-    CSV_READER("CsvReader", false) {
+    CSV_READER("CsvReader") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             String path = path(settings, "path");
@@ -37,7 +41,7 @@ enum Component {
         }
     },
 
-    ROW_FILTER("RowFilter", true) {
+    ROW_FILTER("RowFilter", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             String text = settings.raw("filter");
@@ -46,14 +50,18 @@ enum Component {
                 var ports = new LinkedHashMap<String, List<Column>>();
                 ports.put(ON, input);
                 ports.put(OFF, input);
-                return new Shape(ports, false, (port, plan) -> new Plan.Where(plan, condition, port.equals(ON)), null);
+                return new Shape(
+                        ports,
+                        false,
+                        (port, plans) -> new Plan.Where(plans.getFirst(), condition, port.equals(ON)),
+                        null);
             } catch (IllegalArgumentException wrong) {
                 throw settings.wrong("filter", "in '" + text + "', " + wrong.getMessage());
             }
         }
     },
 
-    SELECT("Select", true) {
+    SELECT("Select", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var result = new Columns();
@@ -62,7 +70,7 @@ enum Component {
         }
     },
 
-    DROP("Drop", true) {
+    DROP("Drop", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var dropped = columns(settings, "columns", input);
@@ -72,7 +80,7 @@ enum Component {
         }
     },
 
-    RENAME("Rename", true) {
+    RENAME("Rename", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var renames = settings.under("renames");
@@ -88,7 +96,7 @@ enum Component {
         }
     },
 
-    APPLY("Apply", true) {
+    APPLY("Apply", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var formulas = settings.under("columns");
@@ -116,7 +124,7 @@ enum Component {
         }
     },
 
-    CAST("Cast", true) {
+    CAST("Cast", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var types = settings.under("columns");
@@ -136,7 +144,7 @@ enum Component {
         }
     },
 
-    FILL("Fill", true) {
+    FILL("Fill", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var fills = settings.under("columns");
@@ -157,7 +165,7 @@ enum Component {
         }
     },
 
-    DISTINCT("Distinct", true) {
+    DISTINCT("Distinct", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var keys = settings.has("keyColumns")
@@ -168,7 +176,7 @@ enum Component {
         }
     },
 
-    AGGREGATE("Aggregate", true) {
+    AGGREGATE("Aggregate", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             var result = new ArrayList<Column>();
@@ -215,7 +223,81 @@ enum Component {
         }
     },
 
-    CSV_WRITER("CsvWriter", true) {
+    JOIN("Join", "left", "right") {
+        @Override
+        Shape shape(List<Input> inputs, Settings settings, Values values) {
+            var kind = Join.Kind.INNER;
+            if (settings.has("joinType")) {
+                String name = settings.raw("joinType");
+                kind = Join.Kind.named(name);
+                if (kind == null) {
+                    throw settings.wrong(
+                            "joinType",
+                            "unknown join '" + name + "'. Expected one of: " + String.join(", ", Join.Kind.names()));
+                }
+            }
+            var keys = settings.list("keyColumns");
+            var match = match(inputs, settings, keys, kind.keepsColumns() ? null : List.of());
+            var type = kind;
+            return Shape.of(match.columns(), plans -> new Join(plans.get(0), plans.get(1), type, match.match()));
+        }
+    },
+
+    LOOKUP("Lookup", "from", "lookup") {
+        @Override
+        Shape shape(List<Input> inputs, Settings settings, Values values) {
+            var keys = settings.list("keyColumns");
+            var match = match(inputs, settings, keys, settings.has("take") ? settings.list("take") : null);
+            return Shape.of(match.columns(), plans -> new Lookup(plans.get(0), plans.get(1), match.match()));
+        }
+    },
+
+    UNION("Union", "from") {
+        @Override
+        List<Source> sources(Settings settings) {
+            var names = settings.list("from");
+            if (names.size() < 2) throw settings.wrong("from", "name at least two steps to put together");
+            for (String name : names) {
+                if (names.indexOf(name) == names.lastIndexOf(name)) continue;
+                throw settings.wrong("from", "'" + name + "' is given twice");
+            }
+            return names.stream().map(name -> new Source("from", name)).toList();
+        }
+
+        @Override
+        Shape shape(List<Input> inputs, Settings settings, Values values) {
+            var first = inputs.getFirst();
+            var columns = first.columns().stream().map(Column::name).toList();
+            var orders = new ArrayList<List<Expr>>();
+            for (var input : inputs) {
+                var order = new ArrayList<Expr>();
+                for (var column : first.columns()) {
+                    int place = place(settings, "from", column.name(), input);
+                    requireSameType(
+                            settings, "from", column, first, input.columns().get(place), input);
+                    order.add(field(input.columns(), place));
+                }
+                for (var column : input.columns()) {
+                    if (columns.contains(column.name())) continue;
+                    throw settings.wrong(
+                            "from",
+                            "'" + input.name() + "' has a column '" + column.name() + "' that '" + first.name()
+                                    + "' does not have: remove it before with Drop");
+                }
+                orders.add(order);
+            }
+            return Shape.of(first.columns(), plans -> {
+                var same = new ArrayList<Plan>();
+                for (int i = 0; i < plans.size(); i++) {
+                    boolean ordered = inputs.get(i).columns().equals(first.columns());
+                    same.add(ordered ? plans.get(i) : new Plan.Each(plans.get(i), orders.get(i), columns));
+                }
+                return new Plan.All(same);
+            });
+        }
+    },
+
+    CSV_WRITER("CsvWriter", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
             String target = CsvFolder.target(
@@ -226,7 +308,7 @@ enum Component {
             return new Shape(
                     new LinkedHashMap<>(),
                     false,
-                    (port, plan) -> new Plan.Plain(plan),
+                    (port, plans) -> new Plan.Plain(plans.getFirst()),
                     new Target(CsvFolder.NAME, target));
         }
     };
@@ -238,12 +320,12 @@ enum Component {
             Arrays.stream(values()).collect(Collectors.toMap(component -> component.type, component -> component));
 
     private final String type;
-    /// Whether it reads the rows of another step.
-    private final boolean reads;
+    /// Settings that each name a step to read.
+    private final List<String> inputs;
 
-    Component(String type, boolean reads) {
+    Component(String type, String... inputs) {
         this.type = type;
-        this.reads = reads;
+        this.inputs = List.of(inputs);
     }
 
     static Component named(String type) {
@@ -255,22 +337,45 @@ enum Component {
     }
 
     boolean reads() {
-        return reads;
+        return !inputs.isEmpty();
     }
+
+    /// What a setting names to read: a step, or one of its outputs.
+    record Source(String setting, String name) {}
+
+    /// The rows to read, in the order that [#shape(List, Settings, Values)] expects.
+    List<Source> sources(Settings settings) {
+        return inputs.stream().map(name -> new Source(name, settings.raw(name))).toList();
+    }
+
+    /// Columns of what a step reads.
+    ///
+    /// @param name as the file gives it
+    record Input(String name, List<Column> columns) {}
 
     /// Checks the settings of a step.
     ///
-    /// @param input columns of the rows it reads, or null
+    /// @param inputs one for each of the [#sources]
     /// @throws WorkflowFileException if a setting is wrong
-    abstract Shape shape(Settings settings, Values values, List<Column> input);
+    Shape shape(List<Input> inputs, Settings settings, Values values) {
+        return shape(
+                settings, values, inputs.isEmpty() ? null : inputs.getFirst().columns());
+    }
+
+    /// The same for a step that reads one other at most.
+    ///
+    /// @param input columns of the rows it reads, or null
+    Shape shape(Settings settings, Values values, List<Column> input) {
+        throw new UnsupportedOperationException(type);
+    }
 
     /// Where a step writes, for [io.fginc.legio.workflow.Workflow.Builder#export].
     record Target(String destination, String target) {}
 
     interface Planner {
         /// @param port one of those of the [Shape]
-        /// @param input the rows it reads, or null
-        Plan plan(String port, Plan input);
+        /// @param inputs the rows of each step it reads
+        Plan plan(String port, List<Plan> inputs);
     }
 
     /// What a step gives, once its settings are checked.
@@ -281,10 +386,21 @@ enum Component {
     record Shape(SequencedMap<String, List<Column>> ports, boolean exchanged, Planner planner, Target target) {
         private static final String OUTPUT = "output";
 
+        /// A result that is not worth keeping when only one step reads it.
+        static Shape of(List<Column> columns, Function<List<Plan>, Plan> planner) {
+            var ports = new LinkedHashMap<String, List<Column>>();
+            ports.put(OUTPUT, List.copyOf(columns));
+            return new Shape(ports, false, (port, inputs) -> planner.apply(inputs), null);
+        }
+
         static Shape single(List<Column> columns, boolean exchanged, java.util.function.UnaryOperator<Plan> planner) {
             var ports = new LinkedHashMap<String, List<Column>>();
             ports.put(OUTPUT, List.copyOf(columns));
-            return new Shape(ports, exchanged, (port, input) -> planner.apply(input), null);
+            return new Shape(
+                    ports,
+                    exchanged,
+                    (port, inputs) -> planner.apply(inputs.isEmpty() ? null : inputs.getFirst()),
+                    null);
         }
     }
 
@@ -336,6 +452,69 @@ enum Component {
                     plan -> new Plan.Each(
                             plan, values, columns.stream().map(Column::name).toList()));
         }
+    }
+
+    /// @param columns those of the result
+    private record Matched(List<Column> columns, Match match) {}
+
+    /// Finds the columns of two steps whose rows are put side by side.
+    ///
+    /// @param taken columns of the second to add, or null for all but the keys
+    private static Matched match(List<Input> inputs, Settings settings, List<String> keys, List<String> taken) {
+        var left = inputs.get(0);
+        var right = inputs.get(1);
+        if (keys.isEmpty()) throw settings.wrong("keyColumns", "'keyColumns' is empty: name at least one column");
+        var leftKeys = new ArrayList<Integer>();
+        var rightKeys = new ArrayList<Integer>();
+        for (String key : keys) {
+            int a = place(settings, "keyColumns", key, left);
+            int b = place(settings, "keyColumns", key, right);
+            if (leftKeys.contains(a)) throw settings.wrong("keyColumns", "'" + key + "' is given twice");
+            requireSameType(
+                    settings,
+                    "keyColumns",
+                    left.columns().get(a),
+                    left,
+                    right.columns().get(b),
+                    right);
+            leftKeys.add(a);
+            rightKeys.add(b);
+        }
+        var added = new ArrayList<Integer>();
+        if (taken == null) {
+            for (int i = 0; i < right.columns().size(); i++) if (!rightKeys.contains(i)) added.add(i);
+        } else {
+            for (String name : taken) added.add(place(settings, "take", name, right));
+        }
+        var columns = new ArrayList<>(left.columns());
+        for (int place : added) {
+            var column = right.columns().get(place);
+            if (columns.stream().anyMatch(known -> known.name().equals(column.name()))) {
+                throw settings.wrong(
+                        taken == null ? "keyColumns" : "take",
+                        "two columns would be named '" + column.name() + "': rename that of '" + right.name()
+                                + "' before with Rename");
+            }
+            columns.add(column);
+        }
+        var names = columns.stream().map(Column::name).toList();
+        return new Matched(
+                columns, new Match(keys, leftKeys, rightKeys, left.columns().size(), added, names));
+    }
+
+    private static int place(Settings settings, String setting, String name, Input input) {
+        var names = input.columns().stream().map(Column::name).toList();
+        if (names.contains(name)) return names.indexOf(name);
+        throw settings.wrong(
+                setting, "'" + input.name() + "' has no column '" + name + "'" + Words.expected(name, names));
+    }
+
+    private static void requireSameType(Settings settings, String setting, Column a, Input in, Column b, Input other) {
+        if (a.type() == b.type()) return;
+        throw settings.wrong(
+                setting,
+                "'" + a.name() + "' is a " + a.type() + " in '" + in.name() + "' and a " + b.type() + " in '"
+                        + other.name() + "': change one before with Cast");
     }
 
     private static Expr field(List<Column> columns, int place) {

@@ -1,7 +1,8 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire un CSV, préparer les colonnes, filtrer, totaliser, écrire. Le cluster mène ensuite le workflow comme un autre, avec les mêmes reprises.
+lire un CSV, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite le workflow comme un
+autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
@@ -58,7 +59,8 @@ garde son type : une valeur ne peut pas changer la formule qui l’entoure.
 Les types sont `string`, `long` (ou `int`, le même type sur 64 bits), `double`, `decimal`, `boolean` et `date`
 (`2026-12-31`). Une valeur peut toujours être nulle.
 
-Chaque étape a un `type`. Toutes sauf les lecteurs ont un `from`, le nom de l’étape lue. Une clé inconnue, une clé
+Chaque étape a un `type`. Toutes sauf les lecteurs ont un `from`, le nom de l’étape lue. `Join`, `Lookup` et `Union` en
+lisent plusieurs. Une clé inconnue, une clé
 donnée deux fois, un alias YAML et une étape dont personne n’utilise les lignes sont refusés. Un fichier JSON de même
 structure est accepté.
 
@@ -101,8 +103,8 @@ Une formule voit les colonnes lues, pas celles que la même étape calcule. Pour
 | `columns` | Le nouveau type de chaque colonne : `{ quantite: int }` |
 | `nullOnFail` | `false` par défaut : une valeur impossible à convertir fait échouer l’étape. Avec `true`, elle devient nulle |
 
-Tout se convertit en texte, un texte se lit comme dans un CSV, et les nombres se convertissent entre eux. Un nombre n’est
-jamais arrondi pour devenir un `long` : 2.5 est refusé. Un `double` garde la valeur la plus proche.
+Tout se convertit en texte, un texte se lit comme dans un CSV, et les nombres se convertissent entre eux. Un nombre
+n’est jamais arrondi pour devenir un `long` : 2.5 est refusé. Un `double` garde la valeur la plus proche.
 
 ### Fill
 
@@ -111,9 +113,9 @@ paramètre, du type de la colonne.
 
 ### Distinct
 
-Garde une seule fois les lignes identiques. Avec `keyColumns: [ville]`, il reste une ligne par ville : la plus petite, en
-comparant les colonnes de gauche à droite, une valeur nulle en dernier. Le résultat est donc le même à chaque exécution.
-Deux nombres égaux, comme 1.5 et 1.50, comptent pour un seul.
+Garde une seule fois les lignes identiques. Avec `keyColumns: [ville]`, il reste une ligne par ville : la plus petite,
+en comparant les colonnes de gauche à droite, une valeur nulle en dernier. Le résultat est donc le même à chaque
+exécution. Deux nombres égaux, comme 1.5 et 1.50, comptent pour un seul.
 
 ### Aggregate
 
@@ -124,6 +126,49 @@ Deux nombres égaux, comme 1.5 et 1.50, comptent pour un seul.
 
 Les calculs sont `sum`, `min`, `max`, `mean` et `count`. Ils ignorent les valeurs nulles. Un groupe sans autre valeur
 donne nul, et 0 pour `count`. La moyenne d’une colonne `decimal` a quatre décimales de plus que ses valeurs.
+
+### Join
+
+Met côte à côte les lignes de deux étapes qui ont les mêmes valeurs dans les colonnes choisies.
+
+| Réglage | Sens |
+| --- | --- |
+| `left`, `right` | Les deux étapes à croiser |
+| `keyColumns` | Les colonnes à comparer. Elles ont le même nom et le même type des deux côtés |
+| `joinType` | Les lignes à garder, `inner` par défaut |
+
+| `joinType` | Lignes gardées |
+| --- | --- |
+| `inner` | Celles qui se correspondent |
+| `left`, `right`, `outer` | Les mêmes, plus celles sans correspondance à gauche, à droite ou des deux côtés |
+| `semi` | Celles de gauche qui ont une correspondance, une seule fois et sans les colonnes de droite |
+| `anti` | Celles de gauche sans correspondance |
+
+Le résultat a les colonnes de gauche, puis celles de droite sans les `keyColumns`. Si une clé vient trois fois à droite,
+la ligne de gauche sort trois fois. Une valeur nulle ne correspond à rien, pas même à une autre valeur nulle.
+
+Deux colonnes ne peuvent pas porter le même nom dans le résultat : renommez-en une avant avec `Rename`.
+
+### Lookup
+
+Complète chaque ligne avec des colonnes prises dans une petite table, comme la région d’une ville.
+
+| Réglage | Sens |
+| --- | --- |
+| `from` | Les lignes à compléter. Il en sort autant qu’il en entre |
+| `lookup` | L’étape qui donne la table |
+| `keyColumns` | Les colonnes à comparer, comme pour `Join` |
+| `take` | Les colonnes à ajouter. Par défaut, toutes celles de la table sauf les `keyColumns` |
+
+Sans correspondance, les colonnes ajoutées sont nulles. L’étape échoue si la table donne deux réponses pour une même clé
+: gardez-en une avec `Distinct`, ou prenez un `Join`.
+
+La table est copiée sur les membres et les autres lignes ne bougent pas. Au-delà de 16 Mio, le cluster fait un `Join`.
+
+### Union
+
+Réunit toutes les lignes de plusieurs étapes, sans retirer les doublons : `from: [janvier, fevrier, mars]`. Les étapes
+ont les mêmes colonnes, de même type. Leur ordre peut changer : le résultat suit celui de la première.
 
 ### CsvWriter
 
@@ -157,8 +202,9 @@ demande aussi des guillemets : `folder: "rapport-${version}"`.
 
 ## Ce que le cluster exécute
 
-Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre et les étapes sur les
-colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un total,
-un `Distinct`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas `ventes` ni `grosses`.
+Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre, un croisement et les étapes sur
+les colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un
+total, un `Distinct`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas
+`ventes` ni `grosses`.
 
 Les classes des étapes viennent des membres. Un workflow en cours se termine avec la version de Legio qui l’a commencé.
