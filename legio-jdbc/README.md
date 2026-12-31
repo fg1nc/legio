@@ -71,6 +71,25 @@ La table `samples` contient 300 lignes, dont une avec un libellé NULL.
 Sur la démo, `UPDATE orders SET amount = 0 WHERE id = -1` doit échouer avec SQLState `42000`.
 Arrêtez la démo avec **Ctrl+C**.
 
+## Métadonnées des clés primaires
+
+Le pilote Legio expose la clé simple des tables gérées avec `DatabaseMetaData.getPrimaryKeys`.
+Le nom de table est littéral et la recherche ignore la casse. Le résultat conserve les noms
+du catalogue. Les caractères `%` et `_` ne sont pas des jokers ici.
+
+```java
+try (var keys = connection.getMetaData().getPrimaryKeys(null, null, "customers")) {
+    if (keys.next()) {
+        System.out.println(keys.getString("COLUMN_NAME"));
+    }
+}
+```
+
+La colonne `KEY_SEQ` vaut 1. La contrainte anonyme laisse `PK_NAME` à NULL. Les maps Java,
+les tables absentes et celles hors des droits du lecteur renvoient toutes un résultat vide.
+Avatica 1.28 ne transporte pas directement cet appel. Utilisez le pilote et le serveur Legio
+à jour pour afficher les clés. Avec un ancien serveur, la liste reste vide.
+
 ## Depuis Java
 
 Ajoutez le pilote et ses dépendances au classpath. JDBC découvre le pilote automatiquement.

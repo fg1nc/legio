@@ -15,6 +15,7 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.JDBCType;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -508,9 +509,13 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         var fields = List.of(type.getFields());
         var names = fields.stream().map(Field::getName).toList();
         var rows = collect(CursorFactory.record(type, fields, names), records, new ArrayList<>());
+        return metadataFrame(ch, type, new ArrayList<>(rows));
+    }
+
+    private MetaResultSet metadataFrame(ConnectionHandle ch, Class<?> type, List<Object> rows) {
         var sig =
                 Signature.create(fieldMetaData(type).columns, "", List.of(), CursorFactory.LIST, StatementType.SELECT);
-        return MetaResultSet.create(ch.id, ids.incrementAndGet(), true, sig, new Frame(0, true, new ArrayList<>(rows)));
+        return MetaResultSet.create(ch.id, ids.incrementAndGet(), true, sig, new Frame(0, true, rows));
     }
 
     static boolean signed(SqlType type) {
@@ -603,9 +608,34 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     }
 
     @Override
+    public MetaResultSet getPrimaryKeys(ConnectionHandle ch, String cat, String schema, String table) {
+        session(ch.id);
+        List<Object> rows = new ArrayList<>();
+        if ((cat == null || cat.isEmpty()) && (schema == null || schema.isEmpty()) && table != null) {
+            // Resolve the exact, case-insensitive name inside this identity's catalog first.
+            // Unlike getColumns the JDBC table argument here is not a pattern.
+            for (String visible : catalog.get().keySet()) {
+                if (!visible.equalsIgnoreCase(table)) continue;
+                SqlMaps.of(node)
+                        .managed(visible)
+                        .ifPresent(definition ->
+                                rows.add(Arrays.asList(null, null, visible, definition.key(), (short) 1, null)));
+            }
+        }
+        // MetaPrimaryKey's constructor is package-private. Use its standard column
+        // descriptors and send the single, unnamed primary key as a LIST frame.
+        return metadataFrame(ch, MetaPrimaryKey.class, rows);
+    }
+
+    @Override
     public MetaResultSet getTables(ConnectionHandle ch, String cat, Pat schema, Pat table, List<String> types) {
         session(ch.id);
         List<Object> rows = new ArrayList<>();
+        // Avatica 1.28 lacks a primary key RPC. Only the Legio driver's reserved
+        // metadata request uses a literal table argument and a key-shaped response.
+        if ("__legio.jdbc".equals(cat) && List.of("PRIMARY_KEYS_V1").equals(types)) {
+            return getPrimaryKeys(ch, null, null, table == null ? null : table.s);
+        }
         if ((cat == null || cat.isEmpty()) && matches("", schema) && (types == null || types.contains("TABLE"))) {
             for (String name : new TreeMap<>(catalog.get()).keySet()) {
                 if (matches(name, table)) addMetadata(rows, new MetaTable(null, null, name, "TABLE"));

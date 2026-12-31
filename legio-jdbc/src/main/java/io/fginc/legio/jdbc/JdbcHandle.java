@@ -42,6 +42,24 @@ final class JdbcHandle implements InvocationHandler {
         if (name.equals("hashCode")) return System.identityHashCode(proxy);
         if (name.equals("unwrap") && ((Class<?>) args[0]).isInstance(proxy)) return proxy;
         if (name.equals("isWrapperFor") && ((Class<?>) args[0]).isInstance(proxy)) return true;
+        // Avatica 1.28 has no getPrimaryKeys RPC. Reuse its metadata channel and an
+        // unadvertised catalog/type pair understood only by Legio. A server predating
+        // this extension returns ordinary table metadata; keep Avatica's empty key set.
+        if (name.equals("getPrimaryKeys") && delegate instanceof DatabaseMetaData) {
+            String catalog = (String) args[0];
+            String schema = (String) args[1];
+            String table = (String) args[2];
+            if ((catalog == null || catalog.isEmpty())
+                    && (schema == null || schema.isEmpty())
+                    && table != null
+                    && !table.isEmpty()) {
+                ResultSet keys = ((DatabaseMetaData) proxy)
+                        .getTables("__legio.jdbc", null, table, new String[] {"PRIMARY_KEYS_V1"});
+                if (keys.getMetaData().getColumnCount() == 6
+                        && "KEY_SEQ".equals(keys.getMetaData().getColumnLabel(5))) return keys;
+                keys.close();
+            }
+        }
         Object result;
         try {
             result = method.invoke(delegate, args);
