@@ -32,8 +32,9 @@ dependencies {
     runtimeOnly(libs.slf4j.jdk.platform.logging)
     // Maps kept off-heap (LEGIO_OFFHEAP_MAPS): the store, found by the core at run time.
     runtimeOnly(project(":legio-offheap"))
-    // Runs the queries of SQL Studio (legio-console), which plans them: no need for Calcite here.
-    runtimeOnly(project(":legio-sql")) { exclude(group = "org.apache.calcite") }
+    // The optional JDBC listener plans SQL on the member itself.
+    implementation(project(":legio-jdbc-server"))
+    testImplementation(project(":legio-jdbc"))
 
     testFixturesApi(platform(libs.junit.bom))
     testFixturesApi(libs.junit.jupiter)

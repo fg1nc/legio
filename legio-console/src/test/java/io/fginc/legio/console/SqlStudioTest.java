@@ -898,17 +898,17 @@ class SqlStudioTest {
         }
     }
 
-    /** Calcite stays on the console, which plans the queries. */
+    /** SQL Studio plans on the console. The optional JDBC service also plans on the server. */
     @Test
     void aServerCanRunTheQueries() {
         String server = System.getProperty("legio.console.test.server-classpath");
         List<String> names = java.util.Arrays.stream(server.split(File.pathSeparator))
                 .map(entry -> Path.of(entry).getFileName().toString())
                 .toList();
-        for (String module : List.of("legio-sql", "legio-dataset-parquet")) {
+        for (String module :
+                List.of("legio-sql", "legio-dataset-parquet", "legio-jdbc-server", "avatica-core", "calcite-core")) {
             assertTrue(names.stream().anyMatch(name -> name.startsWith(module)), names::toString);
         }
-        assertTrue(names.stream().noneMatch(name -> name.contains("calcite")), names::toString);
     }
 
     @Test

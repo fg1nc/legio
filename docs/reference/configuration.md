@@ -100,6 +100,12 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_TLS_RELOAD_INTERVAL_MS` | `60000` | Period at which the TLS files are reread, including those of `LEGIO_HTTP_TLS_…`; `0`: only on request (see [Renew the certificates](security.md#renew-the-certificates)) |
 | `LEGIO_CLUSTER_SECRET` | none | Secret that each node must hold to join the cluster, at least 16 characters (`openssl rand -base64 32`) |
 | `LEGIO_HTTP_PORT` | `8080`, or the next free one (100 tries) | `legio-server` only: port of the HTTP API. When not set, a busy port is skipped; when set, exactly this port or the server stops |
+| `LEGIO_JDBC` | `false` | Enable the [JDBC service](../../legio-server/README.md#jdbc) in legio-server |
+| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Remote access requires HTTPS and named JDBC readers |
+| `LEGIO_JDBC_PORT` | `8765` | Exact port, 0 for an available port |
+| `LEGIO_JDBC_MAX_ROWS` | `100000` | Maximum rows per result |
+| `LEGIO_JDBC_TABLES` | `none` | Local anonymous SQL maps, comma-separated |
+| `LEGIO_JDBC_READERS` | `none` | One `user:password:map,other` line per account, minimum 16 password characters. Replaces JDBC_TABLES. Prefer `LEGIO_JDBC_READERS_FILE` |
 | `LEGIO_JMX` | `false` | `legio-server` only. `true` registers the local MXBean (without a remote JMX port); `/metrics` stays in all cases |
 | `LEGIO_<NOM>_FILE` | none | `legio-server` and `legio-console`: reads `LEGIO_<NOM>` from this file, without its final line break. A secret mounted as a file (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) stays out of the environment of the process. Setting both forms stops the server |
 | `LEGIO_HTTP_ADVERTISE` | announced address and bound port | `legio-server` only: URL of the console published to the other members, for the links between consoles, behind a proxy or a NAT. A URL (`https://legio-0.example.com/`) kept as it is, or `hôte[:port]` (scheme of the API, `https` with `LEGIO_HTTP_TLS`; bound port by default) |

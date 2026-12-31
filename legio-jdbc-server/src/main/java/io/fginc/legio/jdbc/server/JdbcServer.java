@@ -64,8 +64,8 @@ public final class JdbcServer implements AutoCloseable {
     private record Reader(Predicate<String> password, Set<String> tables) {
         Reader {
             Objects.requireNonNull(password);
-            if (tables.isEmpty() || tables.stream().anyMatch(String::isBlank)) {
-                throw new IllegalArgumentException("Select at least one named SQL map");
+            if (tables.stream().anyMatch(String::isBlank)) {
+                throw new IllegalArgumentException("Blank SQL map name");
             }
         }
     }
@@ -102,7 +102,7 @@ public final class JdbcServer implements AutoCloseable {
             return this;
         }
 
-        /** Allow unauthenticated access from the local machine only. Mutually exclusive with named readers. */
+        /** Allow unauthenticated access from the local machine only. An empty list publishes no maps. Mutually exclusive with named readers. */
         public Builder localTables(String... tables) {
             readers.put(LOCAL, new Reader(ignored -> false, Set.of(tables)));
             return this;
@@ -113,6 +113,7 @@ public final class JdbcServer implements AutoCloseable {
          * for every request, including page fetches. It must be thread safe and must not log secrets.
          */
         public Builder reader(String name, Predicate<String> verify, String... tables) {
+            if (tables.length == 0) throw new IllegalArgumentException("Select at least one named SQL map");
             if (name.isBlank() || name.contains(":") || name.chars().anyMatch(Character::isISOControl)) {
                 throw new IllegalArgumentException("Invalid reader name");
             }

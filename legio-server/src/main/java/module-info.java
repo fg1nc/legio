@@ -1,10 +1,11 @@
-@SuppressWarnings("module")
+@SuppressWarnings({"module", "requires-automatic"})
 module io.fginc.legio.server {
     requires io.fginc.legio.operations;
     requires transitive io.fginc.legio;
     requires io.fginc.legio.batch;
     requires io.fginc.legio.stream.client;
     requires io.fginc.legio.dataset.client;
+    requires io.fginc.legio.jdbc.server;
     requires io.fginc.legio.files;
     requires io.fginc.legio.metrics;
     requires io.fginc.legio.reports;

@@ -16,12 +16,13 @@ import java.util.stream.Stream;
  */
 final class ServerCommandLine {
     private static final String PROGRAM = "legio-server";
+    private static final String JDBC = "JDBC via Apache Avatica";
     private static final String HTTP = "HTTP API and web console";
     /** Exit status of a wrong command line, as the other launchers. */
     private static final int USAGE = 2;
 
     /** The settings that only the server reads. */
-    static final List<Setting> HTTP_SETTINGS = List.of(
+    static final List<Setting> SERVER_SETTINGS = List.of(
             Setting.own("--supervise", null, HTTP, "Run a separate watchdog for crashes and maintenance restarts"),
             Setting.text("LOG_LEVEL", "<level>", HTTP, "TRACE, DEBUG, INFO (default), WARN, ERROR or OFF"),
             Setting.text("HTTP_PORT", "<port>", HTTP, "Exact port of the API (default: 8080, or the next free one)")
@@ -72,6 +73,13 @@ final class ServerCommandLine {
                             + DurableBatchesApi.DEFAULT_OBJECTS + ")"),
             Setting.text("EXTENSIONS", "<name,...>", HTTP, "Installed extensions to start, by name (default: none)"),
             Setting.bool("JMX", HTTP, "Register the local MXBean (default: false)"),
+            Setting.bool("JDBC", JDBC, "Serve JDBC using the HTTP API's TLS settings (default: false)")
+                    .shown(),
+            Setting.text("JDBC_BIND_ADDRESS", "<host>", JDBC, "Address to bind (default: 127.0.0.1)"),
+            Setting.text("JDBC_PORT", "<port>", JDBC, "Exact JDBC port (default: 8765, 0 allocates a port)"),
+            Setting.text("JDBC_TABLES", "<maps>", JDBC, "Local anonymous SQL maps, comma-separated (default: none)"),
+            Setting.secret("JDBC_READERS", JDBC, "one user:password:map,other per line, instead of --jdbc-tables"),
+            Setting.text("JDBC_MAX_ROWS", "<rows>", JDBC, "Maximum rows per query (default: 100000)"),
             Setting.text("LOG_DIR", "<directory>", Setting.OUTPUT, "Local log directory (default: disabled)"),
             Setting.text("LOG_FILE_BYTES", "<bytes>", Setting.OUTPUT, "Combined log files budget (default: 104857600)"),
             Setting.text("LOG_BUFFER", "<bytes>", Setting.OUTPUT, "Recent log bytes (default: 5242880, 0 disables)"),
@@ -85,7 +93,7 @@ final class ServerCommandLine {
             PROGRAM,
             "A member of a Legio cluster, with its HTTP API and its web console.",
             List.of("[options]"),
-            Stream.concat(Setting.MEMBER.stream(), HTTP_SETTINGS.stream()).toList(),
+            Stream.concat(Setting.MEMBER.stream(), SERVER_SETTINGS.stream()).toList(),
             List.of(
                     "--cluster-name=demo --http-port=8080",
                     "--seeds=10.8.0.11 --public-address=10.8.0.13 --cluster-secret-file=cluster.secret"));

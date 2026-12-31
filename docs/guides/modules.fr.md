@@ -32,8 +32,7 @@ Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez
 [**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio). Aucun paramètre n’est nécessaire sur le serveur.
 Pour essayer sur un seul poste, `legio-console --ui --data` suffit.
 
-La préparation d’une requête utilise Apache Calcite, que le serveur n’embarque pas pour rester léger. Il ne reçoit donc
-pas de texte SQL : passez par la console ou par une application Java. Voir [les accès possibles et leur limite](../../legio-console/README.md#sql-studio).
+Le serveur inclut Calcite. Activez [JDBC](../../legio-server/README.md#jdbc) pour préparer et exécuter des requêtes sur le membre.
 
 ## Application Java
 

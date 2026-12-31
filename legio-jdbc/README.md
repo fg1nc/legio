@@ -1,5 +1,7 @@
 # Interroger les maps de Legio par JDBC
 
+Avec [legio-server](../legio-server/README.md#jdbc), activez directement le service avec `--jdbc --jdbc-tables=orders`.
+
 Le pilote `io.fginc.legio:legio-jdbc` (Java 17 ou plus récent) interroge un
 [membre équipé de legio-jdbc-server](../legio-jdbc-server/README.md) par Apache Avatica 1.28 et Protobuf.
 Le pilote fonctionne sur le classpath sans membre Legio, Calcite SQL ni moteur Dataset côté client.
