@@ -11,7 +11,7 @@ import java.util.Queue;
  * so in the order the copy applied them, and a task of its own hands them over: a slow listener delays
  * neither the structure nor the other listeners.
  *
- * <p>The queue holds {@value #MAX_CHANGES} changes and {@value #MAX_BYTES} bytes of keys and values, about.
+ * <p>The queue holds up to {@value #MAX_CHANGES} changes and {@value #MAX_BYTES} bytes of keys and values, about.
  * Once it is full, what follows is dropped until the listener has received everything before it, then
  * {@link Sink#lost} says how many: no change comes between the ones dropped and that call.
  */
@@ -36,6 +36,7 @@ final class LocalListener {
     }
 
     private final String structure;
+    private final int capacity;
     private final ServiceScheduler scheduler;
     private final ByteBuffer only;
     private final boolean values;
@@ -52,6 +53,12 @@ final class LocalListener {
      * @param values    whether the sink reads the values
      */
     LocalListener(String structure, ServiceScheduler scheduler, ByteBuffer only, boolean values, Sink sink) {
+        this(structure, scheduler, only, values, sink, MAX_CHANGES);
+    }
+
+    LocalListener(
+            String structure, ServiceScheduler scheduler, ByteBuffer only, boolean values, Sink sink, int capacity) {
+        this.capacity = capacity;
         this.structure = structure;
         this.scheduler = scheduler;
         this.only = only;
@@ -65,7 +72,7 @@ final class LocalListener {
         var change = new Change(type, key.array(), values ? before : null, values ? after : null);
         synchronized (this) {
             if (closed) return;
-            if (lost > 0 || pending.size() >= MAX_CHANGES || bytes >= MAX_BYTES) {
+            if (lost > 0 || pending.size() >= capacity || bytes >= MAX_BYTES) {
                 lost++;
             } else {
                 pending.add(change);
@@ -112,7 +119,8 @@ final class LocalListener {
     }
 
     /** No call starts after this one returns, except a callback already on its way. */
-    void close() {
+    synchronized void close() {
         closed = true;
+        pending.clear();
     }
 }
