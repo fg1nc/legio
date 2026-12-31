@@ -154,6 +154,35 @@ class WorkflowFileTest {
         assertEquals(6, problem.line(), refused.getMessage());
     }
 
+    /// Each line replaces one text of the file.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+                    database: ventes, table: commandes | table: commandes                          | 5 | missing 'database'
+                    database: ventes, table: commandes | database: "jdbc:postgresql://b/v", table: commandes | 5 | never an address
+                    database: ventes, table: commandes | database: ventes, table: "a; drop table b" | 5 | invalid name 'a; drop table b' for a table
+                    from: 0, to: 100                   | from: 100, to: 100                        | 5 | 'to' must be a whole number, at least 101
+                    parts: 4                           | parts: 0                                  | 5 | 'parts' must be a whole number from 1 to 1000
+                    parts: 4                           | part: 4                                   | 5 | missing 'parts'
+                    prix: decimal                      | prix payé: decimal                        | 6 | the column 'prix payé' cannot be written
+                    table: archives                    | table: archives, mode: append             | 6 | unknown setting 'mode'
+                    """)
+    void saysWhatToCorrectWithADatabase(String text, String wrong, int line, String expected) {
+        String file = """
+                format: 1
+                workflow: base
+                parameters: { day: date }
+                steps:
+                  lues: { type: JdbcReader, database: ventes, table: commandes, columns: { id: long, prix: decimal }, ranges: { column: id, from: 0, to: 100, parts: 4 } }
+                  sortie: { type: JdbcWriter, from: lues, database: compta, table: archives }
+                """;
+        assertDoesNotThrow(() -> check(file));
+        assertTrue(file.contains(text), text);
+        var refused = assertThrows(WorkflowFileException.class, () -> check(file.replace(text, wrong)));
+        var problem = refused.problems().getFirst();
+        assertTrue(problem.message().contains(expected), refused.getMessage());
+        assertEquals(line, problem.line(), refused.getMessage());
+    }
+
     /// Each line is a step that reads `ventes`, `villes` and `objectifs`.
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """

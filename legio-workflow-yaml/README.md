@@ -1,8 +1,8 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire du CSV ou du Parquet, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite le
-workflow comme un autre, avec les mêmes reprises.
+lire du CSV, du Parquet ou une base, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite
+le workflow comme un autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
@@ -10,8 +10,8 @@ en première version et peut encore changer.
 ## Installer
 
 Ajoutez `io.fginc.legio:legio-workflow-yaml` à la même version que Legio, sur le membre qui soumet et sur tous ceux qui
-calculent. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv`, `legio-dataset-parquet` et
-SnakeYAML Engine (300 Ko, sans autre dépendance). Les membres se configurent comme pour [tout
+calculent. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv`, `legio-dataset-parquet`,
+`legio-dataset-jdbc` et SnakeYAML Engine (300 Ko, sans autre dépendance). Les membres se configurent comme pour [tout
 workflow](../legio-workflow/README.md#exécuter-un-workflow).
 
 Donnez à chaque membre le répertoire des fichiers :
@@ -23,6 +23,23 @@ Donnez à chaque membre le répertoire des fichiers :
 
 Un fichier ne peut ni lire ni écrire hors de ce répertoire : les chemins absolus, `..` et les liens qui en sortent sont
 refusés.
+
+### Donner accès à une base
+
+Un fichier nomme une base, comme `ventes`. Il ne contient jamais d’adresse ni de mot de passe. Chaque membre les reçoit
+par son environnement, avec le pilote JDBC de la base dans ses bibliothèques :
+
+| Variable | Valeur |
+| --- | --- |
+| `LEGIO_WORKFLOW_DATABASE_VENTES_URL` | L’URL JDBC, sans mot de passe. Donnez-lui un délai de connexion |
+| `LEGIO_WORKFLOW_DATABASE_VENTES_USER` | Facultatif. Le compte |
+| `LEGIO_WORKFLOW_DATABASE_VENTES_PASSWORD` | Facultatif. Son mot de passe |
+
+Les propriétés système `legio.workflow.database.ventes.url` et `….user` passent avant les variables. Un nom a 1 à 40
+minuscules, chiffres ou `_`, et commence par une lettre.
+
+**Qui soumet un fichier peut lire et remplir toutes les tables ouvertes à ce compte.** Prenez un compte limité aux
+tables utiles.
 
 ## Vérifier et soumettre
 
@@ -87,6 +104,24 @@ se lit aussi en `decimal`. Pour un autre type, ajoutez un `Cast`.
 
 Les heures, les horodatages, les entiers non signés, les octets, les listes et les structures ne se lisent pas encore :
 l’étape échoue et nomme la colonne.
+
+### JdbcReader
+
+| Réglage | Sens |
+| --- | --- |
+| `database` | Le nom de la [base](#donner-accès-à-une-base) |
+| `table` | Une table ou une vue, avec son schéma si besoin : `compta.commandes` |
+| `columns` | Les colonnes à lire et leur type. Les autres ne sont pas demandées à la base |
+| `ranges` | Facultatif. Partage la lecture entre plusieurs tâches |
+
+`ranges: { column: id, from: 0, to: 1000000, parts: 16 }` coupe les valeurs d’une colonne de nombres entiers en 16 parts
+lues en même temps. Les lignes hors de ces bornes sont lues aussi.
+
+Un nombre entier se lit en `long` ou en `decimal`, un `NUMERIC` en `decimal`, ou en `long` s’il n’a rien après la
+virgule. Les heures et les horodatages ne se lisent pas encore. Pour choisir des lignes dans la base, créez une vue : un
+`RowFilter` s’applique après la lecture.
+
+Si la base ne répond pas pendant la lecture, l’étape échoue.
 
 ### RowFilter
 
@@ -202,6 +237,23 @@ L’ordre des lignes n’est pas garanti.
 
 Les fichiers sont compressés en Snappy. Rien n’est arrondi : une valeur `decimal` qui a plus de chiffres après la
 virgule que prévu fait échouer l’étape.
+
+### JdbcWriter
+
+Ajoute les lignes à une table qui existe déjà.
+
+| Réglage | Sens |
+| --- | --- |
+| `database`, `table` | Comme pour `JdbcReader` |
+
+Les colonnes ont le nom de celles de la table, en lettres sans accent, chiffres et `_`. Rien n’est effacé avant.
+
+Une étape reprise n’ajoute pas deux fois les mêmes lignes : la table `legio_commits`, créée au besoin dans la base,
+garde la marque de chaque écriture. Le compte doit donc pouvoir la créer, ou elle doit déjà exister. Les lignes
+apparaissent par parties, et la table est complète quand l’étape est finie.
+
+Si la base ne répond pas, l’étape attend et recommence. Si elle refuse une ligne, une colonne ou la table, l’étape
+échoue. L’erreur ne montre ni adresse ni mot de passe. Le détail est dans le journal du membre.
 
 ## Formules
 

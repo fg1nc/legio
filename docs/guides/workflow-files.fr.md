@@ -122,7 +122,7 @@ Lancez avec `-Pvalues=version=v3`. `rayons-v3/part-00000.csv` contient 14.40 pou
 
 `Lookup` complète des lignes avec une petite table. Pour croiser deux grandes tables, prenez `Join`. Pour mettre bout à bout les lignes de plusieurs fichiers, prenez `Union`.
 
-Pour lire ou écrire du Parquet au lieu du CSV, prenez `ParquetReader` et `ParquetWriter`.
+Pour lire ou écrire du Parquet au lieu du CSV, prenez `ParquetReader` et `ParquetWriter`. Pour une table d’une base, prenez `JdbcReader` et `JdbcWriter` : le fichier donne seulement le nom de la base, et [les membres gardent son adresse et son mot de passe](../../legio-workflow-yaml/README.md#donner-accès-à-une-base).
 
 ## 7. Le lancer sur votre cluster
 

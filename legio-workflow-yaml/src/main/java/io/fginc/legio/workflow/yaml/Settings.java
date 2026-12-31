@@ -179,14 +179,17 @@ final class Settings {
         throw wrong(name, "'" + name + "' must be one character");
     }
 
-    int number(String name, int least, int most) {
+    long number(String name, long least, long most) {
         try {
-            int number = Integer.parseInt(text(name));
+            long number = Long.parseLong(text(name));
             if (number >= least && number <= most) return number;
         } catch (NumberFormatException notANumber) {
             // refused below
         }
-        throw wrong(name, "'" + name + "' must be a whole number from " + least + " to " + most);
+        throw wrong(
+                name,
+                "'" + name + "' must be a whole number"
+                        + (most == Long.MAX_VALUE ? ", at least " + least : " from " + least + " to " + most));
     }
 
     /// A list of texts, which can be empty.
