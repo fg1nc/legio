@@ -92,6 +92,7 @@ class Program:
     def __init__(self, command, log, environment=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LEGIO_", "JAVA_TOOL", "JDK_"))}
         self.log = log.open("a")
+        self.log_start = self.log.tell()
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
@@ -504,7 +505,10 @@ def refused(program, report, case, peer=None):
         report.check(case, "does not start, and says why", False, "still running after 60 s")
         program.kill()
         return
-    log = Path(program.log.name).read_text(errors="replace")
+    # Several launches at the same address append to the same log. Inspect only this process.
+    with Path(program.log.name).open("rb") as stream:
+        stream.seek(program.log_start)
+        log = stream.read().decode(errors="replace")
     reason = re.search(r"Cannot join the cluster: (.*)", log)
     said = reason[1].strip() if reason else "no reason in its log"
     wanted = (f"runs Legio {peer}" if peer else "runs another version of Legio", "this member runs Legio", GUIDE)
