@@ -7,7 +7,6 @@ import io.fginc.legio.workflow.DatasetInputs;
 import io.fginc.legio.workflow.Output;
 import java.io.Serializable;
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;

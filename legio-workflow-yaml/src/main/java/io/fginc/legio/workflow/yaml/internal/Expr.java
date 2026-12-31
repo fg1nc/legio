@@ -212,7 +212,8 @@ public sealed interface Expr extends Serializable {
 
         /// Never loses digits in silence: 2.5 is not a long.
         private Object converted(Object value) {
-            if (type == Type.STRING) return value instanceof BigDecimal number ? number.toPlainString() : value.toString();
+            if (type == Type.STRING)
+                return value instanceof BigDecimal number ? number.toPlainString() : value.toString();
             if (value instanceof String text) return type.parse(text);
             return switch (type) {
                 case DOUBLE -> ((Number) value).doubleValue();

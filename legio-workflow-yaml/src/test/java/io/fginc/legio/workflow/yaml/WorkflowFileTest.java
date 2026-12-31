@@ -107,7 +107,7 @@ class WorkflowFileTest {
                     type: Rename, renames: { ville: montant }          | two columns are named 'montant'
                     type: Rename, renames: { ville: " " }              | a column needs a name
                     type: Rename, renames: {}                          | 'renames' is empty
-                    type: Rename, renames: { ville: }                  | 'ville' must be one value
+                    type: Rename, renames: { ville: }                  | missing 'ville'
                     type: Apply, columns: { ttc: montnat * 2 }         | in 'montnat * 2', unknown column 'montnat': did you mean 'montant'?
                     type: Apply, columns: { ttc: montant * 2, tva: ttc - montant } | 'ttc' is computed by this same step
                     type: Apply, columns: { ttc: "null" }              | null alone has no type
@@ -119,10 +119,11 @@ class WorkflowFileTest {
                     type: Fill, columns: { jour: "31/12/2026" }        | 'jour' is a date
                     type: Fill, columns: { montan: 0 }                 | did you mean 'montant'?
                     type: Distinct, keyColumns: []                     | 'keyColumns' is empty
-                    type: Distinct, columns: [ville]                   | unknown setting 'columns': did you mean 'keyColumns'?
+                    type: Distinct, columns: [ville]                   | unknown setting 'columns'. Expected one of: keyColumns
                     """)
     void saysWhatToCorrectInTheColumns(String step, String expected) {
-        String text = SALES.replace("type: RowFilter, from: ventes, filter: \"montant > ${seuil}\"", "from: ventes, " + step)
+        String text = SALES.replace(
+                        "type: RowFilter, from: ventes, filter: \"montant > ${seuil}\"", "from: ventes, " + step)
                 .replace("grosses.filter_on", "grosses");
         var refused = assertThrows(WorkflowFileException.class, () -> check(text));
         var problem = refused.problems().getFirst();

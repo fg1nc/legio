@@ -331,12 +331,16 @@ enum Component {
                 throw settings.wrong(setting, "two columns are named '" + column.name() + "'");
             }
             return Shape.single(
-                    columns, false, plan -> new Plan.Each(plan, values, columns.stream().map(Column::name).toList()));
+                    columns,
+                    false,
+                    plan -> new Plan.Each(
+                            plan, values, columns.stream().map(Column::name).toList()));
         }
     }
 
     private static Expr field(List<Column> columns, int place) {
-        return new Expr.Field(place, columns.get(place).name(), columns.get(place).type());
+        return new Expr.Field(
+                place, columns.get(place).name(), columns.get(place).type());
     }
 
     private static Type type(Settings settings, String name) {

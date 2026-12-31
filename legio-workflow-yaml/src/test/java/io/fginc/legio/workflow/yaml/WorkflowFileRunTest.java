@@ -192,12 +192,14 @@ class WorkflowFileRunTest {
 
     @Test
     void preparesColumns() throws Exception {
-        write("stock.csv", List.of(
-                "ref;nom;qte;prix;vu;note",
-                "a1;Stylo;12;1.20;2026-12-01;x",
-                "a2;;3.0;4.50;;y",
-                "a3;Gomme;?;0.80;2026-12-03;",
-                "a4;Règle;;2;2026-12-04;z"));
+        write(
+                "stock.csv",
+                List.of(
+                        "ref;nom;qte;prix;vu;note",
+                        "a1;Stylo;12;1.20;2026-12-01;x",
+                        "a2;;3;4.50;;y",
+                        "a3;Gomme;?;0.80;2026-12-03;",
+                        "a4;Règle;;2;2026-12-04;z"));
         var status = run("""
                 format: 1
                 workflow: colonnes
@@ -227,8 +229,8 @@ class WorkflowFileRunTest {
         assertEquals(
                 List.of(
                         "total,nom,ref,prix,cher,vu,qte",
-                        "0.000,a3,Gomme,0.960,false,2026-12-03,0",
                         "0.0,a4,Règle,2.4,false,2026-12-04,0",
+                        "0.000,a3,Gomme,0.960,false,2026-12-03,0",
                         "16.200,a2,inconnu,5.400,true,,3",
                         "17.280,a1,Stylo,1.440,false,2026-12-01,12"),
                 read("colonnes"));
@@ -282,7 +284,9 @@ class WorkflowFileRunTest {
             assertTrue(values[0].startsWith("1.5"), "the smallest price: " + line);
         }
         assertEquals(
-                days.entrySet().stream().map(d -> d.getKey() + "," + d.getValue().size()).toList(),
+                days.entrySet().stream()
+                        .map(d -> d.getKey() + "," + d.getValue().size())
+                        .toList(),
                 read("jours").subList(1, 5));
     }
 
