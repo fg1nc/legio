@@ -128,6 +128,7 @@ final class Member {
             case "cp-fill" -> cpFill();
             case "cp-hold" -> cpHold();
             case "cp-digest" -> cpDigest();
+            case "map" -> say(command[1], digest(node.memberMap(command[1]).entrySet()));
             case "permits" -> say("free permits", node.cp().semaphore(command[1]).availablePermits());
             case "volatile-fill" -> volatileFill();
             case "volatile-digest" -> volatileDigest();

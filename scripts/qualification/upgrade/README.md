@@ -27,4 +27,4 @@ termine en erreur s’il trouve un `BROKEN`. `--work` change de répertoire et `
 - [Member.java](Member.java), [Client.java](Client.java) et [Kept.java](Kept.java) n’utilisent que l’API de l’ancienne version. Ils sont
   compilés une seule fois, avec elle : la nouvelle version doit encore exécuter les mêmes classes.
 - [Newer.java](Newer.java), [NewerClient.java](NewerClient.java) et la liste `newer` de [client.py](client.py) appellent ce que la
-  nouvelle version ajoute. Une capacité absente de `NewerClient` sort en `BROKEN` avec le texte `not covered`.
+  nouvelle version ajoute. Le rapport nomme les capacités qu’ils n’essaient pas encore.

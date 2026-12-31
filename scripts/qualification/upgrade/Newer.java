@@ -46,7 +46,7 @@ final class Newer {
         }
     }
 
-    /** Each on enough keys for every member to own some. */
+    /** Each on enough keys for every member to own some. The entries keep their two limits. */
     private static void maps(LegioNode node, String tag) {
         var map = node.<String, String>memberMap("results-newer-" + tag);
         each("map put with a maximum idle time", () -> all(i -> {
@@ -57,12 +57,13 @@ final class Newer {
         each("map listener on a key", () -> {
             var seen = new AtomicInteger();
             try (var registration = map.addEntryListener("k1", event -> seen.incrementAndGet(), true)) {
-                for (int i = 0; i < 31; i++) map.set("k" + i, "w" + i);
-                Thread.sleep(500);
+                map.set("k1", "w");
+                map.set("k2", "w");
+                for (int i = 0; i < 100 && seen.get() == 0; i++) Thread.sleep(20);
             }
             return seen.get();
         });
-        each("map removeAll with a predicate", () -> map.removeAll((key, value) -> value.startsWith("w")));
+        each("map removeAll with a predicate", () -> map.removeAll((key, value) -> value.equals("w")));
     }
 
     private static void structures(LegioNode node, String tag) {

@@ -597,7 +597,7 @@ try {
   `UnknownOutcomeException`.
 - **Sans membres CP**, l'appel lève `IllegalStateException` : tout de suite sur un membre, à la
   première opération sur un client.
-- **Mise à jour progressive.** Mettez à jour tous les membres CP avant la première écriture d'une référence : un
+- **[Mise à jour](../guides/upgrade.fr.md).** Mettez à jour tous les membres CP avant la première écriture d'une référence : un
   membre CP d'une version antérieure ne sait pas l'appliquer.
 
 Il n'y a pas de variante à fonction ni asynchrone : bouclez sur `get` et `compareAndSet`.

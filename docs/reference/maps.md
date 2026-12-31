@@ -200,8 +200,8 @@ executed. On the leaving member, the calls in progress complete and new ones thr
 `LegioException` (“Legio node is stopped”) without writing anything. The shutdown waits for these responses for at most one
 `callTimeout`. `UnknownOutcomeException` remains possible if a member is frozen during the shutdown, if an
 operation lasts longer than `callTimeout` or if the leaving member does not support this clean shutdown.
-During a rolling upgrade, this last limit remains until the last
-such member is replaced. A write at level `QUORUM` or `ALL` can still throw `NotEnoughCopiesException` as long as the copy
+This last limit remains as long as one
+such member is in the cluster. A write at level `QUORUM` or `ALL` can still throw `NotEnoughCopiesException` as long as the copy
 that left is not replaced.
 
 **Values compared with `equals`.** `replace(k, ancienne, nouvelle)` and `remove(k, v)` first compare
@@ -1099,7 +1099,7 @@ does not mean that the entry has left the map: read the key to know.
   `__key = 'a' or __key = 'b'` costs less than one listener per key.
 - **Encrypted map.** A listener on a key works. A predicate is refused, because the members only have
   sealed values.
-- **Rolling upgrade.** A member of an earlier version ignores the filter. Register predicate listeners once
+- **[Upgrade](../guides/upgrade.md).** A member of an earlier version ignores the filter. Register predicate listeners once
   every data member has been upgraded.
 
 ### Listen from a client

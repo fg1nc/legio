@@ -215,7 +215,8 @@ def differences(before, after, names=None):
 
 def failures(answers, right=("ok",)):
     """The operations of a probe that did not go well."""
-    return {k: v for k, v in answers.items() if v not in right and k not in ("acknowledged", "announced", "map after the refusals")}
+    others = ("acknowledged", "announced", "map after the refusals")
+    return {name: answer for name, answer in answers.items() if answer not in right and name not in others}
 
 
 def pairs(text):
@@ -350,6 +351,13 @@ def back(old, new, work, report):
                 differences(before, restored["B"].ask("digest"), MAPS) or "same entries")
     restored.stop()
 
+    def answers(trial, name):
+        """What the member reads, new objects included when the old API can read them."""
+        found = {}
+        for command in ("digest", "cp-digest", "permits permits-new", "map results-newer-new"):
+            found.update(trial[name].ask(command))
+        return found
+
     for title, commands in {
         "lock inspection": ["new-lock"],
         "semaphore permits": ["new-semaphore"],
@@ -363,21 +371,20 @@ def back(old, new, work, report):
         trial = Cluster(work / ("back-" + re.sub(r"\W+", "-", title)), cluster).start(new).settled()
         for command in commands:
             trial["A"].ask(command)
-        before = {**trial["A"].ask("digest"), **trial["A"].ask("cp-digest"), **trial["A"].ask("permits permits-new")}
+        before = answers(trial, "A")
         trial.stop()
         for log in trial.directory.glob("*.log"):
             log.unlink()
         trial.start(old)
-        report.note(f"back to the old version after: {title}", returned(trial, before))
+        report.note(f"back to the old version after: {title}", returned(trial, before, answers))
         trial.kill()
 
 
-def returned(trial, before):
+def returned(trial, before, answers):
     try:
         trial.settled(seconds=40)
-        answers = {n: {**trial[n].ask("digest"), **trial[n].ask("cp-digest"), **trial[n].ask("permits permits-new")} for n in NAMES}
-        wrong = {n: answers[n].get("error") or d for n in NAMES
-                 if (d := differences(before, answers[n], (*MAPS, *STATE, "free permits"))) or "error" in answers[n]}
+        names = (*MAPS, *STATE, "free permits", "results-newer-new", "error")
+        wrong = {name: d for name in NAMES if (d := differences(before, answers(trial, name), names))}
         outcome = f"wrong answers {wrong}" if wrong else "same maps and CP state"
     except (TimeoutError, RuntimeError, OSError, queue.Empty) as failure:
         outcome = f"does not start: {failure}"
@@ -561,6 +568,9 @@ def clients(old, new, work, report):
                 answers = servers.client(new.java("NewerClient", urls, "nj-" + tag, "app-j-new-on-" + side))
             else:
                 answers = python(new, "np-" + tag, "newer", urls=urls)
+            if untried := [name for name, answer in answers.items() if answer == "not covered"]:
+                report.note(f"capabilities the {language} client does not try yet", ", ".join(untried), "to add to this directory")
+                answers = {name: answer for name, answer in answers.items() if name not in untried}
             language += " (one URL)" if urls == alone else " (three URLs)"
             if side == "old":
                 bad = failures(answers, ("unsupported",))

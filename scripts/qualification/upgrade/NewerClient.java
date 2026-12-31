@@ -52,6 +52,20 @@ final class NewerClient {
         }
     }
 
+    interface Listening {
+        AutoCloseable to(AtomicInteger seen) throws Exception;
+    }
+
+    /** True when the listener hears {@code change} once. */
+    private static Object heard(Listening listening, Client.Call change) throws Exception {
+        var seen = new AtomicInteger();
+        try (var registration = listening.to(seen)) {
+            change.run();
+            for (int i = 0; i < 250 && seen.get() == 0; i++) Thread.sleep(20);
+        }
+        return seen.get() == 1 ? true : seen.get() + " events";
+    }
+
     private static Map<String, Client.Call> calls(Nuntius client, String tag, Task task) {
         var map = client.map("orders");
         String kept = tag + "-kept";
@@ -60,14 +74,17 @@ final class NewerClient {
         calls.put(Capabilities.MAP_PUT_IF_ABSENT_TTL, () -> map.putIfAbsent(tag + "-absent", "v", HOUR));
         calls.put(Capabilities.MAP_SET_TTL, () -> map.setTtl(kept, HOUR));
         calls.put(Capabilities.MAP_MAX_IDLE, () -> map.put(tag + "-idle", "v", HOUR, HOUR) == null);
-        calls.put(Capabilities.MAP_ENTRY_LISTENER, () -> {
-            var seen = new AtomicInteger();
-            try (var registration = map.addEntryListener(kept, event -> seen.incrementAndGet(), true)) {
-                map.put(kept, "v");
-                for (int i = 0; i < 250 && seen.get() == 0; i++) Thread.sleep(20);
-            }
-            return seen.get() == 1 ? true : seen.get() + " events";
-        });
+        calls.put(Capabilities.MAP_ENTRY_LISTENER, () -> heard(
+                seen -> map.addEntryListener(kept, event -> seen.incrementAndGet(), true), () -> map.put(kept, "v")));
+        var rates = client.replicatedMap("newer-" + tag);
+        calls.put(Capabilities.REPLICATED_ENTRY_LISTENER, () -> heard(
+                seen -> rates.addEntryListener(event -> seen.incrementAndGet(), true), () -> rates.put("k", "v")));
+        var queue = client.queue("heard-" + tag, 10);
+        calls.put(Capabilities.QUEUE_ITEM_LISTENER, () -> heard(
+                seen -> queue.addItemListener(event -> seen.incrementAndGet(), true), () -> queue.offer("e")));
+        var set = client.crdtSet("heard-" + tag);
+        calls.put(Capabilities.SET_ITEM_LISTENER, () -> heard(
+                seen -> set.addItemListener(event -> seen.incrementAndGet(), true), () -> set.add("e")));
         calls.put(Capabilities.MAP_REMOVE_ALL_PREDICATE, () -> {
             var removed = client.map("removed-" + tag);
             removed.putAll(Map.of("a", "1", "b", "2"));

@@ -134,12 +134,15 @@ def newer(client):
     client.admin().deploy(f"app-{TAG}", APPLICATION)
     compute, task = client.compute(), legio_client.Task(f"app-{TAG}", "app.Tick")
 
-    def listener():
+    def heard(listen, change):
         seen = []
-        with orders.add_entry_listener(seen.append, kept):
-            orders.put(kept, "v")
+        with listen(seen.append):
+            change()
             eventually(lambda: seen or None)
         return len(seen)
+
+    rates, heard_queue = client.replicated_map(f"newer-{TAG}"), client.queue(f"heard-{TAG}", 10)
+    heard_set = client.crdt_set(f"heard-{TAG}")
 
     def permits():
         with client.open_session() as session:
@@ -187,7 +190,10 @@ def newer(client):
         (names.MAP_PUT_IF_ABSENT_TTL, True, lambda: orders.put_if_absent(f"{TAG}-absent", "v", 3_600_000)),
         (names.MAP_SET_TTL, True, lambda: orders.set_ttl(kept, 3_600_000)),
         (names.MAP_MAX_IDLE, None, lambda: orders.put(f"{TAG}-idle", "v", 3_600_000, 3_600_000)),
-        (names.MAP_ENTRY_LISTENER, 1, listener),
+        (names.MAP_ENTRY_LISTENER, 1, lambda: heard(lambda on: orders.add_entry_listener(on, kept), lambda: orders.put(kept, "v"))),
+        (names.REPLICATED_ENTRY_LISTENER, 1, lambda: heard(rates.add_entry_listener, lambda: rates.put("k", "v"))),
+        (names.QUEUE_ITEM_LISTENER, 1, lambda: heard(heard_queue.add_item_listener, lambda: heard_queue.offer("e"))),
+        (names.SET_ITEM_LISTENER, 1, lambda: heard(heard_set.add_item_listener, lambda: heard_set.add("e"))),
         (names.MAP_REMOVE_ALL_PREDICATE, 1, lambda: filled(f"removed-{TAG}").remove_all(where="this = '1'")),
         (names.MAP_EXECUTE_ON_ENTRIES, 1,
          lambda: filled(f"changed-{TAG}").execute_on_entries(legio_client.Processor("APPEND", "!"), "this = '1'")),
@@ -208,7 +214,8 @@ def newer(client):
 def main():
     modern = sys.argv[6:] == ["newer"]
     with legio_client.Nuntius(URLS if len(URLS) > 1 else URLS[0], token=os.environ["TOKEN"]) as client:
-        for name, expected, call in (newer if modern else old)(client):
+        calls = (newer if modern else old)(client)
+        for name, expected, call in calls:
             try:
                 answer = call()
                 outcome = "ok" if answer == expected else f"wrong: expected {expected!r} got {answer!r}"
@@ -217,6 +224,8 @@ def main():
                 outcome = "unsupported" if missing and failure.capability == name else repr(failure)
             print(f"@@{name}\t{outcome}".replace("\n", " "), flush=True)
         if modern:
+            for name in client.capabilities() - {name for name, _, _ in calls}:
+                print(f"@@{name}\tnot covered")
             left = client.map("orders").get_all([f"{TAG}-kept", f"{TAG}-absent", f"{TAG}-idle"])
             print(f"@@map after the refusals\t{sorted(left.items())}")
     print("@@")

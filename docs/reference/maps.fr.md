@@ -200,8 +200,8 @@ exécutées. Sur le membre qui part, les appels en cours se terminent et les nou
 `LegioException` (« Legio node is stopped ») sans rien écrire. L'arrêt attend ces réponses au plus un
 `callTimeout`. `UnknownOutcomeException` reste possible si un membre est figé pendant l'arrêt, si une
 opération dure plus que `callTimeout` ou si le membre qui part ne prend pas en charge cet arrêt propre.
-Lors d’une mise à jour progressive, cette dernière limite subsiste jusqu’au remplacement du dernier
-membre concerné. Une écriture à niveau `QUORUM` ou `ALL` peut toujours lever `NotEnoughCopiesException` tant que la copie
+Cette dernière limite subsiste tant qu’un tel
+membre est dans le cluster. Une écriture à niveau `QUORUM` ou `ALL` peut toujours lever `NotEnoughCopiesException` tant que la copie
 partie n'est pas remplacée.
 
 **Valeurs comparées par `equals`.** `replace(k, ancienne, nouvelle)` et `remove(k, v)` comparent
@@ -1100,7 +1100,7 @@ ne veut donc pas dire que l'entrée a quitté la map. Lisez la clé pour le savo
   `__key = 'a' or __key = 'b'` coûte moins qu'un écouteur par clé.
 - **Map chiffrée.** Un écouteur sur une clé fonctionne. Un prédicat est refusé, car les membres n'ont que des
   valeurs scellées.
-- **Mise à jour progressive.** Un membre d'une version antérieure ignore le filtre. Inscrivez les écouteurs à prédicat
+- **[Mise à jour](../guides/upgrade.fr.md).** Un membre d'une version antérieure ignore le filtre. Inscrivez les écouteurs à prédicat
   une fois tous les membres de données mis à jour.
 
 ### Écouter depuis un client

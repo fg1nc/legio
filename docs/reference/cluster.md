@@ -596,7 +596,7 @@ try {
   is ready and is never sent twice by the client: an HTTP answer lost during a change throws `UnknownOutcomeException`.
 - **Without CP members**, the call throws `IllegalStateException`: at once on a member, at the
   first operation on a client.
-- **Rolling upgrade.** Upgrade every CP member before the first write to a reference: a CP member of an
+- **[Upgrade](../guides/upgrade.md).** Upgrade every CP member before the first write to a reference: a CP member of an
   earlier version cannot apply it.
 
 There is no variant with a function nor an asynchronous one: loop on `get` and `compareAndSet`.
