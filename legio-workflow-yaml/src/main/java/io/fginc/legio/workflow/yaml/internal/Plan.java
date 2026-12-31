@@ -22,6 +22,7 @@ public sealed interface Plan extends Serializable
                 Plan.Each,
                 Plan.Grouped,
                 Plan.Kept,
+                Plan.Parquet,
                 Plan.Plain,
                 Plan.Unique,
                 Plan.Where {
@@ -63,6 +64,18 @@ public sealed interface Plan extends Serializable
         @Override
         public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
             return in.read(new CsvFiles(path, delimiter, header, columns));
+        }
+    }
+
+    /// See [ParquetFiles].
+    record Parquet(String path, List<Column> columns) implements Plan {
+        public Parquet {
+            columns = List.copyOf(columns);
+        }
+
+        @Override
+        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+            return in.read(new ParquetFiles(path, columns));
         }
     }
 

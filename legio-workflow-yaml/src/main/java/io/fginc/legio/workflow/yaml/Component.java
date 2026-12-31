@@ -7,6 +7,7 @@ import io.fginc.legio.workflow.yaml.internal.Folder;
 import io.fginc.legio.workflow.yaml.internal.Join;
 import io.fginc.legio.workflow.yaml.internal.Lookup;
 import io.fginc.legio.workflow.yaml.internal.Match;
+import io.fginc.legio.workflow.yaml.internal.ParquetFolder;
 import io.fginc.legio.workflow.yaml.internal.Plan;
 import io.fginc.legio.workflow.yaml.internal.Total;
 import io.fginc.legio.workflow.yaml.internal.Type;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -31,13 +33,17 @@ enum Component {
             String path = path(settings, "path");
             char delimiter = settings.character("delimiter", ',');
             boolean header = settings.flag("header", true);
-            var declared = settings.under("columns");
-            var columns = new ArrayList<Column>();
-            for (String name : declared.names()) {
-                columns.add(new Column(name, type(declared, name)));
-            }
-            if (columns.isEmpty()) throw settings.wrong("columns", "'columns' is empty: name those to read");
+            var columns = declared(settings);
             return Shape.single(columns, false, plan -> new Plan.Csv(path, delimiter, header, columns));
+        }
+    },
+
+    PARQUET_READER("ParquetReader") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            String path = path(settings, "path");
+            var columns = declared(settings);
+            return Shape.single(columns, false, plan -> new Plan.Parquet(path, columns));
         }
     },
 
@@ -305,13 +311,44 @@ enum Component {
                     settings.character("delimiter", ','),
                     settings.flag("header", true),
                     settings.flag("overwrite", false));
-            return new Shape(
-                    new LinkedHashMap<>(),
-                    false,
-                    (port, plans) -> new Plan.Plain(plans.getFirst()),
-                    new Target(CsvFolder.NAME, target));
+            return Shape.writer(CsvFolder.NAME, target, Plan.Plain::new);
+        }
+    },
+
+    PARQUET_WRITER("ParquetWriter", "from") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var digits = new LinkedHashMap<String, Integer>();
+            for (var column : input) if (column.type() == Type.DECIMAL) digits.put(column.name(), DIGITS);
+            if (settings.has("decimals")) {
+                var given = settings.under("decimals");
+                for (String name : given.names()) {
+                    int place = column(given, name, name, input);
+                    if (!digits.containsKey(name)) {
+                        throw given.wrong(
+                                name,
+                                "'" + name + "' is a " + input.get(place).type() + ", only a decimal takes a number"
+                                        + " of digits");
+                    }
+                    digits.put(name, given.number(name, 0, MAX_DIGITS));
+                }
+            }
+            String target =
+                    ParquetFolder.target(path(settings, "folder"), settings.flag("overwrite", false), input, digits);
+            if (target.length() > MAX_TARGET) {
+                throw settings.wrong(
+                        "folder", "the names of the columns are too long together: keep fewer, or rename some");
+            }
+            return Shape.writer(ParquetFolder.NAME, target, plan -> plan);
         }
     };
+
+    /// Digits after the point of a decimal column in a Parquet file, unless the step says otherwise.
+    private static final int DIGITS = 10;
+
+    private static final int MAX_DIGITS = 30;
+    /// The most a workflow accepts.
+    private static final int MAX_TARGET = 4_000;
 
     static final String ON = "filter_on";
     static final String OFF = "filter_off";
@@ -386,6 +423,14 @@ enum Component {
     record Shape(SequencedMap<String, List<Column>> ports, boolean exchanged, Planner planner, Target target) {
         private static final String OUTPUT = "output";
 
+        static Shape writer(String destination, String target, UnaryOperator<Plan> planner) {
+            return new Shape(
+                    new LinkedHashMap<>(),
+                    false,
+                    (port, inputs) -> planner.apply(inputs.getFirst()),
+                    new Target(destination, target));
+        }
+
         /// A result that is not worth keeping when only one step reads it.
         static Shape of(List<Column> columns, Function<List<Plan>, Plan> planner) {
             var ports = new LinkedHashMap<String, List<Column>>();
@@ -393,7 +438,7 @@ enum Component {
             return new Shape(ports, false, (port, inputs) -> planner.apply(inputs), null);
         }
 
-        static Shape single(List<Column> columns, boolean exchanged, java.util.function.UnaryOperator<Plan> planner) {
+        static Shape single(List<Column> columns, boolean exchanged, UnaryOperator<Plan> planner) {
             var ports = new LinkedHashMap<String, List<Column>>();
             ports.put(OUTPUT, List.copyOf(columns));
             return new Shape(
@@ -402,6 +447,15 @@ enum Component {
                     (port, inputs) -> planner.apply(inputs.isEmpty() ? null : inputs.getFirst()),
                     null);
         }
+    }
+
+    /// The columns a reader declares.
+    private static List<Column> declared(Settings settings) {
+        var declared = settings.under("columns");
+        var columns = new ArrayList<Column>();
+        for (String name : declared.names()) columns.add(new Column(name, type(declared, name)));
+        if (columns.isEmpty()) throw settings.wrong("columns", "'columns' is empty: name those to read");
+        return columns;
     }
 
     private static String path(Settings settings, String name) {

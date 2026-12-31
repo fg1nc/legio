@@ -5,6 +5,7 @@ plugins { `java-library` }
 dependencies {
     api(project(":legio-workflow"))
     implementation(project(":legio-dataset-csv"))
+    implementation(project(":legio-dataset-parquet"))
     implementation(libs.snakeyaml.engine)
 
     testImplementation(platform(libs.junit.bom))

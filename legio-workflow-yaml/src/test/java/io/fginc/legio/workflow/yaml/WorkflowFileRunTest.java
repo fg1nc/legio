@@ -398,6 +398,74 @@ class WorkflowFileRunTest {
                 read("paires"));
     }
 
+    /// Written as Parquet, then read again. Column names can hold any character.
+    @Test
+    void writesAndReadsParquet() throws Exception {
+        var lines = new ArrayList<>(List.of("ville,montant,taux,nombre,payé,le jour"));
+        for (int i = 0; i < 500; i++) {
+            lines.add(CITIES.get(i % 4) + "," + (i % 7 == 0 ? "" : i + ".25") + "," + i / 8.0 + "," + i * 1_000_000_007L
+                    + "," + (i % 3 == 0) + ",2026-" + (10 + i % 3) + "-" + (10 + i % 19));
+        }
+        write("ventes.csv", lines);
+        String columns =
+                "{ ville: string, montant: decimal, taux: double, nombre: long, payé: boolean, le jour: date }";
+        var status = run("""
+                format: 1
+                workflow: ecrit
+                steps:
+                  ventes: { type: CsvReader, path: ventes.csv, columns: %s }
+                  sortie: { type: ParquetWriter, from: ventes, folder: ventes, decimals: { montant: 2 } }
+                """.formatted(columns));
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        status = run("""
+                format: 1
+                workflow: relit
+                steps:
+                  ventes: { type: ParquetReader, path: ventes, columns: %s }
+                  sortie: { type: CsvWriter, from: ventes, folder: copie }
+                  entiers: { type: ParquetReader, path: ventes, columns: { nombre: decimal } }
+                  total: { type: Apply, from: entiers, columns: { nombre: nombre * 0.5 } }
+                  demis: { type: CsvWriter, from: total, folder: demis }
+                """.formatted(columns));
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        assertEquals(sorted(lines.getFirst(), lines.subList(1, lines.size())), read("copie"));
+        assertTrue(read("demis").contains("1000000007.0"), "2 * 1,000,000,007 / 2");
+    }
+
+    @Test
+    void saysWhyParquetIsRefused() throws Exception {
+        write("prix.csv", List.of("nom,prix", "a,1.25", "b,2.125"));
+        String file = """
+                format: 1
+                workflow: ${nom}
+                parameters: { nom: string }
+                steps:
+                  prix: { type: CsvReader, path: prix.csv, columns: { nom: string, prix: decimal } }
+                  sortie: { type: ParquetWriter, from: prix, folder: "${nom}", decimals: { prix: %d } }
+                """;
+        var status = run(file.formatted(2), "nom", "deux");
+        assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+        assertTrue(status.step("sortie").error().contains("prix"), status.toString());
+        status = run(file.formatted(3), "nom", "trois");
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+        for (var expected : Map.of(
+                        "{ cout: decimal }", "has no column 'cout'. Its columns: nom, prix",
+                        "{ prix: double }", "column 'prix' is a decimal, not a double: declare it so")
+                .entrySet()) {
+            status = run("""
+                    format: 1
+                    workflow: lit-%d
+                    steps:
+                      prix: { type: ParquetReader, path: trois, columns: %s }
+                      sortie: { type: CsvWriter, from: prix, folder: lu }
+                    """.formatted(
+                            expected.getKey().length() * 100 + expected.getKey().charAt(2), expected.getKey()));
+            assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+            String error = status.step("sortie").error();
+            assertTrue(error.contains(expected.getValue()), error);
+        }
+    }
+
     private static final String LOOKUP = """
             format: 1
             workflow: enrichir

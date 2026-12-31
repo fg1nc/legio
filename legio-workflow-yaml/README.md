@@ -1,8 +1,8 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire un CSV, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite le workflow comme un
-autre, avec les mêmes reprises.
+lire du CSV ou du Parquet, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite le
+workflow comme un autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
@@ -10,9 +10,9 @@ en première version et peut encore changer.
 ## Installer
 
 Ajoutez `io.fginc.legio:legio-workflow-yaml` à la même version que Legio, sur le membre qui soumet et sur tous ceux qui
-calculent. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv` et SnakeYAML Engine
-(300 Ko, sans autre dépendance). Les membres se configurent comme pour
-[tout workflow](../legio-workflow/README.md#exécuter-un-workflow).
+calculent. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv`, `legio-dataset-parquet` et
+SnakeYAML Engine (300 Ko, sans autre dépendance). Les membres se configurent comme pour [tout
+workflow](../legio-workflow/README.md#exécuter-un-workflow).
 
 Donnez à chaque membre le répertoire des fichiers :
 
@@ -74,6 +74,19 @@ structure est accepté.
 | `header` | `true` par défaut. Avec `false`, `columns` donne toutes les colonnes du fichier, dans l’ordre |
 
 Un champ vide est nul. Une valeur qui n’a pas le bon type fait échouer l’étape, avec le fichier et la ligne.
+
+### ParquetReader
+
+| Réglage | Sens |
+| --- | --- |
+| `path` | Un fichier, ou un répertoire dont tous les `.parquet` sont lus |
+| `columns` | Les colonnes à lire et leur type. Les autres ne sont pas lues du fichier |
+
+Le type donné doit être celui du fichier : `long` pour un entier, `double` pour un nombre à virgule flottante. Un entier
+se lit aussi en `decimal`. Pour un autre type, ajoutez un `Cast`.
+
+Les heures, les horodatages, les entiers non signés, les octets, les listes et les structures ne se lisent pas encore :
+l’étape échoue et nomme la colonne.
 
 ### RowFilter
 
@@ -179,6 +192,16 @@ ont les mêmes colonnes, de même type. Leur ordre peut changer : le résultat s
 | `delimiter`, `header` | Comme pour `CsvReader` |
 
 L’ordre des lignes n’est pas garanti.
+
+### ParquetWriter
+
+| Réglage | Sens |
+| --- | --- |
+| `folder`, `overwrite` | Comme pour `CsvWriter`. Le fichier s’appelle `part-00000.parquet` |
+| `decimals` | Le nombre de chiffres après la virgule des colonnes `decimal` : `{ montant: 2 }`. 10 par défaut, 30 au plus |
+
+Les fichiers sont compressés en Snappy. Rien n’est arrondi : une valeur `decimal` qui a plus de chiffres après la
+virgule que prévu fait échouer l’étape.
 
 ## Formules
 
