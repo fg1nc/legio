@@ -1834,7 +1834,8 @@ public final class MapService implements Maps, LocalPartitions {
             if (its.cardinality() < DESTROYED_AT_ONCE) its.set(p);
         }
         boolean existed = false;
-        for (Destroyed done : ask(asked, its -> new Destroy(call, map, object, its), this::handleDestroy, Destroyed.class)) {
+        for (Destroyed done :
+                ask(asked, its -> new Destroy(call, map, object, its), this::handleDestroy, Destroyed.class)) {
             left.andNot(done.partitions());
             existed |= done.existed();
         }
@@ -1881,8 +1882,8 @@ public final class MapService implements Maps, LocalPartitions {
             Map<Member, byte[]> next = new LinkedHashMap<>();
             for (Member m : asked.keySet()) {
                 var one = Collections.singletonMap(m, asked.get(m));
-                for (ObjectList list : ask(
-                        one, after -> new ObjectQuery(map, object, after), this::handleObjects, ObjectList.class)) {
+                for (ObjectList list :
+                        ask(one, after -> new ObjectQuery(map, object, after), this::handleObjects, ObjectList.class)) {
                     counted.or(list.partitions());
                     found.addAll(list.objects());
                     if (list.more()) next.put(m, list.objects().getLast().object());
@@ -2705,8 +2706,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (value != null) {
                     String refusal = sizeRefusal(key, value);
                     if (refusal != null) return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
-                    long at = Math.max(
-                            hybridClock.now(), Math.max(floor, stored == null ? 0 : stored.timestamp()) + 1);
+                    long at = Math.max(hybridClock.now(), Math.max(floor, stored == null ? 0 : stored.timestamp()) + 1);
                     fetched = new Stamp(
                                     at,
                                     membership.self().uuid(),

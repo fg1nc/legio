@@ -170,10 +170,14 @@ final class CpMapStateMachine implements StateMachine {
     public byte[] apply(long index, long time, byte[] command) {
         if (destroys(command)) {
             Destruction d = Destruction.decode(command);
-            return once(time, d.id(), d.resent(), () -> new Out()
-                    .writeByte(COMMITTED)
-                    .writeBoolean(maps.remove(d.map()) != null)
-                    .toByteArray());
+            return once(
+                    time,
+                    d.id(),
+                    d.resent(),
+                    () -> new Out()
+                            .writeByte(COMMITTED)
+                            .writeBoolean(maps.remove(d.map()) != null)
+                            .toByteArray());
         }
         Transaction t = Transaction.decode(command);
         return once(time, t.id(), t.resent(), () -> transaction(index, t));
@@ -318,7 +322,8 @@ final class CpMapStateMachine implements StateMachine {
                 yield out.toByteArray();
             }
             case MAPS -> {
-                var from = maps.tailMap(in.readString(), in.readBoolean()).keySet().iterator();
+                var from =
+                        maps.tailMap(in.readString(), in.readBoolean()).keySet().iterator();
                 List<String> names = new ArrayList<>();
                 int bytes = 0;
                 while (from.hasNext() && names.size() < MAPS_PAGE && bytes < MAPS_PAGE_BYTES) {

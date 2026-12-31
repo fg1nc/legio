@@ -7,7 +7,6 @@ import io.fginc.legio.internal.data.Maps;
 import io.fginc.legio.spi.ObjectFamily;
 import io.fginc.legio.spi.ServiceScheduler;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -24,10 +23,7 @@ final class MemberObjects implements DistributedObjects {
     private final ServiceScheduler scheduler;
     private final Supplier<Observation.Target> observer;
 
-    MemberObjects(
-            List<ObjectFamily> families,
-            ServiceScheduler scheduler,
-            Supplier<Observation.Target> observer) {
+    MemberObjects(List<ObjectFamily> families, ServiceScheduler scheduler, Supplier<Observation.Target> observer) {
         this.scheduler = scheduler;
         this.observer = observer;
         for (ObjectFamily family : families)

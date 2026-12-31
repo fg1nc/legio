@@ -38,7 +38,8 @@ public final class Floors {
     private static final byte[] WHOLE_MAP = {};
 
     /** Lists the floors before the entries they may cover. */
-    static final Comparator<EntryVersion> FIRST = Comparator.comparing(v -> !v.map().equals(MAP));
+    static final Comparator<EntryVersion> FIRST =
+            Comparator.comparing(v -> !v.map().equals(MAP));
 
     /** Between the member and the incarnation, in the writer of a version. */
     private static final char INCARNATION = '@';

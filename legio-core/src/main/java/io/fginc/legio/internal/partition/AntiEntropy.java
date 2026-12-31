@@ -298,8 +298,8 @@ public final class AntiEntropy {
                 changed |= partitions.floors().raise(p, e.key(), e.value());
                 continue;
             }
-            if (partitions.partitionOf(e.key()) != p
-                    || partitions.floors().cover(p, e.map(), e.key(), e.value())) continue;
+            if (partitions.partitionOf(e.key()) != p || partitions.floors().cover(p, e.map(), e.key(), e.value()))
+                continue;
             Versioned old = store.get(p, e.map(), e.key());
             Versioned next = e.value();
             if (!fromPrimary && PartitionService.expiresHere(old, next, now)) continue;

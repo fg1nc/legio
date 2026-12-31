@@ -2,6 +2,7 @@ package io.fginc.legio.cp;
 
 import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
 import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
@@ -10,11 +11,15 @@ import static io.fginc.legio.cp.CpStructuresProtocol.LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_ADD;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_CAS;
 import static io.fginc.legio.cp.CpStructuresProtocol.LONG_SET;
+import static io.fginc.legio.cp.CpStructuresProtocol.OBJECTS_PAGE;
+import static io.fginc.legio.cp.CpStructuresProtocol.OBJECTS_PAGE_BYTES;
 import static io.fginc.legio.cp.CpStructuresProtocol.OK;
 import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
@@ -30,11 +35,6 @@ import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_REDUCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.SEMAPHORE_RELEASE;
 import static io.fginc.legio.cp.CpStructuresProtocol.STALE;
 import static io.fginc.legio.cp.CpStructuresProtocol.UNLOCK;
-import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
-import static io.fginc.legio.cp.CpStructuresProtocol.OBJECTS_PAGE;
-import static io.fginc.legio.cp.CpStructuresProtocol.OBJECTS_PAGE_BYTES;
-import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
-import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
 import static io.fginc.legio.cp.CpStructuresProtocol.WAIT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_GRANT;
 import static io.fginc.legio.cp.CpStructuresProtocol.WATCH_LATCH;
@@ -565,9 +565,7 @@ final class CpStructuresStateMachine implements StateMachine {
             }
             case DESTROY -> {
                 Kind kind = Kind.of(in.readByte());
-                yield inUse(kind, name)
-                        ? status(REFUSED)
-                        : ok(objects(kind).remove(name) != null);
+                yield inUse(kind, name) ? status(REFUSED) : ok(objects(kind).remove(name) != null);
             }
             default -> throw new IllegalArgumentException("Unknown CP command " + type);
         };

@@ -1,7 +1,7 @@
 package io.fginc.legio.internal.data;
 
-import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.net.Wire;
+import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.time.HybridClock;
 import io.fginc.legio.spi.EntryCommand;
 import io.fginc.legio.spi.Expiry;

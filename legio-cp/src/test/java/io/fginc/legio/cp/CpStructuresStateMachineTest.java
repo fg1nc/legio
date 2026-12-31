@@ -1,11 +1,8 @@
 package io.fginc.legio.cp;
 
-import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
-import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
-import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
-import io.fginc.legio.cp.CpStructuresProtocol.Kind;
 import static io.fginc.legio.cp.CpStructuresProtocol.CANCEL;
 import static io.fginc.legio.cp.CpStructuresProtocol.CLOSE_SESSION;
+import static io.fginc.legio.cp.CpStructuresProtocol.DESTROY;
 import static io.fginc.legio.cp.CpStructuresProtocol.EXPIRED;
 import static io.fginc.legio.cp.CpStructuresProtocol.HEARTBEAT;
 import static io.fginc.legio.cp.CpStructuresProtocol.LATCH_COUNT_DOWN;
@@ -19,6 +16,8 @@ import static io.fginc.legio.cp.CpStructuresProtocol.OPEN_SESSION;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LATCH;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LOCK;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_LONG;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_MEASURES;
+import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_OBJECTS;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_REFERENCE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUERY_SEMAPHORE;
 import static io.fginc.legio.cp.CpStructuresProtocol.QUEUED;
@@ -44,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.cp.CpStructuresProtocol.In;
+import io.fginc.legio.cp.CpStructuresProtocol.Kind;
 import io.fginc.legio.cp.CpStructuresProtocol.Out;
 import java.util.ArrayList;
 import java.util.List;
@@ -1255,8 +1255,8 @@ class CpStructuresStateMachineTest {
         assertTrue(payload(destroy(a, Kind.ATOMIC_LONG, "n")).readBoolean());
         assertEquals(List.of(), names(machine, Kind.ATOMIC_LONG));
         assertEquals(0, payload(set(a, 300, 7)).readLong(), "a new number");
-        byte[] repeated = command(
-                DESTROY, a, 201, 1, out -> out.writeString("n").writeByte(Kind.ATOMIC_LONG.code));
+        byte[] repeated =
+                command(DESTROY, a, 201, 1, out -> out.writeString("n").writeByte(Kind.ATOMIC_LONG.code));
         assertTrue(payload(repeated).readBoolean(), "the first answer again");
         assertEquals(java.util.Map.of("value", 7L), measures(Kind.ATOMIC_LONG, "n"));
         sequence = 400;
@@ -1283,8 +1283,7 @@ class CpStructuresStateMachineTest {
                 ++sequence,
                 out -> out.writeString("s").writeInt(2).writeBoolean(false));
         assertEquals(REFUSED, destroy(b, Kind.SEMAPHORE, "s")[0], "permits are out");
-        assertEquals(
-                java.util.Map.of("available", 0L, "held", 2L, "waiters", 0L), measures(Kind.SEMAPHORE, "s"));
+        assertEquals(java.util.Map.of("available", 0L, "held", 2L, "waiters", 0L), measures(Kind.SEMAPHORE, "s"));
         command(SEMAPHORE_RELEASE, a, ++sequence, out -> out.writeString("s").writeInt(2));
         command(
                 SEMAPHORE_ACQUIRE,
@@ -1298,9 +1297,11 @@ class CpStructuresStateMachineTest {
         assertTrue(payload(destroy(a, Kind.SEMAPHORE, "s")).readBoolean());
         assertEquals(
                 REFUSED,
-                command(SEMAPHORE_RELEASE, a, ++sequence, out -> out.writeString("s")
-                                .writeInt(1))
-                        [0],
+                command(
+                        SEMAPHORE_RELEASE,
+                        a,
+                        ++sequence,
+                        out -> out.writeString("s").writeInt(1))[0],
                 "nothing of the old semaphore comes back");
         assertEquals(List.of(), names(machine, Kind.SEMAPHORE));
     }

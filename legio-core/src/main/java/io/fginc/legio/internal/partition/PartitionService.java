@@ -2045,11 +2045,11 @@ public final class PartitionService implements MembershipListener {
             Map<java.nio.ByteBuffer, StoredEntry> destroyed = merged.remove(Floors.MAP);
             List<StoredEntry> entries = new ArrayList<>();
             merged.forEach((map, byKey) -> {
-                StoredEntry floor =
-                        destroyed == null ? null : destroyed.get(java.nio.ByteBuffer.wrap(Floors.key(map, new byte[0])));
+                StoredEntry floor = destroyed == null
+                        ? null
+                        : destroyed.get(java.nio.ByteBuffer.wrap(Floors.key(map, new byte[0])));
                 for (StoredEntry e : byKey.values()) {
-                    if (floor == null
-                            || e.value().timestamp() > floor.value().timestamp()) entries.add(e);
+                    if (floor == null || e.value().timestamp() > floor.value().timestamp()) entries.add(e);
                 }
             });
             return entries;

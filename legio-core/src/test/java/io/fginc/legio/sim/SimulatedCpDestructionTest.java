@@ -167,7 +167,8 @@ class SimulatedCpDestructionTest {
             subject.write(alive.getLast().cp(), 3);
             for (SimNode n : alive) assertEquals(3, subject.read(n.cp()), subject + " on " + n);
             assertEquals(
-                    List.of(new Ref(subject.type, NAME)), objects.list(subject.type).objects());
+                    List.of(new Ref(subject.type, NAME)),
+                    objects.list(subject.type).objects());
         });
     }
 

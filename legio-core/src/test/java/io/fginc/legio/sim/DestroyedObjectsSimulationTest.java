@@ -14,7 +14,6 @@ import io.fginc.legio.api.LegioRingBuffer;
 import io.fginc.legio.api.Services;
 import io.fginc.legio.internal.store.InMemoryPartitionStore;
 import io.fginc.legio.spi.PartitionStore;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +46,8 @@ class DestroyedObjectsSimulationTest {
 
             @Override
             Set<String> read(Legio node) throws Exception {
-                return Set.copyOf(((LegioNode) node).<String, String>memberMap(NAME).keySet());
+                return Set.copyOf(
+                        ((LegioNode) node).<String, String>memberMap(NAME).keySet());
             }
         },
         QUEUES(QUEUE) {
@@ -115,7 +115,9 @@ class DestroyedObjectsSimulationTest {
 
             @Override
             Set<String> read(Legio node) throws Exception {
-                return Set.copyOf(((LegioNode) node).<String, String>memberReplicatedMap(NAME).keySet());
+                return Set.copyOf(((LegioNode) node)
+                        .<String, String>memberReplicatedMap(NAME)
+                        .keySet());
             }
         },
         SETS(SET) {
@@ -173,8 +175,7 @@ class DestroyedObjectsSimulationTest {
     /** Writes from any of the nodes. */
     private static Set<String> write(SplittableRandom random, Subject subject, String prefix, SimNode... nodes)
             throws Exception {
-        for (String element : elements(prefix))
-            subject.write(nodes[random.nextInt(nodes.length)].memberApi(), element);
+        for (String element : elements(prefix)) subject.write(nodes[random.nextInt(nodes.length)].memberApi(), element);
         return elements(prefix);
     }
 
@@ -200,12 +201,13 @@ class DestroyedObjectsSimulationTest {
             throws Exception {
         if (subject.copiedEverywhere())
             for (SimNode node : nodes)
-                assertEquals(subject.expected(expected), subject.read(node.memberApi()), subject + " on " + node.host());
+                assertEquals(
+                        subject.expected(expected), subject.read(node.memberApi()), subject + " on " + node.host());
         else
             assertEquals(
                     subject.expected(expected),
-                    new TreeSet<>(subject.read(
-                            nodes.get(random.nextInt(nodes.size())).memberApi())),
+                    new TreeSet<>(
+                            subject.read(nodes.get(random.nextInt(nodes.size())).memberApi())),
                     subject.toString());
     }
 
@@ -289,8 +291,8 @@ class DestroyedObjectsSimulationTest {
             sim.powerLoss(stale.host());
             sim.awaitMembers(2, a, b);
             assertTrue(destroy(b, Subject.MAPS));
-            Set<String> expected = new TreeSet<>(
-                    random.nextBoolean() ? write(random, Subject.MAPS, "new", a, b) : Set.of());
+            Set<String> expected =
+                    new TreeSet<>(random.nextBoolean() ? write(random, Subject.MAPS, "new", a, b) : Set.of());
             sim.runFor(Duration.ofSeconds(2));
             for (SimNode node : List.of(a, b)) {
                 node.crash();
@@ -417,5 +419,4 @@ class DestroyedObjectsSimulationTest {
             assertHolds(subject, expected, List.of(a, b, c), random);
         });
     }
-
 }

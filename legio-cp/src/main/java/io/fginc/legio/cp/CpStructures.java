@@ -620,8 +620,7 @@ public final class CpStructures {
         CpStructuresProtocol.checkedName(name);
         byte[] answer = awaitChange(change(DESTROY, out -> out.writeString(name).writeByte(kind.code)));
         if (answer[0] == REFUSED)
-            throw new IllegalStateException(
-                    "\"" + name + "\" is held or waited for: release it before you destroy it");
+            throw new IllegalStateException("\"" + name + "\" is held or waited for: release it before you destroy it");
         return payloadBoolean(answer);
     }
 

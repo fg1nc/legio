@@ -19,14 +19,9 @@ import io.fginc.legio.api.TopicListener;
 import io.fginc.legio.api.TopicMessage;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.UnsupportedCapabilityException;
-import io.fginc.legio.internal.net.TcpTransport;
 import io.fginc.legio.nuntius.HttpStatusException;
 import io.fginc.legio.nuntius.Nuntius;
-import io.fginc.legio.spi.Address;
-import io.fginc.legio.spi.RequestHandler;
-import io.fginc.legio.spi.Transport;
 import java.io.IOException;
-import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -202,9 +197,7 @@ class CommonObjectsContractTest {
                     .partitionCount(7)
                     .map(
                             "guarded",
-                            io.fginc.legio.MapConfig.builder()
-                                    .minClusterSize(2)
-                                    .build())
+                            io.fginc.legio.MapConfig.builder().minClusterSize(2).build())
                     .build());
         }
 
@@ -293,7 +286,12 @@ class CommonObjectsContractTest {
                         "elements",
                         true);
             case COUNTER ->
-                new Usage((l, n) -> l.counter(n).addAndGet(3), (l, n) -> l.counter(n).get(), 0L, "total", true);
+                new Usage(
+                        (l, n) -> l.counter(n).addAndGet(3),
+                        (l, n) -> l.counter(n).get(),
+                        0L,
+                        "total",
+                        true);
             case ATOMIC_LONG ->
                 new Usage((l, n) -> session(l, s -> s.set(n, 3)), (l, n) -> read(l, s -> s.get(n)), 0L, "value", false);
             case ATOMIC_REFERENCE ->
@@ -411,7 +409,8 @@ class CommonObjectsContractTest {
     void theLocalMeasuresAreThoseOfTheMemberThatAnswers() throws Exception {
         String name = name();
         first.map(name).putAll(THREE);
-        for (int i = 0; i < 5; i++) for (String key : THREE.keySet()) second.map(name).get(key);
+        for (int i = 0; i < 5; i++)
+            for (String key : THREE.keySet()) second.map(name).get(key);
         long hits = 0;
         for (var node : List.of(first, second, third)) {
             var statistics = node.objects().statistics(MAP, name);
@@ -443,7 +442,9 @@ class CommonObjectsContractTest {
         long next = ring.add("new");
         assertTrue(next > old, next + " after " + old);
         assertThrows(io.fginc.legio.api.SequenceGoneException.class, () -> ring.read(old, 1));
-        assertEquals("new", ring.read(LegioRingBuffer.OLDEST, 1).elements().getFirst().value());
+        assertEquals(
+                "new",
+                ring.read(LegioRingBuffer.OLDEST, 1).elements().getFirst().value());
         assertEquals("new", legio.queue(name, 5).poll());
     }
 
@@ -539,7 +540,8 @@ class CommonObjectsContractTest {
     void onlyTheExactNameIsDestroyed(Mode mode) throws Exception {
         var legio = legio(mode);
         String prefix = "exact-" + UUID.randomUUID();
-        for (String name : List.of(prefix, prefix + "-1", prefix + "*")) legio.queue(name).offer("x");
+        for (String name : List.of(prefix, prefix + "-1", prefix + "*"))
+            legio.queue(name).offer("x");
         assertTrue(legio.objects().destroy(QUEUE, prefix + "*"), "a name like another");
         assertFalse(legio.objects().destroy(QUEUE, prefix + "*"));
         assertEquals(1, legio.queue(prefix).size());
@@ -565,15 +567,12 @@ class CommonObjectsContractTest {
             legio.map("guarded").putAll(THREE);
             members.right.close();
             await(() -> members.left.members().size() == 1);
-            var refused = assertThrows(LegioException.class, () -> legio.objects().destroy(MAP, "guarded"));
+            var refused =
+                    assertThrows(LegioException.class, () -> legio.objects().destroy(MAP, "guarded"));
             assertFalse(refused instanceof UnknownOutcomeException, refused.toString());
             assertEquals(
                     3,
-                    members.left
-                            .objects()
-                            .statistics(MAP, "guarded")
-                            .cluster()
-                            .get("entries"));
+                    members.left.objects().statistics(MAP, "guarded").cluster().get("entries"));
         }
     }
 
@@ -636,8 +635,8 @@ class CommonObjectsContractTest {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/portable/", ex -> Http.sendError(ex, 404, "Unknown operation"));
         server.start();
-        try (var remote =
-                Nuntius.connect(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), OPERATOR)) {
+        try (var remote = Nuntius.connect(
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()), OPERATOR)) {
             for (org.junit.jupiter.api.function.Executable call : List.<org.junit.jupiter.api.function.Executable>of(
                     () -> remote.objects().list(), () -> remote.objects().destroy(MAP, "m"))) {
                 var refused = assertThrows(UnsupportedCapabilityException.class, call);
@@ -651,11 +650,10 @@ class CommonObjectsContractTest {
     @Test
     void withoutCpMembersTheirTypesAreUnknown() throws Exception {
         int port = TestPorts.free(1)[0];
-        try (var alone = LegioNode.start(
-                config(UUID.randomUUID().toString(), port).build())) {
+        try (var alone =
+                LegioNode.start(config(UUID.randomUUID().toString(), port).build())) {
             alone.queue("q", 5).offer("x");
-            assertEquals(
-                    List.of(new Ref(QUEUE, "q")), alone.objects().list().objects());
+            assertEquals(List.of(new Ref(QUEUE, "q")), alone.objects().list().objects());
             assertThrows(IllegalArgumentException.class, () -> alone.objects().destroy(LOCK, "l"));
         }
     }

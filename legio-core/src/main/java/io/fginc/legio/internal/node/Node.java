@@ -304,7 +304,8 @@ public final class Node {
                 config, self, clock.millis(), clock, scheduler, machine.random(), messenger, discovery);
         this.majority = new Majority(membership);
         this.partitions = new PartitionService(config, membership, dataStore, scheduler, messenger);
-        if (journal != null) for (int p = 0; p < partitionCount; p++) partitions.floors().recover(p);
+        if (journal != null)
+            for (int p = 0; p < partitionCount; p++) partitions.floors().recover(p);
         if (journal != null) {
             Restart restart = new Restart(
                     journal,

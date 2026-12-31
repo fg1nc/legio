@@ -426,8 +426,10 @@ class RegistersTest {
         var empty = new Copy();
         empty.registers.raise(destruction(T + 10), T + 10);
         var never = new Copy();
-        assertFalse(java.util.Arrays.equals(
-                empty.registers.parts(T).hashes(), never.registers.parts(T).hashes()),
+        assertFalse(
+                java.util.Arrays.equals(
+                        empty.registers.parts(T).hashes(),
+                        never.registers.parts(T).hashes()),
                 "a copy that ignores a destruction is found by comparison");
     }
 
@@ -446,12 +448,14 @@ class RegistersTest {
         assertTrue(total.gone(before));
         // Published again with a later date by a member that has not learned of the destruction.
         total.merge(
-                new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, before), version("9", T + 50, 0, "p"), 0), T + 50);
+                new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, before), version("9", T + 50, 0, "p"), 0),
+                T + 50);
         assertFalse(total.holds());
         String after = total.owner("p");
         assertFalse(total.gone(after));
         total.merge(
-                new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, after), version("1", T + 60, 0, "p"), 0), T + 60);
+                new Change(new Replicas.Slot(Counter.PREFIX + "c", KEY, after), version("1", T + 60, 0, "p"), 0),
+                T + 60);
         assertTrue(total.holds());
         total.raise(destruction(T + 70), T + 70);
         assertTrue(total.gone(after), "a second destruction");

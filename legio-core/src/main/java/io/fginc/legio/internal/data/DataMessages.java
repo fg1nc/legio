@@ -583,7 +583,10 @@ public final class DataMessages {
         public static final MessageType<ObjectQuery> TYPE = new MessageType<>(
                 103,
                 ObjectQuery.class,
-                in -> new ObjectQuery(in.readUTF(), in.readBoolean() ? Wire.readBytes(in) : null, in.readBoolean() ? Wire.readBytes(in) : null));
+                in -> new ObjectQuery(
+                        in.readUTF(),
+                        in.readBoolean() ? Wire.readBytes(in) : null,
+                        in.readBoolean() ? Wire.readBytes(in) : null));
 
         @Override
         public void write(DataOutput out) throws IOException {

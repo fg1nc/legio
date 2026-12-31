@@ -187,8 +187,8 @@ final class PortableApi implements AutoCloseable {
                 }
                 case "statistics" -> {
                     var f = ComputeWire.read(body, 2);
-                    yield ObjectsWire.encode(objects.statistics(
-                            Objects.requireNonNull(f.get(0)), Objects.requireNonNull(f.get(1))));
+                    yield ObjectsWire.encode(
+                            objects.statistics(Objects.requireNonNull(f.get(0)), Objects.requireNonNull(f.get(1))));
                 }
                 case "destroy" -> {
                     var f = ComputeWire.read(body, 2);

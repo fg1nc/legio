@@ -64,7 +64,8 @@ class ConflictResolutionTest {
                         .build()
                 : MapConfig.DEFAULT;
         LegioConfig config = LegioConfig.builder().map("m", settings).build();
-        ConflictResolution r = new ConflictResolution(config, config::mapConfig, null, CLOCK, null, () -> "self", floors);
+        ConflictResolution r =
+                new ConflictResolution(config, config::mapConfig, null, CLOCK, null, () -> "self", floors);
         r.runWith((map, key, older, newer) -> {
             calls.add(text(older) + "<" + text(newer));
             String merged = union(text(older), text(newer));
@@ -89,8 +90,8 @@ class ConflictResolutionTest {
                                 .conflictResolver(ConflictResolver.latestWins())
                                 .build())
                 .build();
-        assertFalse(
-                new ConflictResolution(explicit, explicit::mapConfig, null, CLOCK, null, () -> "self", floors).resolves("m"));
+        assertFalse(new ConflictResolution(explicit, explicit::mapConfig, null, CLOCK, null, () -> "self", floors)
+                .resolves("m"));
     }
 
     @Test

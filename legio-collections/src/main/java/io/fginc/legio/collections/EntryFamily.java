@@ -83,8 +83,12 @@ final class EntryFamily implements ObjectFamily {
         var objects = maps.dataObjects(map, object);
         if (!objects.complete()) throw new LegioException("Some partitions did not answer");
         Map<String, Long> measured = new LinkedHashMap<>();
-        measured.put("keys", objects.objects().isEmpty() ? 0 : objects.objects().getFirst().entries());
-        measured.put("bytes", objects.objects().isEmpty() ? 0 : objects.objects().getFirst().bytes());
+        measured.put(
+                "keys",
+                objects.objects().isEmpty() ? 0 : objects.objects().getFirst().entries());
+        measured.put(
+                "bytes",
+                objects.objects().isEmpty() ? 0 : objects.objects().getFirst().bytes());
         return measured;
     }
 
