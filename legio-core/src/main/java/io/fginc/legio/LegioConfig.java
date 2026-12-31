@@ -1473,8 +1473,8 @@ public final class LegioConfig {
             transportFactory = Objects.requireNonNull(v);
             return this;
         }
-        /// Highest TCP frame version to offer. Use 1 for a legacy peer, 2 (default) for automatic
-        /// negotiation.
+        /// Highest TCP frame version to offer: 1, or 2 (default), negotiated on each connection. It does
+        /// not let a member join members of another version of Legio, which refuse it.
         ///
         /// @param version highest supported frame version, 1 or 2
         /// @return this builder for chaining

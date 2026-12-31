@@ -139,8 +139,6 @@ reste intacte, même en cas d’écriture concurrente ([écritures vérifiées](
 `putIfAbsent` ne modifie jamais une valeur présente et renvoie `false`, quel que soit son type.
 `DELETE /map-ops/<map>/clear` vide la map quels que soient les types.
 Une clé réécrite plus de 100 fois par d’autres pendant la vérification donne 503 sans rien écrire.
-Le remplacement d’une valeur existante avec `?ttl=` requiert un primaire à jour.
-Pendant une mise à jour progressive, un ancien primaire refuse cette opération (HTTP 503).
 
 Encodez séparément le nom et la clé en UTF-8 dans l'URL. Sous `/map-ops` et `/replicated`,
 les corps de `PUT` acceptent du texte UTF-8 jusqu'à 1 Mio. Les droits portent sur le même nom

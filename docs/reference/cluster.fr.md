@@ -100,9 +100,7 @@ try {
   champ `quorums` de `GET /info`), carte « Quorum » de la console web, jauges
   `legio_quorum_protected` et `legio_quorum_missing`, et un avertissement dans les logs
   (`Quorum lost for map orders: this member sees 2 data members, it needs 3`).
-- Donnez le même réglage à tous les membres : chacun applique le sien. Aucun message réseau ne
-  change, mais un membre d'une version antérieure ne vérifie rien quand il est primaire : mettez tous
-  les membres à jour avant de compter sur la protection.
+- Donnez le même réglage à tous les membres : chacun applique le sien.
 
 `./gradlew demo -Pdemo=split-brain` coupe cinq nœuds 2 | 3 : le côté à deux refuse les écritures de
 `orders` et lit encore, le côté à trois écrit, et au retour tous lisent ses valeurs.
@@ -597,8 +595,6 @@ try {
   `UnknownOutcomeException`.
 - **Sans membres CP**, l'appel lève `IllegalStateException` : tout de suite sur un membre, à la
   première opération sur un client.
-- **[Mise à jour](../guides/upgrade.fr.md).** Mettez à jour tous les membres CP avant la première écriture d'une référence : un
-  membre CP d'une version antérieure ne sait pas l'appliquer.
 
 Il n'y a pas de variante à fonction ni asynchrone : bouclez sur `get` et `compareAndSet`.
 

@@ -493,125 +493,174 @@ def returned(trial, before, answers):
     return outcome + (f"; logs: {sorted(noise)[:4]}" if noise else "")
 
 
+GUIDE = "docs.getlegio.dev/upgrade"
+
+
+def refused(program, report, case):
+    """The program must stop by itself, with an error that names both versions and the upgrade page."""
+    try:
+        code = program.process.wait(60)
+    except subprocess.TimeoutExpired:
+        report.check(case, "does not start, and says why", False, "still running after 60 s")
+        program.kill()
+        return
+    log = Path(program.log.name).read_text(errors="replace")
+    reason = re.search(r"Cannot join the cluster: (.*)", log)
+    said = reason[1].strip() if reason else "no reason in its log"
+    wanted = ("runs Legio 0.9.0", "this member runs Legio", GUIDE)
+    kept = code != 0 and all(part in said for part in wanted)
+    report.check(case, "does not start, and says why", kept, f"exit code {code}: {said}")
+
+
 def mixed(old, new, work, report):
-    """One member after the other. The documentation asks for one version: this tells what happens otherwise."""
+    """Members of both versions that meet. They must never exchange anything, whoever comes first."""
     cluster = Cluster(work / "mixed").start(old).settled()
     before = fill(cluster)
     memory = cluster["A"].ask("volatile-digest")
 
-    def probe(member, tag, title):
-        answers = cluster[member].ask(f"probe {tag}", 900)
-        report.note(title, brief(failures(answers)), SAME)
-        report.note(f"{title}: putAll", answers["map putAll"], SAME)
+    def works(name, others, tag, title):
+        """Every published operation from one member, then the acknowledged writes read from the others."""
+        answers = cluster[name].ask(f"probe {tag}", 900)
+        report.check(f"{title}: operations", "right", not (bad := failures(answers)), brief(bad))
         kept = pairs(answers["acknowledged"])
-        for name in NAMES:
-            seen = cluster[name].ask(f"check {tag}", 900)
-            found = pairs(seen["entries"])
-            bad = {key: (value, found.get(key)) for key, value in kept.items() if found.get(key) != value}
+        for other in others:
+            found = pairs(cluster[other].ask(f"check {tag}", 900)["entries"])
+            lost = [key for key, value in kept.items() if found.get(key) != value]
             report.check(
-                f"{title}: the acknowledged writes of one key, read from {name}",
+                f"{title}: acknowledged writes read from {other}",
                 "never lost",
-                not bad,
-                f"{len(kept) - len(bad)} of {len(kept)}" + (f", first {list(bad.items())[0]}" if bad else ""),
+                bool(kept) and not lost,
+                f"{len(kept) - len(lost)} of {len(kept)}",
             )
 
-    def newer(tag, title):
-        answers = {}
-        for command in ("new-lock", "new-semaphore", "new-reference", "new-maps", "new-structures"):
-            answers.update(cluster["C"].ask(f"{command} {tag}", 900))
-        report.note(title, answers, "every member upgraded first")
+    def same(names, title, extra=()):
+        wrong = {}
+        for name in names:
+            found = {**cluster[name].ask("digest"), **cluster[name].ask("cp-digest")}
+            for command in extra:
+                found.update(cluster[name].ask(command))
+            if d := differences(before, found, (*MAPS, *STATE, *(["free permits"] if extra else []))):
+                wrong[name] = d
+        report.check(
+            f"{title}: persistent maps and CP state", "kept", not wrong, wrong or "same on " + ", ".join(names)
+        )
 
-    def cp(title):
-        answers = {name: cluster[name].ask("cp-digest") for name in NAMES}
-        wrong = {name: d for name in NAMES if (d := differences(before, answers[name], STATE))}
-        report.check(f"CP state {title}", "never wrong", not wrong, wrong or "same on the three members")
+    def in_memory(name, title):
+        def complete():
+            return not differences(memory, cluster[name].ask("volatile-digest"))
 
-    def replace(name, version):
-        cluster.stop(name)
-        cluster.start(version, name)
         try:
-            cluster.settled(seconds=60)
-            return "joins without a warning, copies complete"
-        except TimeoutError as late:
-            return str(late)
+            until("complete structures", complete, 60)
+        except TimeoutError:
+            pass
+        lost = differences(memory, cluster[name].ask("volatile-digest"))
+        report.check(f"{title}: structures in memory on {name}", "kept", not lost, lost or "complete")
 
-    def led_by_b():
-        """Restarts the leader of the CP objects, on the version it has, until B leads."""
-        for _ in range(20):
-            leader = re.search(r"cp-structures=\w+/(.)", cluster["B"].ask("state")["cp"])[1]
-            if leader == "B":
-                return
-            replace(leader, new)
-        raise RuntimeError("B never leads")
+    # A new member next to old ones, which hold every partition and lead the CP groups.
+    title = "0.10.0 joins 0.9.0"
+    cluster.stop("C")
+    cluster.start(new, "C")
+    refused(cluster.members.pop("C"), report, title)
+    cluster.settled(2)
+    same("AB", title)
+    in_memory("B", title)
+    works("A", "AB", "beside-new", title)
+    report.note(f"{title}: warnings of the old members", cluster.warnings("A") + cluster.warnings("B"))
+    cluster.start(old, "C").settled()
+    same("ABC", f"{title}, the member back on the old version")
+    in_memory("C", f"{title}, the member back on the old version")
 
-    # The same restart without another version, to compare the time the structures take.
-    replace("C", old)
-    took = time.monotonic()
-    until("structures on C", lambda: cluster["C"].ask("volatile-digest") == memory)
-    took = time.monotonic() - took
-    report.note("one member restarted, no upgrade", f"structures in memory complete on it after {took:.0f} s")
-
-    report.note("one new member among old ones", replace("C", new), SAME)
-    report.check(
-        "persistent maps read from the new member",
-        "never wrong",
-        not (d := differences(before, cluster["C"].ask("digest"), MAPS)),
-        d or "same entries",
-    )
-    time.sleep(took + 30)
-    report.note(
-        "structures in memory on the new member",
-        differences(memory, cluster["C"].ask("volatile-digest")) or "complete",
-        SAME,
-    )
-    probe("A", "fromold", "operations from an old member, one member upgraded")
-    probe("C", "fromnew", "operations from the new member, one member upgraded")
-    newer("one", "new operations, one member upgraded")
-    cp("with one member upgraded")
-    report.note("a second member upgraded", replace("A", new), SAME)
-    # The leaders move to the new members: they then send new commands to an old follower.
-    replace("B", old)
-    report.note("leaders seen by the old member", cluster["B"].ask("state")["cp"], SAME)
-    newer("two", "new operations, two members upgraded")
-    cp("with two members upgraded")
-    permits = cluster["C"].ask("permits permits-two")
-    led_by_b()
-    report.note(
-        "semaphore changed by a new member, read once the old member leads its CP group",
-        differences(permits, cluster["B"].ask("permits permits-two")) or "same permits",
-        "every member upgraded first",
-    )
-    cluster["B"].ask("cp-fill")  # the old member writes a snapshot of what it holds
-    report.note("the old member after the new operations", cluster.warnings("B") or "no warning", SAME)
-    report.note("the old member restarted after the new operations", replace("B", old), SAME)
-    cp("after that restart")
-    report.note("the last member upgraded", replace("B", new), SAME)
-    after = {**cluster["B"].ask("digest"), **cluster["B"].ask("cp-digest")}
-    led_by_b()
-    report.note(
-        "the same semaphore, once that member is upgraded and leads",
-        differences(permits, cluster["B"].ask("permits permits-two")) or "same permits",
-        "every member upgraded first",
-    )
-    report.check(
-        "persistent maps and CP state after the last member",
-        "kept",
-        not (d := differences(before, after, MAPS + STATE)),
-        d or "same maps and CP state",
-    )
-    report.note(
-        "structures in memory after the last member",
-        differences(memory, cluster["B"].ask("volatile-digest")) or "complete",
-        SAME,
-    )
-    report.check(
-        "published operations once every member is upgraded",
-        "right",
-        not (bad := failures(cluster["B"].ask("probe end"))),
-        brief(bad),
-    )
-    newer("end", "new operations once every member is upgraded")
+    # Two groups that ran apart and meet: each has the addresses of the other among its seeds.
+    title = "both versions meet later"
     cluster.stop()
+    cluster.start(new, "C")
+    until("C alone", lambda: cluster["C"].ask("state")["ready"] == "true")
+    cluster.start(old, "AB")
+    until("A and B together", lambda: all(cluster[name].ask("state")["members"] == "2" for name in "AB"))
+    cluster["C"].ask("probe alone", 900)
+    time.sleep(30)  # several exchanges of member lists, on both sides
+    sizes = {name: cluster[name].ask("state")["members"] for name in NAMES}
+    report.check(f"{title}: members seen", "their own version only", sizes == {"A": "2", "B": "2", "C": "1"}, sizes)
+    leaked = {
+        name: len([value for value in pairs(cluster[name].ask("check alone")["entries"]).values() if value])
+        for name in "AB"
+    }
+    report.check(f"{title}: entries of the other group", "none", not any(leaked.values()), leaked)
+    report.note(f"{title}: warnings of the new member", cluster.warnings("C"))
+    cluster.stop()
+
+    # An old member next to new ones, which hold the partitions and lead the CP groups.
+    title = "0.9.0 joins 0.10.0"
+    cluster = Cluster(work / "mixed-back", cluster).start(new).settled()
+    before = {**cluster["A"].ask("cp-fill"), **cluster["A"].ask("digest"), **cluster["A"].ask("cp-digest")}
+    cluster["A"].ask("volatile-fill")
+    memory = cluster["A"].ask("volatile-digest")
+    in_memory("B", "three members on the new version")
+    cluster.stop("C")
+    cluster.start(old, "C")
+    time.sleep(20)
+    alone = cluster["C"].ask("state")
+    report.check(
+        f"{title}: the old member",
+        "left out, not safe",
+        (alone["members"], alone["redundancy"]) == ("1", "AT_RISK"),
+        {name: alone[name] for name in ("members", "ready", "redundancy", "phase", "cp")},
+    )
+    left = cluster.members.pop("C")
+    cluster.settled(2)
+    newer = {}
+    for command in ("new-lock", "new-semaphore", "new-reference", "new-maps", "new-structures"):
+        newer.update(cluster["A"].ask(f"{command} beside", 900))
+    bad = {name: answer for name, answer in newer.items() if "Exception" in answer}
+    report.check(f"{title}: new operations on the members of 0.10.0", "right", not bad, brief(bad))
+    works("A", "AB", "beside-old", title)
+    before.update(cluster["A"].ask("permits permits-beside"))
+    same("AB", title, ["permits permits-beside"])
+    in_memory("B", title)
+    report.check(
+        f"{title}: CP objects read by the old member",
+        "no answer rather than a wrong one",
+        "error" in (answer := left.ask("permits permits-beside")),
+        answer,
+    )
+    left.stop()
+    cluster.start(new, "C").settled()
+    for _ in range(20):  # the member that was on the old version must answer right as the leader too
+        leader = re.search(r"cp-structures=\w+/(.)", cluster["C"].ask("state")["cp"])[1]
+        if leader == "C":
+            break
+        cluster.stop(leader)
+        cluster.start(new, leader).settled()
+    report.note(f"{title}: leader of the CP objects once back on the new version", leader)
+    same("ABC", f"{title}, the member back on the new version", ["permits permits-beside"])
+    cluster.stop()
+
+    # The same with legio-server, as a rolling update of its container would do.
+    servers = Servers(work / "mixed-servers").start(old)
+    servers.kill(2)
+    refused(servers.launch(new, 2), report, "legio-server 0.10.0 in place of one of three 0.9.0")
+    report.check(
+        "the two servers of 0.9.0 that remain",
+        "serve",
+        until("safe servers", lambda: servers.answers(0, "/health/safe/1") and servers.answers(1, "/health/safe/1")),
+    )
+    servers.kill()
+    servers.start(new)
+    servers.kill(2)
+    servers.launch(old, 2)
+    until("old server", lambda: servers.answers(2, "/health/ready"))
+    time.sleep(10)
+    report.check(
+        "legio-server 0.9.0 in place of one of three 0.10.0: readiness probe of the chart",
+        "never passes",
+        not any(servers.answers(2, "/health/safe/1") for _ in range(5)),
+    )
+    report.check(
+        "the two servers of 0.10.0 that remain",
+        "serve",
+        until("safe servers", lambda: servers.answers(0, "/health/safe/1") and servers.answers(1, "/health/safe/1")),
+    )
+    servers.kill()
 
 
 class Servers:
@@ -619,45 +668,53 @@ class Servers:
 
     def __init__(self, directory):
         directory.mkdir(parents=True)
-        self.directory, self.running = directory, []
+        self.directory, self.running = directory, {}
         ports = free_ports(6)
         self.ports, self.http = ports[:3], ports[3:]
         self.token = secrets.token_hex(16)
         self.urls = ",".join(f"http://127.0.0.1:{port}" for port in self.http)
 
+    def launch(self, version, i):
+        command = version.java(
+            "io.fginc.legio.server.LegioServer",
+            f"--cluster-name=upgrade-{self.ports[0]}",
+            "--multicast=false",
+            "--bind-address=127.0.0.1",
+            "--public-address=127.0.0.1",
+            f"--port={self.ports[i]}",
+            "--seeds=" + ",".join(f"127.0.0.1:{port}" for port in self.ports),
+            f"--http-port={self.http[i]}",
+            "--persistent-maps=orders",
+            f"--data-dir={self.directory / str(i)}",
+            "--cp-members=3",
+        )
+        program = Program(command, self.directory / f"server-{i}.log", {"LEGIO_HTTP_TOKEN": self.token})
+        self.running[i] = program
+        return program
+
     def start(self, version):
         for i in range(3):
-            command = version.java(
-                "io.fginc.legio.server.LegioServer",
-                f"--cluster-name=upgrade-{self.ports[0]}",
-                "--multicast=false",
-                "--bind-address=127.0.0.1",
-                "--public-address=127.0.0.1",
-                f"--port={self.ports[i]}",
-                "--seeds=" + ",".join(f"127.0.0.1:{port}" for port in self.ports),
-                f"--http-port={self.http[i]}",
-                "--persistent-maps=orders",
-                f"--data-dir={self.directory / str(i)}",
-                "--cp-members=3",
-            )
-            self.running.append(Program(command, self.directory / f"server-{i}.log", {"LEGIO_HTTP_TOKEN": self.token}))
-        for port in self.http:
-            until(f"server on port {port}", lambda port=port: self._ready(port))
+            self.launch(version, i)
+        for i in range(3):
+            until(f"server {i}", lambda i=i: self._ready(i))
         return self
 
-    def _ready(self, port):
-        if any(program.process.poll() is not None for program in self.running):
+    def _ready(self, i):
+        if any(program.process.poll() is not None for program in self.running.values()):
             raise RuntimeError(f"a server stopped, see {self.directory}")
+        return self.answers(i, "/health/ready")
+
+    def answers(self, i, path):
+        """Whether server `i` answers 200."""
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/ready", timeout=5) as answer:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.http[i]}{path}", timeout=5) as answer:
                 return answer.status == 200
         except OSError:
             return False
 
-    def kill(self):
-        for program in self.running:
-            program.kill()
-        self.running = []
+    def kill(self, *which):
+        for i in which or list(self.running):
+            self.running.pop(i).kill()
 
     def client(self, command):
         """The answers of a client program that runs once."""

@@ -5,8 +5,8 @@
 # Passer de la 0.9.0 à la 0.10.0
 
 Arrêtez tous les membres, puis relancez-les tous en 0.10.0 avec les mêmes répertoires de données. Les maps persistantes
-et l’état CP s’ouvrent sans conversion. Ne remplacez pas les membres un par un : un membre 0.9.0 et un membre 0.10.0
-s’acceptent dans le même cluster, mais des écritures entre eux échouent ou se perdent.
+et l’état CP s’ouvrent sans conversion. Les membres ne se remplacent pas un par un : un membre 0.9.0 et un membre 0.10.0
+se refusent, et n’échangent jamais de données.
 
 Un membre est tout processus qui rejoint le cluster : un serveur, une application qui embarque Legio, une console, un membre lite.
 
@@ -51,8 +51,9 @@ une fois ce membre arrêté.
 5. Déployez les applications et enregistrez de nouveau les planifications, puis rouvrez les écritures.
 6. Mettez à jour les clients, au rythme qui vous convient.
 
-Sur Kubernetes, un simple `helm upgrade` remplace les pods un par un. Supprimez d’abord le StatefulSet : ses pods
-s’arrêtent, les volumes restent, et Helm le recrée.
+Sur Kubernetes, un simple `helm upgrade` remplace les pods un par un : le premier nouveau pod ne démarre pas, et les autres
+restent en 0.9.0 et servent toujours. Supprimez d’abord le StatefulSet : ses pods s’arrêtent, les volumes restent, et Helm le
+recrée. Les mêmes commandes sortent d’une mise à jour qui attend son premier pod.
 
 ```bash
 kubectl delete statefulset <release>-legio --cascade=foreground
@@ -66,20 +67,19 @@ helm upgrade <release> charts/legio --reset-then-reuse-values --set-string image
 | Java ou Python 0.9.0 | 0.10.0 | Les opérations de la 0.9.0 fonctionnent |
 | Java ou Python 0.10.0 | 0.9.0 | Les opérations de la 0.9.0 fonctionnent. Une nouvelle lève `UnsupportedCapabilityException` (`UnsupportedCapability` en Python) et ne change rien |
 
-Utilisez les nouvelles opérations quand **tous** les membres sont en 0.10.0. [Les capacités d’un serveur](../reference/maps.fr.md#capacités-dun-serveur)
-disent ce qu’il offre, pas ce qu’offrent les autres membres.
+## Quand les deux versions se rencontrent
 
-## Pourquoi pas un membre à la fois
+| Situation | Ce qui se passe |
+| --- | --- |
+| Un membre 0.10.0 démarre à côté de membres 0.9.0 | Il s’arrête avec une erreur qui nomme les deux versions. Les membres 0.9.0 gardent leurs données et continuent |
+| Un membre 0.9.0 démarre à côté de membres 0.10.0 | Ils le refusent. Il ne s’arrête pas : il démarre un cluster à lui, `AT_RISK` si les maps ont une copie de secours. Arrêtez-le |
+| Deux clusters de versions différentes se retrouvent après une coupure du réseau | Ils restent séparés, chacun avec ses données |
 
-Avec les deux versions dans un même cluster :
+Le refus est journalisé en avertissement des deux côtés. L’erreur du membre qui s’arrête ressemble à ceci :
 
-- `putAll` depuis un membre 0.9.0 peut revenir sans erreur alors que **des entrées manquent**.
-- `put`, `set`, `putIfAbsent`, et `putAll` depuis un membre 0.10.0, échouent avec `UnknownOutcomeException` quand une clé
-  appartient à un membre de l’autre version. Les jobs, les planifications et les fichiers, qui s’en servent, aussi.
-- Les ensembles, les compteurs et les maps répliquées ne sont pas copiés vers le membre qui arrive. Il répond 0 ou vide,
-  sans erreur.
-- Un membre CP en 0.9.0 saute les nouvelles commandes des sémaphores et des références atomiques. Il a alors une autre
-  valeur que les autres membres CP, et répond avec elle s’il devient leader.
+```text
+Cannot join the cluster: 10.0.0.4:5701 runs Legio 0.9.0 (cluster protocol 2) and this member runs Legio 0.10.0 (cluster protocol 3): they cannot share a cluster.
+```
 
 Le [redémarrage un par un](rolling-restart.fr.md) de la console s’adresse à des serveurs qui gardent leur version.
 

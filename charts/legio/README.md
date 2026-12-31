@@ -61,6 +61,12 @@ de plus de 5 s, comme celle du hook preStop, sont limitées, à 2 à la fois par
 aux autres avant de sortir ; `terminationGracePeriodSeconds` (60 s) borne ce transfert, à augmenter
 avec le volume de données par nœud.
 
+## Changer de version de Legio
+
+Deux versions dont le protocole diffère ne partagent pas un cluster, comme la 0.9.0 et la 0.10.0. Un simple `helm upgrade` vers
+l’autre image s’arrête alors au premier pod : il ne démarre pas, et les autres gardent leur version et leurs données. Suivez la
+[page de mise à jour](../../docs/guides/upgrade.fr.md#mettre-à-jour), qui supprime d’abord le StatefulSet et garde les volumes.
+
 ## Valeurs principales
 
 Toutes les valeurs sont décrites dans [`values.yaml`](values.yaml) et vérifiées par

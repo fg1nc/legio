@@ -5,8 +5,8 @@
 # Upgrade from 0.9.0 to 0.10.0
 
 Stop every member, then start them all on 0.10.0 with the same data directories. The persistent maps and the CP state
-open without conversion. Do not replace the members one by one: a member of 0.9.0 and a member of 0.10.0 accept each
-other in the same cluster, but writes between them fail or are lost.
+open without conversion. The members cannot be replaced one by one: a member of 0.9.0 and a member of 0.10.0 refuse each
+other, and never exchange data.
 
 A member is any process that joins the cluster: a server, an application that embeds Legio, a console, a lite member.
 
@@ -51,8 +51,9 @@ the member has stopped.
 5. Deploy the applications and register the schedules again, then let the writes in.
 6. Upgrade the clients, at the pace that suits you.
 
-On Kubernetes, a plain `helm upgrade` replaces the pods one by one. Delete the StatefulSet first: its pods
-stop, the volumes stay, and Helm creates it again.
+On Kubernetes, a plain `helm upgrade` replaces the pods one by one: the first new pod does not start, and the others stay
+on 0.9.0 and keep serving. Delete the StatefulSet first: its pods stop, the volumes stay, and Helm creates it again. The same
+commands get out of an upgrade that waits on its first pod.
 
 ```bash
 kubectl delete statefulset <release>-legio --cascade=foreground
@@ -66,20 +67,19 @@ helm upgrade <release> charts/legio --reset-then-reuse-values --set-string image
 | Java or Python 0.9.0 | 0.10.0 | The operations of 0.9.0 work |
 | Java or Python 0.10.0 | 0.9.0 | The operations of 0.9.0 work. A new one throws `UnsupportedCapabilityException` (`UnsupportedCapability` in Python) and changes nothing |
 
-Use the new operations once **every** member runs 0.10.0. [The capabilities of a server](../reference/maps.md#capabilities-of-a-server)
-tell what it offers, not what the other members offer.
+## When the two versions meet
 
-## Why not one member at a time
+| Situation | What happens |
+| --- | --- |
+| A member of 0.10.0 starts next to members of 0.9.0 | It stops with an error that names both versions. The members of 0.9.0 keep their data and go on |
+| A member of 0.9.0 starts next to members of 0.10.0 | They refuse it. It does not stop: it starts a cluster of its own, `AT_RISK` if the maps have a backup. Stop it |
+| Two clusters of different versions find each other after a network cut | They stay apart, each with its own data |
 
-With both versions in one cluster:
+The refusal is logged as a warning on both sides. The error of the member that stops looks like this:
 
-- `putAll` from a member of 0.9.0 can return without an error although **entries are missing**.
-- `put`, `set`, `putIfAbsent`, and `putAll` from a member of 0.10.0, fail with `UnknownOutcomeException` when a key
-  belongs to a member of the other version. So do jobs, schedules and files, which rely on them.
-- The sets, the counters and the replicated maps are not copied to the member that joins. It answers 0 or empty,
-  with no error.
-- A CP member of 0.9.0 skips the new commands on semaphores and atomic references. It then holds another value than the
-  other CP members, and answers with it if it becomes the leader.
+```text
+Cannot join the cluster: 10.0.0.4:5701 runs Legio 0.9.0 (cluster protocol 2) and this member runs Legio 0.10.0 (cluster protocol 3): they cannot share a cluster.
+```
 
 The [restart one by one](rolling-restart.md) of the console is for servers that keep their version.
 

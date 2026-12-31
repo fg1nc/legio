@@ -264,8 +264,7 @@ What the cluster promises:
 - **Stop of every member.** Registrations live in memory: register them again when the application starts.
   `schedule` returns `false` and changes nothing when the identifier is taken.
 
-[The upgrade from 0.9.0](../guides/upgrade.md) stops every member, so it loses the registrations: make them again. Upgrade every member before you use
-`fixedRate`, `fixedDelay`, `after` or the cancellation of a schedule: 0.9.0 does not know them.
+[The upgrade from 0.9.0](../guides/upgrade.md) stops every member, so it loses the registrations: make them again.
 
 **From Nuntius.** The same modes start a class already deployed, with the operator token:
 

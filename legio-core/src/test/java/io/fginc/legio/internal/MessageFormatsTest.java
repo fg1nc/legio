@@ -22,8 +22,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every message type has its own code, and a message reads back as it was written. Until Legio is
- * first released, formats may change freely: no encoding is pinned here.
+ * Every message type has its own code, and a message reads back as it was written, to its last byte:
+ * {@code Messenger} refuses a message with bytes left. No encoding is pinned here: a release that
+ * changes one raises {@code ClusterProtocol.NUMBER}.
  */
 class MessageFormatsTest {
 
