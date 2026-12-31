@@ -13,7 +13,7 @@ const SECTIONS = [
     ["maintenance", "Redémarrage"], ["trust", "Accès"]]],
   ["Partitions", [["partitions", "Grille"], ["balance", "Équilibre"], ["transfers", "Transferts"]]],
   ["Données", [["maps", "Maps"], ["files", "Fichiers"], ["structures", "Structures"]]],
-  ["Calculs", [["datasets", "Jobs"], ["jobs", "Détachés"], ["tasks", "Tâches"], ["batches", "Lots"], ["workflows", "Workflows"], ["sql", "SQL Studio"], ["compute", "Lancer"], ["apps", "Applications"]]],
+  ["Calculs", [["datasets", "Jobs"], ["jobs", "Détachés"], ["tasks", "Tâches"], ["batches", "Lots"], ["workflows", "Workflows"], ["streams", "Flux continus"], ["sql", "SQL Studio"], ["compute", "Lancer"], ["apps", "Applications"]]],
   ["Journal", [["events", "Journal"], ["logs", "Logs"]]],
 ];
 const sectionOf = view => SECTIONS.find(([, tabs]) => tabs.some(([v]) => v === view));

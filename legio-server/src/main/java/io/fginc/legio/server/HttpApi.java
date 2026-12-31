@@ -471,6 +471,7 @@ public final class HttpApi implements AutoCloseable {
             guarded(server, security, guard, ComputeReport.PATH, new ComputeReport(legio));
             guarded(server, security, guard, DurableReport.PATH, new DurableReport(legio));
             guarded(server, security, guard, WorkflowReport.PATH, new WorkflowReport(legio));
+            guarded(server, security, guard, StreamsApi.PATH, new StreamsApi(legio));
             guarded(server, security, guard, JvmReport.PATH, new JvmReport(legio));
             guarded(server, security, guard, TrafficReport.PATH, new TrafficReport(legio));
             guarded(server, security, guard, Observatory.PATH, ex -> {

@@ -189,6 +189,8 @@ après redémarrage jusqu’à la réintégration explicite.
 | `GET /api/observatory/traffic` | [Trafic des maps Java et HTTP](../docs/guides/observatory-http.fr.md) par membre et pour le cluster, sur 30 secondes, si la console est activée | opérateur |
 | `GET /api/observatory/jvm?member=<uuid>&generation=<génération>` | [Ressources de la JVM sélectionnée](../docs/guides/observatory-jvm.fr.md), si la console est activée | opérateur |
 | `GET /api/observatory/cp` | [Vue CP locale](../docs/guides/observatory-cp.fr.md), si la console est activée | opérateur |
+| `GET /api/observatory/streams` | [Compteurs des flux du membre](#flux-continus-et-retard-cdc), si la console est activée | opérateur |
+| `POST /api/observatory/streams/cursor` | [Retard CDC d’une partition](#flux-continus-et-retard-cdc) en lecture seule, si la console est activée | opérateur |
 | `POST /api/network?peers=west,east` | [Test direct depuis ce membre](#diagnostic-réseau) | opérateur |
 | `/info` | état du cluster en JSON (`?format=text` : texte) | opérateur |
 | `/members` | membres | opérateur |
@@ -607,6 +609,39 @@ et renvoie les champs `id` et `count`. `GET /api/datasets/jobs` accepte un filtr
 `id` et renvoie la progression par étape. Pour une seule réponse de job, l’en-tête
 `X-Legio-Job-State` permet au client de terminer le suivi. Les deux routes utilisent
 les droits opérateur et acceptent `format=text`. JSON par défaut.
+
+## Flux continus et retard CDC
+
+Dans **Calculs → Flux continus** (`#streams`), la partie haute affiche les mesures du **membre contacté**.
+`GET /api/observatory/streams` renvoie son UUID, sa génération et `local` (`null` si le moteur est désactivé).
+`subtasks` indique combien de sous-tâches sont actives. Les autres compteurs cumulent les opérations depuis le
+démarrage, tous jobs confondus. Les entrées et sorties concernent les échanges entre sous-tâches. Une chaîne
+source-destination sans échange peut afficher zéro même si elle traite des données. Une même donnée peut aussi
+être comptée à plusieurs étapes. Les éléments tardifs écartés sont comptés séparément. La contre-pression (`backpressureMs`) additionne les millisecondes
+d'attente de crédit en aval, y compris les attentes simultanées. La variation entre deux mesures du même membre
+et de la même génération permet de voir si l’attente continue à augmenter.
+
+Pour lire la position d’un abonné nommé à une [capture de map](../legio-stream-client/README.md#suivre-les-mutations-dune-map), indiquez la map,
+l’abonné, la capacité exacte de la capture et le numéro de partition. Le suivi s'arrête en quittant l’onglet.
+L’API prend ces quatre champs en UTF-8 séparés par un saut de ligne LF, sans LF final (4 096 octets au total).
+Les identifiants restent dans le corps de la requête. Voici une lecture de la partition 7 de la map `orders`.
+
+```sh
+printf 'orders\nfacturation\n10000\n7' | curl -sS -H "Authorization: Bearer $LEGIO_HTTP_TOKEN" \
+  --data-binary @- http://127.0.0.1:8080/api/observatory/streams/cursor
+```
+
+La mesure porte sur **une partition logique du cluster**. Elle utilise `MapChangeSource.progress` sans créer,
+avancer ni réinitialiser de curseur. Si le nom est inconnu, la prochaine lecture part du dernier instantané.
+Le résultat ne prouve donc ni l’existence de l’abonné ni l’activité de la capture. Les positions des checkpoints
+des jobs et le retard temporel de sources externes restent hors de cette vue.
+
+* `available` indique un retard `lagRecords = end - next` en enregistrements, marqueurs compris. Les positions
+  et le retard sont des chaînes décimales pour conserver les 64 bits.
+* `expired` indique que la prochaine lecture précède le début conservé (`oldest`). `discontinuity` indique
+  qu'elle dépasse la fin exclue (`end`). Dans les deux cas, `lagRecords` vaut `null`.
+* Une capture absente, une capacité différente ou une position inaccessible donnent HTTP 503. Le retard est alors
+  inconnu. Le serveur limite les lectures simultanées à quatre par console (HTTP 429 au-delà).
 
 ## Niveaux de log temporaires
 

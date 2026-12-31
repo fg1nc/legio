@@ -10,6 +10,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapFollower;
 import io.fginc.legio.api.Registration;
 import io.fginc.legio.api.TextEntries;
+import io.fginc.legio.spi.ServiceScheduler;
 import java.io.Serializable;
 import java.nio.ByteBuffer;
 import java.time.Duration;
@@ -23,11 +24,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 
-/// A snapshot and its subsequent map changes, in partition order. Run one [#capture] per
-/// map, independently of the readers. The capture writes a bounded reliable topic per partition.
+/// A snapshot and its subsequent map changes, in partition order. Run one [#capture] or several
+/// [#autoCapture] candidates per map. The capture writes a bounded reliable topic per partition.
 /// Checkpoints and named subscribers resume by sequence, never by member or primary epoch.
 /// An expired offset fails closed. A reset requires rebuilding that partition from the following
-/// upserts. The collector is asynchronous and must be restarted explicitly after member loss.
+/// upserts. The collector publishes asynchronously, independently of the readers.
 ///
 /// @param map application map
 /// @param capacity retained records per partition including control records
@@ -90,6 +91,34 @@ public record MapChangeSource<K, V>(String map, int capacity)
         CompletionStage<Void> completion();
     }
 
+    /// One local candidate for automatic capture. A standby never follows the map.
+    /// [#ready()] completes on this candidate's first full image, possibly after a takeover.
+    /// Subsequent rebuilds are signalled in the log by RESET and READY. Closing while an
+    /// acquisition is in flight defers cleanup until it returns. Await [#completion()] before
+    /// starting a manual capture on the same map.
+    public interface Candidate extends Capture {
+        /// {@return whether this candidate is currently collecting, including during initial load}
+        boolean active();
+    }
+
+    /// Enrol this data member as a candidate. Call on each participating member with the same
+    /// capacity. A candidate waits for a majority and may replace the owner only after its
+    /// process leaves the membership view. Closing the active candidate allows another one
+    /// to take over. Close all registrations to stop capture.
+    ///
+    /// The membership majority is a safeguard for connected clusters, not a consensus lease.
+    /// Changes during an outage can be coalesced. The replacement republishes the current image
+    /// behind RESET in each existing log, preserving offsets and retention bounds.
+    /// @param node running data member
+    /// @return local registration, initially waiting for election
+    public Candidate autoCapture(LegioNode node) {
+        if (node.localMember().lite()) throw new IllegalArgumentException("Automatic capture needs a data member");
+        if (!node.isReady()) throw new IllegalStateException("Start automatic capture after joining the cluster");
+        var candidate = new Standby(node);
+        candidate.start();
+        return candidate;
+    }
+
     private record Owner(String member, long generation, UUID token) {}
 
     private record Offset(UUID log, long next) {}
@@ -110,14 +139,28 @@ public record MapChangeSource<K, V>(String map, int capacity)
     /// @return capture to keep open even when subscribers disconnect
     public Capture capture(LegioNode node) {
         var owners = node.<String, Owner>memberMap(PREFIX + "owners");
+        var me = owner(node);
+        if (!claim(node, owners, me)) throw new IllegalStateException("Map already captured: " + map);
+        return follow(node, owners, me, null);
+    }
+
+    private Owner owner(LegioNode node) {
         String member = node.localMember().uuid();
-        var me = new Owner(member, node.memberGenerations().get(member), UUID.randomUUID());
-        var previous = owners.putIfAbsent(map, me);
-        if (previous != null
-                && (Objects.equals(node.memberGenerations().get(previous.member()), previous.generation())
-                        || !owners.replace(map, previous, me)))
-            throw new IllegalStateException("Map already captured: " + map);
-        var collector = new Collector(node, owners, me);
+        return new Owner(member, node.memberGenerations().get(member), UUID.randomUUID());
+    }
+
+    // The same token also resolves an uncertain acquisition on a later pass. A suspicion
+    // alone does not remove a member from memberGenerations().
+    private boolean claim(LegioNode node, LegioMap<String, Owner> owners, Owner me) {
+        var previous = owners.get(map);
+        if (previous == null) return owners.putIfAbsent(map, me) == null;
+        if (me.equals(previous)) return true;
+        return !Objects.equals(node.memberGenerations().get(previous.member()), previous.generation())
+                && owners.replace(map, previous, me);
+    }
+
+    private Collector follow(LegioNode node, LegioMap<String, Owner> owners, Owner me, Standby candidate) {
+        var collector = new Collector(node, owners, me, candidate);
         try {
             var registration = node.<K, V>memberMap(map).follow((key, value) -> true, collector);
             collector.attach(registration);
@@ -125,6 +168,128 @@ public record MapChangeSource<K, V>(String map, int capacity)
         } catch (RuntimeException failure) {
             collector.finish(failure);
             throw failure;
+        }
+    }
+
+    private final class Standby implements Candidate {
+        private final LegioNode node;
+        private final MemberContext context;
+        private final LegioMap<String, Owner> owners;
+        private final Owner me;
+        private final CompletableFuture<Void> loaded = new CompletableFuture<>();
+        private final CompletableFuture<Void> ended = new CompletableFuture<>();
+        private volatile boolean closed;
+        private boolean checking;
+        private RuntimeException failure;
+        private volatile Collector current;
+        private volatile ServiceScheduler.Cancellable monitor;
+
+        Standby(LegioNode node) {
+            this.node = node;
+            context = MemberContext.of(node);
+            owners = node.memberMap(PREFIX + "owners");
+            me = owner(node);
+        }
+
+        void start() {
+            monitor = context.scheduler().repeat(Duration.ofMillis(250), this::check);
+            if (closed) monitor.cancel();
+        }
+
+        @Override
+        public boolean active() {
+            var collector = current;
+            return !closed && collector != null && !collector.stopped && node.isReady();
+        }
+
+        @Override
+        public CompletionStage<Void> ready() {
+            return loaded.minimalCompletionStage();
+        }
+
+        @Override
+        public CompletionStage<Void> completion() {
+            return ended.minimalCompletionStage();
+        }
+
+        boolean permitted() {
+            if (closed || !node.isReady() || !context.side().allowed() || !me.equals(owners.get(map))) return false;
+            // A remote ownership read may have blocked across a membership change.
+            context.watchSide();
+            return !closed && context.side().allowed();
+        }
+
+        // Scheduler repetitions do not overlap. On a partition change, discard the follower
+        // before trying again: it cannot resume a partially published queue.
+        private void check() {
+            synchronized (this) {
+                if (closed) return;
+                checking = true;
+            }
+            try {
+                context.watchSide();
+                if (!node.isReady() || !context.side().allowed()) {
+                    stopFollower();
+                    return;
+                }
+                if (active()) {
+                    if (!me.equals(owners.get(map))) stopFollower();
+                    return;
+                }
+                if (node.inMaintenance() || !claim(node, owners, me)) return;
+                if (!closed) {
+                    var next = follow(node, owners, me, this);
+                    current = next;
+                    next.loaded.thenRun(() -> loaded.complete(null));
+                }
+            } catch (LegioException unavailable) {
+                stopFollower();
+            } catch (RuntimeException failure) {
+                finish(failure);
+            } finally {
+                // Release once, after any in-flight claim or follower start, even on a concurrent close.
+                boolean closing;
+                synchronized (this) {
+                    checking = false;
+                    closing = closed;
+                }
+                if (closing) release();
+            }
+        }
+
+        private void stopFollower() {
+            var old = current;
+            current = null;
+            if (old != null) old.close();
+        }
+
+        @Override
+        public void close() {
+            finish(null);
+        }
+
+        private void finish(RuntimeException failure) {
+            synchronized (this) {
+                if (closed) return;
+                closed = true;
+                this.failure = failure;
+                if (monitor != null) monitor.cancel();
+                if (checking) return;
+            }
+            release();
+        }
+
+        private void release() {
+            stopFollower();
+            try {
+                if (context.isRunning()) owners.remove(map, me);
+            } catch (RuntimeException lost) {
+                if (failure == null) failure = lost;
+                else failure.addSuppressed(lost);
+            }
+            loaded.completeExceptionally(failure == null ? new IllegalStateException("Candidate closed") : failure);
+            if (failure == null) ended.complete(null);
+            else ended.completeExceptionally(failure);
         }
     }
 
@@ -137,9 +302,11 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private final CompletableFuture<Void> loaded = new CompletableFuture<>();
         private final CompletableFuture<Void> ended = new CompletableFuture<>();
         private Registration registration;
-        private boolean stopped;
+        private volatile boolean stopped;
+        private final Standby candidate;
 
-        Collector(LegioNode node, LegioMap<String, Owner> owners, Owner owner) {
+        Collector(LegioNode node, LegioMap<String, Owner> owners, Owner owner, Standby candidate) {
+            this.candidate = candidate;
             this.node = node;
             this.owners = owners;
             this.owner = owner;
@@ -181,7 +348,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
             stopped = true;
             try {
                 if (registration != null) registration.close();
-                owners.remove(map, owner);
+                if (candidate == null) owners.remove(map, owner);
             } catch (RuntimeException release) {
                 if (failure == null) failure = release;
                 else failure.addSuppressed(release);
@@ -189,6 +356,11 @@ public record MapChangeSource<K, V>(String map, int capacity)
             loaded.completeExceptionally(failure == null ? new IllegalStateException("Capture closed") : failure);
             if (failure == null) ended.complete(null);
             else ended.completeExceptionally(failure);
+            if (candidate != null
+                    && failure != null
+                    && (!(failure instanceof LegioException) || !candidate.context.isRunning())) {
+                candidate.finish(failure);
+            }
         }
 
         // follow() delivers state and concurrent mutations through the same ordered queue.
@@ -196,6 +368,10 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private synchronized void record(int p, Kind kind, K k, V v) {
             if (stopped) return;
             try {
+                if (candidate != null && !candidate.permitted()) {
+                    finish(null);
+                    return;
+                }
                 var log = logs.get(p);
                 if (log == null || kind == Kind.RESET) {
                     var previous = images.get(key(p));

@@ -1,5 +1,7 @@
 # Mesures Legio
 
+Le [banc JDBC et CDC](JDBC-CDC.md) mesure les écritures et vérifie la reprise sur trois JVM.
+
 ## Classement distribué sur un million de villes
 
 Avec un JDK 25 incluant JFR, depuis la racine du dépôt, lancez le

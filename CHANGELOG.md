@@ -2,6 +2,34 @@
 
 ## 0.11.0
 
+### JDBC sur les données du cluster
+
+- Le [pilote JDBC Java 17](legio-jdbc/README.md) se distribue en un JAR autonome ou en ZIP.
+  Le [serveur](legio-server/README.md#jdbc) active Apache Avatica à la demande avec `--jdbc`.
+  La découverte des maps compatibles donne accès en lecture aux données autorisées. (#249, #250, #253)
+- Les [tables gérées](legio-jdbc-server/README.md) admettent la création, l’ajout de colonnes,
+  les écritures par clé primaire et les lots préparés. Accordez explicitement les droits d’écriture.
+  Pour retrouver les tables après un arrêt complet, activez la persistance du catalogue et celle
+  des maps de données. Les lots peuvent réussir en partie. (#255, #257)
+
+### Flux, reprise et exploitation
+
+- [La capture CDC](legio-stream-client/README.md#suivre-les-mutations-dune-map) suit une map ou une table
+  JDBC par partition. Plusieurs membres peuvent appeler `autoCapture` pour assurer la relève.
+  Après un `RESET`, reconstruisez la partition jusqu’à `READY`. Une interruption peut faire perdre
+  les états intermédiaires. (#261, #3)
+- Les [points de sauvegarde](legio-stream/README.md#reprendre-un-flux-depuis-un-point-de-sauvegarde)
+  permettent de reprendre un flux compatible avec un autre parallélisme. Les [événements versionnés
+  et les rejets](legio-stream-client/REJETS.md) permettent un rejeu par date ou position. (#263)
+- Sur les membres Java, [`DurableQueue`](legio-collections/README.md#file-de-travail-avec-acquittement)
+  réserve la tête d’une petite file jusqu’à acquittement. Une réservation expirée peut être reprise
+  avec le même identifiant de message. Dédupliquez les effets du traitement. (#3)
+- Dans [Calculs → Flux continus](legio-server/README.md#flux-continus-et-retard-cdc), la console
+  affiche la contre-pression locale et mesure le retard d’un abonné CDC sur une partition. (#3)
+- Les membres et Nuntius peuvent réserver des blocs d’identifiants 64 bits, suivre des tâches
+  durables et retirer leurs résultats sous condition. `LiveTopic` diffuse des messages éphémères
+  entre membres. Le serveur peut redémarrer avec une autre taille de tas. (#258, #259, #260, #262)
+
 ### Workflows durables
 
 - **Fichiers YAML.** Le nouveau module `legio-workflow-yaml` lit un workflow décrit dans un fichier, sans code Java :

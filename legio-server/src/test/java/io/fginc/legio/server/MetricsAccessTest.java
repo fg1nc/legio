@@ -146,6 +146,7 @@ class MetricsAccessTest {
                 "/api/observatory/history",
                 "/api/observatory/cp",
                 "/api/observatory/compute",
+                "/api/observatory/streams",
                 "/api/observatory/traffic",
                 "/api/observatory/diagnostic.zip")) routes.add(new Route("GET", path, true));
         for (String path : List.of(
@@ -245,6 +246,7 @@ class MetricsAccessTest {
                 "POST /cluster/persistence/accept-loss",
                 "POST /api/network?peers=x",
                 "PUT /api/observatory/views/x",
+                "POST /api/observatory/streams/cursor",
                 "DELETE /applications/x")) {
             routes.add(new Route(change.split(" ")[0], change.split(" ")[1], false));
         }
@@ -330,6 +332,8 @@ class MetricsAccessTest {
             assertEquals(403, send("GET", "/maps/orders/1", token).statusCode());
             assertEquals(403, send("GET", "/members", token).statusCode());
             assertEquals(403, send("GET", "/cluster/audit", token).statusCode());
+            assertEquals(403, send("GET", StreamsApi.PATH, token).statusCode());
+            assertEquals(403, send("POST", StreamsApi.PATH + "/cursor", token).statusCode());
         }
         assertEquals(403, send("GET", "/metrics", READER).statusCode());
         assertEquals(200, send("GET", "/metrics", BOTH).statusCode());
