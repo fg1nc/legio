@@ -22,6 +22,7 @@ public record RowReader(String table, List<SqlColumn> columns, List<Integer> use
             SqlColumn column = columns.get(i);
             int at = row.indexOf(column.name());
             if (at < 0) {
+                if (column.nullIfMissing()) continue;
                 throw new IllegalStateException(
                         "A row of table " + table + " has no column '" + column.name() + "': " + row.columns());
             }

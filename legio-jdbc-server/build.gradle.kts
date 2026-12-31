@@ -14,6 +14,8 @@ dependencies {
         implementation(libs.httpcore5.h2)
     }
     testImplementation(project(":legio-jdbc"))
+    testRuntimeOnly(project(":legio-backup"))
+    testRuntimeOnly(project(":legio-persistence"))
     testImplementation(project(":legio-testing"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

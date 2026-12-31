@@ -747,6 +747,10 @@ startup, the node reads snapshots and logs back before it joins the cluster.
   these maps in memory only on purpose, use in Java
   `legio.restoreMaps(dir, RestoreMode.ALLOW_VOLATILE_MAPS)`. These maps will be lost after a
   full restart and excluded from the next backup.
+  To include SQL definitions in the [archive](../../legio-backup/README.md#catalogue-sql),
+  enable `--jdbc-persistent-catalog` and persist each managed table with `--persistent-maps` on both clusters.
+  The SQL provider verifies definitions before merging rows and publishes the catalogue after data acknowledgements.
+  JDBC permissions and credentials stay local to the destination.
   By name, under `LEGIO_BACKUP_DIR`: `legio.backupMaps("nightly")`, `POST
   /cluster/persistence/backup?name=nightly` (default name `backup-<heure UTC>`), `POST
   /cluster/persistence/restore?name=nightly`, `legio backup nightly`, `legio restore nightly`;

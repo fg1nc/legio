@@ -750,6 +750,10 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   volontairement ces maps en mémoire seule, utilisez en Java
   `legio.restoreMaps(dir, RestoreMode.ALLOW_VOLATILE_MAPS)`. Ces maps seront perdues après un
   redémarrage complet et exclues de la prochaine sauvegarde.
+  Pour inclure les définitions SQL dans [l’archive](../../legio-backup/README.md#catalogue-sql),
+  activez `--jdbc-persistent-catalog` et la persistance de chaque table gérée avec `--persistent-maps` sur les deux clusters.
+  Le fournisseur SQL vérifie les définitions avant la fusion et publie le catalogue après confirmation des données.
+  Les accès et les identifiants JDBC restent propres à la cible.
   Par nom, sous `LEGIO_BACKUP_DIR` : `legio.backupMaps("nightly")`, `POST
   /cluster/persistence/backup?name=nightly` (nom par défaut `backup-<heure UTC>`), `POST
   /cluster/persistence/restore?name=nightly`, `legio backup nightly`, `legio restore nightly` ;

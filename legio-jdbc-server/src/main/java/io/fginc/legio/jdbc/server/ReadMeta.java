@@ -15,11 +15,13 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.JDBCType;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,12 +33,15 @@ import org.apache.calcite.avatica.ColumnMetaData;
 import org.apache.calcite.avatica.ConnectionPropertiesImpl;
 import org.apache.calcite.avatica.MetaImpl;
 import org.apache.calcite.avatica.QueryState;
+import org.apache.calcite.avatica.proto.Requests;
 import org.apache.calcite.avatica.remote.AvaticaRuntimeException;
+import org.apache.calcite.avatica.remote.ProtobufMeta;
 import org.apache.calcite.avatica.remote.TypedValue;
 
 /** Avatica gateway for one identity. Only its current catalog is visible to the SQL planner. */
-final class ReadMeta extends MetaImpl implements AutoCloseable {
+final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     private static final long SESSION_TIMEOUT = TimeUnit.MINUTES.toNanos(15);
+    private static final int MAX_BATCH = 256;
     private static final int MAX_SESSIONS = 64;
     private static final int MAX_STATEMENTS = 64;
     private static final int MAX_METADATA_ROWS = 20_000;
@@ -45,6 +50,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private final LegioSql empty;
     private final LegioNode node;
     private final Set<String> writable;
+    private final Set<String> destructive;
     private final int maxRows;
     private final AtomicInteger ids = new AtomicInteger();
     private final Semaphore slots = new Semaphore(16);
@@ -52,14 +58,20 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     private boolean stopped;
 
     ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows) {
-        this(node, catalog, maxRows, Set.of());
+        this(node, catalog, maxRows, Set.of(), Set.of());
     }
 
-    ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows, Set<String> writable) {
+    ReadMeta(
+            LegioNode node,
+            Supplier<Map<String, SqlSchema>> catalog,
+            int maxRows,
+            Set<String> writable,
+            Set<String> destructive) {
         // MetaImpl's default statement methods assume a backing JDBC connection. We supply our own.
         super(null);
         this.node = node;
         this.writable = writable;
+        this.destructive = destructive;
         this.empty = LegioSql.on(Datasets.on(node));
         this.catalog = catalog;
         this.maxRows = maxRows;
@@ -174,11 +186,21 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             Signature signature,
             JdbcParameters parameters,
             long limit,
-            Map<String, SqlSchema> inputs,
+            Map<String, Input> inputs,
             SqlMutation mutation) {
-        Prepared(Signature signature, JdbcParameters parameters, long limit, Map<String, SqlSchema> inputs) {
+        Prepared(Signature signature, JdbcParameters parameters, long limit, Map<String, Input> inputs) {
             this(signature, parameters, limit, inputs, null);
         }
+    }
+
+    private SqlMutation mutation(String text) {
+        var command = SqlMutation.prepare(text, node, writable);
+        if (command != null
+                && (command.kind() == StatementType.DROP || command.kind() == StatementType.OTHER_DDL)
+                && !destructive.contains(command.name())) {
+            throw error("42501", "DROP and TRUNCATE need a separate permission");
+        }
+        return command;
     }
 
     private ExecuteResult mutate(StatementHandle h, SqlMutation mutation, List<TypedValue> args) {
@@ -194,18 +216,32 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         return Signature.create(columns, text, parameters, CursorFactory.LIST, StatementType.SELECT);
     }
 
-    private static Map<String, SqlSchema> inputs(SqlDataset plan, Map<String, SqlSchema> tables) {
-        var inputs = new HashMap<String, SqlSchema>();
+    // Identical column names and types can refer to an entirely different table after DROP/CREATE.
+    private record Input(SqlSchema schema, UUID generation, boolean scalar) {
+        static Input of(Map<String, SqlSchema> tables, String name) {
+            SqlSchema schema = tables.get(name);
+            if (tables instanceof MapCatalog.Snapshot snapshot) {
+                var definition = snapshot.managed(name);
+                return new Input(schema, definition == null ? null : definition.id(), snapshot.scalar(name));
+            }
+            return new Input(schema, null, false);
+        }
+    }
+
+    private static Map<String, Input> inputs(SqlDataset plan, Map<String, SqlSchema> tables) {
+        var inputs = new HashMap<String, Input>();
         for (var step : plan.plan()) {
-            if (step instanceof SqlStep.Read read) inputs.put(read.table(), tables.get(read.table()));
+            if (step instanceof SqlStep.Read read) inputs.put(read.table(), Input.of(tables, read.table()));
         }
         return Map.copyOf(inputs);
     }
 
-    private static void validate(Map<String, SqlSchema> tables, Map<String, SqlSchema> inputs) {
-        if (!tables.entrySet().containsAll(inputs.entrySet())) {
-            throw error("42000", "JDBC table is unavailable or its schema has changed");
-        }
+    private static void validate(Map<String, SqlSchema> tables, Map<String, Input> inputs) {
+        inputs.forEach((name, expected) -> {
+            if (!expected.equals(Input.of(tables, name))) {
+                throw error("42000", "JDBC table is unavailable or its definition has changed");
+            }
+        });
     }
 
     private static AvaticaRuntimeException refused(SqlRefusedException failure) {
@@ -258,7 +294,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
                     ch, owner, new Prepared(ping.signature(text), new JdbcParameters(List.of()), max, Map.of()));
         }
         try {
-            var mutation = SqlMutation.prepare(text, node, writable);
+            var mutation = mutation(text);
             if (mutation != null) {
                 var signature = Signature.create(
                         List.of(), text, mutation.parameters().parameters(), CursorFactory.LIST, mutation.kind());
@@ -280,7 +316,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         final Prepared prepared;
         volatile ReadCursor cursor;
         volatile boolean closed;
-        Map<String, SqlSchema> inputs;
+        Map<String, Input> inputs;
 
         Query(Prepared prepared) {
             this.prepared = prepared;
@@ -345,7 +381,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
             var ping = Ping.parse(text);
             if (ping != null) return ping.result(h, ping.signature(text), max);
             try {
-                var mutation = SqlMutation.prepare(text, node, writable);
+                var mutation = mutation(text);
                 if (mutation != null) return mutate(h, mutation, List.of());
                 var tables = catalog.get();
                 var plan = planner(tables).query(text);
@@ -399,14 +435,89 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         }
     }
 
+    private record BoundMutation(SqlMutation mutation, List<Object> arguments) {}
+
+    private void checkBatch(StatementHandle h, int size) {
+        if (size > MAX_BATCH) throw error("54000", "JDBC batch exceeds 256 rows");
+        if (writable.isEmpty() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+    }
+
+    private static BoundMutation bindBatch(SqlMutation mutation, List<TypedValue> values) {
+        if (mutation == null
+                || switch (mutation.kind()) {
+                    case INSERT, UPSERT, UPDATE, DELETE -> false;
+                    default -> true;
+                }) throw error("0A000", "JDBC batches accept only INSERT, UPSERT, UPDATE and DELETE");
+        return new BoundMutation(mutation, mutation.parameters().bind(values));
+    }
+
     @Override
     public ExecuteBatchResult prepareAndExecuteBatch(StatementHandle h, List<String> commands) {
-        throw error("0A000", "JDBC batches disabled");
+        var q = query(h);
+        synchronized (q) {
+            if (q.prepared != null) throw error("07000", "Cannot replace prepared SQL");
+            checkBatch(h, commands.size());
+            q.discard();
+            // Parse the whole list first: mixing DDL or a forbidden table into a batch has no side effects.
+            var batch = new ArrayList<BoundMutation>(commands.size());
+            for (var command : commands) {
+                checkText(command);
+                batch.add(bindBatch(mutation(command), List.of()));
+            }
+            return runBatch(h, q, batch);
+        }
     }
 
     @Override
     public ExecuteBatchResult executeBatch(StatementHandle h, List<List<TypedValue>> args) {
-        throw error("0A000", "JDBC batches disabled");
+        var q = query(h);
+        synchronized (q) {
+            if (q.prepared == null) throw error("07000", "Statement was not prepared");
+            checkBatch(h, args.size());
+            var batch = new ArrayList<BoundMutation>(args.size());
+            for (var row : args) batch.add(bindBatch(q.prepared.mutation(), row));
+            return runBatch(h, q, batch);
+        }
+    }
+
+    // Avatica leaves the prepared batch in wire form. The generic Meta callback otherwise gets null.
+    @Override
+    public ExecuteBatchResult executeBatchProtobuf(StatementHandle h, List<Requests.UpdateBatch> args) {
+        checkBatch(h, args.size());
+        var values = new ArrayList<List<TypedValue>>(args.size());
+        for (var row : args) {
+            var parameters = new ArrayList<TypedValue>(row.getParameterValuesCount());
+            for (var value : row.getParameterValuesList()) {
+                if (value.getImplicitlyNull()) throw error("07001", "Unbound batch parameter");
+                parameters.add(TypedValue.fromProto(value));
+            }
+            values.add(parameters);
+        }
+        return executeBatch(h, values);
+    }
+
+    private ExecuteBatchResult runBatch(StatementHandle h, Query q, List<BoundMutation> batch) {
+        long[] counts = new long[batch.size()];
+        // Each auto-commit completes independently. Stop on the first failure without replaying it.
+        int completed = 0;
+        try {
+            for (var command : batch) {
+                if (q.closed) throw error("07000", "Closed JDBC statement");
+                if (session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+                counts[completed] = command.mutation().apply(node, command.arguments());
+                completed++;
+            }
+            return new ExecuteBatchResult(counts);
+        } catch (RuntimeException failure) {
+            // Avatica ErrorResponse has no updateCounts. Its bounded marker carries only 0/1
+            // counts, never SQL or parameters, for Legio's BatchUpdateException.
+            var prefix = new StringBuilder("LEGIO_BATCH_V1[");
+            for (int i = 0; i < completed; i++) prefix.append(counts[i]);
+            prefix.append("] ");
+            if (failure instanceof AvaticaRuntimeException known)
+                throw error(known.getSqlState(), prefix + known.getErrorMessage());
+            throw error("40003", prefix + "Unknown batch outcome. Check rows before retrying");
+        }
     }
 
     @Override
@@ -476,9 +587,13 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         var fields = List.of(type.getFields());
         var names = fields.stream().map(Field::getName).toList();
         var rows = collect(CursorFactory.record(type, fields, names), records, new ArrayList<>());
+        return metadataFrame(ch, type, new ArrayList<>(rows));
+    }
+
+    private MetaResultSet metadataFrame(ConnectionHandle ch, Class<?> type, List<Object> rows) {
         var sig =
                 Signature.create(fieldMetaData(type).columns, "", List.of(), CursorFactory.LIST, StatementType.SELECT);
-        return MetaResultSet.create(ch.id, ids.incrementAndGet(), true, sig, new Frame(0, true, new ArrayList<>(rows)));
+        return MetaResultSet.create(ch.id, ids.incrementAndGet(), true, sig, new Frame(0, true, rows));
     }
 
     static boolean signed(SqlType type) {
@@ -571,9 +686,35 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
     }
 
     @Override
+    public MetaResultSet getPrimaryKeys(ConnectionHandle ch, String cat, String schema, String table) {
+        session(ch.id);
+        List<Object> rows = new ArrayList<>();
+        if ((cat == null || cat.isEmpty()) && (schema == null || schema.isEmpty()) && table != null) {
+            // Resolve the exact, case-insensitive name inside this identity's catalog first.
+            // Unlike getColumns the JDBC table argument here is not a pattern.
+            if (catalog.get() instanceof MapCatalog.Snapshot snapshot) {
+                for (String visible : snapshot.keySet()) {
+                    if (!visible.equalsIgnoreCase(table)) continue;
+                    var definition = snapshot.managed(visible);
+                    if (definition != null)
+                        rows.add(Arrays.asList(null, null, visible, definition.key(), (short) 1, null));
+                }
+            }
+        }
+        // MetaPrimaryKey's constructor is package-private. Use its standard column
+        // descriptors and send the single, unnamed primary key as a LIST frame.
+        return metadataFrame(ch, MetaPrimaryKey.class, rows);
+    }
+
+    @Override
     public MetaResultSet getTables(ConnectionHandle ch, String cat, Pat schema, Pat table, List<String> types) {
         session(ch.id);
         List<Object> rows = new ArrayList<>();
+        // Avatica 1.28 lacks a primary key RPC. Only the Legio driver's reserved
+        // metadata request uses a literal table argument and a key-shaped response.
+        if ("__legio.jdbc".equals(cat) && List.of("PRIMARY_KEYS_V1").equals(types)) {
+            return getPrimaryKeys(ch, null, null, table == null ? null : table.s);
+        }
         if ((cat == null || cat.isEmpty()) && matches("", schema) && (types == null || types.contains("TABLE"))) {
             for (String name : new TreeMap<>(catalog.get()).keySet()) {
                 if (matches(name, table)) addMetadata(rows, new MetaTable(null, null, name, "TABLE"));
@@ -587,17 +728,19 @@ final class ReadMeta extends MetaImpl implements AutoCloseable {
         session(ch.id);
         List<Object> rows = new ArrayList<>();
         if ((cat == null || cat.isEmpty()) && matches("", schema)) {
-            new TreeMap<>(catalog.get()).forEach((name, definition) -> {
+            var current = catalog.get();
+            new TreeMap<>(current).forEach((name, definition) -> {
                 if (!matches(name, table)) return;
-                var managed = SqlMaps.of(node).managed(name);
+                SqlMaps.Managed managed =
+                        current instanceof MapCatalog.Snapshot snapshot ? snapshot.managed(name) : null;
                 int position = 0;
                 for (var c : definition.columns()) {
                     position++;
                     if (!matches(c.name(), col)) continue;
                     var t = c.type();
-                    boolean required =
-                            managed.isPresent() && managed.get().required().contains(c.name());
-                    int size = managed.map(m -> m.lengths().get(c.name())).orElse(precision(t));
+                    boolean required = managed != null && managed.required().contains(c.name());
+                    int size =
+                            managed == null ? precision(t) : managed.lengths().getOrDefault(c.name(), precision(t));
                     String kind = t.kind().name();
                     addMetadata(
                             rows,

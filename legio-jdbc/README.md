@@ -71,6 +71,25 @@ La table `samples` contient 300 lignes, dont une avec un libellé NULL.
 Sur la démo, `UPDATE orders SET amount = 0 WHERE id = -1` doit échouer avec SQLState `42000`.
 Arrêtez la démo avec **Ctrl+C**.
 
+## Métadonnées des clés primaires
+
+Le pilote Legio expose la clé simple des tables gérées avec `DatabaseMetaData.getPrimaryKeys`.
+Le nom de table est littéral et la recherche ignore la casse. Le résultat conserve les noms
+du catalogue. Les caractères `%` et `_` ne sont pas des jokers ici.
+
+```java
+try (var keys = connection.getMetaData().getPrimaryKeys(null, null, "customers")) {
+    if (keys.next()) {
+        System.out.println(keys.getString("COLUMN_NAME"));
+    }
+}
+```
+
+La colonne `KEY_SEQ` vaut 1. La contrainte anonyme laisse `PK_NAME` à NULL. Les maps Java,
+les tables absentes et celles hors des droits du lecteur renvoient toutes un résultat vide.
+Avatica 1.28 ne transporte pas directement cet appel. Utilisez le pilote et le serveur Legio
+à jour pour afficher les clés. Avec un ancien serveur, la liste reste vide.
+
 ## Depuis Java
 
 Ajoutez le pilote et ses dépendances au classpath. JDBC découvre le pilote automatiquement.
@@ -97,8 +116,27 @@ Pour tester le service local avec le pilote Apache Avatica standard, utilisez
 ## Tables gérées
 
 Avec les [autorisations d’écriture](../legio-server/README.md#tables-gérées-et-écritures), le même pilote accepte
-`CREATE TABLE`, `INSERT`, `UPDATE` et `DELETE` par clé. Utilisez `executeUpdate`, en autocommit. Pas de lots.
-Après une coupure, vérifiez l’état de la ligne ou du catalogue avant toute nouvelle tentative.
+`CREATE TABLE`, `ALTER TABLE … ADD COLUMN`, `INSERT`, `UPSERT`, `UPDATE` et `DELETE` en autocommit.
+Pour [vider ou supprimer une table gérée](../legio-jdbc-server/README.md#vider-ou-supprimer-une-table-gérée)
+avec `TRUNCATE TABLE` ou `DROP TABLE`, le compte doit aussi disposer du droit de suppression.
+Les [lots JDBC](../legio-jdbc-server/README.md#upsert-et-lots-jdbc) regroupent jusqu’à 256 écritures par clé.
+`UPSERT` remplace toute la ligne. Une colonne nullable omise reprend la valeur `NULL`.
+
+```java
+try (var p = connection.prepareStatement("UPSERT INTO customers (id, name) VALUES (?, ?)")) {
+    p.setLong(1, 42L);
+    p.setString(2, "Camille");
+    p.addBatch();
+    p.setLong(1, 43L);
+    p.setString(2, "Lou");
+    p.addBatch();
+    int[] counts = p.executeBatch();
+}
+```
+
+En cas d’erreur, `BatchUpdateException.getUpdateCounts()` contient les compteurs déjà confirmés.
+Si le pilote perd la réponse à une écriture, il signale `40003` et ne rejoue pas la requête.
+Vérifiez l’état de la ligne ou du catalogue avant toute nouvelle tentative.
 Les maps Java existantes restent en lecture seule.
 
 ## Périmètre de la démo en lecture seule

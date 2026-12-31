@@ -106,7 +106,8 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_JDBC_MAX_ROWS` | `100000` | Maximum rows per result |
 | `LEGIO_JDBC_TABLES` | `none` | Local anonymous SQL maps, comma-separated |
 | `LEGIO_JDBC_READERS` | `none` | One `user:password:map,other` line per account, minimum 16 password characters. Replaces JDBC_TABLES. Prefer `LEGIO_JDBC_READERS_FILE` |
-| `LEGIO_JDBC_WRITABLE_TABLES` | `none` | Local names granted for creation and single-key writes. For an account append `:write=map,other` in JDBC_READERS |
+| `LEGIO_JDBC_WRITABLE_TABLES` | `none` | Local names granted for creation, adding nullable columns and single-key writes. For an account append `:write=map,other` in JDBC_READERS |
+| `LEGIO_JDBC_DESTRUCTIVE_TABLES` | `none` | Subset of JDBC_WRITABLE_TABLES allowed to DROP and TRUNCATE. For an account append `:destroy=map` after `:write=map` in JDBC_READERS |
 | `LEGIO_JDBC_DISCOVER` | `false` | Detect compatible maps within grants. Without a local list, all compatible application maps become readable |
 | `LEGIO_JDBC_PERSISTENT_CATALOG` | `false` | Retain SQL definitions on disk. Set on all members. Row persistence depends on LEGIO_PERSISTENT_MAPS |
 | `LEGIO_JMX` | `false` | `legio-server` only. `true` registers the local MXBean (without a remote JMX port); `/metrics` stays in all cases |

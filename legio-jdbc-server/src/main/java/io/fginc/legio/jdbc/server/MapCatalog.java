@@ -10,6 +10,7 @@ import io.fginc.legio.sql.SqlType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +22,11 @@ record MapCatalog(LegioNode node, SqlMaps maps, Set<String> names, boolean disco
         implements Supplier<Map<String, SqlSchema>> {
     static final class Snapshot extends TreeMap<String, SqlSchema> {
         private final Set<String> entries = new HashSet<>();
+        private final Map<String, SqlMaps.Managed> managed = new HashMap<>();
+
+        SqlMaps.Managed managed(String name) {
+            return managed.get(name);
+        }
 
         Snapshot() {
             super(String.CASE_INSENSITIVE_ORDER);
@@ -44,7 +50,10 @@ record MapCatalog(LegioNode node, SqlMaps maps, Set<String> names, boolean disco
         }
         for (String name : selected) {
             if (name.startsWith(LegioConfig.RESERVED_MAP_PREFIX)) continue;
-            SqlSchema schema = maps.schema(name).orElseGet(() -> discover ? infer(name, allowed) : null);
+            var declaration = maps.definition(name);
+            declaration.flatMap(SqlMaps.Definition::managed).ifPresent(table -> allowed.managed.put(name, table));
+            SqlSchema schema =
+                    declaration.map(SqlMaps.Definition::schema).orElseGet(() -> discover ? infer(name, allowed) : null);
             if (schema != null && allowed.put(name, schema) != null)
                 throw ReadMeta.error("42702", "Ambiguous SQL table name");
         }

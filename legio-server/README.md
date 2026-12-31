@@ -123,7 +123,33 @@ Pour les comptes nommés, utilisez uniquement le fichier de lecteurs et ajoutez 
 La persistance du catalogue s’active sur **tous** les membres de stockage, même sans écoute JDBC.
 Elle conserve les définitions de `SqlMaps`. Les données nécessitent aussi `--persistent-maps=customers`.
 Pour tester le redémarrage, arrêtez le serveur avant le DELETE, relancez la même commande et refaites le SELECT.
-Cette configuration ne sauvegarde pas le catalogue avec les archives de données.
+Avec ces deux options, [la sauvegarde des maps](../legio-backup/README.md#catalogue-sql) inclut
+les définitions SQL et les lignes. Activez la persistance de chaque table gérée, même vide,
+sur les clusters source et cible. Les droits et les mots de passe restent propres au serveur cible.
+
+### Évolution et suppression des tables
+
+Un compte disposant du droit d’écriture peut ajouter une colonne nullable à une table gérée.
+Les anciennes lignes renvoient `NULL` dans cette colonne. Préparez à nouveau les requêtes après une
+modification du schéma.
+
+```sql
+ALTER TABLE customers ADD COLUMN country VARCHAR(80);
+UPSERT INTO customers (id, name, city, country) VALUES (42, 'Camille', 'Lyon', 'France');
+```
+
+Deux opérations demandent une autorisation supplémentaire. `TRUNCATE TABLE` efface les lignes
+en conservant la table. `DROP TABLE` supprime aussi sa définition. Le serveur refuse ces deux
+opérations sur une map Java déclarée ou découverte. Sauvegardez vos données avant toute suppression.
+
+- En local, ajoutez `--jdbc-destructive-tables=customers` à `--jdbc-writable-tables=customers`.
+- Par compte, utilisez par exemple `operator:<secret>:customers:write=customers:destroy=customers`
+  dans le fichier de lecteurs. Remplacez `<secret>` par un mot de passe distinct d’au moins 16 caractères.
+  Une autorisation de suppression doit porter sur une table déjà accessible en écriture.
+
+Les passerelles JDBC coordonnent les changements de schéma avec les écritures par clé.
+Une opération en conflit peut renvoyer `40001`. Cette coordination utilise une map répliquée.
+Elle suppose un cluster connecté. Les écritures Java directes ne participent pas à cette coordination.
 
 ### Découverte des maps
 

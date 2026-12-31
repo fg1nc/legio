@@ -4,6 +4,8 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -74,6 +76,22 @@ public final class SqlMaps {
         return previous instanceof SqlSchema && declared.remove(map, previous);
     }
 
+    /** A single catalogue read. Java declarations have no managed identity.
+     * @param schema declared columns
+     * @param managed constraints and identity of a managed table, if any
+     */
+    public record Definition(SqlSchema schema, Optional<Managed> managed) {}
+
+    /** Read the schema and the creation identity together, even during concurrent DDL.
+     * @param map exact map name
+     * @return the current declaration, if any
+     */
+    public Optional<Definition> definition(String map) {
+        return Optional.ofNullable(declared.get(map))
+                .map(value -> new Definition(
+                        columns(value), value instanceof Managed managed ? Optional.of(managed) : Optional.empty()));
+    }
+
     /// The columns declared for a map.
     ///
     /// @param map name of the map, in its exact case
@@ -94,7 +112,7 @@ public final class SqlMaps {
     }
 
     /** Immutable definition of a SQL-owned map. Its primary key is also a column in each row.
-     * @param id unique identity of the creation
+     * @param id unique identity of this version of the definition
      * @param schema ordered columns
      * @param key primary key column
      * @param required non-null columns including the key
@@ -117,6 +135,11 @@ public final class SqlMaps {
                     throw new IllegalArgumentException("Invalid VARCHAR length");
             }
         }
+
+        /// {@return the same definition with a fresh identity, including on repeated CREATE execution}
+        public Managed renewed() {
+            return new Managed(UUID.randomUUID(), schema, key, required, lengths);
+        }
     }
 
     /** Reserve an unused catalogue name for a managed table.
@@ -128,6 +151,38 @@ public final class SqlMaps {
         if (map.isBlank() || map.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
             throw new IllegalArgumentException("Invalid table name");
         return declared.putIfAbsent(map, Objects.requireNonNull(table)) == null;
+    }
+
+    /// Append one nullable column without rewriting the map. A different definition, including
+    /// one created again under the same name, can never be overwritten by this operation.
+    ///
+    /// @param map exact name of the managed table
+    /// @param expected definition at preparation time
+    /// @param column new column
+    /// @param length maximum number of code points for a bounded VARCHAR, null otherwise
+    /// @return false if the table has changed or no longer exists
+    public boolean addColumn(String map, Managed expected, SqlColumn column, Integer length) {
+        var columns = new ArrayList<>(expected.schema().columns());
+        columns.add(new SqlColumn(column.name(), column.type(), true));
+        var lengths = new HashMap<>(expected.lengths());
+        if (length != null) lengths.put(column.name(), length);
+        var next = new Managed(UUID.randomUUID(), new SqlSchema(columns), expected.key(), expected.required(), lengths);
+        return declared.replace(map, expected, next);
+    }
+
+    /// Complete a managed table clear after the caller has validated and removed all rows.
+    /// The caller must prevent competing writes. A successful truncate invalidates old
+    /// statements while preserving the schema, constraints and primary key.
+    ///
+    /// @param data the backing map
+    /// @param expected managed definition observed before clearing the rows
+    /// @param drop remove the definition instead of keeping the empty table
+    /// @return false if the map is not empty or its definition changed
+    public boolean finishClear(LegioMap<?, ?> data, Managed expected, boolean drop) {
+        Objects.requireNonNull(expected);
+        if (!data.isEmpty()) return false;
+        if (drop) return declared.remove(data.name(), expected);
+        return declared.replace(data.name(), expected, expected.renewed());
     }
 
     /** Look up a managed definition. A Java schema alone never authorizes mutations.

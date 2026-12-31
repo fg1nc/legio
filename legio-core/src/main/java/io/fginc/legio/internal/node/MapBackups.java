@@ -9,6 +9,7 @@ import io.fginc.legio.internal.cluster.Membership;
 import io.fginc.legio.internal.data.MapService;
 import io.fginc.legio.internal.partition.PartitionService;
 import io.fginc.legio.internal.partition.Restart;
+import io.fginc.legio.spi.Serializer;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -20,10 +21,11 @@ import java.util.function.Predicate;
 /// Coordinates access to partition copies. Only this member owns the restart checks,
 /// exclusive operation and passive hold. The provider owns the archive and restore plan.
 final class MapBackups {
-    private static MapArchive provider() {
+    private MapArchive provider() {
         return java.util.ServiceLoader.load(MapArchive.class, MapBackups.class.getClassLoader())
                 .findFirst()
-                .orElseThrow(() -> new LegioException("Map backup and restore require legio-backup on this member"));
+                .orElseThrow(() -> new LegioException("Map backup and restore require legio-backup on this member"))
+                .forMember(serializer, persistent);
     }
 
     /** How long the members have to apply {@link ClusterState#PASSIVE}. */
@@ -34,6 +36,7 @@ final class MapBackups {
     /** The maps a backup holds: the persistent ones, not their write-behind queues. */
     private final Predicate<String> persistent;
 
+    private final Serializer serializer;
     private final boolean persistence;
     private final int partitionCount;
     private final Duration timeout;
@@ -44,6 +47,7 @@ final class MapBackups {
             Membership membership,
             PartitionService partitions,
             Predicate<String> persistent,
+            Serializer serializer,
             boolean persistence,
             int partitionCount,
             Duration timeout,
@@ -51,6 +55,7 @@ final class MapBackups {
         this.membership = membership;
         this.partitions = partitions;
         this.persistent = persistent;
+        this.serializer = serializer;
         this.persistence = persistence;
         this.partitionCount = partitionCount;
         this.timeout = timeout;

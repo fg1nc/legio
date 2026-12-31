@@ -748,6 +748,9 @@ io.fginc.legio.engine.Fields.writeMember(java.io.DataOutput, io.fginc.legio.Memb
 io.fginc.legio.engine.Fields.writeMembers(java.io.DataOutput, java.util.List<io.fginc.legio.Member>): void
 io.fginc.legio.engine.Fields.writeVersioned(java.io.DataOutput, io.fginc.legio.spi.Versioned): void
 io.fginc.legio.engine.MapArchive
+io.fginc.legio.engine.MapArchive$Catalog
+io.fginc.legio.engine.MapArchive$Catalog.backingMap(io.fginc.legio.spi.StoredEntry, io.fginc.legio.spi.Serializer): java.lang.String
+io.fginc.legio.engine.MapArchive$Catalog.map(): java.lang.String
 io.fginc.legio.engine.MapArchive$Source
 io.fginc.legio.engine.MapArchive$Source.checkPassive(): java.lang.Runnable
 io.fginc.legio.engine.MapArchive$Source.copy(): java.util.function.IntFunction<java.util.concurrent.CompletableFuture<java.util.List<io.fginc.legio.spi.StoredEntry>>>
@@ -766,6 +769,7 @@ io.fginc.legio.engine.MapArchive$Target.requiresOptIn(): java.util.function.Pred
 io.fginc.legio.engine.MapArchive$Target.timeout(): java.time.Duration
 io.fginc.legio.engine.MapArchive$Target.toString(): java.lang.String
 io.fginc.legio.engine.MapArchive.backup(java.nio.file.Path, io.fginc.legio.engine.MapArchive$Source): io.fginc.legio.BackupInfo
+io.fginc.legio.engine.MapArchive.forMember(io.fginc.legio.spi.Serializer, java.util.function.Predicate<java.lang.String>): io.fginc.legio.engine.MapArchive
 io.fginc.legio.engine.MapArchive.prepare(java.nio.file.Path): void
 io.fginc.legio.engine.MapArchive.restore(java.nio.file.Path, io.fginc.legio.RestoreMode, io.fginc.legio.engine.MapArchive$Target): io.fginc.legio.BackupInfo
 io.fginc.legio.engine.PeerReplication

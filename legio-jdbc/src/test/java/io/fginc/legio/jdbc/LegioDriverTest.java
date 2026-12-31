@@ -23,6 +23,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.calcite.avatica.AvaticaSeverity;
+import org.apache.calcite.avatica.ConnectionPropertiesImpl;
+import org.apache.calcite.avatica.Meta;
+import org.apache.calcite.avatica.MetaImpl;
 import org.apache.calcite.avatica.remote.ProtobufTranslationImpl;
 import org.apache.calcite.avatica.remote.Service;
 import org.junit.jupiter.api.Test;
@@ -150,6 +153,59 @@ class LegioDriverTest {
             assertEquals("p;a:ss", info.getProperty("password"));
             var sent = opening.get().info;
             assertTrue(sent == null || sent.keySet().stream().allMatch("avatica.statement.retries"::equals));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void anOlderServerKeepsTheStandardEmptyPrimaryKeyResult() throws Exception {
+        var server = localServer();
+        var wire = new ProtobufTranslationImpl();
+        var probes = new AtomicInteger();
+        server.createContext("/avatica", exchange -> {
+            try (exchange) {
+                var request = wire.parseRequest(exchange.getRequestBody().readAllBytes());
+                Service.Response response;
+                if (request instanceof Service.OpenConnectionRequest) {
+                    response = new Service.OpenConnectionResponse();
+                } else if (request instanceof Service.TablesRequest tables) {
+                    probes.incrementAndGet();
+                    // A server without key metadata returns an empty set of ordinary tables
+                    // for the unknown catalog/type pair.
+                    var signature = Meta.Signature.create(
+                            List.of(MetaImpl.columnMetaData("TABLE_NAME", 0, String.class, false)),
+                            "",
+                            List.of(),
+                            Meta.CursorFactory.LIST,
+                            Meta.StatementType.SELECT);
+                    response = new Service.ResultSetResponse(
+                            tables.connectionId, 1, true, signature, Meta.Frame.EMPTY, -1, null);
+                } else if (request instanceof Service.ConnectionSyncRequest) {
+                    response = new Service.ConnectionSyncResponse(
+                            new ConnectionPropertiesImpl(true, true, 0, null, null), null);
+                } else if (request instanceof Service.CreateStatementRequest create) {
+                    response = new Service.CreateStatementResponse(create.connectionId, 2, null);
+                } else if (request instanceof Service.CloseStatementRequest) {
+                    response = new Service.CloseStatementResponse();
+                } else if (request instanceof Service.CloseConnectionRequest) {
+                    response = new Service.CloseConnectionResponse();
+                } else {
+                    exchange.sendResponseHeaders(400, -1);
+                    return;
+                }
+                byte[] result = wire.serializeResponse(response);
+                exchange.sendResponseHeaders(200, result.length);
+                exchange.getResponseBody().write(result);
+            }
+        });
+        server.start();
+        try (var connection = DriverManager.getConnection(url(server));
+                var keys = connection.getMetaData().getPrimaryKeys(null, null, "orders")) {
+            assertEquals(1, probes.get());
+            assertEquals(6, keys.getMetaData().getColumnCount());
+            assertEquals("KEY_SEQ", keys.getMetaData().getColumnLabel(5));
+            assertFalse(keys.next());
         } finally {
             server.stop(0);
         }

@@ -11,6 +11,8 @@ module io.fginc.legio.sql {
 
     exports io.fginc.legio.sql;
 
+    provides io.fginc.legio.engine.MapArchive.Catalog with
+            io.fginc.legio.sql.internal.SqlArchiveCatalog;
     provides io.fginc.legio.spi.Connector with
             io.fginc.legio.sql.SqlCapability;
 }
