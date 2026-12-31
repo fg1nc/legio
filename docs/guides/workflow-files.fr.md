@@ -68,10 +68,8 @@ Une étape lit l’étape nommée dans `from`. Un filtre a deux sorties : `filte
 
 Les chemins du fichier partent de son répertoire. Vous y trouvez ensuite :
 
-| Fichier | Contenu |
-| --- | --- |
-| `gros-v1/part-00000.csv` | `stylo` et `classeur` |
-| `reste-v1/part-00000.csv` | `cahier`, et `gomme` dont la quantité manque |
+- `gros-v1/part-00000.csv` : `stylo` et `classeur`
+- `reste-v1/part-00000.csv` : `cahier`, et `gomme` dont la quantité manque
 
 Pour un second lancement, changez la version : un répertoire déjà écrit est refusé.
 

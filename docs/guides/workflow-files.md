@@ -68,10 +68,8 @@ A step reads the step named in `from`. A filter has two outputs: `filter_on` for
 
 The paths of the file start from its directory. You then find there:
 
-| File | Content |
-| --- | --- |
-| `large-v1/part-00000.csv` | `pen` and `binder` |
-| `others-v1/part-00000.csv` | `notebook`, and `eraser` whose quantity is missing |
+- `large-v1/part-00000.csv`: `pen` and `binder`
+- `others-v1/part-00000.csv`: `notebook`, and `eraser` whose quantity is missing
 
 For a second run, change the version: a directory already written is refused.
 
