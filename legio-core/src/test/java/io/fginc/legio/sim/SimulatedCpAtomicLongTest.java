@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.CpAtomicLong;
+import io.fginc.legio.CpMap;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.cp.CpStructures;
@@ -205,6 +206,80 @@ class SimulatedCpAtomicLongTest {
             assertEquals(after + 1, caller.cp().atomicLong("n").incrementAndGet(), "a confirmed change counts once");
             sim.runFor(Duration.ofSeconds(20));
             assertEquals(after + 1, caller.cp().atomicLong("n").get());
+        });
+    }
+
+    /**
+     * A member, the leader or not, stops in the middle of its changes and those of the others: a confirmed
+     * change is applied, one said to have changed nothing is not, and nothing is applied twice.
+     */
+    @Test
+    void aStopAmongChangesLeavesNoFalseAnswer() {
+        Seeds.check(CP, sim -> {
+            List<SimNode> nodes = fiveNodes(sim);
+            Set<Long> confirmed = new HashSet<>();
+            Set<Long> refused = new HashSet<>();
+            long[] sent = {0};
+            for (SimNode node : List.copyOf(nodes)) {
+                for (int i = 0; i < 4; i++) {
+                    node.run("writer", () -> {
+                        CpAtomicLong counter = node.cp().atomicLong("n");
+                        CpMap<Long, Boolean> map = node.cp().map("m");
+                        while (true) {
+                            long id = sent[0]++;
+                            try {
+                                if (id % 2 == 0) {
+                                    counter.incrementAndGet();
+                                } else {
+                                    map.set(id, true);
+                                }
+                                confirmed.add(id);
+                            } catch (UnknownOutcomeException e) {
+                                return;
+                            } catch (LegioException e) {
+                                refused.add(id);
+                                return;
+                            }
+                        }
+                    });
+                }
+            }
+            SimNode leader = leader(nodes);
+            List<SimNode> rest = nodes.stream().filter(n -> n != leader).toList();
+            SimNode leaving = sim.seed() % 2 == 0 ? leader : rest.getLast();
+            SimNode reader = rest.getFirst();
+            sim.runFor(Duration.ofMillis(50 + Math.floorMod(sim.seed() * 7919, 400)));
+            CompletableFuture<Void> left = new CompletableFuture<>();
+            reader.run("stop", () -> {
+                leaving.shutdown();
+                left.complete(null);
+            });
+            sim.result(left, WITHIN);
+            CompletableFuture<Void> checked = new CompletableFuture<>();
+            assertTrue(confirmed.size() > 20, "changes were confirmed: " + confirmed.size());
+            Set<Long> before = Set.copyOf(confirmed);
+            Set<Long> failed = Set.copyOf(refused);
+            reader.run("reader", () -> {
+                try {
+                    CpMap<Long, Boolean> map = reader.cp().map("m");
+                    for (long id : before) {
+                        if (id % 2 == 1) assertTrue(map.containsKey(id), "confirmed, yet lost: " + id);
+                    }
+                    for (long id : failed) {
+                        if (id % 2 == 1) assertFalse(map.containsKey(id), "said not applied, yet it is: " + id);
+                    }
+                    long value = reader.cp().atomicLong("n").get();
+                    long sure = before.stream().filter(id -> id % 2 == 0).count();
+                    assertTrue(value >= sure, value + " >= " + sure);
+                    long most = (sent[0] + 1) / 2
+                            - failed.stream().filter(id -> id % 2 == 0).count();
+                    assertTrue(value <= most, value + " <= " + most);
+                    checked.complete(null);
+                } catch (Throwable e) {
+                    checked.completeExceptionally(e);
+                }
+            });
+            sim.result(checked, WITHIN);
         });
     }
 }

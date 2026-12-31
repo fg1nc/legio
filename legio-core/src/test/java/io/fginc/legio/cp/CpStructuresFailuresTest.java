@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.fginc.legio.Member;
 import io.fginc.legio.api.Coordination;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.internal.time.Scheduler;
 import io.fginc.legio.internal.time.SystemClock;
 import io.fginc.legio.internal.time.ThreadScheduler;
@@ -481,6 +482,36 @@ class CpStructuresFailuresTest {
         view.letGo();
         assertEquals(null, view.byType.get(CpStructuresProtocol.CANCEL));
         assertTrue(other.lock("l", 1, Duration.ZERO) > 0, "the lock is free");
+    }
+
+    /** A call between two attempts, whose timer will never come: closing the member ends it. */
+    @Test
+    void theCallsSentAgainEndWhenTheirMemberCloses() throws Exception {
+        Gate gate = new Gate(group);
+        ThreadScheduler own = new ThreadScheduler();
+        CpStructures closing = member(gate, own, Duration.ofSeconds(30), Duration.ofSeconds(8));
+        closing.addAndGet("n", 1);
+        own.close();
+        gate.down = true;
+        List<CompletableFuture<?>> reads = List.of(
+                CompletableFuture.supplyAsync(() -> closing.get("n"), threads),
+                CompletableFuture.supplyAsync(() -> closing.isLocked("l"), threads),
+                CompletableFuture.supplyAsync(() -> closing.getCount("c"), threads));
+        List<CompletableFuture<?>> changes = List.of(
+                CompletableFuture.supplyAsync(() -> closing.addAndGet("n", 1), threads),
+                CompletableFuture.supplyAsync(() -> closing.trySetCount("c", 1), threads),
+                closing.addAndGetAsync("n", 1, 0));
+        Thread.sleep(200);
+        assertTrue(reads.stream().noneMatch(CompletableFuture::isDone));
+        assertTrue(changes.stream().noneMatch(CompletableFuture::isDone));
+        closing.close();
+        assertAllFail(LegioException.class, reads);
+        assertAllFail(UnknownOutcomeException.class, changes);
+        assertAllFail(
+                LegioException.class,
+                List.of(
+                        CompletableFuture.supplyAsync(() -> closing.get("n"), threads),
+                        CompletableFuture.supplyAsync(() -> closing.addAndGet("n", 1), threads)));
     }
 
     /** A portable lease whose session is lost is closed already when its member stops. */

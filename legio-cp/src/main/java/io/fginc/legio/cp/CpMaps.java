@@ -29,7 +29,8 @@ import java.util.function.Supplier;
  * #SUBMIT_ATTEMPTS} times: the state machine applies it once and answers each submit the same way.
  * When every submit fails, or the state machine no longer knows whether the first one applied (its
  * answers are bounded, in number and in time), the outcome is unknown and the call throws an {@link
- * UnknownOutcomeException}. It never takes its own first submit for the write of another.
+ * UnknownOutcomeException}. It never takes its own first submit for the write of another. A call in
+ * progress when this member stops ends the same way, and a call made later fails with nothing sent.
  *
  * <p>Reads are repeated the same way when they get no answer. Calls block the calling thread through
  * the node's {@link ServiceScheduler}.
@@ -176,6 +177,11 @@ public final class CpMaps {
                         "transaction");
             } catch (LegioException e) {
                 if (e instanceof ConsensusGroup.Refused) throw e;
+                if (e instanceof ConsensusGroup.Stopped) {
+                    if (last == null) throw e;
+                    submits--; // this one was not sent
+                    break;
+                }
                 last = e;
                 continue;
             }
@@ -249,7 +255,9 @@ public final class CpMaps {
             try {
                 return await(group.query(bytes), what);
             } catch (LegioException e) {
-                if (attempt == SUBMIT_ATTEMPTS || e instanceof ConsensusGroup.Refused) {
+                if (attempt == SUBMIT_ATTEMPTS
+                        || e instanceof ConsensusGroup.Refused
+                        || e instanceof ConsensusGroup.Stopped) {
                     throw e;
                 }
             }
@@ -261,7 +269,9 @@ public final class CpMaps {
             return scheduler.await(future, timeout.multipliedBy(2));
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
-            if (cause instanceof LegioException refusal && cause instanceof ConsensusGroup.Refused) throw refusal;
+            if (cause instanceof LegioException definitive
+                    && (cause instanceof ConsensusGroup.Refused || cause instanceof ConsensusGroup.Stopped))
+                throw definitive;
             if (cause instanceof LegioException) {
                 throw new LegioException("CP map " + what + " failed: " + cause.getMessage(), cause);
             }

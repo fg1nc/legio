@@ -133,7 +133,10 @@ public final class CpStructures {
     private final OptimisticChange changes;
     /** Asynchronous calls whose future is not completed yet. */
     private final AtomicInteger asyncCalls = new AtomicInteger();
-    /** The waits in progress for a lock, permits or the end of a round: closing this member ends them. */
+    /**
+     * The waits in progress for a lock, permits, the end of a round or the next attempt of a call: closing
+     * this member ends them.
+     */
     private final Set<CompletableFuture<?>> waits = ConcurrentHashMap.newKeySet();
 
     // Guarded by this.
@@ -1247,10 +1250,17 @@ public final class CpStructures {
                 return;
             }
             uncertain.set(true);
-            if (cause instanceof LegioException
-                    && !isClosed() // its scheduler may be stopped: a later attempt would never come
-                    && clock.millis() + RETRY_DELAY.toMillis() < deadline) {
-                scheduler.schedule(RETRY_DELAY, () -> retry(submit, bytes, deadline, result, uncertain));
+            if (cause instanceof LegioException && clock.millis() + RETRY_DELAY.toMillis() < deadline) {
+                CompletableFuture<Void> pause = new CompletableFuture<>();
+                pause.whenComplete((due, closed) -> {
+                    if (closed == null) {
+                        retry(submit, bytes, deadline, result, uncertain);
+                    } else {
+                        result.completeExceptionally(cause);
+                    }
+                });
+                endOnClose(pause);
+                scheduler.schedule(RETRY_DELAY, () -> pause.complete(null));
             } else {
                 result.completeExceptionally(
                         cause instanceof LegioException ? cause : new LegioException("CP operation failed", cause));
