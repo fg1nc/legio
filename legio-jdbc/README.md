@@ -1,9 +1,38 @@
-# Lire les maps de Legio depuis DBeaver et Java
+# Interroger les maps de Legio par JDBC
 
 Le pilote `io.fginc.legio:legio-jdbc` (Java 17 ou plus récent) interroge un
 [membre équipé de legio-jdbc-server](../legio-jdbc-server/README.md) par Apache Avatica 1.28 et Protobuf.
 Le pilote fonctionne sur le classpath sans membre Legio, Calcite SQL ni moteur Dataset côté client.
 Ces modules sont en développement pour la 0.11.0.
+
+## Construire le pilote
+
+Sur la branche qui contient ce module, utilisez un JDK 25 à la racine du dépôt.
+Choisissez la commande selon le format souhaité.
+
+| Commande | Résultat |
+| --- | --- |
+| `./gradlew :legio-jdbc:driverFatJar` | Un seul fichier `legio-jdbc/build/libs/legio-jdbc-<version>-all.jar` pour un outil SQL |
+| `./gradlew :legio-jdbc:driver` | Le pilote et toutes ses dépendances dans `legio-jdbc/build/driver/` |
+| `./gradlew :legio-jdbc:driverZip` | Une archive `legio-jdbc/build/distributions/legio-jdbc-<version>-driver.zip` à décompresser |
+| `./gradlew :legio-jdbc:publishToMavenLocal` | Le pilote et ses métadonnées dans le dépôt Maven local |
+
+Dans un outil SQL, chargez **uniquement le JAR `-all.jar`** ou **tous les JAR** du dossier
+`driver/`. Évitez de mélanger les deux distributions. La tâche `jar` seule produit
+le pilote sans ses dépendances. Dans une application Gradle, après publication locale, ajoutez
+`mavenLocal()` et `mavenCentral()` aux dépôts, puis `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0-SNAPSHOT")`
+aux dépendances. Utilisez la version de votre branche.
+
+## IntelliJ IDEA avec Database Tools
+
+1. Lancez `./gradlew :legio-jdbc:driverFatJar`. Pour démarrer les deux membres de démonstration, lancez ensuite `./gradlew :legio-jdbc-server:demo`.
+2. Dans **Data Sources and Drivers → Drivers**, créez un pilote nommé Legio.
+3. Dans **Driver Files → + → Custom JARs**, ajoutez uniquement `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
+4. Sélectionnez la classe `io.fginc.legio.jdbc.LegioDriver`. Créez une source avec ce pilote, **No auth** pour la démo et l’URL `jdbc:legio://127.0.0.1:8765`.
+5. Cliquez sur **Test Connection**, puis essayez le SELECT ci-dessous avec le dialecte SQL générique.
+
+Le serveur répond aux sondes `SELECT 'keep alive'` et `SELECT 1` sans accéder aux maps.
+Si une ancienne démo renvoie `42000` à la sonde, mettez à jour le serveur et redémarrez-la.
 
 ## Essayer avec DBeaver
 
@@ -65,7 +94,7 @@ Pour tester le service local avec le pilote Apache Avatica standard, utilisez
 
 ## Périmètre
 
-- Une seule instruction `SELECT` du [dialecte Legio SQL](../legio-sql/README.md) par appel.
+- En dehors des deux sondes, une seule instruction `SELECT` du [dialecte Legio SQL](../legio-sql/README.md) par appel.
   Pas d’écriture, de transaction, de lot ni de création de table. Les maps Java ne déclarent pas de clé primaire SQL.
 - Les marqueurs `?` comparent directement une colonne dans `WHERE` avec `=`, `<>`, `<`, `<=`, `>`, `>=`
   ou `IS [NOT] DISTINCT FROM`. Le pilote expose les types dans `getParameterMetaData()`.
