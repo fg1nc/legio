@@ -583,8 +583,8 @@ public final class CpStructures {
     // --- lifecycle of the objects ---
 
     /** The names of every object of {@code kind}. An object created or destroyed meanwhile may be missing. */
-    List<String> names(Kind kind) {
-        List<String> names = new ArrayList<>();
+    java.util.List<String> names(Kind kind) {
+        java.util.List<String> names = new ArrayList<>();
         boolean more = true;
         while (more) {
             In in = new In(skipStatus(await(query(new Out(QUERY_OBJECTS)
