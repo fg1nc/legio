@@ -190,21 +190,38 @@ public final class JdbcCdc {
                     failover(node, collector, ports[2], ddl);
                     return;
                 }
+                var subscriber = CHANGES.subscriber(node, CURSOR);
+                boolean compare = args.length == 3 && args[2].equals("compare");
+                if (args.length > 2 && !compare) throw new IllegalArgumentException("Expected [rows rounds [compare]]");
                 System.out.println(
-                        "round,cdc,batch,rows,rows_per_s,call_p50_ms,call_p95_ms,cdc_p50_ms,cdc_p95_ms,drain_ms");
+                        "round,reader,batch,rows,rows_per_s,call_p50_ms,call_p95_ms,cdc_p50_ms,cdc_p95_ms,drain_ms");
                 long base = 0;
                 for (int round = 0; round <= rounds; round++) {
                     int count = round == 0 ? 40 : rows;
                     for (int size : new int[] {1, BATCH}) {
                         boolean first = round % 2 == 0;
-                        measure(node, connection, base, count, size, first, round);
-                        measure(node, connection, base, count, size, !first, round);
-                        base += count;
+                        if (compare) {
+                            measure(node, connection, base, count, size, true, first ? subscriber : null, round);
+                            measure(
+                                    node,
+                                    connection,
+                                    base + count,
+                                    count,
+                                    size,
+                                    true,
+                                    first ? null : subscriber,
+                                    round);
+                            base += count * 2L;
+                        } else {
+                            measure(node, connection, base, count, size, first, subscriber, round);
+                            measure(node, connection, base, count, size, !first, subscriber, round);
+                            base += count;
+                        }
                     }
                 }
                 for (var name : new String[] {PLAIN, WATCHED}) {
                     try (var result = ddl.executeQuery("SELECT count(*) FROM " + name)) {
-                        if (!result.next() || result.getLong(1) != base)
+                        if (!result.next() || result.getLong(1) != (compare && name.equals(PLAIN) ? 0 : base))
                             throw new IllegalStateException("Incorrect count " + name);
                     }
                 }
@@ -214,7 +231,8 @@ public final class JdbcCdc {
                         throw new IllegalStateException("CDC offset mismatch");
                 }
                 ready(node);
-                System.out.println("verified rows per table=" + base + ", CDC backlog=0");
+                System.out.println(
+                        "verified rows watched=" + base + ", plain=" + (compare ? 0 : base) + ", CDC backlog=0");
             }
         }
     }
@@ -229,23 +247,23 @@ public final class JdbcCdc {
         int partition = orders.partitionOf(key);
         try (var standby = CHANGES.autoCapture(node)) {
             await(() -> MemberContext.of(node).side().settled());
-            var image = new Image(key);
+            var image = new Image(node, key);
             if (sql.executeUpdate("INSERT INTO " + WATCHED + " VALUES (" + key + ", 'first')") != 1)
                 throw new IllegalStateException("Missing insert");
-            await(() -> image.matches(node, partition, "first"));
+            await(() -> image.matches(partition, "first"));
             if (standby.active() || image.reset) throw new IllegalStateException("Unexpected takeover");
             long started = System.nanoTime();
             collector.kill();
             await(() -> node.members().size() == 2 && node.isReady() && standby.active());
             standby.ready().toCompletableFuture().get(60, TimeUnit.SECONDS);
-            await(() -> image.matches(node, partition, "first") && image.reset);
+            await(() -> image.matches(partition, "first") && image.reset);
             long recovered = System.nanoTime();
             if (sql.executeUpdate("UPDATE " + WATCHED + " SET label = 'second' WHERE id = " + key) != 1)
                 throw new IllegalStateException("Missing update");
-            await(() -> image.matches(node, partition, "second"));
+            await(() -> image.matches(partition, "second"));
             if (sql.executeUpdate("DELETE FROM " + WATCHED + " WHERE id = " + key) != 1)
                 throw new IllegalStateException("Missing delete");
-            await(() -> image.matches(node, partition, null));
+            await(() -> image.matches(partition, null));
             if (!image.deleted || !standby.active()) throw new IllegalStateException("Incomplete recovery");
             System.out.printf(
                     "verified failover partition=%d recovery_ms=%d RESET UPSERT READY UPDATE DELETE%n",
@@ -260,12 +278,16 @@ public final class JdbcCdc {
         private boolean deleted;
         private String label;
 
-        Image(long key) {
+        private final MapChangeSource<Long, Row>.Subscriber subscriber;
+
+        Image(LegioNode node, long key) {
             this.key = key;
+            subscriber = CHANGES.subscriber(node, CURSOR);
         }
 
-        boolean matches(LegioNode node, int partition, String expected) {
-            CHANGES.consume(node, CURSOR, partition, 128, event -> {
+        boolean matches(int partition, String expected) {
+            subscriber.poll(128, event -> {
+                if (event.partition() != partition) return;
                 switch (event.kind()) {
                     case BEGIN -> throw new IllegalStateException("Lost original log");
                     case RESET -> {
@@ -286,7 +308,14 @@ public final class JdbcCdc {
     }
 
     private static void measure(
-            LegioNode node, Connection connection, long base, int rows, int batch, boolean watched, int round)
+            LegioNode node,
+            Connection connection,
+            long base,
+            int rows,
+            int batch,
+            boolean watched,
+            MapChangeSource<Long, Row>.Subscriber subscriber,
+            int round)
             throws Exception {
         long[] calls = new long[rows / batch];
         var sent = new AtomicLongArray(rows);
@@ -294,7 +323,7 @@ public final class JdbcCdc {
         var table = watched ? WATCHED : PLAIN;
         try (var statement = connection.prepareStatement("INSERT INTO " + table + " VALUES (?,?)");
                 var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var reader = watched ? workers.submit(() -> consume(node, base, sent, delivery)) : null;
+            var reader = watched ? workers.submit(() -> consume(node, base, sent, delivery, subscriber)) : null;
             try {
                 long start = System.nanoTime();
                 for (int i = 0; i < rows; i += batch) {
@@ -324,7 +353,7 @@ public final class JdbcCdc {
                             Locale.ROOT,
                             "%d,%s,%d,%d,%.2f,%.3f,%.3f,%s,%s,%s%n",
                             round,
-                            watched,
+                            !watched ? "none" : subscriber == null ? "single" : "grouped",
                             batch,
                             rows,
                             rows * 1e9 / (finish - start),
@@ -347,7 +376,12 @@ public final class JdbcCdc {
         return sorted[(sorted.length * percentile + 99) / 100 - 1] / 1e6;
     }
 
-    private static long consume(LegioNode node, long base, AtomicLongArray sent, long[] delivery)
+    private static long consume(
+            LegioNode node,
+            long base,
+            AtomicLongArray sent,
+            long[] delivery,
+            MapChangeSource<Long, Row>.Subscriber subscriber)
             throws InterruptedException {
         int received = 0;
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120);
@@ -356,22 +390,26 @@ public final class JdbcCdc {
             if (System.nanoTime() >= deadline)
                 throw new IllegalStateException("CDC stalled after " + received + " changes");
             int before = received;
-            for (int p = 0; p < PARTITIONS; p++) {
-                received += CHANGES.consume(node, CURSOR, p, 128, event -> {
-                    long now = System.nanoTime();
-                    if (event.kind() != MapChangeSource.Kind.UPSERT)
-                        throw new IllegalStateException("Unexpected " + event.kind());
-                    int i = Math.toIntExact(event.key() - base);
-                    if (i < 0
-                            || i >= delivery.length
-                            || sent.get(i) == 0
-                            || delivery[i] != 0
-                            || !event.key().equals(event.value().get("id"))
-                            || !("order-" + event.key()).equals(event.value().get("label")))
-                        throw new IllegalStateException("Missing, duplicate or invalid row " + event.key());
-                    delivery[i] = now - sent.get(i);
-                });
-                if (received == delivery.length) break;
+            java.util.function.Consumer<MapChangeSource.Change<Long, Row>> verify = event -> {
+                long now = System.nanoTime();
+                if (event.kind() != MapChangeSource.Kind.UPSERT)
+                    throw new IllegalStateException("Unexpected " + event.kind());
+                int i = Math.toIntExact(event.key() - base);
+                if (i < 0
+                        || i >= delivery.length
+                        || sent.get(i) == 0
+                        || delivery[i] != 0
+                        || !event.key().equals(event.value().get("id"))
+                        || !("order-" + event.key()).equals(event.value().get("label")))
+                    throw new IllegalStateException("Missing, duplicate or invalid row " + event.key());
+                delivery[i] = now - sent.get(i);
+            };
+            if (subscriber != null) {
+                received += Math.toIntExact(subscriber.poll(128, verify));
+            } else {
+                for (int p = 0; p < PARTITIONS; p++) {
+                    received += CHANGES.consume(node, CURSOR, p, 128, verify);
+                }
             }
             if (received == before) Thread.sleep(1);
         }

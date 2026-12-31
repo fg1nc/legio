@@ -71,6 +71,38 @@ class MapChangeSourceTest {
     }
 
     @Test
+    void groupedPollSharesCursorsAndAcknowledgesOnlyCompletedPartitions() throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var reader = source.subscriber(a, "reader");
+            assertThrows(IllegalArgumentException.class, () -> reader.poll(0, e -> fail()));
+            assertThrows(IllegalStateException.class, () -> reader.poll(1, e -> fail()));
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> reader.poll(2, e -> {
+                            if (e.partition() == 1 && e.kind() == READY) throw new IllegalArgumentException("replay");
+                        }));
+                assertEquals(0, source.consume(a, "reader", 0, 2, e -> fail()));
+                assertEquals(2, source.consume(a, "reader", 1, 2, e -> {}));
+                assertEquals(5, reader.poll(1, e -> assertEquals(BEGIN, e.kind())));
+                assertEquals(5, reader.poll(1, e -> assertEquals(READY, e.kind())));
+                assertEquals(0, reader.poll(8, e -> fail()));
+                assertTrue(source.forget(a, "reader", 2));
+                assertEquals(2, reader.poll(8, e -> assertEquals(2, e.partition())));
+            }
+            try (var next = source.capture(a)) {
+                next.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                assertEquals(7, reader.poll(1, e -> assertEquals(RESET, e.kind())));
+                assertEquals(7, reader.poll(1, e -> assertEquals(READY, e.kind())));
+            }
+        }
+    }
+
+    @Test
     void concurrentSnapshotResumesFromCheckpointAndNamedCursor() throws Exception {
         int port = TestPorts.free(1)[0];
         try (var a = member(UUID.randomUUID().toString(), port, port)) {

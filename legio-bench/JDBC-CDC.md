@@ -1,11 +1,12 @@
 # Écritures JDBC et capture CDC sur trois JVM
 
-Depuis la racine du dépôt, avec un JDK 25, lancez séparément les deux scénarios.
+Depuis la racine du dépôt, avec un JDK 25, lancez séparément les trois scénarios.
 Le [programme](src/jdbcCdc/java/io/fginc/legio/bench/JdbcCdc.java) crée un cluster éphémère
 sur la boucle locale et arrête ses membres à la fin de chaque commande.
 
 ```sh
 ./gradlew --console=plain :legio-bench:jdbcCdc
+./gradlew --console=plain :legio-bench:jdbcCdc --args='200 6 compare'
 ./gradlew --console=plain :legio-bench:jdbcCdc --args='failover'
 ```
 
@@ -24,7 +25,32 @@ Le programme vérifie les comptes JDBC, les clés et valeurs des événements, l
 et le rattrapage des 13 partitions. Pour une charge élevée, le journal borné à 512
 enregistrements par partition peut expirer. Le test signale alors un échec.
 
-## Mesures sur la branche 0.11.0
+## Lecture groupée
+
+Le mode `compare` alterne deux lecteurs sur **la même table capturée**. Le lecteur
+`single` consulte les partitions une à une. Le lecteur `grouped` regroupe les lectures
+des positions et des images par propriétaire. Les acquittements restent individuels.
+Voici les médianes de [six tours de 200 lignes](jdbc-cdc-readers-011.csv).
+
+| Lignes par appel | Lecteur | Lignes/s | CDC p50 (ms) | CDC p95 (ms) | Rattrapage final (ms) |
+| ---: | :--- | ---: | ---: | ---: | ---: |
+| 1 | single | 178,56 | 9,02 | 22,38 | 5,69 |
+| 1 | grouped | 174,29 | 6,91 | 16,12 | 3,78 |
+| 20 | single | 403,31 | 33,67 | 62,15 | 8,90 |
+| 20 | grouped | 362,08 | 31,78 | 63,26 | 5,22 |
+
+Les 4 960 lignes ont été vérifiées, sans retard résiduel. Le groupement réduit le
+délai médian de livraison et le temps de rattrapage. Le débit d’écriture diminue
+dans cet essai, de 2 % en unitaire et de 10 % par lots. Le p95 par lots augmente
+légèrement. Le lecteur groupé reste facultatif.
+
+La commande sans argument compare désormais une table sans capture et une table
+avec lecteur groupé. Sur [quatre tours](jdbc-cdc-grouped-011.csv), le débit médian
+passe de 130,82 à 120,66 lignes/s en unitaire et de 380,72 à 343,22 par lots.
+Le banc a vérifié 1 680 lignes par table et un retard nul. La charge de l’hôte
+varie entre exécutions. Comparez les variantes au sein de chaque essai.
+
+## Référence avant le lecteur groupé (f6a826f)
 
 Linux, OpenJDK 25.0.5, quatre processeurs partagés, deux processeurs visibles et 512 Mio
 de tas maximal par JVM. Les chiffres ci-dessous sont les médianes des quatre mesures de
@@ -69,3 +95,6 @@ Le premier précédait l’intégration de la nouvelle file, le second l’inclu
 image d’une ligne. Ce test ne chiffre ni la reprise d’une grande table, ni le sort
 d’une écriture en vol. [La reprise](../legio-stream-client/README.md#reprendre-la-capture-sur-un-autre-membre)
 restaure l’état courant. Plusieurs modifications intermédiaires peuvent se confondre.
+
+Avec le lecteur groupé, un nouvel essai a donné 1 064 ms (partition 6).
+Le même abonnement a reçu la reconstruction puis la mise à jour et la suppression.

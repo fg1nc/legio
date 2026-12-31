@@ -95,6 +95,27 @@ maintenir une vue par clé. Elle ne distingue pas la cause du retrait ni les com
   d’unicité suppose un cluster connecté. La publication est asynchrone et distincte
   de la validation de l’écriture de la map.
 
+### Lire plusieurs partitions avec un même abonné
+
+Si un seul lecteur traite toutes les partitions, conservez un lecteur local entre les appels.
+
+```java
+var orders = new MapChangeSource<Long, String>("orders", 4096);
+var reader = orders.subscriber(node, "warehouse");
+// Après le chargement de la capture, répétez cet appel sur un seul thread.
+long processed = reader.poll(128, change -> System.out.println(change));
+```
+
+La limite de 128 s’applique à **chaque partition**. Le lecteur regroupe les lectures des positions
+et des images par membre. Il réutilise les accès aux journaux et relit les curseurs répliqués
+à chaque tour. Les événements et les positions ne sont pas conservés en cache entre deux tours.
+Chaque partition est acquittée après le dernier rappel réussi de son lot. Si un rappel échoue,
+le lot de cette partition peut être rejoué. Les partitions déjà acquittées gardent leur avancement.
+
+Le nom et les curseurs sont partagés avec `consume`. Arrêtez le lecteur précédent avant de reprendre
+sur un autre membre. Il suffit de recréer le lecteur avec le même nom. Pour répartir les partitions
+entre plusieurs consommateurs, utilisez `consume` avec leurs numéros respectifs.
+
 ### Reprendre la capture sur un autre membre
 
 Pour activer la relève, appelez `autoCapture` sur chaque membre de données candidat,

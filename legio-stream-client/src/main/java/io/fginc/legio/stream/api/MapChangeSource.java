@@ -16,9 +16,12 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -478,19 +481,95 @@ public record MapChangeSource<K, V>(String map, int capacity)
         var split = partition(node, number);
         var cursors = node.<Cursor, Offset>memberMap(PREFIX + "cursors");
         var cursor = new Cursor(map, number, name);
-        var before = cursors.get(cursor);
+        return deliver(
+                cursors,
+                cursor,
+                cursors.get(cursor),
+                new Offset(split.log(), split.first()),
+                topic(node, split.log()),
+                limit,
+                consumer);
+    }
+
+    private int deliver(
+            LegioMap<Cursor, Offset> cursors,
+            Cursor cursor,
+            Offset before,
+            Offset image,
+            ReliableTopic<Change<K, V>> log,
+            int limit,
+            Consumer<? super Change<K, V>> consumer) {
         if (before == null) {
-            var start = new Offset(split.log(), split.first());
-            var previous = cursors.putIfAbsent(cursor, start);
-            before = previous == null ? start : previous;
+            var previous = cursors.putIfAbsent(cursor, image);
+            before = previous == null ? image : previous;
         }
-        if (!before.log().equals(split.log())) throw new IllegalStateException("CDC log changed");
-        var batch = read(topic(node, split.log()), before.next(), limit);
+        if (!before.log().equals(image.log())) throw new IllegalStateException("CDC log changed");
+        var batch = read(log, before.next(), limit);
         batch.forEach(consumer);
         if (!batch.isEmpty()
                 && !cursors.replace(cursor, before, new Offset(before.log(), before.next() + batch.size())))
             throw new IllegalStateException("Concurrent CDC consumer");
         return batch.size();
+    }
+
+    /// Creates a local reader for every partition. Keep it across polls on this member.
+    /// @param node consumer member
+    /// @param name subscriber name, shared with the single-partition consume method
+    /// @return a single-threaded reader without background tasks or a close obligation
+    public Subscriber subscriber(LegioNode node, String name) {
+        if (name.isBlank()) throw new IllegalArgumentException("Expected a subscriber name");
+        return new Subscriber(node, name);
+    }
+
+    /// Reads the two sets of metadata by member and reuses the topic handles. No offset or
+    /// payload is cached between calls. Use one active consumer per name and partition.
+    public final class Subscriber {
+        private final LegioNode node;
+        private final LegioMap<String, Offset> images;
+        private final LegioMap<Cursor, Offset> cursors;
+        private final Set<String> keys = new HashSet<>();
+        private final Set<Cursor> subscriptions = new LinkedHashSet<>();
+
+        private record Handle<T>(UUID id, ReliableTopic<T> log) {}
+
+        private final Map<Integer, Handle<Change<K, V>>> logs = new HashMap<>();
+
+        private Subscriber(LegioNode node, String name) {
+            this.node = node;
+            images = node.memberMap(PREFIX + "images");
+            cursors = node.memberMap(PREFIX + "cursors");
+            int count = MemberContext.of(node).partitionCount();
+            for (int p = 0; p < count; p++) {
+                keys.add(key(p));
+                var cursor = new Cursor(map, p, name);
+                subscriptions.add(cursor);
+            }
+        }
+
+        /// Makes one pass in partition order. A successful partition is acknowledged before
+        /// starting the next. If a callback fails, its partition batch may be redelivered.
+        /// @param limit positive maximum number of records per partition
+        /// @param consumer processes each record, including control markers
+        /// @return total records processed in this pass
+        public long poll(int limit, Consumer<? super Change<K, V>> consumer) {
+            Objects.requireNonNull(consumer);
+            if (limit <= 0) throw new IllegalArgumentException("Expected a positive limit");
+            var boundaries = images.getAll(keys);
+            var positions = cursors.getAll(subscriptions);
+            long count = 0;
+            for (var cursor : subscriptions) {
+                int p = cursor.partition();
+                var image = boundaries.get(key(p));
+                if (image == null) throw new IllegalStateException("No captured snapshot for " + key(p));
+                var handle = logs.get(p);
+                if (handle == null || !image.log().equals(handle.id())) {
+                    handle = new Handle<>(image.log(), topic(node, image.log()));
+                    logs.put(p, handle);
+                }
+                count += deliver(cursors, cursor, positions.get(cursor), image, handle.log(), limit, consumer);
+            }
+            return count;
+        }
     }
 
     @Override
