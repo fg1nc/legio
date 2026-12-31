@@ -92,6 +92,28 @@ class HttpApiHardeningTest {
     }
 
     @Test
+    void repeatedAuthenticationFailuresThrottleAllProtectedRoutesOnThisServer() throws Exception {
+        try (var api = HttpApi.local(legio, "viewer:" + VIEWER + ":read=jobs")) {
+            for (int i = 0; i < 10; i++) {
+                assertEquals(403, send(api, "GET", "/members", VIEWER, null).statusCode());
+            }
+            for (int i = 0; i < 10; i++) {
+                assertEquals(401, send(api, "GET", "/members", "wrong", null).statusCode());
+            }
+            var limited = client.send(
+                    HttpRequest.newBuilder(URI.create(api.url() + "metrics"))
+                            .header("X-Forwarded-For", "192.0.2.1")
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(429, limited.statusCode());
+            assertEquals("1", limited.headers().firstValue("Retry-After").orElseThrow());
+            assertEquals(200, send(api, "GET", "/health/live", null, null).statusCode());
+            assertEquals(401, send(rights, "GET", "/members", null, null).statusCode());
+        }
+    }
+
+    @Test
     void aReadCreatesNoQueueAndFixesNoCapacity() throws Exception {
         var size = send(rights, "GET", "/structures/queue/jobs/size?capacity=1", VIEWER, null);
         assertEquals(200, size.statusCode(), size.body());

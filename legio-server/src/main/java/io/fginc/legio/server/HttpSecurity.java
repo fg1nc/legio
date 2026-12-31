@@ -29,7 +29,7 @@ record HttpSecurity(
         AuditSink audit,
         Optional<AuditSink> operations) {
 
-    /** The shortest token accepted: a short token can be guessed, nothing slows the guesses down. */
+    /** The shortest token accepted: rate limits cannot protect a short token. */
     static final int MIN_TOKEN_LENGTH = 16;
 
     /** Plain HTTP, no authentication: the default on a laptop. */
@@ -125,6 +125,12 @@ record HttpSecurity(
     private static String value(Map<String, String> env, String name) {
         String v = env.get(name);
         return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    HttpSecurity withSignInLimit() {
+        return authenticator == null
+                ? this
+                : new HttpSecurity(tls, new SignInLimit(authenticator), allowedHosts, audit, operations);
     }
 
     /** For the start log line: never the token. */

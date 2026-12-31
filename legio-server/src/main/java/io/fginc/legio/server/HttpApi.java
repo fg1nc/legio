@@ -294,7 +294,7 @@ public final class HttpApi implements AutoCloseable {
             LegioNode legio,
             HttpServer server,
             boolean webUi,
-            HttpSecurity security,
+            HttpSecurity configured,
             String advertise,
             HttpKeyLimit keys,
             LegioConfig config,
@@ -302,6 +302,7 @@ public final class HttpApi implements AutoCloseable {
             Telemetry telemetry,
             RecentLogs recent,
             String batchObjects) {
+        HttpSecurity security = configured.withSignInLimit();
         String url;
         try {
             url = AdvertisedUrl.of(
