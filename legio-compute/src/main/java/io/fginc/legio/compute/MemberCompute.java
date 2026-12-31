@@ -7,13 +7,14 @@ import io.fginc.legio.api.Schedule;
 import io.fginc.legio.api.TextEntries;
 import io.fginc.legio.compute.protocol.BatchStatus;
 import io.fginc.legio.operations.DetachedBatches;
+import io.fginc.legio.operations.DurableTasks;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 /** Thin adapters to native cluster execution. No reflection or client-provided bytecode. */
-record MemberCompute(LegioNode node) implements Compute, DetachedBatches {
+record MemberCompute(LegioNode node) implements Compute, DetachedBatches, DurableTasks {
     public Table query(Query plan, String cursor, int limit) {
         return MemberQueries.query(node, plan, cursor, limit);
     }
@@ -196,9 +197,43 @@ record MemberCompute(LegioNode node) implements Compute, DetachedBatches {
     }
 
     public JobResult result(String id) {
-        Object value = node.jobs().result(id);
+        return project(node.jobs().result(id));
+    }
+
+    private static JobResult project(Object value) {
         if (value instanceof ClusterJobs.MapOutput output) return new JobResult(null, output.name(), output.entries());
         return new JobResult(Objects.toString(value, null), null, 0);
+    }
+
+    @Override
+    public Receipt submitTask(
+            String id, Task task, List<String> readers, List<String> controllers, Duration retention) {
+        return submitDetached(id, task, readers, controllers, retention);
+    }
+
+    @Override
+    public Job taskStatus(String id) {
+        return job(id, Kind.JOB, null, ((Jobs) node.jobs()).taskStatus(id));
+    }
+
+    @Override
+    public JobResult readResult(String id) {
+        return ((Jobs) node.jobs()).taskResult(id, false, MemberCompute::project);
+    }
+
+    @Override
+    public JobResult takeResult(String id) {
+        return ((Jobs) node.jobs()).taskResult(id, true, MemberCompute::project);
+    }
+
+    @Override
+    public boolean cancelTask(String id) {
+        return ((Jobs) node.jobs()).cancelTask(id);
+    }
+
+    @Override
+    public boolean releaseResult(String id) {
+        return ((Jobs) node.jobs()).releaseResult(id);
     }
 
     @Override

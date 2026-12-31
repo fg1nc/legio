@@ -112,6 +112,10 @@ final class OperationAudit {
             new Family("/portable/reference/", "data.reference.", REFERENCE),
             new Family("/portable/latch/", "data.latch.", LATCH),
             new Family("/portable/object/", "data.object.", OBJECT),
+            new Family(
+                    "/portable/task/",
+                    "compute.task.",
+                    Set.of("submit", "status", "read", "take", "cancel", "release")),
             new Family("/portable/schedule/", "compute.schedule.", SCHEDULE));
 
     private OperationAudit() {}

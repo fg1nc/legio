@@ -13,6 +13,9 @@ try (var node = LegioNode.start(config)) {
 }
 ```
 
+Pour retrouver et libérer le résultat depuis une autre application, utilisez
+[`DurableTasks.on(client)`](../docs/reference/compute.fr.md#tâches-durables) avec un identifiant stable.
+
 ## Priorités, délais et débit de soumission
 
 Partagez une instance de `io.fginc.legio.compute.protocol.SubmissionQueue` entre les

@@ -19,6 +19,7 @@ import io.fginc.legio.operations.BatchOperations.Action;
 import io.fginc.legio.operations.ComputeWire;
 import io.fginc.legio.operations.DetachedBatches;
 import io.fginc.legio.operations.DetachedBatches.BatchAction;
+import io.fginc.legio.operations.DurableTasks;
 import io.fginc.legio.operations.StreamingOperations;
 import java.io.IOException;
 import java.time.Duration;
@@ -73,6 +74,7 @@ final class PortableApi implements AutoCloseable {
             else if (reference) result = reference(ex, path.substring(10), body);
             else if (latch) result = latch(ex, path.substring(6), body);
             else if (path.startsWith("object/")) result = object(ex, path.substring(7), body);
+            else if (path.startsWith("task/")) result = task(ex, path.substring(5), body);
             else if (path.startsWith("compute/")) result = compute(ex, path.substring(8), body);
             else if (path.equals("schedule/add") || path.equals("schedule/runs"))
                 result = schedule(ex, path.substring(9), body);
@@ -299,6 +301,36 @@ final class PortableApi implements AutoCloseable {
             }
         }
         sessions.clear();
+    }
+
+    private String task(HttpExchange ex, String operation, String body) throws IOException, InterruptedException {
+        operator(ex, true);
+        if (operation.equals("submit")) return compute(ex, "submit-detached", body);
+        var tasks = DurableTasks.on(node);
+        var id = Objects.requireNonNull(ComputeWire.read(body, 1).getFirst());
+        try {
+            return switch (operation) {
+                case "status" -> {
+                    var value = tasks.taskStatus(id);
+                    yield fields(value == null ? null : encode(value));
+                }
+                case "read" -> encode(tasks.readResult(id));
+                case "take" -> encode(tasks.takeResult(id));
+                case "cancel" -> fields(tasks.cancelTask(id));
+                case "release" -> fields(tasks.releaseResult(id));
+                default -> {
+                    Http.sendError(ex, 404, "Unknown operation");
+                    yield null;
+                }
+            };
+        } catch (io.fginc.legio.JobResultExpiredException expired) {
+            Http.sendError(ex, 410, "Job result expired");
+        } catch (io.fginc.legio.JobFailedException failed) {
+            Http.sendError(ex, 409, "Job failed");
+        } catch (UnknownOutcomeException lost) {
+            Http.sendError(ex, 504, "Unknown task outcome. Check task status.");
+        }
+        return null;
     }
 
     private String compute(HttpExchange ex, String operation, String body) throws IOException, InterruptedException {

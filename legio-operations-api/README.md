@@ -17,6 +17,7 @@ class Rapport {
 }
 ```
 
+- [`DurableTasks.on(client)`](../docs/reference/compute.fr.md#tâches-durables) soumet une tâche et retrouve son état et son résultat depuis un autre client.
 - `BatchOperations.on(client)` lance les comptages, consulte les étapes et les résultats publiés, ou demande une annulation.
 - `StreamingOperations.on(client)` relie deux topics texte et suit ou annule un flux.
 - `FileAccess.on(client).files("docs")` ouvre une arborescence. `fileTrees()` en donne la liste sur la vue `FileAccess`.

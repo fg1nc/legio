@@ -7,11 +7,13 @@ import io.fginc.legio.api.Capabilities;
 import io.fginc.legio.api.Compute;
 import io.fginc.legio.api.Compute.*;
 import io.fginc.legio.api.Schedule;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.api.protocol.ServiceWire;
 import io.fginc.legio.operations.ComputeWire;
 import io.fginc.legio.operations.DetachedBatches;
 import io.fginc.legio.operations.DurableForm;
 import io.fginc.legio.operations.DurableSubmissions;
+import io.fginc.legio.operations.DurableTasks;
 import java.io.IOException;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
@@ -26,6 +28,7 @@ record RemoteCompute(Nuntius client)
         implements Compute,
                 DetachedBatches,
                 DurableSubmissions,
+                DurableTasks,
                 io.fginc.legio.operations.BatchOperations,
                 io.fginc.legio.operations.StreamingOperations {
     private String call(String operation, String body) throws IOException, InterruptedException {
@@ -97,14 +100,80 @@ record RemoteCompute(Nuntius client)
     public Receipt submitDetached(
             String id, Task task, List<String> readers, List<String> controllers, java.time.Duration retention)
             throws IOException, InterruptedException {
+        var request = detachedRequest(id, task, readers, controllers, retention);
+        return receipt(id, () -> call("submit-detached", request));
+    }
+
+    private static String detachedRequest(
+            String id, Task task, List<String> readers, List<String> controllers, java.time.Duration retention) {
         if (retention.getNano() % 1_000_000 != 0) throw new IllegalArgumentException("Expected whole milliseconds");
-        var request = fields(
+        return fields(
                 Objects.requireNonNull(id),
                 encode(task),
                 fields(readers.toArray()),
                 fields(controllers.toArray()),
                 retention.toMillis());
-        return receipt(id, () -> call("submit-detached", request));
+    }
+
+    @Override
+    public Receipt submitTask(
+            String id, Task task, List<String> readers, List<String> controllers, java.time.Duration retention)
+            throws IOException, InterruptedException {
+        var request = detachedRequest(id, task, readers, controllers, retention);
+        return receipt(id, () -> client.portable("task/submit", request, Capabilities.DURABLE_TASKS));
+    }
+
+    private String task(String operation, String id) throws IOException, InterruptedException {
+        return client.portable("task/" + operation, fields(Objects.requireNonNull(id)), Capabilities.DURABLE_TASKS);
+    }
+
+    @Override
+    public Job taskStatus(String id) throws IOException, InterruptedException {
+        var value = ComputeWire.read(task("status", id), 1).get(0);
+        return value == null ? null : ComputeWire.job(value);
+    }
+
+    @Override
+    public JobResult readResult(String id) throws IOException, InterruptedException {
+        return ComputeWire.jobResult(task("read", id));
+    }
+
+    @Override
+    public JobResult takeResult(String id) throws IOException, InterruptedException {
+        return taskChange("take", id, ComputeWire::jobResult);
+    }
+
+    @Override
+    public boolean releaseResult(String id) throws IOException, InterruptedException {
+        return taskChange(
+                "release",
+                id,
+                value -> ServiceWire.flag(ComputeWire.read(value, 1).get(0)));
+    }
+
+    @Override
+    public boolean cancelTask(String id) throws IOException, InterruptedException {
+        return taskChange(
+                "cancel",
+                id,
+                value -> ServiceWire.flag(ComputeWire.read(value, 1).get(0)));
+    }
+
+    private <T> T taskChange(String operation, String id, java.util.function.Function<String, T> decode)
+            throws IOException, InterruptedException {
+        Objects.requireNonNull(id);
+        String message = "Task " + operation + " may have succeeded. Check task status before retrying.";
+        try {
+            return decode.apply(task(operation, id));
+        } catch (HttpStatusException error) {
+            if (error.statusCode() != 504) throw error;
+            throw new UnknownOutcomeException(message, error);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new UnknownOutcomeException(message, stopped);
+        } catch (IOException | IllegalArgumentException | NullPointerException lost) {
+            throw new UnknownOutcomeException(message, lost);
+        }
     }
 
     @FunctionalInterface

@@ -32,6 +32,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -637,12 +638,26 @@ final class Jobs implements ClusterJobs {
 
     /** @param who holder of the rights to use, a member or another submitter */
     boolean cancel(String id, String who) {
+        return cancel(id, who, false);
+    }
+
+    boolean cancelTask(String id) {
+        return cancel(id, node.self().uuid(), true);
+    }
+
+    private boolean cancel(String id, String who, boolean taskOnly) {
+        String generation = null;
         long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
         boolean recorded = false;
         while (true) {
             Entry entry = current(id);
             if (entry == null) return false;
             check(id, entry, true, who);
+            if (taskOnly) {
+                requireTask(entry);
+                if (generation != null && !generation.equals(entry.generation())) return false;
+                generation = entry.generation();
+            }
             if (entry.kind() == Kind.SERVICE) throw new IllegalArgumentException("Remove a service instead: " + id);
             if (entry.status().state().terminal()) {
                 if (recorded) settle(id, entry);
@@ -903,6 +918,10 @@ final class Jobs implements ClusterJobs {
         Entry entry = current(id);
         if (entry == null) throw new IllegalArgumentException("Unknown job: " + id);
         check(id, entry, false);
+        return result(id, entry);
+    }
+
+    private Object result(String id, Entry entry) {
         return switch (entry.at(node.clock().millis()).status().state()) {
             case SUCCEEDED -> {
                 if (entry.detachment() != null)
@@ -919,6 +938,53 @@ final class Jobs implements ClusterJobs {
                 throw new IllegalStateException("Job has not finished: " + id + suspended);
             }
         };
+    }
+
+    private static void requireTask(Entry entry) {
+        if (entry.detachment() == null || entry.detachment().controls() != null)
+            throw new IllegalArgumentException("Expected a detached task");
+    }
+
+    private Entry task(String id, boolean control) {
+        var entry = current(id);
+        if (entry != null) {
+            check(id, entry, control);
+            requireTask(entry);
+        }
+        return entry;
+    }
+
+    Status taskStatus(String id) {
+        var entry = task(id, false);
+        return entry == null ? null : visible(entry).status();
+    }
+
+    <T> T taskResult(String id, boolean take, Function<Object, T> project) {
+        var entry = task(id, take);
+        if (entry == null) throw new IllegalArgumentException("Unknown task");
+        // Even a user-defined toString may fail. Project before removing the exact record we read.
+        var value = project.apply(result(id, entry));
+        if (take && !release(id, entry)) throw new IllegalStateException("Task result changed or taken");
+        return value;
+    }
+
+    boolean releaseResult(String id) {
+        var entry = task(id, true);
+        if (entry == null) return false;
+        if (!entry.status().state().terminal()) throw new IllegalStateException("Task has not finished");
+        return release(id, entry);
+    }
+
+    // Never call remove(id) here. It follows replacements, including a new execution under the same ID.
+    private boolean release(String id, Entry entry) {
+        long deadline = node.clock().nanos() + compute.operationTimeout().toNanos();
+        awaitMajority(id, deadline);
+        try {
+            return confirmed(id, copies(), format.toBytes(id), format.toBytes(entry), null, deadline)
+                    .applied();
+        } catch (UnknownOutcomeException lost) {
+            throw new UnknownOutcomeException("Task result may already have been removed. Check its status.", lost);
+        }
     }
 
     @Override
