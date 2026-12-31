@@ -40,3 +40,5 @@ Les appels de suivi recherchent un membre Streaming disponible à chaque lecture
 Le plan et les réponses doivent tenir dans le budget d’un message. Chaque appel
 est borné par `callTimeout`. Après une réponse perdue au démarrage, vérifiez
 `streams.jobs()` avant de relancer. Le premier flux peut avoir démarré.
+
+Voir aussi [Versionner les événements et rejouer les rejets](REJETS.md).
