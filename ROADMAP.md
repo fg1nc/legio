@@ -29,4 +29,4 @@ Le [suivi des extensions](https://github.com/fg1nc/legio/issues/9) regroupe les 
 | [1.3.0](https://github.com/fg1nc/legio/milestone/10) | Échanges analytiques avec Arrow, Iceberg et Delta Lake. |
 | [1.4.0](https://github.com/fg1nc/legio/milestone/11) | Clients .NET, TypeScript et Go, intégration Terraform. |
 | [1.5.0](https://github.com/fg1nc/legio/milestone/12) | Montage FUSE et stockage avec codes d’effacement. |
-| [1.6.0](https://github.com/fg1nc/legio/milestone/13) | Adaptateur RESP et collections vectorielles. |
+| [1.6.0](https://github.com/fg1nc/legio/milestone/13) | Étude d’un adaptateur RESP limité. |
