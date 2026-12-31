@@ -1923,7 +1923,7 @@ paths:
               schema: {type: string}
         '400': {description: 'Type inconnu de ce cluster, nom invalide ou réservé'}
         '404': {description: Opération inconnue de ce serveur}
-        '409': {description: 'Verrou ou permis détenus ou attendus, rien n’a changé'}
+        '409': {description: 'Verrou ou permis détenus ou attendus, ou compte à rebours au-dessus de zéro. Rien n’a changé'}
         '503': {description: 'Refus ou issue inconnue. {"error":"nothing_changed"} si rien n’a changé'}
         default: {$ref: '#/components/responses/ServiceFailure'}
   /portable/cp-map/{operation}:

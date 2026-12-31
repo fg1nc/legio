@@ -43,6 +43,7 @@ map `orders`. Un objet existe tant qu’il contient quelque chose. Ouvrir un acc
 | `map` | `map(name)` | entrées, mémoire, lectures trouvées ou non, écritures, retraits, écouteurs et les autres de `stats()` | les mêmes, pour le membre qui répond |
 | `queue`, `topic`, `ring-buffer` | `queue`, `topic`, `ringBuffer` | `elements`, `capacity`, `bytes`, `oldest-sequence`, `next-sequence` | aucune |
 | `multimap` | `multiMap` | `keys`, `bytes` | aucune |
+| `list` | `list` | `elements`, `bytes` | aucune |
 | `replicated-map` | `replicatedMap` | aucune | `entries`, `listeners` |
 | `set` | `crdtSet` | aucune | `elements`, `listeners` |
 | `counter` | `counter` | aucune | `total`, `listeners` |
@@ -50,10 +51,11 @@ map `orders`. Un objet existe tant qu’il contient quelque chose. Ouvrir un acc
 | `semaphore` | sémaphore d’une session CP | `available`, `held`, `waiters` | aucune |
 | `atomic-long` | compteur CP | `value` | aucune |
 | `atomic-reference` | `atomicReference` | `bytes` | aucune |
+| `count-down-latch` | `countDownLatch` | `count` | aucune |
 | `cp-map` | map CP | `entries`, `bytes` | aucune |
 
 `DistributedObjects` a une constante par type. Les types de `queue` à `counter` demandent le module
-[`legio-collections`](../../legio-collections/README.md), les cinq derniers des membres CP. Un cluster qui ne les a pas ne les
+[`legio-collections`](../../legio-collections/README.md), les six derniers des membres CP. Un cluster qui ne les a pas ne les
 liste pas et refuse leur nom par une `IllegalArgumentException`. Un serveur plus récent que le client peut lister d’autres types.
 
 **Local ou cluster.** `cluster()` mesure tout l’objet : chaque membre donne la même réponse. `local()` est ce que le membre
@@ -77,9 +79,12 @@ aussitôt, pour un objet vide.
 | Écouteurs d’entrées d’une map ou d’une map répliquée | une map ne donne aucun événement, comme pour `clear`. Une map répliquée donne un retrait par clé |
 | Écouteurs et flux d’un topic | au premier message du nouveau topic, une perte dont le nombre est inconnu (-1) |
 | Lecteurs d’un ring buffer | `SequenceGoneException` pour les anciennes positions. Aucune séquence n’est donnée deux fois |
+| Le parcours d’une liste en cours | `ConcurrentModificationException`, comme quand un autre programme modifie la liste |
+| [Vues](maps.fr.md#vue-locale-par-requête) ouvertes sur la map | vidées, puis elles suivent la nouvelle map |
 | Une lecture ou une écriture en cours | faite avant la destruction, puis détruite, ou faite après, dans le nouvel objet |
 | L’attente d’un élément | continue, et reçoit un élément du nouvel objet |
 | Un verrou ou des permis détenus, ou attendus | `IllegalStateException`, rien ne change |
+| Un compte à rebours au-dessus de zéro | `IllegalStateException`, rien ne change : ceux qui attendent prendraient la destruction pour la fin du compte. Le compter jusqu’à zéro. À zéro, il ne reste rien à détruire |
 | Jetons des verrous | continuent de croître après la destruction |
 | Une transaction ouverte qui a lu la map CP | refusée à la validation |
 | La base derrière une map | intacte, comme ses écritures encore en attente. Une lecture suivante peut recharger la valeur |
@@ -89,7 +94,7 @@ aussitôt, pour un objet vide.
 | Échec | Sens | Que faire |
 |---|---|---|
 | `UnknownOutcomeException` | une partie de l’objet est peut-être détruite | rappeler |
-| `IllegalStateException` | le verrou ou le sémaphore est utilisé | le libérer d’abord |
+| `IllegalStateException` | le verrou ou le sémaphore est utilisé, ou le compte à rebours est au-dessus de zéro | le libérer, ou compter jusqu’à zéro |
 | `IllegalArgumentException` | type inconnu, nom invalide, ou nom réservé par Legio | corriger l’appel |
 | une autre `LegioException` | refus, rien n’a changé : membre plus ancien encore présent, cluster passif, [trop peu de membres](cluster.fr.md#protection-split-brain), droit absent | lever la cause |
 
@@ -101,10 +106,10 @@ Ce qu’elle garde est comparé à la destruction, puis jeté.
 | Famille | Ce qui reste des écritures faites de l’autre côté d’une coupure |
 |---|---|
 | Maps, maps répliquées, ensembles | celles faites après la destruction, comme pour tout [retrait](cluster.fr.md#conflits-entre-copies) |
-| Files, topics, multimaps, ring buffers, compteurs | aucune de celles faites dans l’ancien objet, même plus tard : elles contiennent ses anciens éléments |
-| Verrous, sémaphores, valeurs atomiques, maps CP | une telle écriture n’existe pas : sans majorité, un membre CP ne change rien |
+| Files, topics, listes, multimaps, ring buffers, compteurs | aucune de celles faites dans l’ancien objet, même plus tard : elles contiennent ses anciens éléments |
+| Verrous, sémaphores, comptes à rebours, valeurs atomiques, maps CP | une telle écriture n’existe pas : sans majorité, un membre CP ne change rien |
 
-Pour les maps, files, topics, multimaps et ring buffers, la destruction est retenue pendant `tombstoneTtl`, 10 minutes par défaut, comme
+Pour les maps, files, topics, listes, multimaps et ring buffers, la destruction est retenue pendant `tombstoneTtl`, 10 minutes par défaut, comme
 un retrait. Un membre resté arrêté plus longtemps [jette sa propre copie](maps.fr.md#maps-persistantes). Un membre qui a tourné isolé plus longtemps
 peut ramener des entrées : après une telle coupure, rappeler `destroy`. Pour les maps répliquées, ensembles et compteurs,
 la destruction est retenue tant que le cluster tourne : elle coûte quelques dizaines d’octets par nom détruit.

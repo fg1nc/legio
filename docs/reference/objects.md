@@ -43,6 +43,7 @@ map `orders`. An object exists while it holds something. Opening a handle create
 | `map` | `map(name)` | entries, memory, hits, misses, writes, removals, listeners and the others of `stats()` | the same, for the member that answers |
 | `queue`, `topic`, `ring-buffer` | `queue`, `topic`, `ringBuffer` | `elements`, `capacity`, `bytes`, `oldest-sequence`, `next-sequence` | none |
 | `multimap` | `multiMap` | `keys`, `bytes` | none |
+| `list` | `list` | `elements`, `bytes` | none |
 | `replicated-map` | `replicatedMap` | none | `entries`, `listeners` |
 | `set` | `crdtSet` | none | `elements`, `listeners` |
 | `counter` | `counter` | none | `total`, `listeners` |
@@ -50,10 +51,11 @@ map `orders`. An object exists while it holds something. Opening a handle create
 | `semaphore` | semaphore of a CP session | `available`, `held`, `waiters` | none |
 | `atomic-long` | CP counter | `value` | none |
 | `atomic-reference` | `atomicReference` | `bytes` | none |
+| `count-down-latch` | `countDownLatch` | `count` | none |
 | `cp-map` | CP map | `entries`, `bytes` | none |
 
 `DistributedObjects` has a constant per type. The types from `queue` to `counter` need the module
-[`legio-collections`](../../legio-collections/README.md), the last five need CP members. A cluster that lacks them does not
+[`legio-collections`](../../legio-collections/README.md), the last six need CP members. A cluster that lacks them does not
 list them and refuses their names with an `IllegalArgumentException`. A server newer than the client may list other types.
 
 **Local or cluster.** `cluster()` measures the whole object: every member gives the same answer. `local()` is what the member
@@ -77,9 +79,12 @@ again at once, for an empty object.
 | Entry listeners of a map or a replicated map | a map gives no event, as for `clear`. A replicated map gives one removal per key |
 | Topic listeners and feeds | with the first message of the new topic, a loss whose number is unknown (-1) |
 | Readers of a ring buffer | `SequenceGoneException` for the former positions. No sequence is given twice |
+| A traversal of a list in progress | `ConcurrentModificationException`, as when another program changes the list |
+| [Query caches](maps.md#query-cache) open on the map | emptied, then they follow the new map |
 | A read or a write in progress | done before the destruction, and then destroyed, or done after it, in the new object |
 | A wait for an element | goes on, and receives an element of the new object |
 | A lock or permits in use, or waited for | `IllegalStateException`, nothing changes |
+| A latch above zero | `IllegalStateException`, nothing changes: its waiters would take the destruction for the end of the count. Count it down instead. At zero nothing is left to destroy |
 | Fencing tokens | keep growing after the destruction |
 | An open transaction that read the CP map | refused when it commits |
 | The database behind a map | untouched, like its writes still pending. A later read may load the value again |
@@ -89,7 +94,7 @@ again at once, for an empty object.
 | Failure | Meaning | What to do |
 |---|---|---|
 | `UnknownOutcomeException` | a part of the object may be destroyed | call again |
-| `IllegalStateException` | the lock or the semaphore is in use | release it first |
+| `IllegalStateException` | the lock or the semaphore is in use, or the latch is above zero | release it, or count it down |
 | `IllegalArgumentException` | unknown type, invalid name, or a name reserved by Legio | correct the call |
 | another `LegioException` | refused, nothing changed: older member still there, passive cluster, [too few members](cluster.md#split-brain-protection), missing right | lift the cause |
 
@@ -101,10 +106,10 @@ What it holds is compared with the destruction, and dropped.
 | Family | What survives of the writes made on the other side of a cut |
 |---|---|
 | Maps, replicated maps, sets | those made after the destruction, as for any [removal](cluster.md#conflicts-between-copies) |
-| Queues, topics, multimaps, ring buffers, counters | none made in the former object, even later: they contain its former elements |
-| Locks, semaphores, atomic values, CP maps | no such write exists: without a majority a CP member changes nothing |
+| Queues, topics, lists, multimaps, ring buffers, counters | none made in the former object, even later: they contain its former elements |
+| Locks, semaphores, latches, atomic values, CP maps | no such write exists: without a majority a CP member changes nothing |
 
-For maps, queues, topics, multimaps and ring buffers, the destruction is remembered for `tombstoneTtl`, 10 minutes by default, like
+For maps, queues, topics, lists, multimaps and ring buffers, the destruction is remembered for `tombstoneTtl`, 10 minutes by default, like
 a removal. A member that stayed stopped for longer [discards its own copy](maps.md#persistent-maps). A member that ran cut off for longer
 can bring entries back: after such a cut, call `destroy` again. For replicated maps, sets and counters
 the destruction is remembered for as long as the cluster runs: it costs a few dozen bytes per destroyed name.

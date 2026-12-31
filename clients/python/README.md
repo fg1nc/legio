@@ -152,7 +152,8 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 `objects()` liste, mesure et détruit les objets de tout type, avec le jeton opérateur. `list(type)` donne un
 inventaire dont `complete` vaut `False` si une partie du cluster n’a pas répondu. `statistics(type, name)`
 sépare les mesures du cluster de celles du seul membre qui répond. `destroy(type, name)` porte sur le nom
-exact, est définitif et peut être rappelé. Il lève une erreur 409 si un verrou ou des permis sont détenus.
+exact, est définitif et peut être rappelé. Il lève une erreur 409 si un verrou ou des permis sont détenus,
+ou si un compte à rebours n’est pas à zéro.
 Voir [ce que devient un objet détruit](../../docs/reference/objects.fr.md).
 
 ```python
