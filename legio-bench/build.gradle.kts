@@ -36,3 +36,21 @@ tasks.register<JavaExec>("ranking") {
     // Also bound the two members started by DemoCluster.
     environment("JDK_JAVA_OPTIONS", "-Xmx2g -XX:ActiveProcessorCount=4")
 }
+
+// A JDBC gateway, a CDC collector and a consumer in separate processes on loopback.
+val jdbcCdc = sourceSets.create("jdbcCdc")
+dependencies {
+    for (client in listOf("legio-jdbc", "legio-jdbc-server", "legio-dataset", "legio-stream-client", "legio-testing")) {
+        add(jdbcCdc.implementationConfigurationName, project(":$client"))
+    }
+    add(jdbcCdc.runtimeOnlyConfigurationName, project(":legio-collections"))
+}
+
+tasks.register<JavaExec>("jdbcCdc") {
+    group = "benchmark"
+    description = "Checks JDBC insert throughput and end-to-end CDC latency on three members"
+    classpath = jdbcCdc.runtimeClasspath
+    mainClass.set("io.fginc.legio.bench.JdbcCdc")
+    maxHeapSize = "512m"
+    jvmArgs("-XX:ActiveProcessorCount=2")
+}
