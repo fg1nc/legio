@@ -22,6 +22,7 @@ class CheckpointRestoreTest {
             CheckpointRecord.begin("a", List.of(TASK), 0).triggered(1).completed(2);
     private static final CheckpointRecord SECOND =
             FIRST.begunAgain("b", List.of(TASK.inGeneration(2)), 3).triggered(4).completed(5);
+    private long elapsed;
     private final StreamStorage maps = new StreamStorage();
     private final Serializer format = maps;
     private final CheckpointService service = new CheckpointService(
@@ -34,7 +35,7 @@ class CheckpointRestoreTest {
                 }
 
                 public long nanos() {
-                    return 0;
+                    return elapsed;
                 }
             },
             null,
@@ -81,6 +82,50 @@ class CheckpointRestoreTest {
         assertThrows(LegioException.class, () -> service.restore(TASK));
         piece(FIRST, 0, 42);
         assertThrows(LegioException.class, () -> service.restore(TASK));
+    }
+
+    @Test
+    void exportRestartsAllOperatorsWhenCleanupReclaimsTheSecondOne() {
+        var other = new SubtaskId(TASK.job(), 1, 0, 1);
+        var first = CheckpointRecord.begin("a", List.of(TASK, other), 0)
+                .triggered(1)
+                .completed(2);
+        var second = first.begunAgain("b", List.of(TASK.inGeneration(2), other.inGeneration(2)), 3)
+                .triggered(4)
+                .completed(5);
+        publish(first);
+        piece(first, 0, 42);
+        piece(first, 1, 43);
+        piece(second, 0, 11);
+        piece(second, 1, 12);
+        var key =
+                new CheckpointService.StateKey(TASK.job(), second.lastComplete(), 1, 0, 0, second.completeGeneration());
+        byte[] data = ByteBuffer.allocate(5).putInt(1).put((byte) 13).array();
+        maps.set(CheckpointService.STATES, format.toBytes(key.toString()), format.toBytes(data), false);
+        var reads = new AtomicInteger();
+        maps.beforeRead = map -> {
+            if (CheckpointService.STATES.equals(map) && reads.getAndIncrement() == 2) publish(second);
+        };
+        var saved = service.export(TASK.job(), new byte[] {9}, new int[] {1, 1});
+        assertEquals(second.lastComplete(), saved.checkpoint());
+        assertArrayEquals(new byte[] {11, 12}, saved.operators().getFirst().getFirst());
+        assertArrayEquals(new byte[] {13}, saved.operators().getLast().getFirst());
+    }
+
+    @Test
+    void exportDoesNotRetryAnIncompleteCurrentSnapshotOrExceedItsRetryBudget() {
+        publish(FIRST);
+        var incomplete =
+                assertThrows(LegioException.class, () -> service.export(TASK.job(), new byte[0], new int[] {1}));
+        assertEquals("Missing snapshot data for orders in checkpoint 1", incomplete.getMessage());
+        maps.beforeRead = map -> {
+            if (CheckpointService.STATES.equals(map)) {
+                publish(SECOND);
+                elapsed = Duration.ofSeconds(5).toNanos();
+            }
+        };
+        var timeout = assertThrows(LegioException.class, () -> service.export(TASK.job(), new byte[0], new int[] {1}));
+        assertEquals("Checkpoints advanced during export of orders for PT5S", timeout.getMessage());
     }
 
     private void publish(CheckpointRecord record) {

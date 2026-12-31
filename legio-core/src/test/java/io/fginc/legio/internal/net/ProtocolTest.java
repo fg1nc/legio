@@ -43,6 +43,16 @@ class ProtocolTest {
     }
 
     @Test
+    void theTwoPreviousReleasesCannotAcknowledgeAReplicatedDestroy() {
+        for (byte offer : new byte[] {1, 2, 3}) {
+            org.junit.jupiter.api.Assertions.assertNotEquals(offer, ClusterProtocol.NUMBER);
+            String version = offer == 3 ? "0.10.0" : "0.9.0";
+            var message = ClusterProtocol.refusal("peer", offer).getMessage();
+            org.junit.jupiter.api.Assertions.assertTrue(message.contains("peer runs Legio " + version), message);
+        }
+    }
+
+    @Test
     void anyOtherClusterProtocolIsRefusedWithTheNumberOfThisOne() throws Exception {
         try (var server = open()) {
             for (int offer = 0; offer <= 255; offer++) {

@@ -237,6 +237,8 @@ class WebConsoleTest {
         assertEquals(200, get("/ui/compute-monitor.js").statusCode());
         assertEquals(200, get("/ui/durable-batches.js").statusCode());
         assertEquals(200, get("/ui/workflow-monitor.js").statusCode());
+        assertEquals(200, get("/ui/stream-monitor.js").statusCode());
+        assertTrue(get(StreamsApi.PATH).body().contains("\"local\":null"));
     }
 
     @Test
@@ -383,6 +385,7 @@ class WebConsoleTest {
             assertEquals(404, get(off, "/api/observatory/compute").statusCode());
             assertEquals(404, get(off, "/api/observatory/jvm").statusCode());
             assertEquals(404, get(off, "/api/observatory/workflows").statusCode());
+            assertEquals(404, get(off, StreamsApi.PATH).statusCode());
             assertEquals(404, get(off, "/api/observatory/cp").statusCode());
             assertEquals(404, get(off, "/ui/app.js").statusCode());
             assertEquals(200, get(off, "/api/maps").statusCode());

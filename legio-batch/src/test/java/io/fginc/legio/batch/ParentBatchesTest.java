@@ -717,7 +717,11 @@ class ParentBatchesTest extends DurableCluster {
             parent(nodes.get(1), "close").erase(id);
             assertNull(node.jobs().status(id));
         }
-        await("nothing left", () -> left(node).isEmpty());
+        try {
+            await("nothing left", () -> left(node).isEmpty());
+        } catch (AssertionError timeout) {
+            throw new AssertionError("Batch data left after erasure: " + left(node), timeout);
+        }
         Thread.sleep(1_000);
         assertEquals(List.of(), left(node));
     }

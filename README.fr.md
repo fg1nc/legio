@@ -76,8 +76,9 @@ renvoie aussi `monde`.
 
 ## Utiliser Legio depuis Java
 
-Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC de lecture](legio-jdbc/README.md)
+Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC](legio-jdbc/README.md)
 en développement pour la 0.11.0. Il requiert le [service JDBC facultatif](legio-jdbc-server/README.md).
+Le serveur peut également autoriser les écritures par clé primaire sur les tables gérées.
 
 En 0.10.0, une application accède au cluster de deux façons.
 

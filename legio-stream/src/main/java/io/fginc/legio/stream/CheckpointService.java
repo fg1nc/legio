@@ -277,25 +277,44 @@ public final class CheckpointService implements Checkpoints {
         return restored;
     }
 
-    // Pin the number and generation for every read. Cleanup racing this copy can make a
-    // piece disappear, in which case the whole export fails instead of mixing generations.
+    // Each attempt reads one complete checkpoint. If cleanup wins, discard all the
+    // operators already copied before following a strictly newer published record.
     io.fginc.legio.stream.api.StreamEngine.Saved export(String job, byte[] plan, int[] parallelism) {
         var raw = readRecord(job);
         if (raw == null) throw new IllegalStateException("No checkpoint available");
         var record = CheckpointRecord.decode(raw);
         if (record.lastComplete() == NONE) throw new IllegalStateException("No complete checkpoint yet");
+        long start = clock.nanos();
+        while (true) {
+            var operators = copyOperators(job, parallelism, record);
+            if (operators != null) {
+                return new io.fginc.legio.stream.api.StreamEngine.Saved(record.lastComplete(), plan.clone(), operators);
+            }
+            byte[] current = readRecord(job);
+            var next = current == null ? null : CheckpointRecord.decode(current);
+            if (next == null || next.lastComplete() <= record.lastComplete()) {
+                throw new LegioException(
+                        "Missing snapshot data for " + job + " in checkpoint " + record.lastComplete());
+            }
+            if (clock.nanos() - start >= operationTimeout.toNanos()) {
+                throw new LegioException("Checkpoints advanced during export of " + job + " for " + operationTimeout);
+            }
+            record = next;
+        }
+    }
+
+    private List<List<byte[]>> copyOperators(String job, int[] parallelism, CheckpointRecord record) {
         var operators = new ArrayList<List<byte[]>>();
         for (int op = 0; op < parallelism.length; op++) {
             var group = new ArrayList<byte[]>();
             for (int i = 0; i < parallelism[op]; i++) {
                 var restored = readSnapshot(new SubtaskId(job, op, i), record);
-                if (restored == null) throw new LegioException("Checkpoint reclaimed during export. Retry the export");
+                if (restored == null) return null;
                 group.add(restored.state());
             }
             operators.add(List.copyOf(group));
         }
-        return new io.fginc.legio.stream.api.StreamEngine.Saved(
-                record.lastComplete(), plan.clone(), List.copyOf(operators));
+        return List.copyOf(operators);
     }
 
     /** Reads one checkpoint only. A missing piece may mean that a newer checkpoint superseded it. */

@@ -6,7 +6,7 @@
 
 const POLL_MS = 2000;
 const VIEWS = ["cluster", "members", "network", "flux", "cp", "partitions", "balance", "transfers",
-  "maps", "files", "datasets", "tasks", "batches", "workflows", "events"];
+  "maps", "files", "datasets", "tasks", "batches", "workflows", "streams", "events"];
 
 const state = {
   live: true,
@@ -37,7 +37,7 @@ function render() {
     balance: () => balanceView(info, state.selectedPartition, selectPartition),
     transfers: () => transfersView(info, state.selectedPartition, selectPartition) }[view];
   observatory.mount(cluster ? info ? cluster() : loading(state.infoError)
-    : { cp: cpMonitor.view, maps: viewMaps, files: viewFiles, datasets: viewDatasets, tasks: viewTasks, batches: viewBatches, workflows: viewWorkflows }[view]?.(args)
+    : { cp: cpMonitor.view, maps: viewMaps, files: viewFiles, datasets: viewDatasets, tasks: viewTasks, batches: viewBatches, workflows: viewWorkflows, streams: streamMonitor.view }[view]?.(args)
       ?? observatory.extra(view, networkView));
   renderHeader();
 }
@@ -240,6 +240,7 @@ async function tick() {
     if (view === "datasets" || view === "tasks") await refreshDatasets();
     if (view === "batches") await durableBatches.refresh();
     if (view === "workflows") await workflowMonitor.refresh();
+    if (view === "streams" && route().view === view) await streamMonitor.refresh();
     // Keep focus and text of an input being typed in: re-render the polled views only.
     const typing = document.activeElement?.matches("#body input:not([type=checkbox], #log-search), #body select:not(#measure, #log-source)");
     if (!typing || route().view === "flux") render(); else renderHeader();
@@ -269,6 +270,11 @@ window.addEventListener("hashchange", () => {
   if (view === "files") loadTrees();
   if (view === "batches") durableBatches.refresh().then(render);
   if (view === "workflows") workflowMonitor.refresh().then(render);
+  if (view === "streams") {
+    streamMonitor.refresh().then(() => {
+      if (route().view === view && !document.activeElement?.matches("#body input")) render();
+    });
+  } else streamMonitor.close();
   if (view === "tasks" || view === "datasets" && !state.datasets) refreshDatasets().then(render);
   render();
 });

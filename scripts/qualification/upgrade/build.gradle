@@ -1,4 +1,4 @@
-// Copies the JARs of a published version: ./gradlew -p scripts/qualification/upgrade jars -PlegioVersion=0.9.0 -Pinto=<directory>
+// Copies the JARs of a published version: ./gradlew -p scripts/qualification/upgrade jars -PlegioVersion=0.10.0 -Pinto=<directory>
 plugins { id 'java' }
 
 repositories {

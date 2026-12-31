@@ -35,8 +35,16 @@ def old(client):
     compute, task = client.compute(), legio_client.Task(f"app-{TAG}", "app.Tick")
 
     def pages():
-        page = orders.page(None, 64)
-        return any(name == key + "1" for name, _ in page.items)
+        cursor = None
+        seen = set()
+        while True:
+            page = orders.page(cursor, 8)
+            if (key + "1", "e") in page.items:
+                return True
+            cursor = page.next
+            if cursor is None or cursor in seen:
+                return False
+            seen.add(cursor)
 
     def watch():
         with client.watch("orders", key + "watched") as feed:

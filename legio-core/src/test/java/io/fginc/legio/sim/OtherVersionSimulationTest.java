@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 /** Members of two cluster protocols, which refuse each other when a connection opens. */
 class OtherVersionSimulationTest {
 
-    private static final byte EARLIER = 2;
+    private static final byte EARLIER = 3;
 
     @Test
     void aMemberOfAnotherVersionDoesNotStartAndTheClusterKeepsItsData() {
@@ -29,10 +29,10 @@ class OtherVersionSimulationTest {
 
             // One member stops, and its replacement on the same host runs the other version.
             c.shutdown();
-            sim.network().protocol(c.host(), (byte) 3);
+            sim.network().protocol(c.host(), io.fginc.legio.internal.net.ClusterProtocol.NUMBER);
             for (int attempt = 0; attempt < 3; attempt++) {
                 var refused = assertThrows(LegioException.class, () -> sim.start(c.host()));
-                assertTrue(refused.getMessage().contains("runs Legio 0.9.0"), refused.getMessage());
+                assertTrue(refused.getMessage().contains("runs Legio 0.10.0"), refused.getMessage());
                 sim.runFor(Duration.ofSeconds(20));
             }
             sim.awaitMembers(2, a, b);

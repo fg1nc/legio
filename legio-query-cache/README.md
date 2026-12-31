@@ -26,6 +26,12 @@ try (QueryCache<String, String> late = QueryCache.open("late", orders, new MapPr
 La cohérence des lectures, les coûts et les limites sont dans
 [Vue locale par requête](../docs/reference/maps.fr.md#vue-locale-par-requête).
 
+Le [test de bascule sur trois membres](../legio-collections/src/test/java/io/fginc/legio/collections/DurableQueueTest.java)
+arrête brutalement la JVM propriétaire d’une commande. Il vérifie que la vue retrouve
+les seules commandes en retard après changements de statut et suppression.
+La vue permet de relire l’état courant. Elle peut manquer les états intermédiaires.
+
 ```sh
+./gradlew :legio-collections:test --tests '*DurableQueueTest'
 ./gradlew :legio-query-cache:test :legio-server:test --tests '*FollowTest' --tests '*CommonMapContractTest' :legio-core:simTest --tests '*FollowSimulationTest'
 ```

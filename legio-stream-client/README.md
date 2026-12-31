@@ -89,8 +89,71 @@ maintenir une vue par clé. Elle ne distingue pas la cause du retrait ni les com
   entrée de map. Pour reconstruire après expiration, fermez et relancez la capture,
   attendez sa disponibilité, puis utilisez `forget` sur le curseur inactif avant de
   reprendre. Pour un flux, démarrez un nouveau job sur cette nouvelle image.
-- Surveillez `capture.completion()`. Une erreur de décodage ou de publication arrête
-  la capture. Après la perte du membre, attendez son départ de la vue du cluster puis
-  relancez la capture. Une coupure peut faire perdre des états intermédiaires. Le contrôle
+- En mode manuel, surveillez `capture.completion()`. Une erreur de décodage ou de
+  publication arrête la capture. Après la perte du membre, attendez son départ de la
+  vue du cluster puis relancez la capture. Une coupure peut faire perdre des états intermédiaires. Le contrôle
   d’unicité suppose un cluster connecté. La publication est asynchrone et distincte
   de la validation de l’écriture de la map.
+
+### Lire plusieurs partitions avec un même abonné
+
+Si un seul lecteur traite toutes les partitions, conservez un lecteur local entre les appels.
+
+```java
+var orders = new MapChangeSource<Long, String>("orders", 4096);
+var reader = orders.subscriber(node, "warehouse");
+// Après le chargement de la capture, répétez cet appel sur un seul thread.
+long processed = reader.poll(128, change -> System.out.println(change));
+```
+
+La limite de 128 s’applique à **chaque partition**. Le lecteur regroupe les lectures des positions
+et des images par membre. Il réutilise les accès aux journaux et relit les curseurs répliqués
+à chaque tour. Les événements et les positions ne sont pas conservés en cache entre deux tours.
+Chaque partition est acquittée après le dernier rappel réussi de son lot. Si un rappel échoue,
+le lot de cette partition peut être rejoué. Les partitions déjà acquittées gardent leur avancement.
+
+Le nom et les curseurs sont partagés avec `consume`. Arrêtez le lecteur précédent avant de reprendre
+sur un autre membre. Il suffit de recréer le lecteur avec le même nom. Pour répartir les partitions
+entre plusieurs consommateurs, utilisez `consume` avec leurs numéros respectifs.
+
+### Reprendre la capture sur un autre membre
+
+Pour activer la relève, appelez `autoCapture` sur chaque membre de données candidat,
+une fois `node.isReady()` vrai. Utilisez partout le même nom de map, les mêmes types
+et la même capacité. Conservez chaque inscription jusqu’à l’arrêt du membre.
+
+```java
+var orders = new MapChangeSource<Long, String>("orders", 4096);
+MapChangeSource.Candidate candidate = orders.autoCapture(node);
+candidate.completion().whenComplete((ignored, error) -> {
+    if (error != null) System.getLogger("cdc").log(System.Logger.Level.ERROR, "Capture arrêtée", error);
+});
+```
+
+- Un seul candidat suit la map. Les autres vérifient environ toutes les 250 ms
+  la majorité et le propriétaire enregistré. Une acquisition atomique départage les
+  candidats. Une suspicion seule ne permet pas de remplacer un propriétaire vivant.
+  La fermeture volontaire libère la place. Une capture manuelle déjà ouverte garde
+  la priorité jusqu’à sa fermeture ou la perte du membre.
+- Pour tolérer la perte brutale d’un membre, prévoyez au moins trois membres de
+  données et une copie de secours. Inscrivez chaque membre comme candidat afin
+  qu’il participe au suivi de la majorité. Avant de tester une panne, vérifiez
+  que `MemberContext.of(node).side().settled()` est vrai sur chaque membre.
+  En cas de perte de majorité, la collecte automatique se suspend. Elle reprend
+  avec une nouvelle image lorsque la majorité et la propriété sont vérifiées.
+- `active()` inclut la phase de chargement. `ready()` indique la première image
+  complète produite par ce candidat. Un remplaçant en attente peut donc ne jamais
+  terminer ce futur. Après une relève, reprenez avec le même nom d’abonné sur un
+  membre disponible. Chaque journal existant annonce `RESET`, puis l’image des clés
+  courantes, puis `READY`. Une interruption peut regrouper plusieurs écritures en
+  un seul état final. La rétention continue de s’appliquer aux curseurs.
+- Une erreur d’accès au cluster interrompt la publication et provoque un nouvel
+  essai. Un refus persistant, par exemple un module absent, exige une correction
+  de la configuration. Une entrée illisible arrête le candidat en erreur.
+  À l’arrêt du service, appelez `candidate.close()` avant de fermer le membre.
+  Attendez `candidate.completion()` pour confirmer la libération de la capture.
+- La durée de reprise dépend de la détection de panne, de la disponibilité des
+  partitions et du temps de chargement. Le contrôle de majorité et la vérification
+  du propriétaire avant publication ne constituent pas un verrou de consensus.
+  Entre une coupure réseau et sa détection, des publications peuvent encore
+  aboutir. Pour arrêter la collecte, fermez toutes les inscriptions.

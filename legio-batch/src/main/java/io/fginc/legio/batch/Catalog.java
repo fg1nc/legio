@@ -444,20 +444,19 @@ final class Catalog {
     /// deletes its decision before its maps: one of the two sees the other.
     static void undoLate(LegioNode node, String objects, String id, String output) {
         if (!output.startsWith(ObjectStore.outputs(objects))) return;
-        // The cancellation of the job interrupts its thread.
-        boolean interrupted = Thread.interrupted();
         try {
             var catalog = new Catalog(node, objects, new ObjectStore(node, objects));
-            if (catalog.registry.read(key(id)) != null) return;
-            catalog.erasePages(id);
-            catalog.store.erase(output);
-            catalog.log.erase(id);
+            Blobs.finishCleanup(() -> {
+                // Check again on every attempt. A known batch owns its pages and rows.
+                if (catalog.registry.read(key(id)) != null) return;
+                catalog.erasePages(id);
+                catalog.store.erase(output);
+                catalog.log.erase(id);
+            });
         } catch (RuntimeException unavailable) {
             LOG.log(
-                    System.Logger.Level.DEBUG,
+                    System.Logger.Level.WARNING,
                     "Late writes of batch " + id + " may remain: " + unavailable.getMessage());
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 

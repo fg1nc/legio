@@ -38,6 +38,7 @@ topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
 | `counter` | Somme des contributions signées par processus. Deux membres peuvent lire des valeurs différentes avant synchronisation. |
 | `memberSet` | Un retrait ne supprime que les ajouts déjà observés. Un ajout concurrent survit. |
 | `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
+| `DurableQueue.on` | Petite file FIFO avec réservation et acquittement explicite. Une réservation expirée peut être reprise. |
 | `multiMap` | Valeurs distinctes sous une clé, dans leur ordre d’ajout. Une clé pleine refuse `add`. Voir [ses règles et son coût](../docs/reference/multimap.fr.md). |
 | `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. `addMessageListener` avance le curseur après chaque rappel et annonce la perte. |
 | `ringBuffer` | Journal borné lu par séquence. Chaque lecteur garde sa position. Une position écrasée ou perdue lève `SequenceGoneException`. Voir [ses règles et son coût](../docs/reference/ring-buffer.fr.md). |
@@ -111,6 +112,62 @@ couvrent pertes de messages, coupures et redémarrages. Les [tests des sessions]
 déplacent une session de compteur entre des membres coupés les uns des autres. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
 couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente. Les [tests des écouteurs](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedCollectionListenerTest.java)
 couvrent écritures concurrentes, coupures, expirations, écouteur lent et panne du primaire d'une file.
+
+## File de travail avec acquittement
+
+Sur un membre Java, déclarez `legio-collections` avec `implementation` et importez
+`io.fginc.legio.collections.api.DurableQueue`. Chaque producteur et consommateur ouvre
+la même file avec le même type et la même capacité. Le premier ajout fixe cette capacité.
+
+```java
+var file = DurableQueue.<String>on(node, "factures", 32);
+var id = file.offer("commande-1"); // null si pleine
+
+var livraison = file.reserve(Duration.ofSeconds(30));
+if (livraison != null) {
+    traiterUneFois(livraison.id(), livraison.value());
+    if (!file.acknowledge(livraison.receipt())) {
+        signalerReservationPerdue(livraison.id());
+    }
+}
+```
+
+Le message de tête compte dans la capacité et bloque la suite. Tant qu’il est réservé,
+`reserve` renvoie `null`, comme pour une file vide. Après une panne du consommateur,
+un autre peut reprendre le même message dès l'échéance. Pour réessayer tout de suite,
+appelez `release(receipt)`. La libération ou une nouvelle réservation invalide le jeton
+précédent. L’échéance seule autorise la reprise et laisse le jeton valable jusque-là.
+
+Gardez les horloges synchronisées et prévoyez un délai supérieur au temps de traitement.
+Un arrêt après l’effet métier et avant l’acquittement peut entraîner un second traitement.
+Dédupliquez sur `livraison.id()`, stable au fil des tentatives. Une réponse perdue à
+`offer` laisse l’ajout incertain. Pour le rejouer, prévoyez aussi une clé métier unique.
+
+Chaque opération lit toute la file. Chaque modification remplace une entrée de map
+par comparaison sur le primaire avec `Consistency.ALL`. Réservez cet usage aux petites
+files qui tiennent dans une valeur de map. Il faut un cluster connecté et toutes
+les copies configurées disponibles, donc deux membres de données avec une sauvegarde.
+Pour continuer après une panne avec une sauvegarde, démarrez au moins trois membres.
+Une coupure réseau peut laisser une écriture partiellement appliquée.
+
+Pour retrouver les messages et les réservations après un arrêt complet, installez
+`legio-persistence` sur chaque membre de données. Conservez son identité et son répertoire
+de données puis ajoutez à son `LegioConfig.Builder` les deux réglages suivants.
+Le motif `*` ignore cette map réservée.
+
+```java
+builder.persistentMaps(DurableQueue.STORAGE)
+       .persistenceSync(LegioConfig.PersistenceSync.ALWAYS);
+```
+
+Le [test de reprise](src/test/java/io/fginc/legio/collections/DurableQueueTest.java)
+vérifie la concurrence, le redémarrage depuis le disque et la perte brutale de la JVM
+propriétaire après réservation. Il contrôle aussi la convergence d’une
+[vue filtrée](../legio-query-cache/README.md) pendant la bascule.
+
+```sh
+./gradlew :legio-collections:test --tests '*DurableQueueTest'
+```
 
 ## Topic sans historique
 

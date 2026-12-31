@@ -2,7 +2,7 @@
 
     python3 scripts/qualification/upgrade/upgrade.py                  every case, about ten minutes
     python3 scripts/qualification/upgrade/upgrade.py disk clients     some of them: disk, back, mixed, clients
-    python3 scripts/qualification/upgrade/upgrade.py --to 0.10.0      the published JARs instead of the checkout
+    python3 scripts/qualification/upgrade/upgrade.py --from 0.9.0 --to 0.10.0  previous pair
 
 Needs Java 25 in JAVA_HOME, Python 3.10 or later and the network the first time. See README.md.
 Fails if a promise of the documentation is broken.
@@ -92,6 +92,7 @@ class Program:
     def __init__(self, command, log, environment=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LEGIO_", "JAVA_TOOL", "JDK_"))}
         self.log = log.open("a")
+        self.log_start = self.log.tell()
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
@@ -496,7 +497,7 @@ def returned(trial, before, answers):
 GUIDE = "docs.getlegio.dev/upgrade"
 
 
-def refused(program, report, case):
+def refused(program, report, case, peer=None):
     """The program must stop by itself, with an error that names both versions and the upgrade page."""
     try:
         code = program.process.wait(60)
@@ -504,10 +505,13 @@ def refused(program, report, case):
         report.check(case, "does not start, and says why", False, "still running after 60 s")
         program.kill()
         return
-    log = Path(program.log.name).read_text(errors="replace")
+    # Several launches at the same address append to the same log. Inspect only this process.
+    with Path(program.log.name).open("rb") as stream:
+        stream.seek(program.log_start)
+        log = stream.read().decode(errors="replace")
     reason = re.search(r"Cannot join the cluster: (.*)", log)
     said = reason[1].strip() if reason else "no reason in its log"
-    wanted = ("runs Legio 0.9.0", "this member runs Legio", GUIDE)
+    wanted = (f"runs Legio {peer}" if peer else "runs another version of Legio", "this member runs Legio", GUIDE)
     kept = code != 0 and all(part in said for part in wanted)
     report.check(case, "does not start, and says why", kept, f"exit code {code}: {said}")
 
@@ -557,10 +561,10 @@ def mixed(old, new, work, report):
         report.check(f"{title}: structures in memory on {name}", "kept", not lost, lost or "complete")
 
     # A new member next to old ones, which hold every partition and lead the CP groups.
-    title = "0.10.0 joins 0.9.0"
+    title = f"{new.name} joins {old.name}"
     cluster.stop("C")
     cluster.start(new, "C")
-    refused(cluster.members.pop("C"), report, title)
+    refused(cluster.members.pop("C"), report, title, old.name)
     cluster.settled(2)
     same("AB", title)
     in_memory("B", title)
@@ -575,22 +579,31 @@ def mixed(old, new, work, report):
     cluster.stop()
     cluster.start(new, "C")
     until("C alone", lambda: cluster["C"].ask("state")["ready"] == "true")
-    cluster.start(old, "AB")
-    until("A and B together", lambda: all(cluster[name].ask("state")["members"] == "2" for name in "AB"))
-    cluster["C"].ask("probe alone", 900)
-    time.sleep(30)  # several exchanges of member lists, on both sides
-    sizes = {name: cluster[name].ask("state")["members"] for name in NAMES}
-    report.check(f"{title}: members seen", "their own version only", sizes == {"A": "2", "B": "2", "C": "1"}, sizes)
-    leaked = {
-        name: len([value for value in pairs(cluster[name].ask("check alone")["entries"]).values() if value])
-        for name in "AB"
-    }
-    report.check(f"{title}: entries of the other group", "none", not any(leaked.values()), leaked)
+    if old.name == "0.9.0":
+        cluster.start(old, "AB")
+        until("A and B together", lambda: all(cluster[name].ask("state")["members"] == "2" for name in "AB"))
+        cluster["C"].ask("probe alone", 900)
+        time.sleep(30)  # several exchanges of member lists, on both sides
+        sizes = {name: cluster[name].ask("state")["members"] for name in NAMES}
+        report.check(f"{title}: members seen", "their own version only", sizes == {"A": "2", "B": "2", "C": "1"}, sizes)
+        leaked = {
+            name: len([value for value in pairs(cluster[name].ask("check alone")["entries"]).values() if value])
+            for name in "AB"
+        }
+        report.check(f"{title}: entries of the other group", "none", not any(leaked.values()), leaked)
+    else:
+        # Since 0.10 even a single old member exits when its seed is incompatible.
+        # Start them in sequence so they cannot bootstrap a compatible pair first.
+        for name in "AB":
+            cluster.start(old, name)
+            refused(cluster.members.pop(name), report, f"old {name} beside the isolated new member")
+            report.check(f"new member after {name} tried to join", "still alone",
+                         cluster["C"].ask("state")["members"] == "1")
     report.note(f"{title}: warnings of the new member", cluster.warnings("C"))
-    cluster.stop()
+    cluster.stop(list(cluster.members))
 
     # An old member next to new ones, which hold the partitions and lead the CP groups.
-    title = "0.9.0 joins 0.10.0"
+    title = f"{old.name} joins {new.name}"
     cluster = Cluster(work / "mixed-back", cluster).start(new).settled()
     before = {**cluster["A"].ask("cp-fill"), **cluster["A"].ask("digest"), **cluster["A"].ask("cp-digest")}
     cluster["A"].ask("volatile-fill")
@@ -598,32 +611,37 @@ def mixed(old, new, work, report):
     in_memory("B", "three members on the new version")
     cluster.stop("C")
     cluster.start(old, "C")
-    time.sleep(20)
-    alone = cluster["C"].ask("state")
-    report.check(
-        f"{title}: the old member",
-        "left out, not safe",
-        (alone["members"], alone["redundancy"]) == ("1", "AT_RISK"),
-        {name: alone[name] for name in ("members", "ready", "redundancy", "phase", "cp")},
-    )
     left = cluster.members.pop("C")
+    if old.name == "0.9.0":
+        # Before 0.10 the member could start alone, without any useful redundancy.
+        time.sleep(20)
+        alone = left.ask("state")
+        report.check(
+            f"{title}: the old member",
+            "left out, not safe",
+            (alone["members"], alone["redundancy"]) == ("1", "AT_RISK"),
+            {name: alone[name] for name in ("members", "ready", "redundancy", "phase", "cp")},
+        )
+    else:
+        refused(left, report, title)
     cluster.settled(2)
     newer = {}
     for command in ("new-lock", "new-semaphore", "new-reference", "new-maps", "new-structures"):
         newer.update(cluster["A"].ask(f"{command} beside", 900))
     bad = {name: answer for name, answer in newer.items() if "Exception" in answer}
-    report.check(f"{title}: new operations on the members of 0.10.0", "right", not bad, brief(bad))
+    report.check(f"{title}: operations on the members of {new.name}", "right", not bad, brief(bad))
     works("A", "AB", "beside-old", title)
     before.update(cluster["A"].ask("permits permits-beside"))
     same("AB", title, ["permits permits-beside"])
     in_memory("B", title)
-    report.check(
-        f"{title}: CP objects read by the old member",
-        "no answer rather than a wrong one",
-        "error" in (answer := left.ask("permits permits-beside")),
-        answer,
-    )
-    left.stop()
+    if old.name == "0.9.0":
+        report.check(
+            f"{title}: CP objects read by the old member",
+            "no answer rather than a wrong one",
+            "error" in (answer := left.ask("permits permits-beside")),
+            answer,
+        )
+        left.stop()
     cluster.start(new, "C").settled()
     for _ in range(20):  # the member that was on the old version must answer right as the leader too
         leader = re.search(r"cp-structures=\w+/(.)", cluster["C"].ask("state")["cp"])[1]
@@ -638,25 +656,28 @@ def mixed(old, new, work, report):
     # The same with legio-server, as a rolling update of its container would do.
     servers = Servers(work / "mixed-servers").start(old)
     servers.kill(2)
-    refused(servers.launch(new, 2), report, "legio-server 0.10.0 in place of one of three 0.9.0")
+    refused(servers.launch(new, 2), report, f"legio-server {new.name} beside {old.name}", old.name)
     report.check(
-        "the two servers of 0.9.0 that remain",
+        f"the two servers of {old.name} that remain",
         "serve",
         until("safe servers", lambda: servers.answers(0, "/health/safe/1") and servers.answers(1, "/health/safe/1")),
     )
     servers.kill()
     servers.start(new)
     servers.kill(2)
-    servers.launch(old, 2)
-    until("old server", lambda: servers.answers(2, "/health/ready"))
-    time.sleep(10)
+    joining = servers.launch(old, 2)
+    if old.name == "0.9.0":
+        until("old server", lambda: servers.answers(2, "/health/ready"))
+        time.sleep(10)
+        report.check(
+            f"legio-server {old.name} beside {new.name}: readiness probe of the chart",
+            "never passes",
+            not any(servers.answers(2, "/health/safe/1") for _ in range(5)),
+        )
+    else:
+        refused(joining, report, f"legio-server {old.name} beside {new.name}")
     report.check(
-        "legio-server 0.9.0 in place of one of three 0.10.0: readiness probe of the chart",
-        "never passes",
-        not any(servers.answers(2, "/health/safe/1") for _ in range(5)),
-    )
-    report.check(
-        "the two servers of 0.10.0 that remain",
+        f"the two servers of {new.name} that remain",
         "serve",
         until("safe servers", lambda: servers.answers(0, "/health/safe/1") and servers.answers(1, "/health/safe/1")),
     )
@@ -769,8 +790,8 @@ def clients(old, new, work, report):
             ):
                 bad = failures(answers)
                 case = f"{age} {language} client on {side} servers"
-                if age == side or side == "new":
-                    report.check(case, promised if age == side else "old clients accepted", not bad, brief(bad))
+                if age == side or side == "new" or old.name != "0.9.0":
+                    report.check(case, "shared operations supported", not bad, brief(bad))
                 else:
                     report.note(case, brief(bad), promised)
         alone = servers.urls.split(",")[0]
@@ -780,6 +801,8 @@ def clients(old, new, work, report):
                 answers = servers.client(new.java("NewerClient", urls, "nj-" + tag, "app-j-new-on-" + side))
             else:
                 answers = python(new, "np-" + tag, "newer", urls=urls)
+            if language == "Java" and (new.classes[-1] / "TaskProbe.class").exists():
+                answers.pop("durable-tasks/1", None)  # exercised separately below
             if untried := [name for name, answer in answers.items() if answer == "not covered"]:
                 report.note(
                     f"capabilities the {language} client does not try yet",
@@ -788,7 +811,7 @@ def clients(old, new, work, report):
                 )
                 answers = {name: answer for name, answer in answers.items() if name not in untried}
             language += " (one URL)" if urls == alone else " (three URLs)"
-            if side == "old":
+            if side == "old" and old.name == "0.9.0":
                 bad = failures(answers, ("unsupported",))
                 report.check(
                     f"new operations, {language} client on old servers",
@@ -799,15 +822,24 @@ def clients(old, new, work, report):
                     else f"{sum(answer == 'unsupported' for answer in answers.values())} operations refused by name",
                 )
             else:
+                # Every previously negotiated operation is supported since 0.10.
                 bad = failures(answers)
-                report.check(f"new operations, {language} client on new servers", "right", not bad, brief(bad))
-            if side == "old":
+                report.check(f"shared operations, {language} client on {side} servers", "right", not bad, brief(bad))
+            if side == "old" and old.name == "0.9.0":
                 report.check(
                     f"map after these refusals, {language} client",
                     "nothing changed",
                     "absent" not in (left := answers["map after the refusals"]) and "idle" not in left,
                     left,
                 )
+        if (new.classes[-1] / "TaskProbe.class").exists():
+            for urls in (servers.urls, alone):
+                count = len(urls.split(","))
+                task = new.java("TaskProbe", urls, f"task-{count}-{side}", "app-j-new-on-" + side)
+                answer = servers.client(task)
+                wanted = "unsupported" if version is old else "ok"
+                report.check(f"durable task on {side} servers ({count} URLs)", wanted,
+                             answer == {"durable-tasks/1": wanted}, answer)
         if version is old:
             written = servers.client(old.java("Kept", servers.urls, "write"))
         servers.kill()
@@ -870,6 +902,8 @@ def prepare(version, cache, older=None):
         if older
         else ["Member.java", "Client.java", "Kept.java", *(HERE / "app").glob("*.java")]
     )
+    if older and not name.startswith("0.10."):
+        sources.append("TaskProbe.java")
     path = os.pathsep.join([f"{jars}{os.sep}*", *(str(folder) for folder in (older.classes if older else []))])
     run(
         Path(os.environ["JAVA_HOME"], "bin", "javac"),
@@ -888,7 +922,7 @@ def main():
     parser.add_argument(
         "scenarios", nargs="*", metavar="scenario", help=", ".join(scenarios) + "; all of them by default"
     )
-    parser.add_argument("--from", dest="old", default="0.9.0", help="published version to start from")
+    parser.add_argument("--from", dest="old", default="0.10.0", help="published version to start from")
     parser.add_argument("--to", dest="new", help="published version to go to, instead of this checkout")
     parser.add_argument(
         "--work",
@@ -903,6 +937,8 @@ def main():
         parser.error("JAVA_HOME is not set")
     cache = options.work.resolve() / "cache"
     cache.mkdir(parents=True, exist_ok=True)
+    if options.old == options.new:
+        parser.error("Choose two distinct versions")
     old = prepare(options.old, cache)
     new = prepare(options.new, cache, old)
     work = options.work.resolve() / time.strftime("%Y%m%d-%H%M%S")
