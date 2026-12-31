@@ -8,6 +8,7 @@ import io.fginc.legio.internal.partition.PartitionMessages.Compare;
 import io.fginc.legio.internal.partition.PartitionMessages.Copy;
 import io.fginc.legio.internal.partition.PartitionMessages.Exchange;
 import io.fginc.legio.internal.partition.PartitionMessages.Leaves;
+import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.EntryVersion;
 import io.fginc.legio.spi.Expiry;
 import io.fginc.legio.spi.Message;
@@ -54,6 +55,7 @@ public final class AntiEntropy {
     private final PartitionStore store;
     private final TrackedStore tracked;
     private final Messenger messenger;
+    private final Clock clock;
     private final AtomicReferenceArray<Known> known;
     private final AtomicBoolean running = new AtomicBoolean();
     private long round;
@@ -63,11 +65,13 @@ public final class AntiEntropy {
      * @param tracked the store below it that counts the changes; every change of {@code store} goes
      *                through it
      */
-    public AntiEntropy(PartitionService partitions, PartitionStore store, TrackedStore tracked, Messenger messenger) {
+    public AntiEntropy(
+            PartitionService partitions, PartitionStore store, TrackedStore tracked, Messenger messenger, Clock clock) {
         this.partitions = partitions;
         this.store = store;
         this.tracked = tracked;
         this.messenger = messenger;
+        this.clock = clock;
         this.known = new AtomicReferenceArray<>(partitions.partitionCount());
         messenger.register(Compare.TYPE, this::compare);
         messenger.register(Leaves.TYPE);
@@ -274,7 +278,8 @@ public final class AntiEntropy {
             Comparator.comparing(EntryVersion::map).thenComparing(EntryVersion::key, Arrays::compareUnsigned);
 
     /**
-     * At an identical stamp an expiry marker wins; use primary bytes to heal a damaged live copy.
+     * At an identical stamp an expiry marker wins, unless the primary has yet to expire its entry itself;
+     * use primary bytes to heal a damaged live copy.
      * Whether an entry changed.
      */
     private boolean merge(int p, int range, List<StoredEntry> entries, boolean fromPrimary) {
@@ -285,10 +290,12 @@ public final class AntiEntropy {
 
     private boolean mergeEach(int p, int range, List<StoredEntry> entries, boolean fromPrimary) {
         boolean changed = false;
+        long now = clock.millis();
         for (StoredEntry e : entries) {
             if (MerkleTree.range(e) != range || partitions.partitionOf(e.key()) != p) continue;
             Versioned old = store.get(p, e.map(), e.key());
             Versioned next = e.value();
+            if (!fromPrimary && PartitionService.expiresHere(old, next, now)) continue;
             Conflicts conflicts = partitions.conflicts();
             if (conflicts.resolves(e.map())) {
                 Versioned kept = conflicts.resolve(p, e.map(), e.key(), old, next);

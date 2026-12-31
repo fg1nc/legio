@@ -632,6 +632,24 @@ public final class PartitionService implements MembershipListener {
         return false;
     }
 
+    /**
+     * Whether a primary leaves {@code other}, the copy of a backup, for its own expiry to settle: the entry
+     * it holds is over, and the backup only noticed it first; or the backup still has an entry that is over
+     * here and gone. Taking it would hide the end of the entry from the listeners, or tell it twice.
+     */
+    public static boolean expiresHere(Versioned mine, Versioned other, long now) {
+        if (other == null) {
+            return false;
+        }
+        if (mine == null) {
+            return !other.removed() && other.expiry().ttlExpired(now);
+        }
+        return other.removed()
+                && !mine.removed()
+                && sameVersion(mine, other)
+                && mine.expiry().ttlExpired(now);
+    }
+
     /** Whether both are the same write: a primary's new write never is, a merged value sent as a repair may be. */
     private static boolean sameVersion(Versioned current, Versioned value) {
         return current != null

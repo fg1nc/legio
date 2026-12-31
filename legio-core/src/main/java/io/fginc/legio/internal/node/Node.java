@@ -327,7 +327,7 @@ public final class Node {
                         ? config.callTimeout()
                         : Duration.ofSeconds(30),
                 clock::millis);
-        this.antiEntropy = new AntiEntropy(partitions, dataStore, tracked, messenger);
+        this.antiEntropy = new AntiEntropy(partitions, dataStore, tracked, messenger, clock);
         this.events = new MapEvents(config, clock, scheduler, membership, partitions, messenger, this::newId);
         this.maps = new MapService(
                 config,

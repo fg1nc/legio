@@ -107,8 +107,10 @@ import java.util.function.ToIntFunction;
  * <p><b>Expiry.</b> An entry's {@link Expiry} is fixed by the primary when it writes the entry and
  * replicated with it. An expired entry is invisible at once: the primary hands operations the
  * removal marker of its version, turns it into that marker and tells the backups ({@link Discard}).
- * {@link #expire()} purges the rest in the background. Every copy purges entries whose time to live
- * ran out by itself; max idle is judged by the primary only, from the reads it served and, after it
+ * {@link #expire()} purges the rest in the background. Only the primary makes a removal marker of an
+ * expired entry, with its event: a backup keeps the entry until it is told, so that the next primary has
+ * it to expire if this one crashes first. A backup that was told nothing for {@link #BACKUP_EXPIRY_DELAY_MILLIS}
+ * purges the entry itself. Max idle is judged by the primary only, from the reads it served and, after it
  * took a partition over, from that moment (it does not know the reads its predecessor served).
  *
  * <p><b>Eviction.</b> A write that leaves a map over its per-partition share of
@@ -190,6 +192,12 @@ public final class MapService implements Maps, LocalPartitions {
 
     /** Least time between two warnings about backup copies this member's full store refused. */
     private static final long BACKUP_REFUSAL_LOG_INTERVAL_MILLIS = 60_000;
+
+    /**
+     * How long after the end of its time to live a backup purges an entry without word from the primary:
+     * the message was lost, or this member's clock is ahead.
+     */
+    static final long BACKUP_EXPIRY_DELAY_MILLIS = 60_000;
 
     /** Entries {@link #expire()} examines per run. */
     static final int EXPIRY_BUDGET = 10_000;
@@ -2078,7 +2086,7 @@ public final class MapService implements Maps, LocalPartitions {
             } else if (!replies.isEmpty() && conflicts.resolves(map)) {
                 Versioned winner = stored;
                 for (Observed reply : replies) {
-                    if (reply.value() != null) {
+                    if (reply.value() != null && !PartitionService.expiresHere(winner, reply.value(), now)) {
                         winner = conflicts.resolve(p, map, key, winner, reply.value());
                     }
                 }
@@ -2097,6 +2105,10 @@ public final class MapService implements Maps, LocalPartitions {
                 boolean different = false;
                 for (Observed reply : replies) {
                     Versioned other = reply.value();
+                    if (PartitionService.expiresHere(winner, other, now)) {
+                        different = true;
+                        continue;
+                    }
                     if (other == null) {
                         different |= winner != null;
                         continue;
@@ -2559,7 +2571,7 @@ public final class MapService implements Maps, LocalPartitions {
         return owned.count();
     }
 
-    /** Tells the backups about dropped entries, without waiting: a backup that misses it purges by itself or keeps a stale entry until it becomes primary. */
+    /** Tells the backups about dropped entries, without waiting: a backup that misses it purges an expired entry later, and keeps an evicted one until it becomes primary. */
     private void discard(int p, long epoch, List<Dropped> dropped) {
         if (dropped.isEmpty()) {
             return;
@@ -2837,8 +2849,8 @@ public final class MapService implements Maps, LocalPartitions {
      * PartitionStore#expiringCount}, {@link PartitionStore#removedCount}) is skipped without reading
      * its entries. Drops removal markers older than {@code tombstoneTtl} (judged by the physical part of their
      * timestamp) and turns expired entries into removal markers (dropped at once when older than
-     * {@code tombstoneTtl}). On a backup, only the time to live is judged here; the primary counts the
-     * expirations and tells the backups.
+     * {@code tombstoneTtl}). On a backup, only a time to live over for {@link #BACKUP_EXPIRY_DELAY_MILLIS} is
+     * judged here; the primary counts the expirations and tells the backups.
      */
     public void expire() {
         keyMeter.expire();
@@ -2945,7 +2957,7 @@ public final class MapService implements Maps, LocalPartitions {
      */
     private void expire(int p, List<EntryVersion> versions, long now, long tombstoneLimit, List<Dropped> dropped) {
         boolean primary = ownership[p].primary;
-        // A primary still syncing has not claimed its epoch yet: its expirations go without event.
+        // A primary still syncing has no place to give an event yet: its entries expire once it serves.
         boolean serving = primary && partitions.serves(p);
         for (EntryVersion v : versions) {
             if (v.removed()) {
@@ -2956,27 +2968,18 @@ public final class MapService implements Maps, LocalPartitions {
                 continue;
             }
             boolean gone = primary
-                    ? isExpired(p, v.map(), v.key(), v.expiry(), v.writeMillis(), now)
-                    : v.expiry().ttlExpired(now);
+                    ? serving && isExpired(p, v.map(), v.key(), v.expiry(), v.writeMillis(), now)
+                    : v.expiry().ttlExpired(now - BACKUP_EXPIRY_DELAY_MILLIS);
             if (!gone) {
                 continue;
             }
             if (primary) {
                 MapCounters count = counters(v.map());
                 count.expirations.increment();
-                EventStamp event = EventStamp.NONE;
-                if (serving) {
-                    // the value is read only for the event: a version scan never loads it
-                    Versioned current = store.get(p, v.map(), v.key());
-                    event = publish(
-                            count,
-                            p,
-                            v.map(),
-                            EventType.EXPIRED,
-                            v.key(),
-                            current == null ? null : current.value(),
-                            null);
-                }
+                // the value is read only for the event: a version scan never loads it
+                Versioned read = store.get(p, v.map(), v.key());
+                EventStamp event = publish(
+                        count, p, v.map(), EventType.EXPIRED, v.key(), read == null ? null : read.value(), null);
                 dropped.add(new Dropped(v.map(), v.key(), v.timestamp(), v.writer(), true, event));
             }
             if (v.writeMillis() < tombstoneLimit && !holdsTombstones(v.map())) {
