@@ -1,7 +1,8 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire un CSV, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite le workflow comme un autre, avec les mêmes reprises.
+lire un CSV, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite le workflow comme un
+autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
