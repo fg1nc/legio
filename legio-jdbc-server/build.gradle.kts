@@ -1,4 +1,5 @@
 plugins { `java-library` }
+tasks.jar { manifest.attributes("Automatic-Module-Name" to "io.fginc.legio.jdbc.server") }
 
 dependencies {
     api(project(":legio-core"))

@@ -68,6 +68,31 @@ Lancé par `./gradlew :legio-server:run` ou par le script de la distribution, le
 `-XX:+ExitOnOutOfMemoryError` : à court de mémoire, il s'arrête et les autres membres prennent ses
 partitions. Avec `java -cp …` ou depuis un IDE, ajoutez l'option vous-même.
 
+## JDBC
+
+Le serveur embarque Apache Avatica et Calcite. JDBC reste désactivé par défaut.
+Pour ouvrir le port sur la boucle locale et autoriser deux tables en lecture seule, lancez
+
+```bash
+./gradlew :legio-server:run --args='--jdbc --jdbc-tables=orders,samples'
+# Ou avec la distribution installée
+LEGIO_JDBC=true LEGIO_JDBC_TABLES=orders,samples legio-server
+```
+
+Connectez le [pilote Legio](../legio-jdbc/README.md) à `jdbc:legio://127.0.0.1:8765` sans identifiants.
+Avec `--jdbc` seul, le catalogue est vide. Le serveur ne charge aucune donnée de démonstration.
+Une map autorisée apparaît dès qu’un membre déclare ses colonnes dans
+[`SqlMaps`](../legio-jdbc-server/README.md). Utilisez les noms exacts, séparés par des virgules.
+
+Pour limiter l’accès par compte, remplacez `--jdbc-tables` par `--jdbc-readers-file=/run/secrets/jdbc`.
+Le fichier contient une ligne `utilisateur:mot-de-passe:orders,samples` par lecteur, avec un secret
+distinct du jeton HTTP, sans deux-points et d’au moins 16 caractères. Protégez ce fichier.
+Les lecteurs sont obligatoires quand l’API HTTP exige une authentification.
+Hors de la boucle locale, `--jdbc-bind-address` exige aussi HTTPS. JDBC reprend le certificat de
+l’API HTTPS et utilise alors une URL comme `jdbc:legio:https://sql.example.org:8765`.
+Le port `--jdbc-port` doit être libre. La valeur 0 demande un port attribué par le système et affiché au démarrage.
+`--jdbc-max-rows` limite chaque résultat à 100 000 lignes par défaut.
+
 ## Maintenance
 
 Pour un arrêt planifié, suivez le [guide de maintenance](../docs/guides/maintenance.fr.md).

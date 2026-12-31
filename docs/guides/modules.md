@@ -32,8 +32,7 @@ To plug your own sign-in or your own audit into `legio-server`, write an [extens
 [**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio) (Compute → SQL Studio). No setting is needed on the server.
 To try it on a single machine, `legio-console --ui --data` is enough.
 
-Preparing a query uses Apache Calcite, which the server does not include, to stay light. It therefore does not
-receive SQL text: go through the console or a Java application. See [the possible access paths and their limit](../../legio-console/README.md#sql-studio).
+The server includes Calcite. Enable [JDBC](../../legio-server/README.md#jdbc) to plan and execute queries on the member.
 
 ## Java application
 

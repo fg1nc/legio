@@ -4,6 +4,7 @@ import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.Batch;
+import io.fginc.legio.jdbc.server.JdbcServer;
 import io.fginc.legio.metrics.NodeMetrics;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.LauncherOptions;
@@ -59,6 +60,7 @@ public final class LegioServer {
         Map<String, String> env;
         HttpSecurity security;
         HttpKeyLimit keys;
+        JdbcSettings jdbcSettings;
         LegioConfig config;
         String configuredPort;
         int port;
@@ -76,6 +78,7 @@ public final class LegioServer {
             telemetry = telemetry(env, log);
             config = config(env, telemetry, List.of());
             security = HttpSecurity.fromEnvironment(env, config.tls());
+            jdbcSettings = JdbcSettings.fromEnvironment(env, security);
             keys = HttpKeyLimit.fromEnvironment(env);
             HttpLimits.install(env);
             configuredPort = env.get("LEGIO_HTTP_PORT");
@@ -109,7 +112,9 @@ public final class LegioServer {
         security = extensions.protect(security);
         String advertise = env.get("LEGIO_HTTP_ADVERTISE");
         HttpApi api;
+        JdbcServer listener = null;
         try {
+            if (jdbcSettings != null) listener = jdbcSettings.start(legio, security);
             api = HttpApi.start(
                     legio,
                     port,
@@ -123,8 +128,10 @@ public final class LegioServer {
                     telemetry.orElse(HttpApi.NO_TELEMETRY),
                     recent,
                     batchObjects);
-        } catch (IOException | IllegalArgumentException e) {
-            log.error("HTTP API not started: {}", options.explain(e.getMessage()));
+        } catch (IOException | RuntimeException | LinkageError e) {
+            String service = jdbcSettings != null && listener == null ? "JDBC" : "HTTP API";
+            log.error("{} not started: {}", service, options.explain(e.getMessage()));
+            if (listener != null) listener.close();
             legio.shutdown();
             extensions.close();
             telemetry.ifPresent(Telemetry::close);
@@ -134,6 +141,7 @@ public final class LegioServer {
         NodeMetrics.Registration registration = jmx ? registerMetrics(legio, log) : null;
         Telemetry sent = telemetry.orElse(null);
         Extensions started = extensions;
+        JdbcServer jdbc = listener;
         Runtime.getRuntime()
                 .addShutdownHook(new Thread(
                         () -> {
@@ -145,6 +153,7 @@ public final class LegioServer {
                                     log.warn("Cannot unregister node metrics", e);
                                 }
                             }
+                            if (jdbc != null) jdbc.close();
                             api.stop();
                             if (legio.isReady()) legio.shutdown();
                             started.close();
@@ -158,6 +167,7 @@ public final class LegioServer {
                 security.describe(),
                 api.port(),
                 api.url());
+        if (jdbc != null) log.info("JDBC listening on {} (TLS: {})", jdbc.address(), security.tls() != null);
         if (webUi) {
             log.info("Web console: {}://localhost:{}/", security.tls() == null ? "http" : "https", api.port());
         }

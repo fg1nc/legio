@@ -1,5 +1,7 @@
 # Publier des tables en lecture seule sur un membre Legio
 
+Avec [legio-server](../legio-server/README.md#jdbc), activez directement le service avec `--jdbc --jdbc-tables=orders`.
+
 Ajoutez `io.fginc.legio:legio-jdbc-server` au classpath du membre qui reçoit les requêtes (JDK 25).
 Les exécuteurs doivent disposer de [legio-sql](../legio-sql/README.md) et de `legio-dataset`
 avec `service(Datasets.SERVICE)`. Aucun port JDBC ne s’ouvre automatiquement.
