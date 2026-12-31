@@ -1318,7 +1318,7 @@ public final class MapEvents implements MembershipListener, Handover {
                 stream.previous = last;
             }
             stream.last = item.mark();
-            stands(p, stream, origin);
+            stream.stands(origin);
             reset(p);
             release(p, stream);
         }
@@ -1329,7 +1329,7 @@ public final class MapEvents implements MembershipListener, Handover {
             EventMark last = stream.last;
             if (last == null) {
                 stream.last = mark;
-                stands(p, stream, origin);
+                stream.stands(origin);
                 reset(p); // values read before the stream started may come from an earlier primary
                 emit(item);
                 return;
@@ -1371,7 +1371,7 @@ public final class MapEvents implements MembershipListener, Handover {
                     lost(p, missing);
                 }
                 stream.last = mark;
-                stands(p, stream, origin);
+                stream.stands(origin);
                 emit(item);
                 release(p, stream);
                 return;
@@ -1423,24 +1423,6 @@ public final class MapEvents implements MembershipListener, Handover {
             }
         }
 
-        /**
-         * Caller holds {@code this}. The last place was given by {@code origin}: what another member said before
-         * is of no use any more, unless that one is the primary by now and this item only late.
-         */
-        private void stands(int p, Stream stream, Origin origin) {
-            if (stream.other != null) {
-                Member primary = partitions.table().primary(p);
-                if (origin == null
-                        || !origin.equals(stream.origin)
-                        || primary == null
-                        || !primary.uuid().equals(stream.otherOrigin.member())) {
-                    stream.other = null;
-                    stream.otherOrigin = null;
-                }
-            }
-            stream.origin = origin;
-        }
-
         /** Tries again for the partitions where another primary was heard, the table or the view having changed. */
         synchronized void turnAll() {
             for (int p = 0; p < streams.length; p++) {
@@ -1457,9 +1439,7 @@ public final class MapEvents implements MembershipListener, Handover {
         private void turn(int p, Stream stream, EventMark mark, Origin origin) {
             stream.last = mark;
             stream.previous = null;
-            stream.origin = origin;
-            stream.other = null;
-            stream.otherOrigin = null;
+            stream.stands(origin);
             stream.held.clear();
             stream.round++;
             lost(p, -1);
@@ -1474,7 +1454,7 @@ public final class MapEvents implements MembershipListener, Handover {
             }
             stream.previous = stream.last;
             stream.last = item.mark();
-            stands(p, stream, origin);
+            stream.stands(origin);
             // A new primary: it may not hold every change seen here (written by a primary that
             // crashed before replicating them), nor every value read from the earlier one.
             reset(p);
@@ -1756,11 +1736,18 @@ public final class MapEvents implements MembershipListener, Handover {
         Origin origin;
         /**
          * The latest place read from another member that does not come after {@link #last}, {@code null}
-         * when none was, or when it is of no use any more.
+         * when none was since the last item accepted.
          */
         EventMark other;
 
         Origin otherOrigin;
+
+        /** {@link #last} was given by {@code origin}. */
+        void stands(Origin origin) {
+            this.origin = origin;
+            other = null;
+            otherOrigin = null;
+        }
 
         /** Whether the place is of another member than {@link #last}, and not of a later epoch. */
         boolean isAnother(EventMark mark, Origin by) {
