@@ -430,7 +430,8 @@ public final class SwimMembership implements Membership {
                 || MemberRecord.SERVICES.equals(key)
                 || MemberRecord.MAINTENANCE.equals(key)
                 || CpAttribute.KEY.equals(key)
-                || Majority.KEY.equals(key)) {
+                || Majority.KEY.equals(key)
+                || EntryAttribute.KEY.equals(key)) {
             throw new IllegalArgumentException("Reserved cluster attribute: " + key);
         }
         publish(key, value);
@@ -544,6 +545,11 @@ public final class SwimMembership implements Membership {
                     scheduler.repeat(config.syncInterval(), guarded("sync", this::sync)));
             ClusterView before = first.without(self.uuid());
             listeners.forEach(l -> l.viewChanged(before, first));
+            MemberRecord entry = before.members().stream()
+                    .findFirst()
+                    .flatMap(m -> table.get(m.uuid()))
+                    .orElseGet(table::self);
+            publishUnchecked(EntryAttribute.KEY, EntryAttribute.process(entry));
             if (before.members().isEmpty()) {
                 LOG.log(
                         System.Logger.Level.INFO,

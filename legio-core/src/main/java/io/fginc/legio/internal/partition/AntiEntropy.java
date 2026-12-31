@@ -4,6 +4,7 @@ import io.fginc.legio.Member;
 import io.fginc.legio.ReplicaState;
 import io.fginc.legio.internal.net.Ack;
 import io.fginc.legio.internal.net.Messenger;
+import io.fginc.legio.internal.partition.PartitionMessages.Claim;
 import io.fginc.legio.internal.partition.PartitionMessages.Compare;
 import io.fginc.legio.internal.partition.PartitionMessages.Copy;
 import io.fginc.legio.internal.partition.PartitionMessages.Exchange;
@@ -108,6 +109,11 @@ public final class AntiEntropy {
             try {
                 Message response =
                         messenger.call(backup.address(), new Compare(p, epoch, primary, tree.root(), verify));
+                if (response instanceof Claim ahead && ahead.partition() == p && ahead.epoch() > partitions.epoch(p)) {
+                    // Another primary served this backup meanwhile: take what it left before serving on.
+                    partitions.resync(p);
+                    return;
+                }
                 if (!(response instanceof Leaves leaves)) continue;
                 List<Integer> differences = tree.differences(leaves.hashes());
                 Map<Integer, List<EntryVersion>> versions =
@@ -173,12 +179,16 @@ public final class AntiEntropy {
     }
 
     private boolean accepts(int p, String primary, long epoch) {
+        return backs(p, primary) && partitions.acceptsFrom(p, epoch);
+    }
+
+    /** Whether this node holds an active backup of the partition, whose primary is {@code primary}. */
+    private boolean backs(int p, String primary) {
         Member owner = partitions.table().primary(p);
         return owner != null
                 && owner.uuid().equals(primary)
                 && !partitions.isPrimary(p)
-                && partitions.state(p) == ReplicaState.ACTIVE
-                && partitions.acceptsFrom(p, epoch);
+                && partitions.state(p) == ReplicaState.ACTIVE;
     }
 
     /**
@@ -238,8 +248,14 @@ public final class AntiEntropy {
         return entries;
     }
 
+    /**
+     * Answers the leaves of this backup when its root differs, and a {@link Claim} of the epoch it knows
+     * when that is above the primary's: the primary then syncs again before any comparison.
+     */
     private Message compare(Compare request) {
         int p = request.partition();
+        long epoch = partitions.withLock(p, () -> backs(p, request.primary()) ? partitions.epoch(p) : 0L);
+        if (epoch > request.epoch()) return new Claim(p, epoch);
         Snapshot snapshot = partitions.withLock(
                 p, () -> accepts(p, request.primary(), request.epoch()) ? snapshot(p, request.verify()) : null);
         if (snapshot == null) return new Ack();

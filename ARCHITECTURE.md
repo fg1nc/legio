@@ -621,9 +621,10 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
   du membre : le nouvel ensemble l'emporte partout par la règle des états, voyage par la diffusion
   et le push-pull comme un changement d'état, et une réfutation le garde. Sur le fil, un
   `MemberRecord` porte après l'état un `short` (nombre d'attributs) puis les paires en UTF.
-  `MemberInfo.attributes()` les expose ; `legio-server` y met `http.url`. Trois clés sont réservées :
+  `MemberInfo.attributes()` les expose ; `legio-server` y met `http.url`. Quatre clés sont réservées :
   `legio.cluster.policy` (état du cluster, hors des 32), `legio.cluster.reference` (membres de référence
-  des calculs détachés, section 9, hors des 32) et `legio.topology` (section 5, comptée dans les 32) ;
+  des calculs détachés, section 9, hors des 32), `legio.cluster.entry` (processus par lequel le membre est
+  entré dans son cluster, section 5, hors des 32) et `legio.topology` (section 5, comptée dans les 32) ;
   `attributes()` ne les montre pas.
 - **Tombes.** Un membre `DEAD` ou `LEFT` reste dans la liste 10 délais de suspicion, pour qu'une
   vieille nouvelle ne le ressuscite pas, puis il est oublié. Les autres membres l'oublient à peu
@@ -733,12 +734,23 @@ par `Scheduler.await`.
   suivante comme une synchronisation qui finit (événements numérotés dans cette époque,
   `Handover.rewritten`), l'annonce (`Claim`) à ses copies sans attendre, et continue de servir.
   Exceptions : un nouveau membre qu'il connaissait déjà (retour d'une coupure, avec les écritures
-  de l'autre côté), ou n'importe quel nouveau membre quand les maps sont persistantes (il peut
+  de l'autre côté), un membre qui servait dans un autre cluster (« Clusters qui se rencontrent »
+  ci-dessous), ou n'importe quel nouveau membre quand les maps sont persistantes (il peut
   revenir avec les siennes) : il tire alors ces seules copies, en `SYNCING`. Quand une copie
   part parce que son membre a **quitté la vue** (mort, départ, coupure), la synchronisation
   habituelle s'applique : les copies restantes confirment la nouvelle époque avant que le primaire
   serve, ce qui écarte un ancien primaire isolé : ses `Backup` sont refusés (`STALE`), et une
   requête qu'il lit avec plus de `callTimeout` de retard n'est pas servie (section 6).
+- **Clusters qui se rencontrent.** Un membre dont aucun *seed* ne répond démarre seul, sert, puis
+  trouve les autres. Aucun des deux côtés n'a jamais vu l'autre, et chacun peut tenir des entrées que
+  l'autre n'a pas. En rejoignant, chaque membre publie donc `legio.cluster.entry` (`EntryAttribute`) :
+  le processus (identité et génération) d'un membre qui le précédait, ou le sien s'il a démarré seul.
+  Quand un membre entre dans la vue, il arrive vide s'il n'a pas encore cet attribut ou s'il est entré
+  par un processus de ce côté ; sinon il était en service ailleurs (`PartitionService.noteOutsiders`).
+  Un primaire qui reste tire alors sa copie en `SYNCING` : une lecture attend, elle ne répond pas
+  « absent ». Une copie de secours la tire aussi, et ne compte pour `SAFE` qu'avec les entrées des deux
+  côtés. Il en est de même au retour d'une coupure. Dans le doute (le membre d'entrée est mort
+  depuis), la copie est tirée pour rien : seules les différences voyagent.
 - **Transferts découpés** (`Transfers`, `CopyTransfers`). Une copie voyage par morceaux d'au plus
   1 Mio (une entrée plus grosse part seule). Le `Pull` du morceau 0 ouvre un transfert : la source
   prend alors les **versions** de sa copie (`forEachVersion` : aucun bloc de fichier lu, longueur
@@ -1193,7 +1205,9 @@ octets de clé. Une feuille est le SHA-256 de ses entrées : map, clé, horodata
 expiration, suppression, et SHA-256 de la valeur. La racine est le SHA-256 des 64 empreintes
 ordonnées. Les entrées des plages divergentes sont relues, octets compris, au moment de l'échange.
 
-Le primaire envoie la racine à chaque sauvegarde. En cas d’écart, la sauvegarde renvoie
+Le primaire envoie la racine à chaque sauvegarde. Une sauvegarde qui connaît une époque plus
+grande répond par un `Claim` de cette époque : un autre primaire l'a servie, et peut lui avoir laissé
+des entrées. Le primaire se resynchronise alors. En cas d’écart, la sauvegarde renvoie
 les empreintes des feuilles. Pour chaque feuille divergente, les deux membres fusionnent
 leurs entrées sous verrou en vérifiant le rôle et l’époque. La version la plus récente
 gagne. À version identique, la suppression gagne et les octets du primaire départagent

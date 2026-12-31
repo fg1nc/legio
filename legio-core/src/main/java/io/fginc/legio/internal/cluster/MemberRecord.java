@@ -95,7 +95,8 @@ public record MemberRecord(
     static int allowed(Map<String, String> attributes) {
         return MAX_ATTRIBUTES
                 + (attributes.containsKey(POLICY) ? 1 : 0)
-                + (attributes.containsKey(Majority.KEY) ? 1 : 0);
+                + (attributes.containsKey(Majority.KEY) ? 1 : 0)
+                + (attributes.containsKey(EntryAttribute.KEY) ? 1 : 0);
     }
 
     /** True when this record is about a later process of the same member: it restarted. */
