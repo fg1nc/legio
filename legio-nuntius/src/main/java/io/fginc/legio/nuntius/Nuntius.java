@@ -662,6 +662,55 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             return super.flag("setTtl", key, null, TextEntries.ttlMillis(ttl), null, Capabilities.MAP_SET_TTL);
         }
 
+        public boolean evict(String key) {
+            String path = "evict/" + segment(TextEntries.key(key));
+            return super.flag(
+                    "evict",
+                    "evict",
+                    super.operation("DELETE", path, null, true, false, null, null, Capabilities.MAP_EVICT));
+        }
+
+        public void evictAll() {
+            super.wholeMap("DELETE", "evictAll", Capabilities.MAP_EVICT, "evictAll");
+        }
+
+        public void putTransient(String key, String value) {
+            putTransient(key, value, (Long) null);
+        }
+
+        public void putTransient(String key, String value, Duration ttl) {
+            putTransient(key, value, (Long) TextEntries.ttlMillis(ttl));
+        }
+
+        private void putTransient(String key, String value, Long ttlMillis) {
+            String path = "putTransient/" + segment(TextEntries.key(key));
+            super.operation(
+                    "PUT",
+                    path,
+                    TextEntries.value(value),
+                    true,
+                    false,
+                    ttlMillis,
+                    null,
+                    Capabilities.MAP_PUT_TRANSIENT);
+        }
+
+        /** What a refused flush did not store stays queued: asking again is safe, so no outcome is unknown. */
+        public void flush() {
+            super.wholeMap("POST", "flush", Capabilities.MAP_FLUSH, "GET");
+        }
+
+        public int loadAll(Set<String> keys, boolean replaceExisting) {
+            String path = "loadKeys?replace=" + replaceExisting;
+            String held = super.operation(
+                    "POST", path, MapWire.keys(keys), false, false, null, null, Capabilities.MAP_LOAD_KEYS);
+            try {
+                return Integer.parseInt(held);
+            } catch (NumberFormatException error) {
+                throw super.failure("loadAll", error);
+            }
+        }
+
         public boolean replace(String key, String value) {
             return super.flag("PUT", "replace", key, TextEntries.value(value));
         }
@@ -890,6 +939,18 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 return absent ? null : text(response);
             } catch (IOException | InterruptedException error) {
                 throw failure(read ? "GET" : method, error);
+            }
+        }
+
+        /** An operation on every entry: it lasts as long as the map or its store takes. */
+        private void wholeMap(String method, String action, String capability, String reported) {
+            if (closed) throw new IllegalStateException("Client is closed");
+            try {
+                var response = send(method, base + "/" + action, null, LONG_TIMEOUT, null, null, null, capability);
+                checkCapability(response, capability);
+                checkStatus(response);
+            } catch (IOException | InterruptedException error) {
+                throw failure(reported, error);
             }
         }
 

@@ -45,6 +45,10 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | `removeAll` avec un `MapPredicate` | oui | oui | capacité `map-remove-all-predicate/1`, réservé à l'opérateur |
 | `executeOnEntries` avec un `MapPredicate` | oui | oui | capacité `map-execute-on-entries/1`, réservé à l'opérateur avec un jeton |
 | `addEntryListener` sur la map, une clé ou un `MapPredicate` | oui | oui | capacité `map-entry-listener/1` |
+| `evict`, `evictAll` | oui | oui | capacité `map-evict/1`, `evictAll` réservé à l'opérateur |
+| `putTransient` | oui | oui | capacité `map-put-transient/1` |
+| `flush` | oui | oui | capacité `map-flush/1`, réservé à l'opérateur |
+| `loadAll(keys, replaceExisting)` | oui | oui | capacité `map-load-keys/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | oui | oui, vides | non |
 | `partitionOf`, `ownerOf` | oui | oui | non, voir `observe().route` |
 | `memberMap` : `compute`, `merge`, traitements, requêtes, `addEntryListener` sur des objets Java | oui | oui | non, voir `compute()` et `watch` |
@@ -459,7 +463,7 @@ accounts.loadAll();         // charge toutes les clés de loadAllKeys(), par lot
   valeurs de l'application (une clé d'affinité telle quelle).
 - **Lecture à la demande (read-through).** Une opération qui ne trouve pas de valeur vivante en
   mémoire (jamais lue, supprimée, expirée, évincée) et qui a besoin de la valeur courante (toutes
-  sauf `set`) appelle `load` hors du verrou de partition, puis garde la valeur comme une entrée
+  sauf `set`, `putTransient` et `evict`) appelle `load` hors du verrou de partition, puis garde la valeur comme une entrée
   (TTL de la map), copiée aux sauvegardes, sans événement et sans la réécrire dans le stockage. Si
   la mémoire a changé pendant le chargement, il recommence. Une absence n'est pas retenue : relire
   une clé inexistante rappelle `load`. Un lot (`executeOnKeys`, `loadAll`) charge ses clés
@@ -498,7 +502,8 @@ accounts.loadAll();         // charge toutes les clés de loadAllKeys(), par lot
   `operationTimeout`) puis stocke toute la file de ses partitions. Un lot qui aboutit après que sa
   partition a changé de primaire (rééquilibrage) a pu arriver après la valeur plus récente écrite
   par le nouveau primaire : le membre demande alors au primaire du moment de remettre en file la
-  valeur courante de ces clés, que le stockage reçoit de nouveau. Une map
+  valeur courante de ces clés, que le stockage reçoit de nouveau. Cela n'y écrit jamais une valeur posée
+  par `putTransient` et n'en supprime jamais une clé seulement évincée, expirée ou vidée par `clear()`. Une map
   protégée par `minClusterSize` garde sa file sur un membre sans quorum ([protection split
   brain](cluster.fr.md#protection-split-brain)). Chaque membre tient en mémoire, par partition servie, l'ordre
   des échéances de la file : un passage (toutes les 100 ms) ne lit que les clés dues, pas les
@@ -514,6 +519,64 @@ accounts.loadAll();         // charge toutes les clés de loadAllKeys(), par lot
   stockés, `byte[]` pour la clé (HMAC, ou clé sérialisée si les clés restent en clair) et `byte[]`
   pour la valeur scellée, et doit rendre exactement ces octets. La base ne voit jamais de clair.
   Mettez `encrypted(true)` dans la `MapConfig` de cette map sur chaque membre de données.
+
+### Agir sur la mémoire ou sur le stockage seulement
+
+```java
+LegioMap<String, Long> visits = legio.map("visits", Codec.TEXT, Codec.LONG);
+
+visits.put("home", 42L);                      // en mémoire, en file pour la base
+visits.evict("home");                         // hors de la mémoire ; l'écriture en file est gardée
+visits.get("home");                           // 42
+visits.putTransient("today", 7L);             // en mémoire seulement : la base ne la voit jamais
+visits.flush();                               // la base a maintenant toute écriture confirmée jusqu'ici
+visits.loadAll(Set.of("home", "news"), true); // relit ces clés après un changement dans la base
+```
+
+| Opération | Mémoire | Stockage | Événement | Sans stockage |
+|---|---|---|---|---|
+| `evict(key)` | retire l'entrée, `true` si elle y était | rien | `EVICTED` | la valeur est perdue |
+| `evictAll()` | retire toutes les entrées | rien | un `EVICTED` par entrée | les valeurs sont perdues |
+| `putTransient(key, value)`, avec ou sans durée de vie | écrit la valeur | ni lu ni écrit | `ADDED` ou `UPDATED` | un `put` |
+| `flush()` | rien | reçoit les écritures encore en file | aucun | revient aussitôt |
+| `loadAll(keys, false)` | ajoute les clés absentes | lu | aucun | échoue |
+| `loadAll(keys, true)` | ajoute les clés absentes, remplace les autres | lu | `UPDATED` pour une valeur différente | échoue |
+
+`evict`, `evictAll` et `putTransient` valent aussi pour les sauvegardes, les near caches et le journal sur disque
+d'une map persistante. `memberMap` les offre aussi, avec `putTransientChecked`.
+
+- **Une écriture en file n'est jamais perdue.** `evict`, `evictAll` et `putTransient` laissent la file telle quelle. Après
+  une éviction, une lecture donne la valeur en file, et non celle du stockage, plus ancienne. Une clé supprimée
+  mais pas encore effacée du stockage reste absente.
+- **`evictAll` ou `clear`.** Les deux ne vident que la mémoire. `evictAll` agit entrée par entrée sur les primaires : un
+  événement et une éviction comptée pour chacune. `clear` est plus rapide et n'émet pas d'événement. Une entrée écrite
+  pendant l'appel peut rester.
+- **Une valeur transitoire** est copiée, persistée et expire comme une autre. Une écriture ordinaire de la clé est
+  stockée comme d'habitude, y compris la valeur qu'un traitement calcule à partir d'elle. `setTtl` la garde hors
+  du stockage. Une fois évincée ou expirée, une lecture charge la valeur du stockage. Si un [résolveur de
+  conflits](cluster.fr.md#conflits-entre-copies) fusionne deux copies dont la plus récente est transitoire, la valeur fusionnée n'est pas stockée.
+- **Ce que garantit `flush`.** À son retour, le stockage a accepté chaque écriture qu'un membre ou un client a vue
+  réussir avant l'appel, ou une valeur plus récente de la même clé. Une écriture faite pendant l'appel peut encore
+  attendre. Les membres stockent en même temps, chacun les partitions dont il est primaire, par lots de
+  `writeBatchSize`, sans attendre `writeDelay`. Si un primaire part pendant ce temps, le suivant continue avec la
+  copie de la file. En écriture immédiate rien n'attend, et l'appel revient aussitôt.
+- **Quand `flush` échoue.** Il lève une `LegioException` si le stockage refuse un lot, ou si des partitions ne
+  confirment rien pendant `operationTimeout` : stockage muet, membre sans quorum. Une partie des écritures peut
+  être stockée. Les autres restent en file et repartent comme d'habitude. Rappeler `flush` est sans risque.
+- **Combien de temps dure `flush`.** Le temps que prend le stockage : tant qu'il avance, il n'a pas d'autre limite. Donnez
+  un délai maximal aux appels de votre `MapStore`. Pour les partitions du membre appelant, ils s'exécutent sur
+  le thread appelant.
+- **Limite de `flush`.** Si un primaire change, un appel que l'ancien primaire a encore en cours peut aboutir après le
+  retour de `flush` et remettre une valeur plus ancienne pour ses clés. Le nouveau primaire stocke alors de nouveau sa
+  valeur courante. Il ne le peut pas pour une entrée déjà stockée, puis évincée ou expirée : l'ancienne valeur reste.
+- **`loadAll(clés, replaceExisting)`** ne remplace jamais une valeur écrite pendant la lecture du stockage, ni une valeur
+  encore en file : elles sont plus récentes. Une clé que le stockage n'a pas garde sa valeur en mémoire. Une valeur égale à
+  celle en mémoire ne change rien, pas même sa durée de vie. L'appel répond combien de ces clés la map détient à la
+  fin. Un échec peut laisser une partie des clés chargée. `loadAll()` charge toujours les clés absentes de `loadAllKeys()`.
+- **Tailles.** Le contrat commun accepte 64 clés par `loadAll` ; `memberMap` n'a pas de limite.
+- **Droits d'un client.** `evict`, `putTransient` et `loadAll` demandent le droit d'écrire dans la map. `evictAll` et
+  `flush` demandent l'opérateur, comme `clear`. Le serveur répond à un `flush` en échec par un HTTP 503 et n'écrit la
+  cause que dans son journal.
 
 ## Maps persistantes
 

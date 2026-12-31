@@ -122,6 +122,16 @@ public sealed interface MapOperation {
         return true;
     }
 
+    /** False for a change that the map's external store must not see: it is neither written there nor queued for it. */
+    default boolean reachesStore() {
+        return changesValue();
+    }
+
+    /** Whether an absent key is first loaded from the map's external store. */
+    default boolean readsStore() {
+        return true;
+    }
+
     default String label() {
         return this instanceof Extension e
                 ? e.command().getClass().getSimpleName()
@@ -149,6 +159,9 @@ public sealed interface MapOperation {
             case Delete.CODE -> new Delete();
             case Process.CODE -> new Process(Wire.readBytes(in));
             case Extension.CODE -> Extension.readArguments(in);
+            case Evict.CODE -> new Evict();
+            case Transient.CODE -> Transient.readArguments(in);
+            case Load.CODE -> new Load(in.readBoolean());
             default -> throw new IOException("unknown map operation " + code);
         };
     }
@@ -299,6 +312,11 @@ public sealed interface MapOperation {
         @Override
         public boolean repeatable() {
             return true;
+        }
+
+        @Override
+        public boolean readsStore() {
+            return false;
         }
 
         @Override
@@ -475,6 +493,128 @@ public sealed interface MapOperation {
         @Override
         public void writeArguments(DataOutput out) throws IOException {
             Wire.writeBytes(out, expected);
+        }
+    }
+
+    // --- memory and external store ------------------------------------------------------------
+
+    /**
+     * Drops the entry from memory and leaves the external store, and what waits to be written there, as they
+     * are; flag = the key was present. The entry becomes the removal marker of its own version, as an expired
+     * one does: no older copy brings the value back, and any write after it wins.
+     */
+    record Evict() implements MapOperation {
+        static final byte CODE = 16;
+
+        @Override
+        public Outcome apply(Versioned current, Stamp stamp) {
+            return live(current) != null ? new Outcome(current.asRemoved(), null, true) : Outcome.read(null, false);
+        }
+
+        @Override
+        public boolean idempotent() {
+            return true;
+        }
+
+        @Override
+        public boolean reachesStore() {
+            return false;
+        }
+
+        @Override
+        public boolean readsStore() {
+            return false;
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) {}
+    }
+
+    /**
+     * Runs a {@link Set}, {@link PutIfAbsent} or {@link ReplaceIf} on what memory holds, without reading or
+     * writing the external store: the value lives in the map only. A caller that loses the answer reports an
+     * unknown outcome.
+     */
+    record Transient(MapOperation write) implements MapOperation {
+        static final byte CODE = 17;
+
+        public Transient {
+            if (!(write instanceof Set || write instanceof PutIfAbsent || write instanceof ReplaceIf))
+                throw new IllegalArgumentException("Not a transient write: " + write.label());
+        }
+
+        @Override
+        public Outcome apply(Versioned current, Stamp stamp) {
+            return write.apply(current, stamp);
+        }
+
+        @Override
+        public boolean reachesStore() {
+            return false;
+        }
+
+        @Override
+        public boolean readsStore() {
+            return false;
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeByte(write.code());
+            write.writeArguments(out);
+        }
+
+        static Transient readArguments(DataInput in) throws IOException {
+            byte code = in.readByte();
+            return switch (code) {
+                case Set.CODE, PutIfAbsent.CODE, ReplaceIf.CODE, ReplaceIf.TTL_CODE ->
+                    new Transient(MapOperation.read(code, in));
+                default -> throw new IOException("not a transient write: " + code);
+            };
+        }
+    }
+
+    /**
+     * Loads the key from the external store: when it is absent, or also over the value in memory with
+     * {@code replace}; flag = the key is present in the end. {@link MapService} reads the store and settles the
+     * value; a key the store lacks stays as it is. Refused on a map without a loader.
+     */
+    record Load(boolean replace) implements MapOperation {
+        static final byte CODE = 18;
+
+        @Override
+        public Outcome apply(Versioned current, Stamp stamp) {
+            return Outcome.read(null, live(current) != null);
+        }
+
+        @Override
+        public boolean idempotent() {
+            return true;
+        }
+
+        @Override
+        public boolean reachesStore() {
+            return false;
+        }
+
+        @Override
+        public byte code() {
+            return CODE;
+        }
+
+        @Override
+        public void writeArguments(DataOutput out) throws IOException {
+            out.writeBoolean(replace);
         }
     }
 

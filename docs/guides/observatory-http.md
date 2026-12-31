@@ -31,7 +31,8 @@ web interface. No HTTP address announced by another member is followed.
   checks then replaces a value counts once in `http`.
 - Reads cover `get`, `getChecked`, `containsKey` and `getAll`.
   Writes cover the variants of `put`, `set`, `putIfAbsent`, `replace`,
-  `remove`, `delete`, `setTtl`, as well as `putAll` and `removeAll`. A native batch call
+  `remove`, `delete`, `setTtl`, `evict`, `putTransient`, as well as `putAll`, `removeAll` and
+  `loadAll(keys)`. A native batch call
   counts once, and so does `removeAll` with a predicate. The adapters that process a batch key by key and the
   compound operations of `ConcurrentMap` count their elementary calls. Scans, entry processors and
   replicated maps are out of scope.

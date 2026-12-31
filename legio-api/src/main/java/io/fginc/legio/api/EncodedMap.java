@@ -96,4 +96,28 @@ final class EncodedMap<K, V> extends EncodedEntries<K, V> implements LegioMap<K,
     public long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
         return text.executeOnEntries(processor, predicate);
     }
+
+    public boolean evict(K key) {
+        return text.evict(key(key));
+    }
+
+    public void evictAll() {
+        text.evictAll();
+    }
+
+    public void putTransient(K key, V value) {
+        text.putTransient(key(key), value(value));
+    }
+
+    public void putTransient(K key, V value, Duration ttl) {
+        text.putTransient(key(key), value(value), ttl);
+    }
+
+    public void flush() {
+        text.flush();
+    }
+
+    public int loadAll(Set<K> keys, boolean replaceExisting) {
+        return text.loadAll(encodeKeys(keys), replaceExisting);
+    }
 }

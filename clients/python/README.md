@@ -54,7 +54,7 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
 | Domaine | Méthodes |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener` |
+| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
 | Sur une map répliquée | `name`, `get`, `put`, `remove`, `contains_key`, `size`, `clear`, `add_entry_listener` |
 | Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, ainsi que `next_id()` |
 | Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
@@ -84,6 +84,13 @@ Ces opérations demandent au serveur `MAP_MAX_IDLE` et `MAP_SET_TTL`, avec la m�
 les entrées qui vérifient un prédicat, trouvées par le serveur, et renvoient leur nombre. Elles demandent les droits de
 l’opérateur, ainsi que `MAP_REMOVE_ALL_PREDICATE` et `MAP_EXECUTE_ON_ENTRIES`. Chaque entrée change de façon atomique,
 pas l’ensemble : après une erreur 503 ou une coupure, une partie a pu être faite et rien n’est renvoyé.
+
+Pour une map placée devant une base de données, `evict(key)` et `evict_all()` libèrent la mémoire sans rien supprimer
+dans la base, `put_transient(key, value, ttl_millis)` écrit une valeur que la base ne reçoit pas,
+`load_all(keys, replace_existing)` lit jusqu’à 64 clés dans la base et `flush()` y envoie les écritures en attente.
+Un `flush()` refusé lève `LegioError` : les écritures non stockées restent en attente. `evict_all` et `flush` demandent
+le jeton opérateur. Le serveur doit avoir `MAP_EVICT`, `MAP_PUT_TRANSIENT`, `MAP_LOAD_KEYS` et `MAP_FLUSH`.
+
 De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
 demandent `SET_CONTAINS` et `SET_SIZE`, `publish_all` sur un topic demande `TOPIC_PUBLISH_ALL`. L’attente d’une file va de 0 à 300 000 ms.
 `counter(name).session()` relit toujours ses propres changements et ne recule pas quand le client change de serveur.

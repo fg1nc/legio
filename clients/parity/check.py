@@ -194,7 +194,8 @@ class Fixture(BaseHTTPRequestHandler):
             extra["X-Legio-Capabilities"] = (
                 "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, "
                 "map-execute-on-entries/1, later/2, topic-publish-all/1, "
-                "replicated-entry-listener/1, queue-item-listener/1, set-item-listener/1"
+                "replicated-entry-listener/1, queue-item-listener/1, set-item-listener/1, "
+                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1"
             )
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
@@ -202,7 +203,7 @@ class Fixture(BaseHTTPRequestHandler):
             content = b"YQ:MQ\nYg:\n"
             if "/page?" in self.path:
                 content = (b"next" if not body else b"") + b"\n" + content
-        elif self.path.endswith("/putAll"):
+        elif self.path.endswith("/putAll") or "/putTransient/" in self.path:
             content = b""
         elif self.path.startswith("/v1/maps/"):
             content = b"Paris\n\n"
@@ -253,6 +254,7 @@ class Fixture(BaseHTTPRequestHandler):
                 "contains",
                 "replaceIf",
                 "removeIf",
+                "evict",
             )
         ):
             content = b"true\n"
@@ -467,6 +469,14 @@ def cases(local):
     yield "map.removeAll", {"where": "this = 'é' and __key < 'a~*'"}
     yield "map.executeOnEntries", Processor("SET", "é\n"), "this = 'x' or this = ''"
     yield "map.executeOnEntries", Processor("REMOVE"), "*"
+    yield "map.evict", name
+    yield ("map.evictAll",)
+    yield "map.putTransient", name, "é"
+    yield "map.putTransient", name, "é", 0
+    yield "map.putTransient", name, "é", 1234
+    yield ("map.flush",)
+    yield "map.loadAll", ("a", "b"), True
+    yield "map.loadAll", ("a", "absent"), False
     yield "map.replace", name, "é"
     for action in ("list", "directory", "stat", "preview", "delete", "createDirectories"):
         yield "files." + action, "/a b"
@@ -633,6 +643,7 @@ def run(server, local):
                         "put": "Duration",
                         "putIfAbsent": "Duration",
                         "setTtl": "Duration",
+                        "putTransient": "Duration",
                     }.get(method, "int")
                 )
             elif dataclasses.is_dataclass(arg):
@@ -695,6 +706,8 @@ def run(server, local):
             types, named, args = ["MapPredicate"], args[0], []
         if kind == "map" and method == "executeOnEntries":
             types[-1] = "MapPredicate"
+        if kind == "map" and method == "loadAll":
+            types = ["Set", "boolean"]
         if method in (
             "jvmInfo",
             "previewMaintenance",

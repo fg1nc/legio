@@ -203,4 +203,34 @@ record TypedMemberMap<K, V>(
     public long executeOnEntries(Compute.Processor processor, MapPredicate predicate) {
         return common.executeOnEntries(processor, predicate);
     }
+
+    @Override
+    public boolean evict(K key) {
+        return common.evict(key);
+    }
+
+    @Override
+    public void evictAll() {
+        common.evictAll();
+    }
+
+    @Override
+    public void putTransient(K key, V value) {
+        common.putTransient(key, value);
+    }
+
+    @Override
+    public void putTransient(K key, V value, Duration ttl) {
+        common.putTransient(key, value, ttl);
+    }
+
+    @Override
+    public void flush() {
+        common.flush();
+    }
+
+    @Override
+    public int loadAll(Set<K> keys, boolean replaceExisting) {
+        return common.loadAll(keys, replaceExisting);
+    }
 }

@@ -23,6 +23,9 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
     private static final String TTL = "X-Legio-Ttl-Millis";
     private static final String MAX_IDLE = "X-Legio-Max-Idle-Millis";
 
+    /** On the whole map: writing to it is not enough. */
+    private static final java.util.Set<String> OPERATOR_ONLY = java.util.Set.of("clear", "evictAll", "flush");
+
     void handle(HttpExchange ex) throws IOException {
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         var parts = ex.getRequestURI().getRawPath().split("/", -1);
@@ -41,7 +44,7 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
             if (!MapAccess.allow(ex, name, !reading)) return;
             if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
                 throw new IllegalArgumentException();
-            if (action.equals("clear") && !MapAccess.operator(ex)) {
+            if (OPERATOR_ONLY.contains(action) && !MapAccess.operator(ex)) {
                 Http.sendError(ex, 403, "Forbidden");
                 return;
             }
@@ -50,7 +53,8 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                 return;
             }
             if (ex.getRequestHeaders().containsKey("X-Legio-Consistency")
-                    && (replicated || (parts.length != 5 && (!batch || action.equals("page")))))
+                    && (replicated
+                            || (parts.length != 5 && (!batch || action.equals("page") || action.equals("loadKeys")))))
                 throw new IllegalArgumentException();
             if (batch) {
                 new MapBatchApi(node.map(name, Http.consistency(ex)), keys).handle(ex, action);
@@ -176,6 +180,14 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                         map.clear();
                         Http.send(ex, 200, "");
                     }
+                    case "DELETE evictAll", "POST flush" -> {
+                        if (replicated) Http.sendError(ex, 405, "Unsupported map operation");
+                        else if (action.equals("flush")) flush(ex, partitioned);
+                        else {
+                            partitioned.evictAll();
+                            Http.send(ex, 200, "");
+                        }
+                    }
                     default -> Http.sendError(ex, 405, "Unsupported map operation");
                 }
                 return;
@@ -203,6 +215,15 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                 String value = body(ex);
                 if (value == null) return;
                 answerPrevious(ex, partitioned.put(key, value, ttl, maxIdle));
+            } else if (!replicated && method.equals("DELETE") && action.equals("evict")) {
+                Http.send(ex, 200, String.valueOf(partitioned.evict(key)));
+            } else if (!replicated && method.equals("PUT") && action.equals("putTransient")) {
+                var ttl = ex.getRequestHeaders().containsKey(TTL) ? duration(ex, TTL) : null;
+                String value = body(ex);
+                if (value == null) return;
+                if (ttl == null) partitioned.putTransient(key, value);
+                else partitioned.putTransient(key, value, ttl);
+                Http.send(ex, 200, "");
             } else if (!replicated
                     && method.equals("PUT")
                     && (action.equals("putIfAbsent") || action.equals("replace") || action.equals("removeIf"))) {
@@ -241,6 +262,18 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
             log.warn("HTTP map operation failed", e);
             Http.sendError(ex, 500, "Map operation failed");
         }
+    }
+
+    /** The cause may quote the database: it goes to the log, not to the caller. */
+    private static void flush(HttpExchange ex, io.fginc.legio.api.LegioMap<String, String> map) throws IOException {
+        try {
+            map.flush();
+        } catch (LegioException e) {
+            log.warn("Flush requested over HTTP not confirmed", e);
+            Http.sendError(ex, 503, "Flush not confirmed: writes may still wait for the external store");
+            return;
+        }
+        Http.send(ex, 200, "");
     }
 
     /** The value a write replaced, or 201 without a body: no previous value is not an empty one. */

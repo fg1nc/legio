@@ -671,6 +671,145 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         return maps.loadAll(name);
     }
 
+    /// Loads `keys` from the map's [io.fginc.legio.spi.MapLoader], each on its primary, with
+    /// [io.fginc.legio.spi.MapLoader#loadAll] per batch: those the map does not hold, or, with
+    /// `replaceExisting`, all of them. A value written during the load, or still queued for the store
+    /// (write-behind), is newer than the store and is kept. A key the store lacks keeps the value the map
+    /// has, if any. A loaded value takes the map's time to live and is not written back. Replacing a value
+    /// gives an `UPDATED` event; loading an absent key gives none, as `get` does.
+    ///
+    /// ```java
+    /// // Prices changed directly in the database: read them again.
+    /// prices.loadAll(Set.of("A-42", "A-43"), true);
+    /// ```
+    ///
+    /// @param keys keys to load, any number
+    /// @param replaceExisting whether to read again the keys the map holds
+    /// @return how many of these keys the map holds in the end
+    /// @throws LegioException when the map has no store, or the store failed; other keys may be loaded
+    public long loadAll(Set<? extends K> keys, boolean replaceExisting) {
+        return measure(true, () -> {
+            List<byte[]> stored = new ArrayList<>(keys.size());
+            for (K key : keys) {
+                stored.add(StoredKeys.encode(serializer, Objects.requireNonNull(key, "key")));
+            }
+            return stored.isEmpty() ? 0 : maps.loadAll(name, stored, replaceExisting);
+        });
+    }
+
+    /// Drops an entry from the members' memory without reading its value, and leaves the map's
+    /// [io.fginc.legio.spi.MapStore] as it is: a write still queued for it (write-behind) is stored, and
+    /// the next read gives the queued value or loads the key again. In a map without a store, the value is gone for
+    /// good. Its disk journal, backups and near caches drop it too. Listeners get an `EVICTED` event.
+    /// To remove the entry from the store as well, use [#remove(Object)] or [#delete(Object)].
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @return `true` if the map held the entry
+    /// @throws UnknownOutcomeException when the answer was lost; calling again is safe
+    public boolean evict(K key) {
+        return measure(true, () -> invoke(key, new MapOperation.Evict()).flag());
+    }
+
+    /// Like [#evict(Object)] for every entry, on their primaries, with one `EVICTED` event each, where
+    /// [#clear()] gives none. An entry written meanwhile may stay. Like `clear`, ignores
+    /// [#withConsistency(Consistency)].
+    ///
+    /// @throws LegioException when part of the map did not answer; the other entries may be evicted
+    ///                        already, and calling again is safe
+    public void evictAll() {
+        maps.evictAll(name);
+    }
+
+    /// Stores a value in the map only: its [io.fginc.legio.spi.MapStore] is neither read nor written.
+    /// Everything else is as with [#set(Object, Object)]: backups, disk journal, events, the map's time to live. A
+    /// write of the key still queued (write-behind) is stored all the same. Once the entry is evicted or
+    /// expired, a read gives the store's value again. The next ordinary write, an entry processor included,
+    /// is stored as usual; [#setTtl(Object, Duration)] keeps the value out of the store.
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to keep in memory
+    /// @throws UnknownOutcomeException when the answer was lost: the value may be there
+    public void putTransient(K key, V value) {
+        putTransient(key, value, MapOperation.DEFAULT_TTL);
+    }
+
+    /// [#putTransient(Object, Object)] with a time to live ([Duration#ZERO]: never expires).
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to keep in memory
+    /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
+    public void putTransient(K key, V value, Duration ttl) {
+        putTransient(key, value, ttlMillis(ttl));
+    }
+
+    private void putTransient(K key, V value, long ttl) {
+        measure(true, () -> {
+            Objects.requireNonNull(value, "value");
+            return invoke(key, new MapOperation.Transient(new MapOperation.Set(encode(value), ttl)));
+        });
+    }
+
+    /// [#putTransient(Object, Object)], only over a `type` or nothing, checked in memory without
+    /// reading the store. Atomic and bounded like [#putChecked(Object, Object, Class)], with the same
+    /// exceptions.
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to keep in memory
+    /// @param type expected runtime class of the value in memory
+    public void putTransientChecked(K key, V value, Class<V> type) {
+        measure(true, () -> checkedTransient(key, value, type, MapOperation.DEFAULT_TTL));
+    }
+
+    /// [#putTransientChecked(Object, Object, Class)] with a time to live ([Duration#ZERO]: never expires).
+    ///
+    /// @param key non-null key identifying the mapping
+    /// @param value non-null value to keep in memory
+    /// @param type expected runtime class of the value in memory
+    /// @param ttl lifetime from this write, or `Duration.ZERO` to disable time-based expiry
+    public void putTransientChecked(K key, V value, Class<V> type, Duration ttl) {
+        measure(true, () -> checkedTransient(key, value, type, ttlMillis(ttl)));
+    }
+
+    private Void checkedTransient(K key, V value, Class<V> type, long ttl) {
+        Objects.requireNonNull(key, "key");
+        byte[] next = encode(TypeChecks.value(value, type));
+        for (int attempt = 0; attempt < TypeChecks.ATTEMPTS; attempt++) {
+            Maps.Result result = invoke(key, new MapOperation.Transient(new MapOperation.PutIfAbsent(next, ttl)));
+            if (result.flag()) return null;
+            byte[] current = result.value();
+            TypeChecks.stored(serializer, current, type);
+            var swap = new MapOperation.Transient(new MapOperation.ReplaceIf(current, next, ttl));
+            if (invoke(key, swap).flag()) return null;
+        }
+        throw contended();
+    }
+
+    /// Writes to the map's [io.fginc.legio.spi.MapStore] what is still queued for it, without waiting for
+    /// the write delay (write-behind). When this returns, the store has accepted every write of the map
+    /// that any member or client saw succeed before the call, or a later value of its key. A write made
+    /// during the call may still be queued. Returns at once when nothing is ever queued: no store, or
+    /// one written to with each change.
+    ///
+    /// ```java
+    /// orders.flush();              // the database now has every order confirmed before this line
+    /// nightlyReport.run(database);
+    /// ```
+    ///
+    /// Lasts as long as the store takes. Several members may write at once, each one for the partitions it
+    /// is primary for. If a primary changes meanwhile, the next one, which holds the same queue, goes on. The
+    /// store may then get a write twice, and a call that the former primary had under way may end last: the
+    /// store holds an older value of its keys until the next primary has written them again.
+    ///
+    /// The store must put a limit to the time of its own calls: for the partitions of the member that calls
+    /// `flush`, they run on the calling thread, which waits until they return.
+    ///
+    /// @throws LegioException when the store refused a write, or when some partitions could not confirm theirs
+    ///                        within `operationTimeout` without progress. Part of the writes may be stored;
+    ///                        the others stay queued and are tried again as usual
+    public void flush() {
+        maps.flush(name);
+    }
+
     /// Calls `listener` for every change of the map: additions, updates, removals, expiries
     /// and evictions, wherever they happen. Returns once every data member registered it; changes
     /// made after that are delivered.

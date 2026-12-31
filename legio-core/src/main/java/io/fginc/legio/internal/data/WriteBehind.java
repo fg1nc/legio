@@ -4,7 +4,10 @@ import io.fginc.legio.MapConfig;
 import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.Member;
 import io.fginc.legio.internal.data.DataMessages.Backup;
+import io.fginc.legio.internal.data.DataMessages.FlushRequest;
+import io.fginc.legio.internal.data.DataMessages.FlushResponse;
 import io.fginc.legio.internal.data.DataMessages.Requeue;
+import io.fginc.legio.internal.data.DataMessages.Unflushed;
 import io.fginc.legio.internal.net.Ack;
 import io.fginc.legio.internal.net.Failure;
 import io.fginc.legio.internal.net.Messenger;
@@ -28,6 +31,8 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -56,7 +61,9 @@ import java.util.function.Supplier;
  * <p><b>Former primary.</b> A batch in the store when the member loses the partition may land after
  * the new primary stored newer values. The member then asks the partition's primary of the moment
  * to queue the current value of each key of that batch again ({@link Requeue}): the store ends with
- * the map's value.
+ * the map's value, a value that must stay out of the store excepted ({@link StoreMarks}).
+ *
+ * <p><b>On request.</b> {@link #handleFlush} stores the queue of one map at once, for {@code flush()}.
  *
  * <p>A member that does not see the minimum cluster size protecting a map's writes ({@link
  * MapConfig#minClusterSize()}) leaves that map's queue untouched, graceful shutdown included: on the
@@ -168,6 +175,9 @@ final class WriteBehind {
     private final Duration patience;
     private final Map<String, Backoff> backoff = new ConcurrentHashMap<>();
     private final AtomicBoolean flushing = new AtomicBoolean();
+    /** Writes given to the external stores by this member. */
+    private final LongAdder stored = new LongAdder();
+
     private final Queued[] queued;
     /** Keys stored by a batch that landed after their partition moved: to queue again at its primary. */
     private final List<Requeue> requeues = new ArrayList<>();
@@ -439,29 +449,185 @@ final class WriteBehind {
         }
         int size = config.writeBatchSize();
         for (int from = 0; from < due.size(); from += size) {
-            List<Due> batch = due.subList(from, Math.min(due.size(), from + size));
-            List<Due> stores = new ArrayList<>();
-            List<Due> deletes = new ArrayList<>();
-            for (Due d : batch) {
-                (d.pending().value() == null ? deletes : stores).add(d);
-            }
             try {
-                if (!stores.isEmpty()) {
-                    target.storeAll(stores.stream()
-                            .map(d -> new Maps.KeyValue(d.key(), d.pending().value()))
-                            .toList());
-                    dequeue(map, stores);
-                }
-                if (!deletes.isEmpty()) {
-                    target.deleteAll(deletes.stream().map(Due::key).toList());
-                    dequeue(map, deletes);
-                }
-                backoff.remove(map);
+                writeBatch(map, target, due.subList(from, Math.min(due.size(), from + size)));
             } catch (Exception | LinkageError e) {
                 failed(map, config, e, everything);
                 return;
             }
         }
+    }
+
+    /** Writes one batch and takes it off the queue; the map's store works: its back-off ends. */
+    private void writeBatch(String map, Maps.Store target, List<Due> batch) throws Exception {
+        List<Due> stores = new ArrayList<>();
+        List<Due> deletes = new ArrayList<>();
+        for (Due d : batch) {
+            (d.pending().value() == null ? deletes : stores).add(d);
+        }
+        if (!stores.isEmpty()) {
+            target.storeAll(stores.stream()
+                    .map(d -> new Maps.KeyValue(d.key(), d.pending().value()))
+                    .toList());
+            stored.add(stores.size());
+            dequeue(map, stores);
+        }
+        if (!deletes.isEmpty()) {
+            target.deleteAll(deletes.stream().map(Due::key).toList());
+            stored.add(deletes.size());
+            dequeue(map, deletes);
+        }
+        backoff.remove(map);
+    }
+
+    /** Queued writes a requested flush reads at a time, at least; it holds their values meanwhile. */
+    static final int FLUSH_CHUNK = 1_000;
+
+    /** What a requested flush read of one partition's queue, to be written. */
+    private record Read(Unflushed asked, long epoch, boolean whole) {}
+
+    /**
+     * Stores the queue of one map in the partitions asked, write delay and back-off aside, for at most {@code
+     * budget}. A partition is done once every write its queue held up to the date asked was stored and this member
+     * still serves it: a later value of a key may be queued by then. One that this member does not serve,
+     * or had no time for, is left to ask again. A failure ends the call, and leaves the back-off as it is.
+     *
+     * @param stale whether this member's view may be outdated: it then confirms nothing
+     */
+    FlushResponse handleFlush(FlushRequest request, BooleanSupplier stale, Duration budget) {
+        String map = request.map();
+        MapStoreConfig config = settings.apply(map).store();
+        Maps.Store target = stores.apply(map);
+        if (config == null || !config.writeBehind() || target == null) {
+            return unqueued(request);
+        }
+        if (paused.test(map) || stale.getAsBoolean()) {
+            return waiting(request.partitions(), "a primary does not see the members it needs to write to the store");
+        }
+        long deadline = clock.nanos() + budget.toNanos();
+        while (!flushing.compareAndSet(false, true)) {
+            if (clock.nanos() - deadline > 0 || !pause()) {
+                return new FlushResponse(
+                        request.partitions(), stored.sum(), false, "a primary is still writing to the store");
+            }
+        }
+        try {
+            sendRequeues();
+            return flush(map, config.writeBatchSize(), target, request.partitions(), stale, deadline);
+        } finally {
+            flushing.set(false);
+        }
+    }
+
+    private FlushResponse flush(
+            String map, int size, Maps.Store target, List<Unflushed> asked, BooleanSupplier stale, long deadline) {
+        List<Unflushed> left = new ArrayList<>();
+        java.util.ArrayDeque<Unflushed> todo = new java.util.ArrayDeque<>(asked);
+        while (!todo.isEmpty()) {
+            List<Due> due = new ArrayList<>();
+            List<Read> read = new ArrayList<>();
+            while (!todo.isEmpty() && due.size() < Math.max(FLUSH_CHUNK, size)) {
+                Unflushed next = todo.removeFirst();
+                Read part = readQueue(map, next, Math.max(FLUSH_CHUNK, size) - due.size(), due);
+                if (part == null) {
+                    left.add(next);
+                } else {
+                    read.add(part);
+                }
+            }
+            due.sort(Comparator.comparingLong(d -> d.pending().firstMillis()));
+            for (int from = 0; from < due.size(); from += size) {
+                if (from > 0 && clock.nanos() - deadline > 0) {
+                    read.forEach(r -> left.add(r.asked()));
+                    left.addAll(todo);
+                    return new FlushResponse(left, stored.sum(), false, "");
+                }
+                try {
+                    writeBatch(map, target, due.subList(from, Math.min(due.size(), from + size)));
+                } catch (Exception | LinkageError e) {
+                    read.forEach(r -> left.add(r.asked()));
+                    left.addAll(todo);
+                    return new FlushResponse(
+                            left,
+                            stored.sum(),
+                            true,
+                            "MapStore of " + map + " failed: " + e + "; " + pending(map)
+                                    + " write(s) still queued there");
+                }
+            }
+            boolean outdated = stale.getAsBoolean();
+            for (Read r : read) {
+                int p = r.asked().partition();
+                boolean confirmed = !outdated
+                        && partitions.withLock(p, () -> partitions.serves(p) && partitions.epoch(p) == r.epoch());
+                if (!confirmed) {
+                    left.add(r.asked());
+                } else if (!r.whole()) {
+                    todo.addFirst(r.asked());
+                }
+            }
+            if (!todo.isEmpty() && clock.nanos() - deadline > 0) {
+                left.addAll(todo);
+                return new FlushResponse(left, stored.sum(), false, "");
+            }
+        }
+        return waiting(left, "a partition is moving to another primary");
+    }
+
+    /**
+     * Adds to {@code due} the oldest writes queued for {@code map} in a partition, at most {@code limit}, up to the
+     * date asked; {@code null} when this member does not serve the partition with its whole queue.
+     */
+    private Read readQueue(String map, Unflushed asked, int limit, List<Due> due) {
+        int p = asked.partition();
+        if (p < 0 || p >= partitions.partitionCount()) return null;
+        return partitions.withLock(p, () -> {
+            if (!partitions.serves(p, map) || partitions.lacks(p, queueOf(map))) return null;
+            Queued index = current(p);
+            if (index == null) index = rebuild(p);
+            Order order = index.maps.get(map);
+            long epoch = partitions.epoch(p);
+            if (order == null || order.slots.isEmpty()) return new Read(asked, epoch, true);
+            long until = asked.until() == Unflushed.ALL ? order.slots.last().firstMillis() : asked.until();
+            Unflushed dated = new Unflushed(p, until);
+            int taken = 0;
+            for (Slot slot : order.slots) {
+                if (slot.firstMillis() > until) break;
+                if (taken == limit) return new Read(dated, epoch, false);
+                byte[] key = slot.key().array();
+                Versioned entry = store.get(p, queueOf(map), key);
+                if (entry == null || entry.removed()) continue; // the periodic flush drops the slot
+                due.add(new Due(p, key, entry, Pending.decode(entry.value())));
+                taken++;
+            }
+            return new Read(dated, epoch, true);
+        });
+    }
+
+    /** What is left does not wait for the store: writes given to it meanwhile are no progress. */
+    private static FlushResponse waiting(List<Unflushed> left, String reason) {
+        return new FlushResponse(left, 0, false, left.isEmpty() ? "" : reason);
+    }
+
+    /** A map that does not write behind on this member: done, unless a copy brought it queued writes. */
+    private FlushResponse unqueued(FlushRequest request) {
+        List<Unflushed> left = new ArrayList<>();
+        String queue = queueOf(request.map());
+        for (Unflushed asked : request.partitions()) {
+            int p = asked.partition();
+            Boolean empty = partitions.withLock(
+                    p, () -> partitions.serves(p, request.map()) ? store.liveCount(p, queue) == 0 : null);
+            if (empty == null) {
+                left.add(asked);
+            } else if (!empty) {
+                return new FlushResponse(
+                        request.partitions(),
+                        stored.sum(),
+                        true,
+                        "writes are queued for map " + request.map() + ", which has no write-behind store there");
+            }
+        }
+        return waiting(left, "a partition is moving to another primary");
     }
 
     private void failed(String map, MapStoreConfig config, Throwable error, boolean everything) {
@@ -587,10 +753,11 @@ final class WriteBehind {
     }
 
     /**
-     * On the partition's primary: queues again the current value of each key (a deletion for a
-     * removed one), with a new version, so that a batch of a former primary that landed late is
-     * overwritten, and a batch in flight here does not take the key off its queue. A key whose
-     * entry is gone without a trace (evicted, purged) is left: its last value is not known.
+     * On the partition's primary: queues again what the store must hold for each key, with a new version,
+     * so that a batch of a former primary that landed late is overwritten, and a batch in flight here does
+     * not take the key off its queue. That is the write still pending, else the value in memory or its
+     * deletion. A key whose entry is transient, evicted, expired, cleared or purged is left: memory does not
+     * tell its last stored value, and the store must keep it.
      */
     Message handleRequeue(Requeue r) {
         int p = r.partition();
@@ -608,12 +775,19 @@ final class WriteBehind {
             long now = clock.millis();
             for (byte[] key : r.keys()) {
                 Versioned value = store.get(p, map, key);
-                if (value == null) {
-                    continue;
-                }
                 Versioned queuedEntry = store.get(p, queueOf(map), key);
+                byte[] last;
+                if (queuedEntry != null && !queuedEntry.removed()) {
+                    last = Pending.decode(queuedEntry.value()).value();
+                } else if (value == null
+                        || StoreMarks.isTransient(value)
+                        || value.removed() && !StoreMarks.isDeletion(value)) {
+                    continue;
+                } else {
+                    last = value.value();
+                }
                 long at = Math.max(hybridClock.now(), queuedEntry == null ? 0 : queuedEntry.timestamp() + 1);
-                Versioned written = new Versioned(value.removed() ? null : value.value(), at, self.get());
+                Versioned written = new Versioned(last, at, self.get());
                 Versioned entry = enqueue(p, map, key, written, now);
                 backups.add(new Backup(queueOf(map), p, partitions.epoch(p), key, entry));
             }

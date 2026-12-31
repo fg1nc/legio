@@ -32,7 +32,8 @@ import java.util.function.Supplier;
  * </ol>
  * A reserved map can have a simpler rule, a {@link Maps.Precedence}: one of the two versions, as it is.
  *
- * <p>When the kept version changes this copy and the map writes behind to a store, it is queued.
+ * <p>When the kept version changes this copy and the map writes behind to a store, it is queued, unless it is
+ * dated by a transient write ({@link StoreMarks}).
  */
 final class ConflictResolution implements Conflicts {
 
@@ -92,7 +93,11 @@ final class ConflictResolution implements Conflicts {
     @Override
     public Versioned resolve(int partition, String map, byte[] key, Versioned current, Versioned incoming) {
         Versioned kept = settle(map, key, current, incoming);
-        if (current != null && kept != current && !kept.removed() && writesBehind(map)) {
+        if (current != null
+                && kept != current
+                && !kept.removed()
+                && !StoreMarks.isTransient(kept)
+                && writesBehind(map)) {
             // dated now: it must supersede the queue entries the copies bring, stored or not
             writeBehind.enqueue(
                     partition,
@@ -139,7 +144,7 @@ final class ConflictResolution implements Conflicts {
             if (resolvers == null) {
                 return newer;
             }
-            value = resolvers.resolve(map, key, older, newer);
+            value = resolvers.resolve(map, key, StoreMarks.unmarked(older), StoreMarks.unmarked(newer));
         } catch (Exception | LinkageError e) {
             LOG.log(
                     System.Logger.Level.WARNING,

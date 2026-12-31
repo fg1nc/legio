@@ -16,9 +16,13 @@ from legio_client import (
     INTEGER,
     LONG,
     MAP_ENTRY_LISTENER,
+    MAP_EVICT,
     MAP_EXECUTE_ON_ENTRIES,
+    MAP_FLUSH,
+    MAP_LOAD_KEYS,
     MAP_MAX_IDLE,
     MAP_PUT_IF_ABSENT_TTL,
+    MAP_PUT_TRANSIENT,
     MAP_REMOVE_ALL_PREDICATE,
     MAP_SET_TTL,
     MULTIMAP,
@@ -133,6 +137,23 @@ class ServerTest(unittest.TestCase):
             self.assertTrue(cities.set_ttl("brief", 1))
             time.sleep(0.05)
             self.assertIsNone(cities.get("brief"))
+            self.assertLessEqual(
+                {MAP_EVICT, MAP_PUT_TRANSIENT, MAP_FLUSH, MAP_LOAD_KEYS}, client.capabilities()
+            )
+            self.assertFalse(cities.evict("brief"))
+            self.assertIsNone(cities.put_transient("brief", "Nice", 60_000))
+            self.assertIsNone(cities.put_transient("brief", "\n"))
+            self.assertEqual("\n", cities.get("brief"))
+            self.assertTrue(cities.evict("brief"))
+            self.assertIsNone(cities.get("brief"))
+            # No database behind this map: nothing to load.
+            with self.assertRaises(LegioError) as error:
+                cities.load_all(["brief"], True)
+            self.assertEqual(503, error.exception.status)
+            for whole in (cities.evict_all, cities.flush):
+                with self.assertRaises(LegioError) as error:
+                    whole()
+                self.assertEqual(403, error.exception.status)
             self.assertEqual("Paris", v1.get("cities", key, consistency="AVAILABLE"))
             self.assertTrue(cities.contains_key(key))
             self.assertEqual("Paris", v1.put("cities", key, ""))

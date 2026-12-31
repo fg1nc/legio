@@ -45,6 +45,10 @@ Three types share the name “map”. Choose by what the code needs:
 | `removeAll` with a `MapPredicate` | yes | yes | capability `map-remove-all-predicate/1`, for the operator only |
 | `executeOnEntries` with a `MapPredicate` | yes | yes | capability `map-execute-on-entries/1`, for the operator with a token only |
 | `addEntryListener` on the map, a key or a `MapPredicate` | yes | yes | capability `map-entry-listener/1` |
+| `evict`, `evictAll` | yes | yes | capability `map-evict/1`, `evictAll` for the operator only |
+| `putTransient` | yes | yes | capability `map-put-transient/1` |
+| `flush` | yes | yes | capability `map-flush/1`, for the operator only |
+| `loadAll(keys, replaceExisting)` | yes | yes | capability `map-load-keys/1` |
 | `localKeySet`, `localStats`, `addLocalEntryListener` | yes | yes, empty | no |
 | `partitionOf`, `ownerOf` | yes | yes | no, see `observe().route` |
 | `memberMap`: `compute`, `merge`, processors, queries, `addEntryListener` on Java objects | yes | yes | no, see `compute()` and `watch` |
@@ -458,7 +462,7 @@ accounts.loadAll();         // loads all the keys of loadAllKeys(), in batches, 
   values of the application (an affinity key as is).
 - **Read on demand (read-through).** An operation that finds no live value in
   memory (never read, removed, expired, evicted) and that needs the current value (all of them
-  except `set`) calls `load` outside the partition lock, then keeps the value as an entry
+  except `set`, `putTransient` and `evict`) calls `load` outside the partition lock, then keeps the value as an entry
   (TTL of the map), copied to the backups, with no event and without writing it back to the storage. If
   the memory changed during the load, it starts again. An absence is not remembered: reading
   a nonexistent key again calls `load` again. A batch (`executeOnKeys`, `loadAll`) loads its missing
@@ -497,7 +501,8 @@ accounts.loadAll();         // loads all the keys of loadAllKeys(), in batches, 
   `operationTimeout`) then stores the whole queue of its partitions. A batch that completes after its
   partition has changed primary (rebalancing) may have arrived after the more recent value written
   by the new primary: the member then asks the current primary to put the
-  current value of these keys back in the queue, and the storage receives it again. A map
+  current value of these keys back in the queue, and the storage receives it again. This never stores a
+  value written by `putTransient`, and never deletes a key that was only evicted, expired or cleared. A map
   protected by `minClusterSize` keeps its queue on a member without quorum ([split-brain
   protection](cluster.md#split-brain-protection)). Each member keeps in memory, per partition it serves, the order
   of the due times of the queue: a pass (every 100 ms) reads only the keys that are due, not the
@@ -513,6 +518,64 @@ accounts.loadAll();         // loads all the keys of loadAllKeys(), in batches, 
   bytes, `byte[]` for the key (HMAC, or serialized key if the keys stay in clear text) and `byte[]`
   for the sealed value, and must return exactly these bytes. The database never sees clear text.
   Set `encrypted(true)` in the `MapConfig` of this map on each data member.
+
+### Act on the memory or on the storage alone
+
+```java
+LegioMap<String, Long> visits = legio.map("visits", Codec.TEXT, Codec.LONG);
+
+visits.put("home", 42L);                      // in memory, queued for the database
+visits.evict("home");                         // out of memory; the queued write is kept
+visits.get("home");                           // 42
+visits.putTransient("today", 7L);             // in memory only: the database never sees it
+visits.flush();                               // the database now has every write confirmed so far
+visits.loadAll(Set.of("home", "news"), true); // reads these keys again after a change in the database
+```
+
+| Operation | Memory | Storage | Event | Without storage |
+|---|---|---|---|---|
+| `evict(key)` | removes the entry, `true` if it was there | nothing | `EVICTED` | the value is lost |
+| `evictAll()` | removes every entry | nothing | one `EVICTED` per entry | the values are lost |
+| `putTransient(key, value)`, with a lifetime or not | writes the value | neither read nor written | `ADDED` or `UPDATED` | a `put` |
+| `flush()` | nothing | receives the writes still queued | none | returns at once |
+| `loadAll(keys, false)` | adds the absent keys | read | none | fails |
+| `loadAll(keys, true)` | adds the absent keys, replaces the others | read | `UPDATED` for a value that differs | fails |
+
+`evict`, `evictAll` and `putTransient` also apply to the backups, to the near caches and to the disk journal of a
+persistent map. They exist on `memberMap` too, with `putTransientChecked`.
+
+- **A queued write is never lost.** `evict`, `evictAll` and `putTransient` leave the queue as it is. After
+  an eviction, a read gives the queued value, not the older one of the storage. A key removed but not yet
+  deleted from the storage stays absent.
+- **`evictAll` or `clear`.** Both empty the memory only. `evictAll` runs entry by entry on the primaries: one event and
+  one eviction counted for each. `clear` is faster and gives no event. An entry written during
+  the call may stay.
+- **A transient value** is copied, persisted and expired like any other. An ordinary write of the key is
+  stored as usual, and so is a value that a processor computes from it. `setTtl` keeps it out of
+  the storage. Once it is evicted or expired, a read loads the value of the storage. If a [conflict
+  resolver](cluster.md#conflicts-between-copies) merges two copies and the later one is transient, the merged value is not stored.
+- **What `flush` guarantees.** When it returns, the storage has accepted every write that a member or a client
+  saw succeed before the call, or a later value of the same key. A write made during the call may still
+  wait. The members store at the same time, each one the partitions it is primary for, in batches of
+  `writeBatchSize`, without waiting for `writeDelay`. If a primary leaves meanwhile, the next one goes on with the
+  copy of the queue. In immediate writing nothing waits, and the call returns at once.
+- **When `flush` fails.** It throws a `LegioException` if the storage refuses a batch, or if some partitions
+  confirm nothing during `operationTimeout`: a silent storage, a member without quorum. Part of the writes may
+  be stored. The others stay queued and are sent again as usual. Calling again is safe.
+- **How long `flush` lasts.** As long as the storage takes: it has no other limit while it makes progress. Give a
+  timeout to the calls of your `MapStore`. For the partitions of the calling member, they run on the
+  calling thread.
+- **Limit of `flush`.** If a primary changes, a call that the former primary still has in progress may end after `flush`
+  returned, and put an older value back for its keys. The new primary then stores its current value again. It cannot
+  do so for an entry already stored, then evicted or expired: the older value stays.
+- **`loadAll(keys, replaceExisting)`** never replaces a value written while the storage is read, nor one still
+  queued: they are newer. A key that the storage does not have keeps its value in memory. A value equal to
+  the one in memory changes nothing, not even its lifetime. The call answers how many of the keys the map holds in the
+  end. A failure can leave part of the keys loaded. `loadAll()` still loads the absent keys of `loadAllKeys()`.
+- **Sizes.** The common contract accepts 64 keys per `loadAll`; `memberMap` has no limit.
+- **Rights of a client.** `evict`, `putTransient` and `loadAll` need the right to write to the map. `evictAll` and
+  `flush` need the operator, like `clear`. The server answers a failed `flush` with HTTP 503 and writes the cause in
+  its log only.
 
 ## Persistent maps
 
