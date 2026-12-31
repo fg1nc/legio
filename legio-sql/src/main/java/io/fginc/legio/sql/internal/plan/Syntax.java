@@ -100,7 +100,7 @@ final class Syntax {
      * @param tables the catalog, whose column names win over aliases
      * @throws SqlRefusedException when it contains anything else than what this module executes
      */
-    static SqlSelect check(SqlNode query, Collection<Table> tables) {
+    static SqlSelect check(SqlNode query, Collection<Table> tables, Parameters parameters) {
         if (!(query instanceof SqlSelect select)) {
             throw refused(
                     switch (query.getKind()) {
@@ -119,6 +119,7 @@ final class Syntax {
         for (SqlNode item : select.getSelectList()) {
             expression(named(item));
         }
+        parameters.bind(select, named);
         if (select.getWhere() != null) {
             expression(select.getWhere());
         }

@@ -94,20 +94,33 @@ public final class SqlPlanner {
      * @param broadcastLimit most bytes of a table copied to every member for a join, 0 for never
      * @throws SqlRefusedException when the query is not valid or not supported
      */
-    public static Result plan(Datasets datasets, Collection<Table> tables, long broadcastLimit, String sql) {
-        if (sql.length() > MAX_LENGTH) {
-            throw new SqlRefusedException(
-                    "Unsupported SQL: a query of " + sql.length() + " characters, the limit is " + MAX_LENGTH);
-        }
+    public static Result plan(
+            Datasets datasets, Collection<Table> tables, long broadcastLimit, String sql, List<?> values) {
         try {
-            SqlSelect parsed = Syntax.check(SqlParser.create(sql, PARSER).parseStmt(), tables);
+            SqlSelect parsed = parse(tables, sql, new Parameters(values));
             // Before the validator rewrites the query.
             List<String> tableNames = Syntax.names(parsed.getFrom());
             RelNode plan = relational(parsed, tables);
             SqlSchema schema = schema(plan.getRowType());
             return new Translator(datasets, broadcastLimit, tableNames).result(plan, schema);
-        } catch (SqlRefusedException e) {
-            throw e;
+        } catch (StackOverflowError e) {
+            throw tooDeep(e);
+        }
+    }
+
+    public static List<SqlType> parameterTypes(Collection<Table> tables, String sql) {
+        Parameters parameters = new Parameters(null);
+        parse(tables, sql, parameters);
+        return parameters.types();
+    }
+
+    private static SqlSelect parse(Collection<Table> tables, String sql, Parameters parameters) {
+        if (sql.length() > MAX_LENGTH) {
+            throw new SqlRefusedException(
+                    "Unsupported SQL: a query of " + sql.length() + " characters, the limit is " + MAX_LENGTH);
+        }
+        try {
+            return Syntax.check(SqlParser.create(sql, PARSER).parseStmt(), tables, parameters);
         } catch (SqlParseException e) {
             if (e.getCause() instanceof StackOverflowError) {
                 throw tooDeep(e);

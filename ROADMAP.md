@@ -11,12 +11,19 @@ Chaque version renvoie à son jalon GitHub, où les issues indiquent l’avancem
 
 | Version | Objectif |
 | --- | --- |
-| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Traiter les modifications des maps en continu, reprendre un flux à partir d’un point de sauvegarde et consulter l’historique des workflows. |
+| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Traiter les modifications des maps en continu, reprendre un flux à partir d’un point de sauvegarde, consulter l’historique des workflows et [interroger les maps par JDBC](https://github.com/fg1nc/legio/issues/248). |
 | [0.12.0](https://github.com/fg1nc/legio/milestone/4) | Sauvegarder les maps sans interrompre les écritures et restaurer les arborescences de fichiers. |
 | [0.13.0](https://github.com/fg1nc/legio/milestone/5) | Expliquer les plans SQL et traiter des jeux de données qui dépassent la mémoire d’un membre. |
 | [0.14.0](https://github.com/fg1nc/legio/milestone/6) | Connecter les utilisateurs avec OIDC, gérer la rotation des clés et signer les artefacts. |
 | [0.15.0](https://github.com/fg1nc/legio/milestone/7) | Orchestrer les mises à jour Kubernetes et exploiter les résultats Java dans Python et Jupyter. |
 | [0.16.0](https://github.com/fg1nc/legio/milestone/8) | Ajouter aux maps les quotas, les index composites, la compression adaptative et les opérations atomiques par affinité. |
+
+## JDBC en lecture seule
+
+La [lecture JDBC](https://github.com/fg1nc/legio/issues/248) est avancée en 0.11.0.
+Le [pilote Java 17](legio-jdbc/README.md) permet à DBeaver et aux applications Java de lire les maps
+de lignes publiées sur un membre. La création de tables et les écritures restent à l’étude.
+Les [plans SQL et les vues](https://github.com/fg1nc/legio/issues/19) restent prévus en 0.13.0.
 
 ## Workflows
 

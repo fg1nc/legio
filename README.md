@@ -74,7 +74,10 @@ of step 2 work as they are, and `get greetings hello` in the console terminal pr
 
 ## Use Legio from Java
 
-An application reaches the cluster in one of two ways.
+To query published maps from DBeaver or Java, try the [read-only JDBC driver](legio-jdbc/README.md)
+under development for 0.11.0. It requires the [optional JDBC service](legio-jdbc-server/README.md).
+
+The 0.10.0 release offers two ways to reach the cluster.
 
 | Use | Entry point | Java | Dependency |
 | --- | --- | --- | --- |
