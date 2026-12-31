@@ -20,6 +20,8 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)
+    testImplementation(project(":legio-stream-client"))
+    testRuntimeOnly(project(":legio-collections"))
 }
 
 // An isolated, loopback-only sample that runs until Ctrl+C. The server library never starts a listener by itself.
