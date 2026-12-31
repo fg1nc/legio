@@ -278,7 +278,16 @@ pour reprendre après un arrêt : les positions nommées restent réservées aux
 
 ## Configuration
 
-Passez l’URL du serveur et le jeton à `Nuntius.connect(uri, token)`.
+Passez l’URL du serveur, en `URI` ou en texte, et le jeton à `Nuntius.connect`. Sans jeton, l’accès est anonyme.
+
+```java
+try (Legio client = Nuntius.connect("http://localhost:8080", System.getenv("LEGIO_HTTP_TOKEN"))) {
+    System.out.println(client.map("cities").get("FR"));
+}
+```
+
+Le texte désigne un seul serveur et commence par `http://` ou `https://`, sinon `connect` lève une
+`IllegalArgumentException`. Pour plusieurs serveurs, passez une [liste](#bascule-entre-serveurs).
 
 ## Voir aussi
 

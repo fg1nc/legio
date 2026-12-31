@@ -200,6 +200,21 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return new Nuntius(server, token, null);
     }
 
+    /** Connect without credentials to one server, such as {@code "http://localhost:8080"}. */
+    public static Nuntius connect(String server) {
+        return connect(server, null);
+    }
+
+    /** {@link #connect(URI, String)} with the URL of one server as text, such as {@code "https://legio.example"}.
+     * Refuses text without {@code http://} or {@code https://}, and lists: pass several servers as a {@code List}. */
+    public static Nuntius connect(String server, String token) {
+        URI uri = URI.create(server);
+        if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null)
+            throw new IllegalArgumentException("Expected the HTTP(S) URL of one server, such as http://localhost:8080");
+        return connect(uri, token);
+    }
+
     /** Select a ready, protocol-compatible origin before each operation, even with one server.
      * Supply trusted HTTP(S) origins of one cluster. Use null for anonymous access.
      * Failover never resubmits an operation. Existing sessions stay with their owner. */
