@@ -73,6 +73,17 @@ job.cancel();
 - `streams.jobs()` lists the jobs of the cluster from any member; `localStats()` counts
   what the subtasks of this member did. Demo: `./gradlew demo -Pdemo=stream-windows`.
 
+## Following a map or JDBC table
+
+With [`MapChangeSource`](../../legio-stream-client/README.md#suivre-les-mutations-dune-map), each partition
+supplies a snapshot followed by changes. Register candidates with `autoCapture` on data members
+for automatic failover. On `RESET`, discard the previous image of that partition and wait for
+`READY` before exposing the new one as complete. Intermediate changes can be lost during an outage.
+
+The [console](../../legio-server/README.md#flux-continus-et-retard-cdc) tracks named subscriber lag.
+Stream jobs keep separate positions in their checkpoints. To change parallelism, see the
+[savepoint guide](../../legio-stream/README.md#reprendre-un-flux-depuis-un-point-de-sauvegarde).
+
 ## Exactly once: checkpoints
 
 With `StreamOptions.CHECKPOINT_INTERVAL` (or `LEGIO_STREAM_CHECKPOINT_INTERVAL_MS`; timeout:
