@@ -1,5 +1,6 @@
 package io.fginc.legio.workflow;
 
+import io.fginc.legio.Member;
 import io.fginc.legio.engine.Codec;
 import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.workflow.WorkflowStatus.State;
@@ -13,11 +14,13 @@ import java.util.Map;
 ///
 /// @param cancelled whether the cancellation is recorded. It never goes back to false
 /// @param steps in the order of [Definition#nodes], without the inputs
-record Progress(boolean cancelled, List<Step> steps) {
+/// @param history when all this happened. Decides nothing
+record Progress(boolean cancelled, List<Step> steps, History history) {
     /// Steps in progress at once. The others wait for a place, ready or not.
     static final int MAX_RUNNING = 32;
 
-    private static final int FORMAT = 1;
+    /// The one before has no history.
+    private static final int FORMAT = 2;
     /// Keeps the record of a large workflow small: the registry writes it again every few seconds.
     private static final int MAX_ERROR = 300;
 
@@ -36,9 +39,14 @@ record Progress(boolean cancelled, List<Step> steps) {
     }
 
     /// {@return the first record of a workflow, with the steps that can start}
-    static Progress first(Definition definition) {
+    ///
+    /// @param submitter member that accepts it
+    /// @param now time of the acceptance
+    static Progress first(Definition definition, Member submitter, long now) {
         var steps = tasks(definition).stream().map(task -> Step.PENDING).toList();
-        return new Progress(false, steps).advanced(definition);
+        var history = History.first(steps.size(), submitter, now);
+        var first = new Progress(false, steps, history).advanced(definition);
+        return first.with(history.decided(first.steps(), List.of(), Map.of(), now));
     }
 
     static List<Definition.Task> tasks(Definition definition) {
@@ -50,7 +58,12 @@ record Progress(boolean cancelled, List<Step> steps) {
 
     /// The same, asked to stop.
     Progress asCancelled() {
-        return new Progress(true, steps);
+        return new Progress(true, steps, history);
+    }
+
+    /// The same, with these facts.
+    Progress with(History history) {
+        return new Progress(cancelled, steps, history);
     }
 
     /// The same, with the end of some steps.
@@ -62,7 +75,7 @@ record Progress(boolean cancelled, List<Step> steps) {
         ends.forEach((i, end) -> {
             if (!next.get(i).state().terminal()) next.set(i, end);
         });
-        return new Progress(cancelled, next);
+        return new Progress(cancelled, next, history);
     }
 
     /// Decides what the steps not started become: they start once all they read succeeded, are blocked as
@@ -86,7 +99,7 @@ record Progress(boolean cancelled, List<Step> steps) {
             states.put(task.name(), step.state());
             next.add(step);
         }
-        return new Progress(cancelled, next);
+        return new Progress(cancelled, next, history);
     }
 
     private StepState ready(Definition.Task task, Map<String, StepState> states) {
@@ -122,19 +135,22 @@ record Progress(boolean cancelled, List<Step> steps) {
                 out.writeLong(step.attempts());
                 Codec.writeString(out, step.error());
             }
+            history.write(out);
         });
     }
 
     static Progress decode(byte[] bytes) {
         return Codec.decodeExact(bytes, in -> {
             int format = in.readInt();
-            if (format != FORMAT) throw new java.io.IOException("Unsupported workflow progress format " + format);
+            if (format != FORMAT && format != FORMAT - 1)
+                throw new java.io.IOException("Unsupported workflow progress format " + format);
             boolean cancelled = in.readBoolean();
             var steps = new ArrayList<Step>();
             for (int i = BoundedInput.count(in, 2); i > 0; i--) {
                 steps.add(new Step(StepState.valueOf(in.readUTF()), in.readLong(), Codec.readString(in)));
             }
-            return new Progress(cancelled, steps);
+            var history = format == FORMAT ? History.read(in, steps.size()) : History.unknown(steps.size());
+            return new Progress(cancelled, steps, history);
         });
     }
 }

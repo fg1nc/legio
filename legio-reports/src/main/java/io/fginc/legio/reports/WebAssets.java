@@ -27,6 +27,7 @@ public final class WebAssets {
             "common.js",
             "compute-monitor.js",
             "durable-batches.js",
+            "workflow-monitor.js",
             "network.js",
             "flow.js",
             "cp.js",

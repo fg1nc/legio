@@ -191,7 +191,7 @@ Le menu de gauche a six entrées, identiques sur le serveur et sur la console.
 | **Membres** | Liste, Liaisons, Flux, Consensus, et sur la console Redémarrage et Accès |
 | **Partitions** | Grille, Équilibre, Transferts |
 | **Données** | Maps, Fichiers, et sur la console Structures |
-| **Calculs** | Jobs, Tâches, Lots, et sur la console Lancer et Applications |
+| **Calculs** | Jobs, Tâches, Lots, Workflows, et sur la console Lancer et Applications |
 | **Journal** | Événements observés, avec recherche et export |
 
 Dans **Membres**, cliquez sur un membre pour ouvrir son volet : **Résumé**, **Ressources**,
@@ -254,6 +254,7 @@ Le nœud courant porte la mention « ce nœud ». Les membres morts ou partis n�
 - **Calculs** : les jobs en cours et ceux terminés depuis moins de 10 minutes. Sélectionnez
   une étape dans le graphe pour consulter les relances et accéder aux partitions lentes.
   L’onglet **Lots** montre, pour chaque lot durable, [ce qui est enregistré et ce qu’un arrêt coûterait](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
+  L’onglet **Workflows** montre [le graphe, la chronologie et les attentes de chaque workflow](../guides/workflows.fr.md#voir-lexécution).
 
 Dans **Membres → Flux**, saisissez le nom d’une map, le type et la clé, puis cliquez sur
 **Suivre**. Le schéma indique la partition, le primaire et les secours prévus. Lancez une

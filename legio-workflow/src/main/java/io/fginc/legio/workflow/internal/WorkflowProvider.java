@@ -14,6 +14,14 @@ import java.util.Objects;
 /// The private registry of the workflows, and the watch that finds one without a conductor.
 public final class WorkflowProvider implements EngineHost.Provider, MemberContext.Attachment {
     public static final Capability SERVICE = new Capability("workflow", 1);
+    /// Answers with the workflows of the cluster, as JSON, whatever their objects.
+    public static final String LIST = "workflow-list-v1";
+    /// Answers with the history of the workflow named by the payload, as JSON. With nothing if it is unknown.
+    ///
+    /// Neither answer holds a value, a parameter or the message of an exception. Check the rights of whoever
+    /// asks before showing them.
+    public static final String HISTORY = "workflow-history-v1";
+
     private static final Duration SCAN = Duration.ofSeconds(1);
 
     private EngineHost host;
@@ -72,7 +80,7 @@ public final class WorkflowProvider implements EngineHost.Provider, MemberContex
 
     @Override
     public byte[] handle(Request request) {
-        throw new IllegalArgumentException("Unknown workflow operation");
+        return conducting.answer(request.operation(), request.payload());
     }
 
     @Override

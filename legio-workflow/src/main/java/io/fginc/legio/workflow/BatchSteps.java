@@ -3,18 +3,20 @@ package io.fginc.legio.workflow;
 import io.fginc.legio.JobRefusedException;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatch;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.batch.Snapshot;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.batch.protocol.ParentBatches.Child;
 import io.fginc.legio.workflow.Definition.BatchStep;
+import io.fginc.legio.workflow.WorkflowHistory.Cause;
+import io.fginc.legio.workflow.WorkflowHistory.Usage;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Duration;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 /// Runs each batch step of a workflow as a durable batch, whose identifier follows from the workflow, the
 /// step and its key. Every member that conducts the workflow therefore finds the same one.
@@ -68,7 +70,7 @@ record BatchSteps(
 
     // --- running
 
-    Progress.Step run(BatchStep step, Consumer<String> waiting) throws InterruptedException {
+    Progress.Step run(BatchStep step, Conductor.Report report) throws InterruptedException {
         String id = child(step);
         // The first look at once: a batch that comes from a backup has no job yet.
         long idle = member.clock().nanos() - WAITING.toNanos();
@@ -83,28 +85,37 @@ record BatchSteps(
                     continue;
                 }
                 attempts = child.attempts();
-                if (child.failed() > step.toleratedFailures()) return failed(attempts, tooMany(step, child));
+                report.used(Usage.ofBatch(child.saved(), child.toExclusive() - child.fromInclusive(), child.failed()));
+                if (child.failed() > step.toleratedFailures()) {
+                    var first = firstFailure(id);
+                    report.failed(attempts, Cause.INDICES, first == null ? null : first.type());
+                    return failed(attempts, tooMany(step, child, first));
+                }
                 switch (child.state()) {
                     case SUCCEEDED, EXPIRED -> {
                         batches.publishValues(published(step.name()), id);
                         return new Progress.Step(StepState.SUCCEEDED, attempts, null);
                     }
                     case FAILED -> {
+                        report.failed(attempts, Cause.CLUSTER, null);
                         return failed(attempts, child.error());
                     }
                     case CANCELLED -> {
+                        report.failed(attempts, Cause.CANCELLED, null);
                         return failed(attempts, "Its batch " + id + " was cancelled");
                     }
-                    case SUSPENDED -> waiting.accept(child.error() == null ? "Its batch is paused" : child.error());
+                    case SUSPENDED ->
+                        report.waits(Cause.PAUSED, child.error() == null ? "Its batch is paused" : child.error());
                     case WAITING -> {
-                        waiting.accept(child.error());
+                        report.waits(Cause.QUEUED, child.error());
                         if (member.clock().nanos() - idle < WAITING.toNanos()) break;
                         // Its submitter may have stopped before giving it a job.
                         idle = member.clock().nanos();
                         batches.resume(id);
                     }
                     case RUNNING -> {
-                        waiting.accept(child.error());
+                        if (child.error() == null) report.proceeds();
+                        else report.waits(Cause.CLUSTER, child.error());
                         idle = member.clock().nanos();
                     }
                 }
@@ -112,15 +123,20 @@ record BatchSteps(
                 // Includes a missing copy, which can come back with its machine or from a backup.
                 if (unavailable instanceof JobRefusedException conflict
                         && conflict.reason() == JobRefusedException.Reason.CONFLICT) {
+                    report.failed(attempts, Cause.TASK, type(conflict));
                     return failed(attempts, conflict.getMessage());
                 }
-                waiting.accept(unavailable.getMessage());
+                report.waits(Cause.UNAVAILABLE, unavailable.getMessage());
             } catch (IllegalStateException changed) {
                 requireConducting(); // a member that stops refuses everything
-                if (++refused == PUBLICATIONS) return failed(attempts, message(changed));
-                waiting.accept(changed.getMessage());
+                if (++refused == PUBLICATIONS) {
+                    report.failed(attempts, Cause.CLUSTER, type(changed));
+                    return failed(attempts, message(changed));
+                }
+                report.waits(Cause.UNAVAILABLE, changed.getMessage());
             } catch (RuntimeException | LinkageError failure) {
                 requireConducting();
+                report.failed(attempts, Cause.TASK, type(failure));
                 return failed(attempts, message(failure));
             }
             pause(turn);
@@ -166,16 +182,24 @@ record BatchSteps(
         return failure.getMessage() == null ? failure.toString() : failure.getMessage();
     }
 
-    private String tooMany(BatchStep step, Child child) {
+    static String type(Throwable failure) {
+        return failure.getClass().getName();
+    }
+
+    /// {@return one failure of this batch, or null if it cannot be read}
+    private Batch.Failure<?> firstFailure(String id) {
+        try {
+            return batches.failure(id);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static String tooMany(BatchStep step, Child child, Batch.Failure<?> failure) {
         String message = child.failed() + " of the " + child.saved() + " indices computed failed, "
                 + step.toleratedFailures() + " tolerated";
-        try {
-            var failure = batches.failure(child.id());
-            if (failure == null) return message;
-            return message + ". Index " + failure.index() + ": " + failure.type() + ": " + failure.message();
-        } catch (RuntimeException unavailable) {
-            return message;
-        }
+        if (failure == null) return message;
+        return message + ". Index " + failure.index() + ": " + failure.type() + ": " + failure.message();
     }
 
     // --- stopping

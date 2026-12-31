@@ -8,6 +8,11 @@
   lire un CSV, filtrer, totaliser, écrire. Une faute est signalée avec sa ligne et son étape avant tout calcul. (#241)
 - **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
   `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
+- **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Calculs → Workflows** : le graphe, la
+  chronologie, les attentes et leurs causes, les tentatives de chaque étape, la comparaison de deux workflows et le déroulé
+  pas à pas des faits enregistrés. (#14)
+- **Historique.** `workflows.history(id)` et `GET /api/observatory/workflows` rendent les faits datés d’une exécution. Ils
+  survivent à l’arrêt de tous les membres. Un workflow de la 0.10.0 reste lisible, sans ses dates.
 
 ## 0.10.0
 

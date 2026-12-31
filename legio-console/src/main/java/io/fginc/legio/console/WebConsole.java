@@ -22,6 +22,7 @@ import io.fginc.legio.reports.SupportBundle;
 import io.fginc.legio.reports.TrafficReport;
 import io.fginc.legio.reports.WebAssets;
 import io.fginc.legio.reports.WebTheme;
+import io.fginc.legio.reports.WorkflowReport;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -132,6 +133,7 @@ final class WebConsole implements AutoCloseable {
     private final Map<String, byte[]> files;
     private final ComputeReport computeReport;
     private final DurableReport durableReport;
+    private final WorkflowReport workflowReport;
     private final JvmReport jvm;
     private final TrafficReport traffic;
     private final NetworkProbe network;
@@ -167,6 +169,7 @@ final class WebConsole implements AutoCloseable {
         this.files = Map.copyOf(content);
         this.computeReport = new ComputeReport(legio);
         this.durableReport = new DurableReport(legio);
+        this.workflowReport = new WorkflowReport(legio);
         this.jvm = new JvmReport(legio);
         this.traffic = new TrafficReport(legio);
         this.network = new NetworkProbe(legio);
@@ -420,6 +423,7 @@ final class WebConsole implements AutoCloseable {
                 }
                 case ComputeReport.PATH -> computeReport.handle(ex);
                 case DurableReport.PATH -> durableReport.handle(ex);
+                case WorkflowReport.PATH -> workflowReport.handle(ex);
                 case JvmReport.PATH -> jvm.handle(ex);
                 case TrafficReport.PATH -> traffic.handle(ex);
                 case NetworkProbe.PATH -> network.handle(ex);

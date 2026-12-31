@@ -6,8 +6,11 @@ import io.fginc.legio.coordination.Mandates.Entry;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ConsensusGroup;
 import io.fginc.legio.spi.ServiceScheduler;
+import io.fginc.legio.workflow.WorkflowHistory.Cause;
+import io.fginc.legio.workflow.WorkflowHistory.Usage;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -15,10 +18,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 /// Conducts one workflow under one mandate, from the claim to the end or to the loss of the mandate.
 ///
@@ -35,14 +38,51 @@ final class Conductor {
     private static final Duration RETRY = Duration.ofMillis(200);
     private static final System.Logger LOG = System.getLogger(Workflows.class.getName());
 
+    /// Shorter waits are part of any step, and are not kept in the history.
+    static final Duration BRIEF = Duration.ofSeconds(1);
+
+    /// What a step says while it runs. The next decision records it.
+    interface Report {
+        /// For what belongs to no history.
+        Report NONE = new Report() {
+            @Override
+            public void waits(Cause cause, String reason) {}
+
+            @Override
+            public void proceeds() {}
+
+            @Override
+            public void failed(long attempt, Cause cause, String error) {}
+
+            @Override
+            public void used(Usage usage) {}
+        };
+
+        /// The step is held back, until the next call or its end. Call again as often as needed.
+        ///
+        /// @param reason text for [WorkflowStatus.Step#error], or null
+        void waits(Cause cause, String reason);
+
+        /// Nothing holds the step back.
+        void proceeds();
+
+        /// An attempt failed, whether another one follows or not.
+        ///
+        /// @param error class of the exception, or null
+        void failed(long attempt, Cause cause, String error);
+
+        /// @param usage replaces the former one
+        void used(Usage usage);
+    }
+
     /// What computes the steps. Both methods block, and can run on two members at once.
     interface Work {
         /// Runs a step to its end, from wherever a former conductor left it.
         ///
-        /// @param waiting receives what the step waits for, or null when nothing holds it back
+        /// @param report receives what happens to it
         /// @return a final state
         /// @throws InterruptedException if this member stops conducting first
-        Progress.Step run(Definition.Task step, Consumer<String> waiting) throws InterruptedException;
+        Progress.Step run(Definition.Task step, Report report) throws InterruptedException;
 
         /// Stops a failed or cancelled step for good, even across the stop of every member.
         ///
@@ -75,7 +115,16 @@ final class Conductor {
     /// Failed steps that can no longer start.
     private final Set<Integer> settled = ConcurrentHashMap.newKeySet();
 
-    private final Map<Integer, String> waiting = new ConcurrentHashMap<>();
+    /// What holds a step back.
+    ///
+    /// @param since when this cause began
+    private record Waiting(Cause cause, String reason, long since) {}
+
+    private final Map<Integer, Waiting> waiting = new ConcurrentHashMap<>();
+    /// Events not recorded yet.
+    private final ConcurrentLinkedQueue<History.Event> facts = new ConcurrentLinkedQueue<>();
+
+    private final Map<Integer, Usage> used = new ConcurrentHashMap<>();
 
     /// @param entry record giving the mandate to this member
     /// @param available false when this member must stop conducting
@@ -123,7 +172,7 @@ final class Conductor {
                 boolean finished = next.over() && settled(next);
                 boolean due = clock.nanos() - written >= RENEWAL.toNanos();
                 if (finished || due || !next.equals(progress)) {
-                    next = next.with(noted(next));
+                    next = next.with(noted(next)).with(dated(next));
                     if (!record(next, finished)) return;
                     if (finished) {
                         LOG.log(System.Logger.Level.INFO, "Workflow " + id + " " + next.state(false));
@@ -155,10 +204,28 @@ final class Conductor {
         var notes = new HashMap<Integer, Progress.Step>();
         for (int i = 0; i < tasks.size(); i++) {
             if (progress.steps().get(i).state() == StepState.RUNNING) {
-                notes.put(i, new Progress.Step(StepState.RUNNING, 0, waiting.get(i)));
+                var held = waiting.get(i);
+                notes.put(i, new Progress.Step(StepState.RUNNING, 0, held == null ? null : held.reason()));
             }
         }
         return notes;
+    }
+
+    /// The history with what happened since the last decision. What this takes is lost if the decision is not
+    /// recorded: this member then conducts no more.
+    private History dated(Progress next) {
+        long now = clock.millis();
+        var known = new ArrayList<History.Event>();
+        for (var fact = facts.poll(); fact != null; fact = facts.poll()) known.add(fact);
+        waiting.forEach((position, held) -> {
+            if (next.steps().get(position).state() != StepState.RUNNING || !lasted(held, now)) return;
+            known.add(History.Event.waits(position, held.cause(), held.since()));
+        });
+        return progress.history().decided(next.steps(), known, Map.copyOf(used), now);
+    }
+
+    private static boolean lasted(Waiting held, long now) {
+        return now - held.since() >= BRIEF.toMillis();
     }
 
     // --- decisions
@@ -232,7 +299,9 @@ final class Conductor {
             } else if (cancelled) {
                 ends.put(position, new Progress.Step(StepState.CANCELLED, work.settle(step), null));
             } else {
-                ends.put(position, work.run(step, reason -> note(position, reason)));
+                var end = work.run(step, report(position));
+                holds(position, null); // recorded with the end
+                ends.put(position, end);
             }
         } catch (InterruptedException stopping) {
             Thread.currentThread().interrupt();
@@ -256,9 +325,41 @@ final class Conductor {
         }
     }
 
-    private void note(int position, String reason) {
-        if (reason == null) waiting.remove(position);
-        else waiting.put(position, reason);
+    private Report report(int position) {
+        return new Report() {
+            @Override
+            public void waits(Cause cause, String reason) {
+                holds(position, new Waiting(cause, reason, clock.millis()));
+            }
+
+            @Override
+            public void proceeds() {
+                holds(position, null);
+            }
+
+            @Override
+            public void failed(long attempt, Cause cause, String error) {
+                facts.add(History.Event.failed(position, clock.millis(), cause, attempt, error));
+            }
+
+            @Override
+            public void used(Usage usage) {
+                used.put(position, usage);
+            }
+        };
+    }
+
+    /// @param next what holds the step back from now on, or null
+    private void holds(int position, Waiting next) {
+        waiting.compute(position, (i, held) -> {
+            if (held == null) return next;
+            if (next != null && next.cause() == held.cause()) {
+                return new Waiting(held.cause(), next.reason(), held.since());
+            }
+            long now = clock.millis();
+            if (lasted(held, now)) facts.add(History.Event.waited(position, held.cause(), held.since(), now));
+            return next;
+        });
     }
 
     private void wake() {

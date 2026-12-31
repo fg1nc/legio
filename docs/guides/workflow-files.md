@@ -71,6 +71,8 @@ The paths of the file start from its directory. You then find there:
 - `large-v1/part-00000.csv`: `pen` and `binder`
 - `others-v1/part-00000.csv`: `notebook`, and `eraser` whose quantity is missing
 
+Add `-Pserve=600` to keep the [pages of the workflow](workflows.md) open for ten minutes after the computation. The demo prints the address to open in the browser.
+
 For a second run, change the version: a directory already written is refused.
 
 ## 4. Correct a mistake
