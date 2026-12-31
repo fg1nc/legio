@@ -87,7 +87,7 @@ class ParentBatchesTest extends DurableCluster {
         // The member that submitted disappears. The next one has the same rights, whatever its name.
         nodes.remove(node);
         TestCrash.crash(node);
-        awaitMembers();
+        awaitCopies();
         var next = nodes.getFirst();
         var second = parent(next, "close");
         await("the first segment", () -> second.child("long").saved() == 256);
