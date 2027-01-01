@@ -69,9 +69,12 @@
   lots. Il contient `legio-workflow` et `legio-workflow-yaml`.
 - **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
   `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
-- **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Calculs → Workflows** : le graphe, la
+- **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Workflows** : le graphe, la
   chronologie, les attentes et leurs causes, les tentatives de chaque étape, la comparaison de deux workflows et le déroulé
   pas à pas des faits enregistrés. (#14)
+- **Le fichier dans la page Workflows.** La page range les exécutions sous leur fichier YAML et montre ce fichier, avec ses
+  valeurs et la durée de chaque étape en face. L’exploitation lit donc le fichier et ses paramètres : n’y mettez aucun mot
+  de passe. (#281)
 - **Historique.** `workflows.history(id)` et `GET /api/observatory/workflows` rendent les faits datés d’une exécution. Ils
   survivent à l’arrêt de tous les membres. Un workflow de la 0.10.0 reste lisible, sans ses dates.
 

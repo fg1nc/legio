@@ -4,6 +4,7 @@ import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
 import io.fginc.legio.batch.Snapshot;
 import io.fginc.legio.workflow.Workflow;
+import io.fginc.legio.workflow.WorkflowSource;
 import io.fginc.legio.workflow.yaml.WorkflowFileException.Problem;
 import io.fginc.legio.workflow.yaml.internal.Expr;
 import io.fginc.legio.workflow.yaml.internal.Type;
@@ -59,11 +60,13 @@ public final class WorkflowFile {
     /// @param otherwise value used when none is given, or null if one is needed
     public record Parameter(String name, String type, String otherwise) {}
 
+    private final String text;
     private final Node root;
     private final List<Parameter> parameters;
 
-    private WorkflowFile(Node root) {
-        this.root = root;
+    private WorkflowFile(String text) {
+        this.text = text;
+        root = Settings.parse(text);
         var file = Settings.of(root, new Values(Map.of()));
         String format = file.raw("format");
         if (!format.equals("" + FORMAT)) {
@@ -86,7 +89,7 @@ public final class WorkflowFile {
     ///
     /// @throws WorkflowFileException if its structure is wrong. [#check] looks at the steps
     public static WorkflowFile parse(String text) {
-        return new WorkflowFile(Settings.parse(text));
+        return new WorkflowFile(text);
     }
 
     private static List<Parameter> parameters(Settings declared) {
@@ -121,12 +124,16 @@ public final class WorkflowFile {
     /// @throws WorkflowFileException with all that is to correct
     public String check(Map<String, String> values) {
         var compiled = compiled(values);
-        compiled.workflow(new FrozenCode("0".repeat(64)), compiled.compiler().supposed(compiled.id()));
+        compiled.workflow(
+                new FrozenCode("0".repeat(64)), compiled.compiler().supposed(compiled.id()), source(compiled, values));
         return compiled.id();
     }
 
     /// Checks the file, then gives the workflow to submit. The same file with the same values gives the same
-    /// workflow.
+    /// workflow, even if a comment differs.
+    ///
+    /// The workflow keeps the text of the file and the values, and the operator pages show them. Never put a
+    /// password in them.
     ///
     /// It also copies the maps that the file reads, as [DurableBatches#freeze] does: stop their writers first.
     /// The copy is made once for each identifier of a workflow, and found again afterwards, even if the map has
@@ -140,19 +147,32 @@ public final class WorkflowFile {
         var compiled = compiled(values);
         var copies = compiled.compiler().copies(compiled.id(), objects);
         try {
-            return compiled.workflow(objects.freezeCode(new ByteArrayInputStream(code())), copies);
+            return compiled.workflow(
+                    objects.freezeCode(new ByteArrayInputStream(code())), copies, source(compiled, values));
         } catch (IOException impossible) {
             throw new UncheckedIOException(impossible);
         }
     }
 
-    private record Compiled(String id, Compiler compiler) {
-        Workflow workflow(FrozenCode code, Map<String, Snapshot> copies) {
-            return compiler.workflow(id, code, copies);
+    record Compiled(String id, Compiler compiler) {
+        Workflow workflow(FrozenCode code, Map<String, Snapshot> copies, WorkflowSource source) {
+            return compiler.workflow(id, code, copies, source);
         }
     }
 
-    private Compiled compiled(Map<String, String> given) {
+    /// @param given values that gave `compiled`
+    WorkflowSource source(Compiled compiled, Map<String, String> given) {
+        var values = parameters.stream()
+                .map(parameter -> new WorkflowSource.Value(
+                        parameter.name(),
+                        compiled.compiler().value(parameter.name()),
+                        given.containsKey(parameter.name())))
+                .toList();
+        String name = Settings.of(root, new Values(Map.of())).raw("workflow");
+        return new WorkflowSource(name, text, values, compiled.compiler().places());
+    }
+
+    Compiled compiled(Map<String, String> given) {
         var values = values(given);
         var file = Settings.of(root, values);
         String id = file.text("workflow");

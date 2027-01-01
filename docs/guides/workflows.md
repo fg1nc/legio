@@ -99,8 +99,7 @@ For the configuration of the members, see [Run a workflow (French)](../../legio-
 
 ### See the run
 
-Open [the web page](../reference/observability.md#web-console), then **Calculs → Workflows** (Computations → Workflows).
-Click a workflow.
+Open [the web page](../reference/observability.md#web-console), then **Workflows** in the left menu. Click a workflow.
 
 ![The graph, the timeline and the waits of a workflow of nine steps](../images/workflow.png)
 
@@ -110,6 +109,8 @@ Click a workflow.
 - **Rejouer à l’écran** (Replay on screen) goes through the recorded facts at the speed you choose. Nothing is computed or exported again.
 
 To find out why a workflow took longer than the day before, tick both in the list, then **Comparer** (Compare).
+
+A workflow [described in a file](workflow-files.md#see-the-file-in-the-web-page) also has a **Fichier** (File) tab.
 
 In Java, `workflows.history(id)` returns the same facts. See
 [Understand a run](../../legio-workflow/README.md#comprendre-une-exécution).

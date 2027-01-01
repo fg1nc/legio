@@ -22,10 +22,12 @@ record Values(Map<String, Expr.Constant> constants) {
 
     /// {@return the text where each `${name}` gives way to its value}
     String in(String text) {
-        return REFERENCE
-                .matcher(text)
-                .replaceAll(found ->
-                        Matcher.quoteReplacement(text(get(found.group(1)).value())));
+        return REFERENCE.matcher(text).replaceAll(found -> Matcher.quoteReplacement(text(found.group(1))));
+    }
+
+    /// {@return the text that replaces a parameter}
+    String text(String name) {
+        return text(get(name).value());
     }
 
     private static String text(Serializable value) {

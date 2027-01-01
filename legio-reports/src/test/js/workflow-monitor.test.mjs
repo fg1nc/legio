@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const script = new URL("../../main/resources/io/fginc/legio/reports/ui/workflow-monitor.js", import.meta.url);
+const script = name => readFileSync(new URL("../../main/resources/io/fginc/legio/reports/ui/" + name, import.meta.url), "utf8");
 const h = (tag, attrs, ...items) => items.flat(Infinity).filter(x => x != null && x !== false).join("");
 const usage = { job: null, done: 5, total: 5, failed: 0 };
 const step = (name, dependsOn, startedAt, endedAt, state = "SUCCEEDED") =>
@@ -17,13 +17,14 @@ const diamond = (events = [], more = {}) => ({ id: "close", state: "SUCCEEDED", 
 
 function monitor(answer, args = []) {
   const asked = [];
-  const ui = vm.createContext({ AbortSignal, URLSearchParams, structuredClone, h, num: String, bytes: String, shortId: id => id.slice(0, 8), render() {}, location: {},
+  const ui = vm.createContext({ AbortSignal, URLSearchParams, structuredClone, h, num: String, bytes: String, shortId: id => id.slice(0, 8), render() {}, location: {}, navigator: {},
     window: { history: { pushState() {} } }, state: { info: { members: [] } }, memberLabel: m => m.host,
     document: { createElementNS: (_, name) => ({ text: "", setAttribute(key, value) { assert.doesNotMatch(String(value), /NaN|undefined/, `${name} ${key}`); }, addEventListener() {}, append(...c) { this.text += name === "title" ? "" : c.join(" "); }, toString() { return this.text; } }) },
     route: () => ({ view: "workflows", args }), page: (_, ...content) => h("div", {}, content), facts: items => items.map(([k, v]) => [k, " ", v, "\n"]),
     dataTable: (_, rows) => rows.join("\n"), sidePanel: (title, _, ...content) => ({ dataset: {}, text: title + "\n" + h("div", {}, content) }),
     datasetRequest: async path => { asked.push(path); return answer(path); } });
-  return { ...vm.runInContext(readFileSync(script, "utf8") + "\nworkflowMonitor;", ui), asked, args };
+  const file = vm.runInContext(script("workflow-file.js") + "\nworkflowFile;", ui);
+  return { ...vm.runInContext(script("workflow-monitor.js") + "\nworkflowMonitor;", ui), file, asked, args };
 }
 const shown = async (w, args = [w.id]) => {
   const m = monitor(path => path.includes("history") ? { events: [] } : w, args);
@@ -108,7 +109,7 @@ test("the list counts the filters and says what it leaves out", async () => {
   const m = monitor(() => ({ now: 9000, total: 300, workflows: [line("x", "RUNNING", 0), line("y", "FAILED", 1)] }));
   await m.refresh();
   const text = String(m.view([]));
-  assert.match(text, /Tous 2.*En cours 1.*Échoués 1.*Avec reprise 1/);
+  assert.match(text, /Toutes les exécutions 2.*En cours 1.*Échoués 1.*Avec reprise 1/);
   assert.match(text, /2 workflows affichés sur 300/);
 });
 
@@ -155,4 +156,106 @@ test("the comparison adds up the waits of a step, and the time nobody conducted 
   const m = monitor(path => path.includes("history") ? { events: [] } : path.includes("before") ? quick : slow, ["close", "vs", "before"]);
   await m.refresh();
   assert.match(String(m.view(m.args)), /destination muette, 25 s ; sans conducteur, 5 s/);
+});
+
+const TEXT = `# The sales above a threshold.
+workflow: sales-\${day}
+parameters: { day: date, least: { type: decimal, default: 100 } }
+
+steps:
+  sales:
+    type: CsvReader
+    path: "sales/\${day}.csv"
+
+  # Two outputs,
+  # one file each.
+  sort: { type: RowFilter, from: sales, filter: amount > \${least} } # strict
+  big: { type: CsvWriter, from: sort.filter_on, folder: big/\${day} }
+
+  small:
+    type: CsvWriter
+    from: sort.filter_off
+`;
+const fileStep = (name, type, line, lastLine, reads, computedBy) => ({ name, type, line, lastLine, reads, computedBy });
+/** "sort" is light: "big" and "small" each read "sales" through it. */
+const described = (more = {}) => diamond([], {
+  steps: [step("sales", [], 0, 20000), step("big", ["sales"], 20000, 100000), step("small", ["sales"], 20000, 30000)],
+  file: { name: "sales-\${day}", text: TEXT, values: [{ name: "day", text: "2026-12-31", given: true }, { name: "least", text: "100", given: false }],
+    steps: [fileStep("sales", "CsvReader", 6, 8, [], ["sales"]), fileStep("sort", "RowFilter", 12, 12, ["sales"], ["big", "small"]),
+      fileStep("big", "CsvWriter", 13, 13, ["sort.filter_on"], ["big"]), fileStep("small", "CsvWriter", 15, 17, ["sort.filter_off"], ["small"])] }, ...more });
+
+test("a workflow is told with the steps of its file, and the critical path goes through the light ones", () => {
+  const { file, critical } = monitor(), w = described(), t = file.told(w, critical(w));
+  assert.deepEqual([...t.path], ["big", "sort", "sales"]);
+  const sort = t.steps[1];
+  assert.equal(sort.light, true);
+  assert.deepEqual([...sort.hosts], ["big", "small"]);
+  assert.deepEqual([...t.steps[2].after], ["sales"]);
+  assert.equal(file.told(diamond(), []).path, undefined, "nothing changes without a file");
+});
+
+test("the outputs of one step are one step, which fails when one of them does", () => {
+  const { file, critical } = monitor();
+  const w = described({ state: "FAILED", events: [event("FAILURE", "sort-filter_off", 30000, 50000, { cause: "ERROR", attempt: 1, count: 1 })],
+    steps: [step("sales", [], 0, 20000), step("sort", ["sales"], 20000, 40000), step("sort-filter_off", ["sales"], 20000, 50000, "FAILED"),
+      step("big", ["sort"], null, null, "BLOCKED"), step("small", ["sort-filter_off"], null, null, "BLOCKED")] });
+  w.file.steps[1].computedBy = ["sort", "sort-filter_off"];
+  const t = file.told(w, critical(w)), sort = t.steps[1];
+  assert.deepEqual([sort.state, sort.startedAt, sort.endedAt, sort.usage.done, sort.light], ["FAILED", 20000, 50000, 10, undefined]);
+  assert.equal(t.events[0].step, "sort");
+  assert.deepEqual([...t.path], ["sort", "sales"]);
+});
+
+test("a map copied at the submission has no step of the workflow", () => {
+  const { file, critical } = monitor(), w = described();
+  w.file.steps[0].computedBy = [];
+  const frozen = file.told(w, critical(w)).steps[0];
+  assert.deepEqual([frozen.light, [...frozen.hosts], frozen.state], [true, [], "SUCCEEDED"]);
+});
+
+test("the file is cut by step, each with the comment above it", () => {
+  const { file } = monitor(), blocks = file.blocks(described().file);
+  assert.deepEqual([...blocks.map(b => [b.step, b.lines[0][0], b.lines.at(-1)[0]])], [[null, 1, 5], ["sales", 6, 8], ["sort", 10, 12], ["big", 13, 13], ["small", 15, 17]]);
+});
+
+test("the values are put in the file or left as written, never in a comment", () => {
+  const { file } = monitor(), f = described().file;
+  const text = (line, filled, name) => file.parts(line, f, filled, name).map(([cls, part]) => cls ? `<${cls}:${part}>` : part).join("");
+  assert.equal(text('    path: "sales/${day}.csv" # ${day}', true), '    <k:path>: "sales/<v:2026-12-31>.csv" <c:# ${day}>');
+  assert.equal(text("  sort: { filter: n > ${least} }", false, "sort"), "  <n:sort>: { <k:filter>: n > <v:${least}> }");
+  assert.equal(text("  filter: city = 'a # b' # c", true), "  <k:filter>: city = 'a # b' <c:# c>");
+  assert.equal(text("  path: ${other}", true), "  <k:path>: <v:${other}>");
+  assert.deepEqual([...file.place(f, f.steps[0])], ["path", "sales/2026-12-31.csv"]);
+  assert.deepEqual([...file.place(f, f.steps[2])], ["folder", "big/2026-12-31"]);
+  assert.equal(file.place(f, f.steps[1]), null);
+});
+
+test("the graph shows the steps of the file, and the card of a light one says where it is computed", async () => {
+  const [text] = await shown(described(), ["close", "sort"]);
+  assert.match(text, /day 2026-12-31.*least 100 \(par défaut\)/s);
+  assert.match(text, /GrapheFichier/);
+  assert.match(text, /sort RowFilter/);
+  assert.match(text, /filter_on/);
+  assert.match(text, /passent directement dans big et small\./);
+  const [card] = await shown(described(), ["close", "big"]);
+  assert.match(card, /Écrit dansbig\/2026-12-31/);
+  assert.match(card, /Peut commencersales vient de finir/);
+});
+
+test("the file tab shows the lines and what each step did", async () => {
+  const [text] = await shown(described(), ["close", "", "file"]);
+  assert.match(text, /8    path: "sales\/2026-12-31\.csv"/);
+  assert.match(text, /5 lignes lues20 s/);
+  assert.match(text, /Calculée dans big et small/);
+  assert.doesNotMatch(text, /Chronologie/);
+});
+
+test("the list puts the runs under their file, and those without one apart", async () => {
+  const line = (id, acceptedAt, file, state = "SUCCEEDED") => ({ id, state, acceptedAt, decidedAt: acceptedAt + 5000, submitter: "A", conductor: "A", addresses: {}, takeovers: 0, steps: { SUCCEEDED: 2 }, file });
+  const sales = day => ({ name: "sales-${day}", steps: 4, values: [{ name: "day", text: day, given: true }, { name: "least", text: "100", given: false }] });
+  const m = monitor(() => ({ now: 9000, total: 6, workflows: [line("java", 900), line("s1", 100, sales("d1")), line("s2", 200, sales("d2")), line("s3", 300, sales("d3")), line("s4", 400, sales("d4"), "FAILED")] }));
+  await m.refresh();
+  const text = String(m.view([]));
+  assert.match(text, /Par fichier.*sales-\$\{day\}4 étapes · 4 exécutions.*Durée habituelle5 s.*day d4Échoué.*day d2.*1 exécution plus ancienne.*Sans fichier.*java/s);
+  assert.doesNotMatch(text, /least|day d1/);
 });

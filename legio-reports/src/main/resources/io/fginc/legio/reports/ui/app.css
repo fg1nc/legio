@@ -233,6 +233,59 @@ button.wf-line:is(:hover, .selected):not(:disabled) { background: var(--tint); c
 .wf-replay .tick { position: absolute; top: 0; width: 3px; height: 9px; margin-left: -1px; border-radius: 1px; background: var(--warn); }
 .wf-replay .tick.FAILURE { background: var(--bad); }
 .wf-replay .tick:is(.TAKEOVER, .CANCELLATION) { background: var(--ink); }
+/* The workflows under their file */
+.wf-files { display: grid; gap: 12px; }
+.wf-file { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.wf-file > header { display: grid; grid-template-columns: minmax(0, 1fr) 190px 120px 110px; gap: 6px 20px; align-items: center; padding: 11px 14px; background: var(--bg); }
+.wf-file h2 { font-size: 14px; font-weight: 600; letter-spacing: 0; overflow-wrap: anywhere; }
+:is(.wf-file, .wf-head, .crumbs) em { color: var(--accent); font-style: normal; }
+.wf-file header small { display: block; color: var(--muted); }
+.wf-file header > :last-child { justify-self: end; }
+.wf-spark { display: flex; align-items: flex-end; gap: 3px; height: 32px; }
+.wf-spark i { flex: 1; max-width: 12px; border-radius: 2px 2px 0 0; background: var(--accent); opacity: .55; }
+.wf-spark i:last-child { opacity: 1; }
+.wf-spark .bad { background: var(--bad); opacity: 1; }
+.wf-run { display: grid; grid-template-columns: minmax(0, 1fr) 96px 130px 90px 200px; gap: 4px 20px; align-items: center; padding: 7px 14px; border-top: 1px solid var(--line); color: inherit; }
+.wf-run:hover { background: var(--tint); text-decoration: none; }
+.wf-run .badge { justify-self: start; }
+.wf-run :is(.num, .muted) { font-size: 12.5px; }
+.wf-values { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 12.5px var(--mono); overflow-wrap: anywhere; }
+.wf-values span { color: var(--muted); }
+.wf-older { padding: 7px 14px; border-top: 1px solid var(--line); }
+/* The run of a file: the graph of its steps, then the file with the time in its margin */
+.wf-graph .light .mark { fill: var(--m7); }
+.wf-graph .host .box { stroke: var(--accent); stroke-dasharray: 4 3; }
+.wf-graph .out { font: 10.5px var(--mono); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.wf-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); }
+.wf-tabs a { margin-bottom: -1px; padding: 6px 0 8px; border-bottom: 2px solid transparent; color: var(--muted); }
+.wf-tabs a:hover { text-decoration: none; color: var(--ink); }
+.wf-tabs a[aria-selected=true] { border-color: var(--accent); color: var(--ink); }
+.wf-below { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.wf-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.wf-card h3 { overflow-wrap: anywhere; }
+.wf-blocks { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.wf-block { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 42%); }
+.wf-block + .wf-block { border-top: 1px solid var(--line); }
+.wf-block.go { cursor: pointer; }
+.wf-block.selected { background: var(--tint); box-shadow: inset 3px 0 var(--accent); }
+.wf-lines { padding: 6px 0; font: 12.5px/1.62 var(--mono); }
+.wf-code { display: grid; grid-template-columns: 46px minmax(0, 1fr); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wf-code > i { padding-right: 12px; color: var(--muted); font-style: normal; text-align: right; opacity: .65; user-select: none; }
+.wf-code > span { padding-right: 16px; }
+.y-k { color: var(--accent); }
+.y-n { color: inherit; font-weight: 600; }
+.y-c { color: var(--muted); font-style: italic; }
+.y-v { padding: 0 3px; border-radius: 3px; background: var(--warn-bg); color: var(--warn); }
+.wf-margin { padding: 9px 14px; border-left: 1px solid var(--line); background: var(--bg); }
+.wf-block.selected .wf-margin { background: none; }
+.wf-margin .row { display: flex; justify-content: space-between; gap: 10px; }
+.wf-margin b { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wf-margin small { display: block; color: var(--muted); }
+.wf-when { position: relative; height: 10px; margin: 6px 0; border-radius: 3px; background: var(--off-bg); }
+.wf-when i { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 3px; background: var(--accent); }
+.wf-when .FAILED { background: var(--bad); }
+.wf-see { font-size: 12.5px; }
+@media (max-width: 1080px) { .wf-below { grid-template-columns: minmax(0, 1fr); } }
 .wf-versus { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .wf-versus > div { display: grid; align-content: start; gap: 3px; padding: 10px 14px; border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: var(--radius); }
 .wf-versus > div + div { border-top-color: var(--m4); }
@@ -255,6 +308,11 @@ button.wf-line:is(:hover, .selected):not(:disabled) { background: var(--tint); c
   .wf-line { grid-template-columns: 104px minmax(0, 1fr) 60px; }
   .wf-over { right: 80px; left: 124px; }
   .wf-label { display: none; }
+  .wf-file > header { grid-template-columns: minmax(0, 1fr) auto; }
+  .wf-run { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .wf-more { display: none; }
+  .wf-block { grid-template-columns: minmax(0, 1fr); }
+  .wf-margin { border-left: 0; }
   .wf-why li { grid-template-columns: 60px minmax(0, 1fr); }
   .wf-why .badge { grid-column: 2; justify-self: start; }
   .wf-versus { grid-template-columns: minmax(0, 1fr); }

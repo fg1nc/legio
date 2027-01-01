@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.snakeyaml.engine.v2.common.FlowStyle;
 import org.snakeyaml.engine.v2.composer.Composer;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
@@ -110,6 +111,24 @@ final class Settings {
     int line(String name) {
         var node = nodes.get(name);
         return node == null ? line : line(node);
+    }
+
+    /// The last line of a setting.
+    int lastLine(String name) {
+        var node = nodes.get(name);
+        while (!(node instanceof ScalarNode)) {
+            if (node instanceof MappingNode mapping && mapping.getFlowStyle() == FlowStyle.BLOCK) {
+                node = mapping.getValue().getLast().getValueNode();
+            } else if (node instanceof SequenceNode sequence && sequence.getFlowStyle() == FlowStyle.BLOCK) {
+                node = sequence.getValue().getLast();
+            } else {
+                break;
+            }
+        }
+        // A text on several lines ends where the next line starts.
+        return node.getEndMark()
+                .map(mark -> mark.getColumn() == 0 ? mark.getLine() : mark.getLine() + 1)
+                .orElse(line(name));
     }
 
     Set<String> names() {

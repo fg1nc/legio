@@ -11,11 +11,14 @@ import java.util.regex.Pattern;
 /// explain its waits and to compare it with another one.
 ///
 /// It is kept with the state of the workflow, in the same decisions: it survives the stop of every member, and
-/// goes away with the workflow. It holds neither a value, nor a parameter, nor the message of an exception.
+/// goes away with the workflow. It holds no data computed, no parameter of a task, and no message of an exception. The
+/// file of [#source] shows the values given to its own parameters.
 /// The times come from the clock of the member that conducts, and never go back.
 ///
 /// @param id identifier of the workflow
 /// @param code SHA-256 of its frozen code
+/// @param source file it comes from, or null for a workflow written in Java or accepted by a version that did not keep
+///     it
 /// @param state of the whole
 /// @param acceptedAt when it was accepted
 /// @param submitter member that accepted it, and conducted it first
@@ -32,6 +35,7 @@ import java.util.regex.Pattern;
 public record WorkflowHistory(
         String id,
         String code,
+        WorkflowSource source,
         State state,
         Instant acceptedAt,
         String submitter,

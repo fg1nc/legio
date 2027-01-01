@@ -75,6 +75,17 @@ Ajoutez `-Pserve=600` pour garder les [pages du workflow](workflows.fr.md) ouver
 
 Pour un second lancement, changez la version : un répertoire déjà écrit est refusé.
 
+### Revoir le fichier dans la page web
+
+Dans **Workflows**, les exécutions sont rangées sous leur fichier, avec leurs paramètres et leur durée. Cliquez sur une exécution :
+
+- **Graphe** montre les étapes du fichier et leurs liens. Une étape en bleu clair n’a pas de durée à elle : ses lignes passent directement dans une autre étape. Cliquez dessus pour savoir laquelle.
+- **Fichier** montre le fichier tel qu’il a été soumis. En face de chaque étape : ses lignes, sa durée, ou l’étape qui la calcule. **Tel qu’écrit** remet les `${…}` à la place des valeurs.
+
+![Le fichier d’un workflow, avec ce que chaque étape a fait](../images/workflow-file.png)
+
+Toute personne qui a accès à cette page lit le fichier et ses paramètres. **N’y écrivez jamais de mot de passe.**
+
 ## 4. Corriger une faute
 
 Remplacez `prix >` par `pris >`, puis relancez. Rien n’est calculé, et le message dit où regarder :

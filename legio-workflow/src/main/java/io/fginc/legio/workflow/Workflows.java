@@ -135,8 +135,11 @@ public final class Workflows {
         }
         var classes = conductors.verified(definition, batches);
         String registration = register(definition, bytes, batches);
+        String source = workflow.source() == null
+                ? null
+                : define(id, workflow.source().encode(), batches).digest();
         long now = local.clock().millis();
-        var acceptance = new Acceptance(digest, now, ParentBatches.environment(), registration, objects);
+        var acceptance = new Acceptance(digest, source, now, ParentBatches.environment(), registration, objects);
         conductors.launching(id);
         try {
             var entry = registry.create(
@@ -174,20 +177,27 @@ public final class Workflows {
                 .filter(Definition.Input.class::isInstance)
                 .map(input -> ((Definition.Input) input).snapshot())
                 .toList();
-        String digest;
-        try {
-            digest = batches.define(bytes);
-        } catch (IllegalStateException | MissingArtifactException ending) {
-            throw forgotten(definition.id());
-        }
-        var registration = batches.registration();
-        if (registration == null || !registration.definitions().contains(digest)) throw forgotten(definition.id());
+        var defined = define(definition.id(), bytes, batches);
         try {
             batches.keep(List.of(new FrozenCode(definition.code())), inputs);
         } catch (IllegalStateException ending) {
             throw forgotten(definition.id());
         }
-        return registration.name();
+        return defined.registration();
+    }
+
+    private record Defined(String digest, String registration) {}
+
+    private static Defined define(String id, byte[] bytes, ParentBatches batches) throws InterruptedException {
+        String digest;
+        try {
+            digest = batches.define(bytes);
+        } catch (IllegalStateException | MissingArtifactException ending) {
+            throw forgotten(id);
+        }
+        var registration = batches.registration();
+        if (registration == null || !registration.definitions().contains(digest)) throw forgotten(id);
+        return new Defined(digest, registration.name());
     }
 
     /// Whether the registration of a recorded workflow goes on. Whoever forgets asks for the end, reads the
@@ -436,12 +446,14 @@ public final class Workflows {
     private static void erase(String id, ParentBatches batches, ParentBatches.Registration registration)
             throws InterruptedException {
         for (String digest : registration.definitions()) {
-            Definition definition;
+            byte[] bytes;
             try {
-                definition = Definition.decode(batches.definition(digest));
+                bytes = batches.definition(digest);
             } catch (MissingArtifactException gone) {
                 continue; // it goes after what its steps left
             }
+            if (WorkflowSource.is(bytes)) continue;
+            var definition = Definition.decode(bytes);
             var keys = definition.keys();
             for (var step : Progress.tasks(definition)) {
                 batches.erase(BatchSteps.child(id, step.name(), keys.get(step.name()), registration.name()));

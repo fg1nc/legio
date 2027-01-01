@@ -48,6 +48,8 @@ final class Conductors implements Conducting {
 
     /// Workflows of one list: each one is a question to the voters.
     private static final int LISTED = 200;
+    /// Characters of a value in the list.
+    private static final int SHOWN = 100;
 
     private static final System.Logger LOG = System.getLogger(Workflows.class.getName());
 
@@ -70,17 +72,27 @@ final class Conductors implements Conducting {
     /// The immutable part of the record.
     ///
     /// @param digest SHA-256 of the definition
+    /// @param source SHA-256 of the [WorkflowSource], or null without one
     /// @param environment versions that compute it
     /// @param registration under which its objects are kept, see [ParentBatches.Registration]
     /// @param objects prefix of the maps of the frozen objects
-    record Acceptance(String digest, long millis, String environment, String registration, String objects) {
+    record Acceptance(
+            String digest, String source, long millis, String environment, String registration, String objects) {
         String encode() {
-            return String.join("\n", digest, Long.toString(millis), environment, registration, objects);
+            String digests = source == null ? digest : digest + "+" + source;
+            return String.join("\n", digests, Long.toString(millis), environment, registration, objects);
         }
 
         static Acceptance of(Entry entry) {
             String[] parts = entry.plan().split("\n", 5);
-            return new Acceptance(parts[0], Long.parseLong(parts[1]), parts[2], parts[3], parts[4]);
+            int plus = parts[0].indexOf('+');
+            return new Acceptance(
+                    plus < 0 ? parts[0] : parts[0].substring(0, plus),
+                    plus < 0 ? null : parts[0].substring(plus + 1),
+                    Long.parseLong(parts[1]),
+                    parts[2],
+                    parts[3],
+                    parts[4]);
         }
 
         WorkflowReceipt receipt(String id, boolean created) {
@@ -363,13 +375,53 @@ final class Conductors implements Conducting {
                         event.count(),
                         event.error()))
                 .toList();
-        return history(entry, definition.code(), acceptance, progress, steps, events);
+        return history(
+                entry, definition.code(), source(batches, acceptance.source()), acceptance, progress, steps, events);
+    }
+
+    /// {@return the file of a workflow, or null without one} What is lost only hides the file.
+    private static WorkflowSource source(ParentBatches batches, String digest) {
+        if (digest == null) return null;
+        try {
+            return WorkflowSource.decode(batches.definition(digest));
+        } catch (MissingArtifactException | IllegalArgumentException lost) {
+            return null;
+        }
+    }
+
+    /// Sources of the workflows listed, without their texts. They never change.
+    private final Map<String, WorkflowSource> listed = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, WorkflowSource> eldest) {
+            return size() > 2 * LISTED;
+        }
+    };
+
+    private WorkflowSource listed(String id, Acceptance acceptance) {
+        if (acceptance.source() == null) return null;
+        synchronized (listed) {
+            var known = listed.get(acceptance.source());
+            if (known != null) return known;
+        }
+        var source = source(batches(id, acceptance.objects()), acceptance.source());
+        if (source == null) return null;
+        var values = source.values().stream()
+                .map(value -> value.text().length() <= SHOWN
+                        ? value
+                        : new WorkflowSource.Value(value.name(), value.text().substring(0, SHOWN) + "…", value.given()))
+                .toList();
+        var head = new WorkflowSource(source.name(), "", values, source.steps());
+        synchronized (listed) {
+            listed.put(acceptance.source(), head);
+        }
+        return head;
     }
 
     /// @param code null for a line of the list, which does not read the definition
     private static WorkflowHistory history(
             Entry entry,
             String code,
+            WorkflowSource source,
             Acceptance acceptance,
             Progress progress,
             List<WorkflowHistory.Step> steps,
@@ -378,6 +430,7 @@ final class Conductors implements Conducting {
         return new WorkflowHistory(
                 entry.id(),
                 code,
+                source,
                 progress.state(entry.active()),
                 Instant.ofEpochMilli(acceptance.millis()),
                 history.submitter().isEmpty() ? null : history.submitter(),
@@ -424,8 +477,11 @@ final class Conductors implements Conducting {
             long takeovers = progress.history().events().stream()
                     .filter(event -> event.kind() == WorkflowHistory.Event.Kind.TAKEOVER)
                     .count();
+            var acceptance = Acceptance.of(entry);
             lines.add(new HistoryJson.Line(
-                    history(entry, null, Acceptance.of(entry), progress, List.of(), List.of()), steps, takeovers));
+                    history(entry, null, listed(id, acceptance), acceptance, progress, List.of(), List.of()),
+                    steps,
+                    takeovers));
         }
         return HistoryJson.list(lines, ids.size(), now);
     }
