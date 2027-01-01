@@ -177,7 +177,7 @@ public final class StreamService implements StreamEngine {
         running = false;
         coordinators.values().forEach(StreamCoordinator::stop);
         coordinators.clear();
-        subtasks.values().forEach(s -> s.stop(false, Checkpoints.NONE));
+        subtasks.values().forEach(s -> s.stop(null));
         completions.values().forEach(StreamService::close);
         completions.clear();
     }
@@ -734,19 +734,34 @@ public final class StreamService implements StreamEngine {
 
     /** Stops the subtasks of {@code job} here up to {@code generation}, and drops their batches. */
     void stopLocal(String job, long generation) {
-        stopLocal(job, generation, Checkpoints.NONE);
+        Subtask.End end = null;
+        if (generation == Long.MAX_VALUE) {
+            // The sweep can overtake Stop. Only the CP registry retains the final decision.
+            // A removed map record or a late notification gives at most a lower bound.
+            try {
+                long last = registry != null
+                        ? registry.lastComplete(job)
+                        : Math.max(checkpoints.lastComplete(job), completed.getOrDefault(job, Checkpoints.NONE));
+                end = new Subtask.End(last, registry != null);
+            } catch (RuntimeException e) {
+                LOG.log(
+                        System.Logger.Level.WARNING,
+                        "Cannot verify the last checkpoint of " + job + "; keeping prepared output",
+                        e);
+            }
+        }
+        stopLocal(job, generation, end);
     }
 
-    /**
-     * Stops the subtasks of {@code job} here up to {@code generation}, and drops their batches. When
-     * the job ended ({@code generation} {@link Long#MAX_VALUE}), its sinks commit what they prepared
-     * up to checkpoint {@code committed}, and abort the rest.
-     */
-    void stopLocal(String job, long generation, long committed) {
+    private void stopLocal(String job, long generation, long committed) {
+        stopLocal(job, generation, generation == Long.MAX_VALUE ? new Subtask.End(committed, true) : null);
+    }
+
+    private void stopLocal(String job, long generation, Subtask.End end) {
         stopped.merge(job, generation, Math::max);
         subtasks.forEach((key, subtask) -> {
             if (key.job().equals(job) && key.generation() <= generation) {
-                subtask.stop(generation == Long.MAX_VALUE, committed);
+                subtask.stop(end);
             }
         });
         inboxes.keySet().removeIf(k -> k.job().equals(job) && k.generation() <= generation && !subtasks.containsKey(k));
@@ -779,7 +794,15 @@ public final class StreamService implements StreamEngine {
      * everywhere, their sinks committing what the last complete checkpoint prepared.
      */
     void end(String job) {
-        long committed = endCheckpoints(job);
+        long committed;
+        try {
+            committed = checkpoints.end(job);
+        } catch (RuntimeException e) {
+            // Sending NONE would tell every writer to abort. Let the other members sweep instead.
+            LOG.log(System.Logger.Level.WARNING, "Cannot confirm the final checkpoint of " + job, e);
+            stopLocal(job, Long.MAX_VALUE);
+            return;
+        }
         stopEverywhere(job, Long.MAX_VALUE, committed);
     }
 
@@ -1040,22 +1063,6 @@ public final class StreamService implements StreamEngine {
             }
         }
         return checkpoints.begin(job, all, Duration.ofMillis(interval), Duration.ofMillis(timeout), state);
-    }
-
-    /**
-     * The job ended for good: its checkpoints go. Returns the last that completed; a failure leaves
-     * them to be dropped later.
-     */
-    private long endCheckpoints(String job) {
-        try {
-            return checkpoints.end(job);
-        } catch (RuntimeException e) {
-            LOG.log(
-                    System.Logger.Level.DEBUG,
-                    () -> "Checkpoints of stream job " + job + " not dropped: "
-                            + e.getClass().getSimpleName());
-            return Checkpoints.NONE;
-        }
     }
 
     StreamRuntime runtime() {

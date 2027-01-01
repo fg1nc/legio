@@ -49,9 +49,8 @@ import java.util.stream.Stream;
  * restart finds the file already renamed and does nothing. Each subtask also notes the last
  * checkpoint it committed in whole, in a hidden empty file ({@code .<prefixLength>-<prefix>-<subtask>-committed-<checkpoint>}):
  * a file of a checkpoint so noted may be gone, taken away by its reader (a drop box), and its commit
- * repeated still does nothing. Otherwise, if both files are missing, the commit fails. A checkpoint
- * that will never complete
- * deletes its pending files. Readers of the directory that skip hidden names (such as
+ * repeated still does nothing. Otherwise, if both files are missing, the commit fails.
+ * Readers of the directory that skip hidden names (such as
  * {@link FileStreamSource}) thus see each element once, in whole files. Without checkpoints, files
  * are committed from time to time, and an element may be written twice after a failure.
  *
@@ -60,11 +59,11 @@ import java.util.stream.Stream;
  *
  * <p><b>Restarts.</b> A subtask that starts deletes the in-progress files its previous runs left,
  * and, once the checkpoint it restarts from is committed ({@link Writer#recover}), their pending
- * files: those of checkpoints that never completed. A job cancelled or failed deletes the pending
- * files of its checkpoints not complete.
+ * files. At cancellation or failure, a writer drops remaining files only after publishing the
+ * last confirmed checkpoint and verifying that no later checkpoint completed.
  *
- * <p><b>Pitfalls.</b> Pending files stay hidden in the directory only when a member died between
- * {@code prepare} and {@code commit} and the job never started again. Two streams writing the same
+ * <p><b>Pitfalls.</b> Pending files may remain after a crash, a failed final commit or a stop
+ * without a confirmed decision. Inspect them before reusing the prefix. Two streams writing the same
  * directory with the same prefix delete each other's files. Deleting the directory's hidden files
  * while the stream runs loses data.
  *

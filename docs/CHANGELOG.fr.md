@@ -39,6 +39,8 @@
 
 ### Flux, reprise et exploitation
 
+- À l’arrêt d’un flux, le membre conserve les fichiers `.pending` si le dernier renommage échoue.
+  Si le balayage précède le message d’arrêt, il vérifie les checkpoints complets avant le nettoyage.
 - Après dix échecs d’authentification HTTP consécutifs, le serveur répond 429 pendant
   1 à 30 secondes. Respectez `Retry-After`. Les clients derrière un même proxy
   [partagent ce délai](reference/security.fr.md).

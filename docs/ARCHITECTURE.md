@@ -2535,10 +2535,11 @@ in two phases, with `commit` and `abort` idempotent and replayable from the prep
   `ATOMIC_MOVE`. If the prepared file is missing, the target must already exist. `abort` deletes the
   prepared file. Opening a writer deletes the `.inprogress` files that its
   subtask has left, and `recover` (called once after the recovery and the commits of the restored
-  checkpoint) its `.pending` files: prepared for a checkpoint that was never complete. The engine calls `abort` for
-  the preparations without a commit when the job ends for good (`Stop` with the maximum generation:
-  cancellation, failure), never for a simple restart, where a later generation can still
-  commit them.
+  checkpoint) its `.pending` files. When the job ends, the engine publishes confirmed output before
+  calling `abort` for the rest. If the sweep runs before `Stop`, the CP registry retains the final
+  decision. Without a registry, the member publishes the checkpoints it knows are complete and leaves
+  the other files pending. It also keeps pending files if the final `commit` fails or another generation
+  is to resume the job.
 - **Kafka** (module `legio-stream-kafka`, only additional dependency: `kafka-clients`). One split per
   partition, one assigned consumer per reader, position = next offset; `committed` commits the
   offsets of a complete checkpoint to the group if there is one. The destination is an idempotent

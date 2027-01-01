@@ -39,6 +39,8 @@
 
 ### Streams, recovery and operations
 
+- When a stream stops, the member keeps `.pending` files if the final rename fails.
+  If the sweep runs before the stop message, it checks completed checkpoints before cleanup.
 - After ten HTTP authentication failures in a row, the server answers 429 for
   1 to 30 seconds. Respect `Retry-After`. Clients behind the same proxy
   [share this delay](reference/security.md).

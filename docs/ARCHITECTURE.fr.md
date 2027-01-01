@@ -2538,10 +2538,11 @@ en deux phases, `commit` et `abort` idempotents et rejouables depuis les seuls o
   `ATOMIC_MOVE`. Si le fichier préparé manque, la cible doit déjà exister. `abort` supprime le
   fichier préparé. L'ouverture d'un écrivain supprime les `.inprogress` que sa
   sous-tâche a laissés, et `recover` (appelé une fois après la reprise et les commits du checkpoint
-  restauré) ses `.pending` : préparés pour un checkpoint jamais complet. Le moteur appelle `abort` pour
-  les préparations sans commit quand le job finit pour de bon (`Stop` de génération maximale :
-  annulation, échec), jamais pour un simple redémarrage, où une génération suivante peut encore les
-  committer.
+  restauré) ses `.pending`. À la fin du job, le moteur publie les sorties validées avant d’appeler
+  `abort` pour les autres. Si le balayage précède `Stop`, le registre CP conserve la décision finale.
+  Sans registre, le membre publie les checkpoints qu’il sait complets et garde les autres fichiers
+  en attente. Il conserve aussi les fichiers en attente si le dernier `commit` échoue ou si une
+  autre génération doit reprendre le job.
 - **Kafka** (module `legio-stream-kafka`, seule dépendance en plus : `kafka-clients`). Une split par
   partition, un consommateur assigné par lecteur, position = offset suivant ; `committed` engage les
   offsets d'un checkpoint complet dans le groupe s'il y en a un. La destination est un producteur

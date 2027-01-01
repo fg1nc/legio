@@ -128,8 +128,7 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // attend le premier
   fenêtres reprennent avec le watermark du checkpoint : un élément en retard avant la panne l'est
   encore après, et une fenêtre déjà tirée ne l'est pas une seconde fois. Au redémarrage, chaque sink
   efface ce que ses écrivains morts avaient préparé pour un checkpoint jamais complet
-  (`Writer.recover`, par exemple les fichiers `.pending` de `FileStreamSink`) ; un job annulé ou en
-  échec abandonne (`abort`) ce qu'il avait préparé sans commit.
+  (`Writer.recover`, par exemple les fichiers `.pending` de `FileStreamSink`).
 - **Fin d'un flux borné.** Une sous-tâche dont les splits (ou les entrées) sont tous finis ne
   committe rien d'elle-même : ce que ses sinks ont écrit en dernier est préparé au checkpoint suivant
   et committé quand il est complet, comme le reste. Le job passe `FINISHED` une fois que chaque
@@ -147,9 +146,11 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // attend le premier
   Les morceaux que la map n'a pas encore pris attendent en mémoire, jusqu’à un huitième du tas par
   sous-tâche (64 Mio au moins) ; au-delà, la sous-tâche attend aussi la map. Un morceau impossible à écrire, ou un membre qui meurt
   entre-temps, laisse servir le dernier checkpoint complet.
-- **Annulation.** Un job annulé, fini ou en échec committe d'abord, sur chaque sous-tâche, ce que
-  son dernier checkpoint complet avait préparé (même si la sous-tâche n'avait pas encore appris sa
-  fin), puis abandonne le reste : une sortie n'est jamais à moitié publiée.
+- **Annulation.** À la fin du job, chaque sous-tâche publie les sorties du dernier checkpoint
+  complet connu (`commit`). Elle abandonne le reste (`abort`) uniquement si la décision est définitive
+  et la publication a réussi. Si la publication échoue ou si le membre ne peut pas confirmer le
+  dernier checkpoint, des fichiers `.pending` peuvent subsister. Vérifiez le journal et les fichiers
+  déjà publiés avant de réutiliser le même préfixe. L'arrêt ne relance pas la publication.
 - **Coupure réseau.** Sans votants CP, chaque côté peut croire l’autre parti et
   redéployer le job. Deux générations peuvent alors écrire dans la destination.
   Pour protéger la validation des checkpoints, configurez les mêmes [votants CP](cluster.fr.md#mode-cp-raft)

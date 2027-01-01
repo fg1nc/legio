@@ -478,20 +478,17 @@ public final class CheckpointService implements Checkpoints {
                     scheduler.sleep(RETRY);
                 }
             }
-        } catch (LegioException e) {
-            LOG.log(
-                    System.Logger.Level.DEBUG,
-                    () -> "Checkpoints of stream job " + job + " not removed: "
-                            + e.getClass().getSimpleName());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        }
-        forget(job);
-        Ended ended = new Ended(job);
-        String self = membership.self().uuid();
-        for (Member m : membership.view().workers()) {
-            if (!m.uuid().equals(self)) {
-                messenger.send(m, ended);
+            throw new LegioException("Interrupted while ending the checkpoints of " + job, e);
+        } finally {
+            forget(job);
+            Ended ended = new Ended(job);
+            String self = membership.self().uuid();
+            for (Member m : membership.view().workers()) {
+                if (!m.uuid().equals(self)) {
+                    messenger.send(m, ended);
+                }
             }
         }
         return last;
@@ -643,6 +640,12 @@ public final class CheckpointService implements Checkpoints {
     private byte[] readState(byte[] key) {
         byte[] value = maps.get(STATES, key);
         return value == null ? null : (byte[]) format.fromBytes(value);
+    }
+
+    /** Reads only the checkpoint number, even when the snapshots themselves have already gone. */
+    long lastComplete(String job) {
+        byte[] record = readRecord(job);
+        return record == null ? NONE : CheckpointRecord.decode(record).lastComplete();
     }
 
     /** The record of {@code job}; {@code null} when there is none. */
