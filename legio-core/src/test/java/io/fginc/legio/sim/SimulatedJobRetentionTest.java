@@ -97,7 +97,8 @@ class SimulatedJobRetentionTest {
             jobs.submitDetached(
                     "read", JobDefinition.of(ctx -> "read").readableBy(all).retainResultFor(Duration.ofHours(2)));
             jobs.submitDetached(
-                    "durable", JobDefinition.of(ctx -> 0, new Durable()).readableBy(all));
+                    "durable",
+                    JobDefinition.of(ctx -> 0, new Durable()).readableBy(all).retainResultFor(Duration.ofMinutes(1)));
             awaitOver(sim, nodes, over);
             awaitOver(sim, nodes, List.of("read", "durable"));
             long ended = now(nodes);

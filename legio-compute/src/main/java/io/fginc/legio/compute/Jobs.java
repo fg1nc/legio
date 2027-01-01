@@ -377,7 +377,7 @@ final class Jobs implements ClusterJobs {
     /** How often a member looks for work to place. */
     private static final Duration SCAN = Duration.ofMillis(200);
     /** How many finished jobs one scan removes at most, so that the work to place does not wait behind them. */
-    static final int REMOVALS_PER_SCAN = 50;
+    private static final int REMOVALS_PER_SCAN = 50;
     /** How often a scan lists and reads every local entry, in case a change went unnoticed. */
     private static final Duration REFRESH = Duration.ofSeconds(30);
     /** Entries the scans listed or read, for tests. */

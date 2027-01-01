@@ -211,6 +211,8 @@ By default, a finished job stays registered with its result until someone calls 
 therefore take more and more memory. To bound them, set how long the cluster keeps a job after its end, for example 7 days:
 
 ```java
+import io.fginc.legio.compute.api.ComputeOptions;
+
 LegioConfig.builder().option(ComputeOptions.JOB_RETENTION, Duration.ofDays(7));   // or LEGIO_JOB_RETENTION_MS=604800000
 ```
 

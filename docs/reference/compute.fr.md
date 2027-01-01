@@ -213,6 +213,8 @@ prennent donc de plus en plus de mémoire. Pour les borner, réglez la durée pe
 fin, par exemple 7 jours :
 
 ```java
+import io.fginc.legio.compute.api.ComputeOptions;
+
 LegioConfig.builder().option(ComputeOptions.JOB_RETENTION, Duration.ofDays(7));   // ou LEGIO_JOB_RETENTION_MS=604800000
 ```
 
