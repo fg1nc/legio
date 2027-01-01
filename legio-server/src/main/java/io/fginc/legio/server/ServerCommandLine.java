@@ -34,6 +34,11 @@ final class ServerCommandLine {
                             "Address to listen on (default: 127.0.0.1 without token nor extension that signs in, else every"
                                     + " interface)")
                     .shown(),
+            Setting.text(
+                    "HTTP_PROBE_PORT",
+                    "<port>",
+                    HTTP,
+                    "Another port, in plain HTTP, for the /health probes alone (default: none)"),
             Setting.bool("UI", HTTP, "Serve the web console (default: true)").shown(),
             Setting.choice(
                     "UI_THEME", WebTheme.choices(), HTTP, "Colors and fonts of the web console (default: neutre)"),

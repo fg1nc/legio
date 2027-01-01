@@ -228,7 +228,8 @@ variable or its file that is present but empty also stops the server, instead of
 token. Before any authentication, a request must arrive in full within
 `LEGIO_HTTP_REQUEST_TIMEOUT` seconds and the server keeps at most `LEGIO_HTTP_MAX_CONNECTIONS`
 connections: connections left half-open can no longer exhaust the descriptors of the process,
-which are shared with the cluster port.
+which are shared with the cluster port. `LEGIO_HTTP_PROBE_PORT` serves the probes on a port with connections
+of its own, in plain HTTP and without a token: leave it to the orchestrator.
 
 **Repeated sign-in failures.** After ten consecutive 401 responses from one peer, the server
 returns [429](https://www.rfc-editor.org/rfc/rfc6585#section-4) before checking credentials on

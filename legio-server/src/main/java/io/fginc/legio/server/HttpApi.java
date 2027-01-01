@@ -341,21 +341,7 @@ public final class HttpApi implements AutoCloseable {
                         java.util.Arrays.asList(
                                 java.net.URI.create(url).getHost(),
                                 legio.localMember().host()));
-        server.createContext("/health/safe/", new SafetyProbe(legio));
-        server.createContext("/health/live", ex -> send(ex, 200, "UP"));
-        server.createContext("/health/ready", ex -> {
-            ex.getResponseHeaders().set("Cache-Control", "no-store");
-            ex.getResponseHeaders()
-                    .set(
-                            io.fginc.legio.api.protocol.ServiceWire.PROTOCOL_HEADER,
-                            io.fginc.legio.api.protocol.ServiceWire.PROTOCOL);
-            ex.getResponseHeaders()
-                    .set(
-                            io.fginc.legio.api.protocol.ServiceWire.CAPABILITIES_HEADER,
-                            io.fginc.legio.api.protocol.ServiceWire.capabilities(legio.capabilities()));
-            if (legio.inMaintenance()) send(ex, 503, "MAINTENANCE");
-            else send(ex, legio.isReady() ? 200 : 503, legio.isReady() ? "READY" : "JOINING");
-        });
+        HealthProbes.serve(server, legio);
         guarded(
                 server,
                 security,

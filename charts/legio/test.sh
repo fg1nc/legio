@@ -70,9 +70,22 @@ expect "service names allowed as Host" "$out" $'LEGIO_HTTP_ALLOWED_HOSTS\n      
 expect "extra allowed host" "$(helm template t . --namespace data --set 'legio.httpAllowedHosts={legio.example.com}')" \
   't-legio.data.svc.cluster.local,legio.example.com"'
 expect_error "allowed hosts must be names" "httpAllowedHosts" --set 'legio.httpAllowedHosts={}' --set-json 'legio.httpAllowedHosts=[""]'
-expect "liveness probe" "$out" "path: /health/live"
-expect "readiness probe" "$out" "path: /health/safe/1"
-expect "wait before SIGTERM" "$out" $'preStop:\n              httpGet:\n                path: /health/safe/30'
+expect "port of the probes" "$out" $'LEGIO_HTTP_PROBE_PORT\n              value: "8081"'
+expect "container port of the probes" "$out" $'- name: probes\n              containerPort: 8081'
+expect "startup probe" "$out" $'startupProbe:\n            httpGet:\n              path: /health/live\n              port: probes\n'
+expect "liveness probe" "$out" $'livenessProbe:\n            httpGet:\n              path: /health/live\n              port: probes\n'
+expect "readiness probe" "$out" $'readinessProbe:\n            httpGet:\n              path: /health/safe/1\n              port: probes\n'
+expect "wait before SIGTERM" "$out" $'preStop:\n              httpGet:\n                path: /health/safe/30\n                port: probes\n'
+expect_not "no Service publishes the probes" "$(helm template t . -s templates/service.yaml -s templates/service-headless.yaml)" "probes"
+for none in 0 null; do
+  out=$(helm template t . --set legio.probePort=$none)
+  expect "probePort=$none: probes on the API" "$out" $'path: /health/live\n              port: http\n'
+  expect_not "probePort=$none: no other port" "$out" "name: probes"
+  expect_not "probePort=$none: no variable" "$out" "LEGIO_HTTP_PROBE_PORT"
+done
+expect_error "probes on the HTTP port" "legio.probePort must differ" --set legio.probePort=8080
+expect_error "probes on the cluster port" "legio.probePort must differ" --set legio.probePort=5701
+out=$(helm template t . --namespace data)
 expect "stable pod identity" "$out" 'value: "$(LEGIO_POD_NAME)"'
 expect "custom safety wait" "$(helm template t . --set preStopTimeoutSeconds=7)" "path: /health/safe/7"
 expect_error "reserve time for SIGTERM" "preStopTimeoutSeconds" --set preStopTimeoutSeconds=60
@@ -247,6 +260,12 @@ expect_not "no drawn secret when turned off" "$out" "kind: Secret"
 expect_not "no secret file when turned off" "$out" "LEGIO_CLUSTER_SECRET"
 expect_not "no headless HTTP port" "$(helm template t . -s templates/service-headless.yaml)" "name: http"
 expect_not "no network policy by default" "$(helm template t .)" "kind: NetworkPolicy"
+out=$(helm template t . --set-json 'networkPolicy.httpFrom=[{"podSelector":{"matchLabels":{"role":"client"}}}]')
+expect "httpFrom alone creates the policy" "$out" "kind: NetworkPolicy"
+expect "httpFrom alone: cluster port for the release's pods" "$out" $'        - port: cluster\n          protocol: TCP\n      from:\n        - podSelector:\n            matchLabels:\n              app.kubernetes.io/name: legio'
+expect "httpFrom alone: http port for the listed peers" "$out" $'        - port: http\n          protocol: TCP\n      from:\n        - podSelector:\n            matchLabels:\n              role: client'
+out=$(helm template t . -s templates/networkpolicy.yaml --set networkPolicy.enabled=true)
+expect_not "the policy opens the port of the probes to nobody" "$out" "port: probes"
 out=$(helm template t . --namespace data --set security.tls.enabled=true --set security.tls.secretName=legio-tls \
   --set security.clusterSecret.secretName=legio-cluster --set security.httpToken.secretName=legio-api)
 expect "key store path" "$out" $'LEGIO_TLS_KEYSTORE\n              value: "/etc/legio/tls/keystore.p12"'
@@ -256,7 +275,7 @@ expect "store password file from the TLS secret" "$out" $'- secret:\n           
 expect "stores mounted read-only" "$out" $'mountPath: /etc/legio/tls\n              readOnly: true'
 expect "stores volume" "$out" "secretName: legio-tls"
 expect "ca verification" "$out" $'LEGIO_TLS_PEER_VERIFICATION\n              value: "ca"'
-expect "https probes" "$out" "scheme: HTTPS"
+expect_not "probes in plain HTTP on their port" "$out" "scheme: HTTPS"
 expect "pod IP still announced" "$out" "fieldPath: status.podIP"
 expect "cluster secret from its secret" "$out" $'- secret:\n                  name: legio-cluster\n                  items:\n                    - key: secret\n                      path: cluster-secret'
 expect "http token from its secret" "$out" $'- secret:\n                  name: legio-api\n                  items:\n                    - key: token\n                      path: http-token'
@@ -266,14 +285,16 @@ out=$(helm template t . --namespace data --set security.tls.enabled=true --set s
   --set security.tls.peerVerification=hostname --set security.tls.http=false)
 expect "hostname: pod announced by DNS name" "$out" 'value: "$(LEGIO_POD_NAME).t-legio-headless.data.svc.cluster.local"'
 expect_not "hostname: no pod IP" "$out" "fieldPath: status.podIP"
-expect_not "plain HTTP probes when http=false" "$out" "scheme: HTTPS"
+expect_not "plain HTTP probes when http=false" "$(helm template t . --set security.tls.enabled=true --set security.tls.secretName=legio-tls \
+  --set security.tls.http=false --set legio.probePort=0)" "scheme: HTTPS"
 out=$(helm template t . --set security.tls.enabled=true --set security.tls.secretName=legio-tls --set security.tls.format=pem)
 expect "pem: certificate" "$out" $'LEGIO_TLS_CERTIFICATE\n              value: "/etc/legio/tls/tls.crt"'
 expect "pem: private key" "$out" $'LEGIO_TLS_PRIVATE_KEY\n              value: "/etc/legio/tls/tls.key"'
 expect "pem: authorities" "$out" $'LEGIO_TLS_CA\n              value: "/etc/legio/tls/ca.crt"'
 expect "pem: verification" "$out" $'LEGIO_TLS_PEER_VERIFICATION\n              value: "ca"'
 expect "pem: files mounted" "$out" "secretName: legio-tls"
-expect "pem: https probes" "$out" "scheme: HTTPS"
+expect "https probes on the API" "$(helm template t . --set security.tls.enabled=true --set security.tls.secretName=legio-tls \
+  --set legio.probePort=0)" $'port: http\n              scheme: HTTPS'
 expect_not "pem: no store" "$out" "STORE"
 expect_not "pem: no password file" "$out" "tls-password"
 out=$(helm template t . --set security.clusterSecret.secretName=legio-cluster)

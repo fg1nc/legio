@@ -90,6 +90,14 @@ export LEGIO_HTTP_BIND_ADDRESS=0.0.0.0
 Version 0.10.0 ignores this variable, but refuses the `--http-bind-address` option. Without this setting, a member announced on
 the network no longer publishes its address in Observatory, so the other members show no link to its page.
 
+## The probes and the NetworkPolicy of the Helm chart
+
+- The probes of the chart use a port of their own, `legio.probePort` (8081), that version 0.10.0 does not open. With an image older
+  than 0.11.0, set `legio.probePort: 0`.
+- A list in `networkPolicy.httpFrom` now creates the NetworkPolicy, even with `networkPolicy.enabled: false`. If you already
+  set this list, check that it names every client of the API, Prometheus included, and that `networkPolicy.clusterFrom`
+  names the applications that join the cluster.
+
 ## Clients of the other version
 
 | Client | Servers | Result |

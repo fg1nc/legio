@@ -412,7 +412,7 @@ only on `127.0.0.1`. The image runs as uid/gid 1000.
 
 The Helm chart [`charts/legio`](charts/legio/README.md) deploys a `legio-server` cluster: a
 StatefulSet whose pods find each other through a headless Service (`LEGIO_SEEDS`), a Service for the HTTP
-API, a PodDisruptionBudget and probes on `/health/live` and `/health/ready`.
+API, a PodDisruptionBudget and probes on `/health/live` and `/health/safe/1`.
 
 From the root of the repository, adapt `image` to your registry. The tag identifies the compiled commit.
 

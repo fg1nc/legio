@@ -39,6 +39,7 @@
         "partitionCount": {"type": "integer", "minimum": 1, "description": "LEGIO_PARTITION_COUNT, identical on every node"},
         "clusterPort": {"$ref": "#/definitions/port"},
         "httpPort": {"$ref": "#/definitions/port"},
+        "probePort": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "LEGIO_HTTP_PROBE_PORT: port of the probes alone; 0: the probes use httpPort"},
         "jmx": {"type": "boolean"},
         "ui": {"type": "boolean"},
         "banner": {"type": "boolean"},

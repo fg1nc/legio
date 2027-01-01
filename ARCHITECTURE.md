@@ -410,6 +410,8 @@ envoyée, avant toute authentification, ne garde plus sa connexion indéfiniment
 réponses n'est pas bornée, pour les flux d'événements, que `EventsApi` limite à 8 par identité
 (par adresse sans jeton) et à la moitié des connexions. `/health/safe/` ne
 compte que les attentes de plus de 5 s, par adresse : la sonde readiness n'est jamais refusée.
+`HealthProbes` sert aussi ces routes, seules, sur `LEGIO_HTTP_PROBE_PORT` : le JDK compte les connexions
+par serveur, donc celles de l'API n'y prennent aucune place. Ce port reste en HTTP simple.
 `GET /map-ops/<map>/query` répond par pages (`LegioMap.page(curseur, limite, filtre)`) bornées en
 lignes et en caractères : le nœud ne tient qu'une page d'entrées à la fois.
 

@@ -1,13 +1,16 @@
 package io.fginc.legio.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.reports.HttpLimits;
 import java.io.IOException;
+import java.net.BindException;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +34,7 @@ class HttpLimitsTest {
     @Test
     void unfinishedRequestsAreClosedAndConnectionsBounded(@TempDir Path dir) throws Exception {
         int[] ports = TestPorts.free(2);
-        Process server = start(dir, ports[0], ports[1]);
+        Process server = start(dir, ports[0], ports[1], Map.of());
         List<Socket> slow = new ArrayList<>();
         try {
             awaitLive(ports[1], dir);
@@ -60,6 +63,44 @@ class HttpLimitsTest {
         }
     }
 
+    /** An orchestrator gets its answer whatever the number of clients of the API. */
+    @Test
+    void theProbePortHasConnectionsOfItsOwn(@TempDir Path dir) throws Exception {
+        int[] ports = TestPorts.free(3);
+        Process server = start(dir, ports[0], ports[1], Map.of("LEGIO_HTTP_PROBE_PORT", Integer.toString(ports[2])));
+        List<Socket> clients = new ArrayList<>();
+        try {
+            awaitLive(ports[1], dir);
+            for (int i = 0; i < MAX_CONNECTIONS; i++) {
+                clients.add(new Socket(InetAddress.getLoopbackAddress(), ports[1]));
+            }
+            assertThrows(IOException.class, () -> status(ports[1], "/health/live"), "the API has all its clients");
+            assertEquals(200, status(ports[2], "/health/live"));
+            assertEquals(200, status(ports[2], "/health/ready"));
+            assertEquals(503, status(ports[2], "/health/safe/1"), "a member alone has no backup copy");
+            assertEquals(404, status(ports[2], "/members"), "the probes alone");
+        } finally {
+            for (Socket client : clients) client.close();
+            server.destroy();
+            server.waitFor();
+        }
+    }
+
+    @Test
+    void theProbePortIsOptionalAndExact() throws Exception {
+        assertNull(HealthProbes.port(Map.of()));
+        assertNull(HealthProbes.port(Map.of(HealthProbes.PORT, " ")));
+        assertEquals(8081, HealthProbes.port(Map.of(HealthProbes.PORT, "8081")));
+        var wrong = assertThrows(
+                IllegalArgumentException.class, () -> HealthProbes.port(Map.of(HealthProbes.PORT, "http")));
+        assertTrue(wrong.getMessage().startsWith("LEGIO_HTTP_PROBE_PORT: "), wrong.getMessage());
+        try (var other = new ServerSocket(0)) {
+            var busy = assertThrows(
+                    BindException.class, () -> HealthProbes.start(null, null, other.getLocalPort(), HttpSecurity.NONE));
+            assertTrue(busy.getMessage().contains("LEGIO_HTTP_PROBE_PORT"), busy.getMessage());
+        }
+    }
+
     @Test
     void aWrongLimitStopsTheStart() {
         var refused = assertThrows(
@@ -69,7 +110,7 @@ class HttpLimitsTest {
                 IllegalArgumentException.class, () -> HttpLimits.install(Map.of("LEGIO_HTTP_REQUEST_TIMEOUT", "0")));
     }
 
-    private static Process start(Path dir, int port, int httpPort) throws IOException {
+    private static Process start(Path dir, int port, int httpPort, Map<String, String> settings) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                         "-Xmx256m",
@@ -92,6 +133,7 @@ class HttpLimitsTest {
         env.put("LEGIO_LOG_COLOR", "never");
         env.put("LEGIO_HTTP_MAX_CONNECTIONS", Integer.toString(MAX_CONNECTIONS));
         env.put("LEGIO_HTTP_REQUEST_TIMEOUT", Integer.toString(TIMEOUT_SECONDS));
+        env.putAll(settings);
         return builder.start();
     }
 
