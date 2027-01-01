@@ -21,6 +21,9 @@ interface Job {
 }
 interface Registrations { member: string; jobs: Job[] }
 
+/** When the last answer came, or when the screen opened. Late: the request took more than two periods. */
+interface Answer { at: number; late: boolean }
+
 /** What the page around gives. */
 export interface Host {
   /** Outside the view: the panel of details, on its right. */
@@ -33,6 +36,8 @@ export interface Host {
 }
 
 const PERIOD = 2000;
+/** How long an answer may take. */
+const LIMIT = 10000;
 const STATES: Record<State, [color: string, text: string]> = {
   WAITING: ["", "en attente"],
   RUNNING: ["warn", "en cours"],
@@ -47,22 +52,30 @@ const ENDED: State[] = ["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"];
 
 export function JobsScreen({ host }: { host: Host }) {
   const [list, setList] = useState<Registrations>();
+  const [answer, setAnswer] = useState<Answer>(() => ({ at: Date.now(), late: false }));
   const [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const [refused, setRefused] = useState<string>();
   const [acting, setActing] = useState(false);
-  // An answer older than the last action would show the job as it was before.
-  const last = useRef(0);
+  const pending = useRef<AbortController>(undefined);
 
-  const refresh = useCallback(async () => {
-    const turn = ++last.current;
+  /** Reads the list. Only after an action does it overtake a request on its way, whose answer shows the job as it was before. */
+  const refresh = useCallback(async (overtake = false) => {
+    if (pending.current && !overtake) return;
+    pending.current?.abort();
+    const request = pending.current = new AbortController(), sent = Date.now();
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(LIMIT)]);
     try {
-      const value = await api<Registrations>("/api/jobs");
-      if (turn !== last.current) return;
+      const value = await api<Registrations>("/api/jobs", { signal });
+      signal.throwIfAborted();
       setList(value);
       setError(undefined);
+      setAnswer({ at: Date.now(), late: Date.now() - sent > 2 * PERIOD });
     } catch (e) {
-      if (turn === last.current) setError((e as Error).message);
+      const { name, message } = e as Error;
+      if (!request.signal.aborted) setError(name === "TimeoutError" ? `aucune réponse en ${LIMIT / 1000} s, nouvel essai en cours.` : message);
+    } finally {
+      if (pending.current === request) pending.current = undefined;
     }
   }, []);
   useEffect(() => {
@@ -89,15 +102,18 @@ export function JobsScreen({ host }: { host: Host }) {
     } catch (e) {
       setRefused((e as Error).message);
     }
-    await refresh();
+    await refresh(true);
     setActing(false);
   }
 
-  if (!list) return error ? <p className="error" role="alert">Calculs indisponibles : {error}</p> : <p className="note">Chargement…</p>;
+  if (!list) return error ? <p className="error" role="alert">Calculs indisponibles : {error}</p> : <>
+    <p className="note">Chargement…</p>
+    <Age answer={answer} text="Aucune réponse de la console depuis" />
+  </>;
   const suspended = list.jobs.find(j => j.state === "SUSPENDED");
   return (
     <>
-      {error && <div className="notice" role="alert">Liste figée : {error}</div>}
+      <Age answer={answer} text="Liste reçue il y a" error={error} />
       {suspended && <Suspension reason={suspended.error ?? ""} />}
       {list.jobs.length === 0 ? <div className="empty">Aucun calcul visible depuis cette console.</div> : (
         <div className="table-scroll">
@@ -155,6 +171,26 @@ function Detail({ job, host, acting, refused, onClose, onCancel, onRemove }: {
       </div>
       {cancellable && !suspended && <p className="note">L’annulation garde le calcul dans la liste. Les écritures déjà faites restent.</p>}
     </>
+  );
+}
+
+/**
+ * Why the list no longer changes, and its age: shown on an error or after two periods without an answer. It stays while the
+ * answers come late, so that the table does not move at each of them.
+ */
+function Age({ answer, text, error }: { answer: Answer; text: string; error?: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - answer.at) / 1000));
+  if (!error && !answer.late && seconds * 1000 <= 2 * PERIOD) return null;
+  return (
+    <div className="notice">
+      {error && <span role="alert">Liste figée : {error}{/[.?!]$/.test(error) ? " " : ". "}</span>}
+      {text} {seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`}.{!error && " Actualisation en cours."}
+    </div>
   );
 }
 
