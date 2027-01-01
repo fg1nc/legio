@@ -589,7 +589,9 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
   environ 1,05 s après, au lieu de 0,5 s quand il venait de parler. Un processus qui a parlé au nœud
   après lui avoir refusé une connexion (même `generation`) n'est plus jamais déclaré mort sur des
   refus : seuls `suspicionTimeout` et sa réfutation décident, jusqu'à ce qu'il réponde de nouveau à un
-  ping direct. Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
+  ping direct. Un message reçu moins de `probeTimeout`/10 (50 ms) après le premier refus ne compte pas : le
+  processus a pu l'envoyer avant de mourir. Il fait seulement attendre de nouveau 1,05 s de silence.
+  Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
   Un membre en pause GC ou coupé du réseau ne refuse rien : il garde tout son délai. Une machine éteinte
   ou un conteneur dont l'adresse disparaît ne refuse rien non plus, et prend le délai entier. Un
   pare-feu qui rejette les connexions vers un membre dans les deux sens ressemble à une mort si aucun
@@ -1264,7 +1266,9 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   numéro repart de 1 à chaque époque prise par un primaire ; le primaire note aussi la dernière place
   connue des époques précédentes (`EventPosition.prior`), tirée de sa copie et des copies tirées.
   La place part avec la valeur vers les copies (`Backup`, `Discard`) et avec les copies
-  (`Copy`, `HandOff`) : un nouveau primaire sait où son prédécesseur en était.
+  (`Copy`, `HandOff`) : un nouveau primaire sait où son prédécesseur en était. Une entrée qui expire plus tôt
+  (`setTtl`) prend aussi une place, pour prévenir les near caches (`Item.SOONER`), mais cette place ne part pas vers les
+  copies : si le primaire tombe avant de l'envoyer, aucun événement n'est compté perdu.
 - **Envoi.** Une file par abonnement sur chaque primaire, vidée par lots de 256 éléments ou de
   1 Mio (le premier atteint ; un élément plus gros part seul), un lot en vol,
   renvoyé jusqu'à l'accusé (au moins une fois, dans l'ordre). Au-delà de 10 000 éléments, le plus
@@ -2898,8 +2902,9 @@ membre et l’epoch de la partition, donnés à la commande par `EntryCommand.Pr
 `RingCommands.Add` (type 30) continue la numérotation tant que le terme est le même. Sinon la séquence repart de l’horloge
 hybride, à un décalage tiré du terme, si elle est plus grande : un primaire en retard ou reparti de rien ne redonne
 aucun numéro. `RingCommands.Read` (type 31) accepte la séquence d’un élément, la position qui suit un élément et le bord. Toute autre position
-est un trou, que l’appelant reçoit en `SequenceGoneException`. Une série s’arrête aussi après les 65 536 numéros d’une
-milliseconde, ce qui garde les numéros derrière l’horloge. L’attente d’une lecture relit le primaire toutes les 10 à 200 ms.
+est un trou, que l’appelant reçoit en `SequenceGoneException`. Une série s’arrête aussi après le dernier des 65 536 numéros d’une
+milliseconde, ce qui garde les numéros derrière l’horloge. Le décalage peut la faire partir près de ce dernier numéro : elle ne compte alors que
+quelques éléments, et la suivante aussi tant que le terme est le même. L’attente d’une lecture relit le primaire toutes les 10 à 200 ms.
 Un topic garde sa propre règle : après la perte de toutes les copies, ses séquences repartent de zéro.
 
 `SharedList` range chaque liste dans une entrée de la map réservée `__legio.service-data:collections/lists` : l’ordre, le terme de

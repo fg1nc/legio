@@ -143,12 +143,13 @@ class RingBufferSimulationTest {
 
     @Test
     void writersAndReadersOverSeveralTurns() {
-        Seeds.check(b -> one(b).node("node-3", n -> n.liteMember(true)), sim -> {
+        Seeds.plus(653, 20270101271L, 20270101393L).check(b -> one(b).node("node-3", n -> n.liteMember(true)), sim -> {
             var a = sim.start();
             var b = sim.start();
             var lite = sim.start();
             sim.awaitMembers(3, a, b, lite);
             SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            long epoch = a.node().partitions().epoch(0);
             int capacity = 16;
             int each = 5 * capacity;
             var seen = new Seen();
@@ -178,7 +179,13 @@ class RingBufferSimulationTest {
             slow.readAll(events(a, capacity));
 
             assertEquals(2 * each, seen.added.size());
-            assertEquals(2 * each - 1, seen.added.lastKey() - seen.added.firstKey(), "one run: no jump");
+            assertEquals(epoch, a.node().partitions().epoch(0), "the same primary all along");
+            Long before = null;
+            for (long sequence : seen.added.keySet()) {
+                // A run ends with the numbers of its millisecond, and may start near the last one.
+                if (before != null && (before + 1) % 65_536 != 0) assertEquals(before + 1, sequence, "the same run");
+                before = sequence;
+            }
             assertEquals(List.of(), quick.gaps);
             assertEquals(List.copyOf(seen.added.values()), quick.values());
             for (SimNode node : List.of(a, lite))

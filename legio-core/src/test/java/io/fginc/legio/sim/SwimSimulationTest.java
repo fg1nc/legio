@@ -115,7 +115,7 @@ class SwimSimulationTest {
 
     @Test
     void aCrashedNodeIsDeclaredDeadByEveryMemberWithinABoundedTime() {
-        Seeds.check(sim -> {
+        Seeds.plus(552).check(sim -> {
             List<SimNode> nodes = new ArrayList<>(sim.startTogether(5));
             sim.awaitMembers(5, nodes.toArray(SimNode[]::new));
             SimNode victim = nodes.remove(sim.seed() % 5 == 0 ? 0 : 4);

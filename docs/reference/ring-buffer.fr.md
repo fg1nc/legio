@@ -91,7 +91,9 @@ vrai après un changement de primaire, après la perte de toutes les copies, et 
 
 **Comment.** Le primaire numérote les éléments l'un après l'autre. Quand un autre membre devient primaire, ou quand les
 sauvegardes changent, le numéro suivant est pris à l'horloge, bien au-dessus de ceux déjà donnés. Un primaire qui a manqué
-les derniers ajouts, ou qui repart de rien, ne peut donc pas redonner leurs numéros.
+les derniers ajouts, ou qui repart de rien, ne peut donc pas redonner leurs numéros. Les numéros sautent aussi
+sans aucun changement du cluster, chaque fois qu'ils terminent un bloc de 65 536. La numérotation peut partir de n'importe où dans un bloc :
+cela peut donc venir après quelques éléments.
 
 **Sur quoi cela repose.** Les horloges des membres doivent s'accorder à mieux que le temps de constater une panne, quelques
 secondes. NTP y suffit. Un cas demeure : si les deux côtés d'une coupure reprennent leur numérotation à la même milliseconde, chacun part

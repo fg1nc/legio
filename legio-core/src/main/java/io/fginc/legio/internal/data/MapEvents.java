@@ -353,10 +353,11 @@ public final class MapEvents implements MembershipListener, Handover {
      * partition lock. Filtered subscriptions and local listeners get nothing: the value did not change, so
      * their own streams give out no place.
      *
-     * @return the place given out, for the backups
+     * <p>The backups do not get the place: nobody misses an event when this member crashes before it sends the
+     * item, and the next primary resets what the subscribers know of the partition.
      */
-    EventStamp sooner(int p, String map, byte[] key) {
-        EventPosition position = partitions.nextEvent(p, map);
+    void sooner(int p, String map, byte[] key) {
+        EventPosition position = partitions.nextHint(p, map);
         CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
         if (remote != null) {
             Item item = null;
@@ -370,7 +371,6 @@ public final class MapEvents implements MembershipListener, Handover {
                 out.offer(p, item);
             }
         }
-        return EventStamp.of(position.mark());
     }
 
     /**

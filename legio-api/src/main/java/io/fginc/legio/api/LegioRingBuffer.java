@@ -25,8 +25,9 @@ import java.util.List;
  * primary or a loss of data. They start at a large number taken from the clock of the primary, so keep the
  * clocks of the members synchronized to within a second. Consecutive elements
  * normally have consecutive sequences, but the numbers jump forward when the primary or its backups
- * change, so do not count elements by subtracting. Go from one position to the next with
- * {@link Batch#next()}: it crosses a jump without an error when nothing is known to be missing.
+ * change, and each time they complete a block of 65,536, which can come after a few elements. So do not count
+ * elements by subtracting. Go from one position to the next with {@link Batch#next()}: it crosses a jump without
+ * an error when nothing is known to be missing.
  *
  * <p><b>Writes.</b> Each write is sent once. After an {@link UnknownOutcomeException} the element may have
  * been added: adding it again can store it twice, under two sequences.

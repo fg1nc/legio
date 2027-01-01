@@ -91,7 +91,9 @@ change of primary, after the loss of every copy, and on both sides of a network 
 
 **How.** The primary numbers the elements one after the other. When another member becomes the primary, or when the
 backups change, the next number is taken from the clock instead, far above those given before. A primary that missed the last
-additions, or that starts from nothing, therefore cannot give their numbers again.
+additions, or that starts from nothing, therefore cannot give their numbers again. The numbers also jump
+without any change in the cluster, each time they complete a block of 65,536. The numbering can start anywhere in a block, so this can
+come after a few elements.
 
 **What it rests on.** The clocks of the members must agree to within the time it takes to notice a failure, a few
 seconds. NTP does it. One case remains: if both sides of a split restart their numbering in the same millisecond, each begins at another

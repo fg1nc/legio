@@ -62,7 +62,9 @@ import java.util.stream.Collectors;
  *       alone do not condemn a member that speaks: the verdict waits until the member has been
  *       silent for a {@code probeInterval} and a tenth of {@code probeTimeout}, and a process that
  *       sent a message after refusing this node (a firewall that rejects one way) only gets the
- *       suspicion timeout, until it answers a ping again.</li>
+ *       suspicion timeout, until it answers a ping again. A message that comes within a tenth of
+ *       {@code probeTimeout} of the first refusal does not count: a process that dies may have sent
+ *       it before.</li>
  *   <li><b>Dissemination.</b> Each change rides on the next pings and acks, about 4·⌈log₂(n+1)⌉
  *       times, which reaches every member in O(log n) periods with high probability.</li>
  *   <li><b>Push-pull.</b> {@link Sync} exchanges whole member lists: to join (any member answers, no
@@ -142,6 +144,8 @@ public final class SwimMembership implements Membership {
         long heard = Long.MIN_VALUE;
         /** Generation of its process that last refused a connection from this node. */
         long refused = Long.MIN_VALUE;
+        /** Clock time of the first refusal of that generation. */
+        long refusedAt;
         /**
          * Generation of its process that spoke after refusing: its refusals say nothing about its
          * death, only the suspicion timeout does. Cleared when it answers a ping of this node.
@@ -743,7 +747,12 @@ public final class SwimMembership implements Membership {
      * the retry gap of a check (a tenth of the probe timeout) for the jitter of that ping.
      */
     private long silenceBeforeVerdict() {
-        return config.probeInterval().toNanos() + config.probeTimeout().toNanos() / 10;
+        return config.probeInterval().plus(retryGap()).toNanos();
+    }
+
+    /** Between two pings of a check whose link breaks; also the time that a message in flight may take. */
+    private Duration retryGap() {
+        return config.probeTimeout().dividedBy(10);
     }
 
     /** Pings a counted member at once, unless it was checked less than a probe interval ago. */
@@ -787,7 +796,7 @@ public final class SwimMembership implements Membership {
         }
         if (cause != null && !(cause instanceof TimeoutException) && attempt < CHECK_ATTEMPTS) {
             // A process that dies closes its links and its port one after the other: try again shortly.
-            scheduler.schedule(config.probeTimeout().dividedBy(10), () -> ping(check, attempt + 1));
+            scheduler.schedule(retryGap(), () -> ping(check, attempt + 1));
             return;
         }
         synchronized (lock) {
@@ -816,7 +825,9 @@ public final class SwimMembership implements Membership {
      * <p>The verdict needs the member silent for {@link #silenceBeforeVerdict}: one that sent a
      * message less than that ago is pinged again once that much has passed, and a message in between
      * leaves it to the suspicion timeout. A process that has spoken after refusing this node is never
-     * condemned on refusals: it may only be unreachable one way.
+     * condemned on refusals: it may only be unreachable one way. A message that arrives within a
+     * {@link #retryGap} of the first refusal was perhaps in flight when the process died: it only
+     * starts the silence again.
      */
     private void onRefusal(Check check, int attempt) {
         Member target = check.target;
@@ -832,7 +843,10 @@ public final class SwimMembership implements Membership {
             }
             long now = clock.nanos();
             Contact contact = contacts.computeIfAbsent(target.uuid(), uuid -> new Contact());
-            contact.refused = known.generation();
+            if (contact.refused != known.generation()) {
+                contact.refused = known.generation();
+                contact.refusedAt = now;
+            }
             boolean confirmed = known.equals(check.suspicion);
             boolean oneWay = contact.oneWay == known.generation();
             if (confirmed && !check.reached && !oneWay && contact.heard != Long.MIN_VALUE) {
@@ -1091,14 +1105,19 @@ public final class SwimMembership implements Membership {
      */
     private void mergeLocked(MemberRecord from, Collection<MemberRecord> heard) {
         long now = clock.nanos();
-        Check check = checks.get(from.uuid());
-        if (check != null && check.suspicion != null) {
-            check.reached = true;
-        }
         Contact contact = contacts.computeIfAbsent(from.uuid(), uuid -> new Contact());
         contact.heard = now;
-        if (contact.refused == from.generation()) {
-            contact.oneWay = from.generation();
+        boolean refused = contact.refused == from.generation();
+        // The last messages of a process that dies can arrive just after the refusal: they prove nothing.
+        boolean late = refused && now - contact.refusedAt <= retryGap().toNanos();
+        if (!late) {
+            Check check = checks.get(from.uuid());
+            if (check != null && check.suspicion != null) {
+                check.reached = true;
+            }
+            if (refused) {
+                contact.oneWay = from.generation();
+            }
         }
         table.claimAddress(from, now).forEach(this::changed);
         mergeOne(from, now);

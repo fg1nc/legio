@@ -44,6 +44,21 @@ class SeedsTest {
     }
 
     @Test
+    void theSeedsThatOnceFailedFollowTheRange() {
+        assertArrayEquals(new long[] {1, 2, 496, 687}, withRegressions(Map.of(Seeds.COUNT, "2"), 496, 687));
+        assertArrayEquals(
+                new long[] {495, 496, 497, 687},
+                withRegressions(Map.of(Seeds.COUNT, "3", Seeds.FIRST, "495"), 496, 687),
+                "a seed of the range runs once");
+        assertArrayEquals(new long[] {7}, withRegressions(Map.of(Seeds.SINGLE, "7"), 496, 687), "a replay runs alone");
+    }
+
+    private static long[] withRegressions(Map<String, String> properties, long... regressions) {
+        return Seeds.seeds(properties::get, Seeds.DEFAULT_SEEDS, Integer.MAX_VALUE, regressions)
+                .toArray();
+    }
+
+    @Test
     void theReplayCommandNamesThisTest() {
         String replay = Seeds.replay(42);
         assertTrue(

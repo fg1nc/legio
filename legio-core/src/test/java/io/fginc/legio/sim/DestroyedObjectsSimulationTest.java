@@ -43,6 +43,22 @@ import org.junit.jupiter.api.Test;
  */
 class DestroyedObjectsSimulationTest {
     private static final Duration WITHIN = Duration.ofMinutes(2);
+
+    /**
+     * The longest call of {@code destroy}: for the elements, then for the cursors of a topic, the members agree and the
+     * partitions follow. Each of these four steps has an {@code operationTimeout}, and what it asks last may still
+     * wait for a {@code callTimeout}.
+     */
+    private static final Duration DESTROY_RETURNS_WITHIN = LegioConfig.builder()
+            .build()
+            .operationTimeout()
+            .plusMillis(200)
+            .plus(LegioConfig.builder().build().callTimeout())
+            .multipliedBy(4);
+
+    /** Calls of {@code destroy} that suffice while one message in ten is lost. */
+    private static final int ATTEMPTS = 20;
+
     private static final String NAME = "orders";
     private static final int ELEMENTS = 20;
 
@@ -206,6 +222,15 @@ class DestroyedObjectsSimulationTest {
         return node.memberApi().objects().destroy(subject.type, NAME);
     }
 
+    private static boolean tryToDestroy(SimNode node, Subject subject) {
+        try {
+            destroy(node, subject);
+            return true;
+        } catch (LegioException refusedOrNotConfirmed) {
+            return false;
+        }
+    }
+
     private static Simulation.Builder members(Simulation.Builder b) {
         return members(b, Duration.ofMinutes(10));
     }
@@ -241,8 +266,12 @@ class DestroyedObjectsSimulationTest {
 
     /** Each scenario goes through every type in turn, so that a few seeds meet them all. */
     private static void eachSubject(ScenarioOf scenario) {
+        eachSubject(Seeds.plus(), scenario);
+    }
+
+    private static void eachSubject(Seeds.Plus seeds, ScenarioOf scenario) {
         for (Subject subject : Subject.values())
-            Seeds.check(DestroyedObjectsSimulationTest::members, sim -> {
+            seeds.check(DestroyedObjectsSimulationTest::members, sim -> {
                 try {
                     scenario.run(sim, new SplittableRandom(sim.seed()), subject);
                 } catch (AssertionError | Exception e) {
@@ -375,7 +404,7 @@ class DestroyedObjectsSimulationTest {
     /** Members crash and come back while others destroy: whoever destroys calls again until it is told. */
     @Test
     void aDestructionRepeatedThroughCrashesEndsWithNothing() {
-        eachSubject((sim, random, subject) -> {
+        eachSubject(Seeds.plus(20270101019L), (sim, random, subject) -> {
             List<SimNode> nodes = new ArrayList<>(List.of(sim.start(), sim.start(), sim.start(), sim.start()));
             sim.awaitMembers(4, nodes.toArray(SimNode[]::new));
             SimulatedClusterTest.awaitRedundancy(sim, nodes.getFirst(), Redundancy.SAFE);
@@ -385,21 +414,26 @@ class DestroyedObjectsSimulationTest {
             SimNode caller = nodes.getFirst();
             var done = new CompletableFuture<Void>();
             caller.run("destroyer", () -> {
-                for (int attempt = 0; attempt < 20; attempt++) {
-                    try {
-                        destroy(caller, subject);
+                for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+                    Duration called = sim.scheduler().elapsed();
+                    boolean destroyed = tryToDestroy(caller, subject);
+                    Duration took = sim.scheduler().elapsed().minus(called);
+                    if (took.compareTo(DESTROY_RETURNS_WITHIN) > 0) {
+                        done.completeExceptionally(new AssertionError("a call took " + took));
+                        return;
+                    }
+                    if (destroyed) {
                         done.complete(null);
                         return;
-                    } catch (LegioException again) {
-                        caller.sleep(Duration.ofMillis(500));
                     }
+                    caller.sleep(Duration.ofMillis(500));
                 }
                 done.completeExceptionally(new AssertionError("never destroyed"));
             });
             sim.runFor(Duration.ofMillis(random.nextInt(20)));
             SimNode victim = nodes.get(1 + random.nextInt(3));
             victim.crash();
-            sim.result(done, WITHIN);
+            sim.result(done, DESTROY_RETURNS_WITHIN.plusMillis(500).multipliedBy(ATTEMPTS));
             sim.network().lossRate(0);
             nodes.set(nodes.indexOf(victim), sim.start(victim.host()));
             settled(sim, nodes.toArray(SimNode[]::new));
