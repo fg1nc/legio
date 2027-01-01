@@ -1587,7 +1587,8 @@ filtres et écouteurs n'ont pas à voyager ni à être sérialisables.
   de fond retire le reste : à chaque passage, elle reprend où elle s'était arrêtée (partition, map,
   curseur du store) et examine au plus 10 000 entrées, 1 000 au plus par prise du verrou d'une
   partition (`PartitionStore.forEachVersion` par morceaux). Les passages sont espacés d'une seconde, et
-  se rapprochent jusqu'à 10 ms quand les entrées à examiner sont nombreuses (`MapService.expiryPause`) :
+  se rapprochent jusqu'à 10 ms quand les entrées à examiner sont nombreuses (`MapService.expiryPause`) ; un
+  passage en retard examine jusqu'à dix fois plus d'entrées pour rattraper son allure :
   un tour des partitions vise 30 s quel que soit leur nombre, jusqu'à 30 millions par membre. Les entrées
   expirées en attente sont donc bornées par ce qui s'écrit en un tour. Si presque tout est écrit
   après le décompte, le tour dure jusqu'au double. `LegioNode.expiryLag` et la mesure
