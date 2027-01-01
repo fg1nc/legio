@@ -8,6 +8,7 @@ import io.fginc.legio.cli.ExitCode;
 import io.fginc.legio.cli.LegioClient;
 import io.fginc.legio.cli.LineEditor;
 import io.fginc.legio.reports.LauncherOptions;
+import io.fginc.legio.reports.UpdateCheck;
 import io.fginc.legio.reports.WebTheme;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -59,6 +60,9 @@ public final class LegioConsole {
 
     /** The terminal {@link #run} reads, for {@code tui}; null in one-shot mode. */
     private volatile ConsoleTerminal terminal;
+
+    /** What an interactive {@link #run} does once it has greeted. */
+    private Runnable greeted = () -> {};
 
     /**
      * @param legio the local node
@@ -138,6 +142,7 @@ public final class LegioConsole {
             out.println(ClusterCommands.summary(legio.info(), out));
             out.println("Logs in " + out.name(logFile.toAbsolutePath()) + ", warnings also here (logs on: all)");
             out.println("Type help for the commands, quit or Ctrl-D to leave");
+            greeted.run();
         }
         while (!session.finished()) {
             String line = terminal.readLine(session.prompt());
@@ -176,6 +181,7 @@ public final class LegioConsole {
         LegioConfig config;
         WebTheme theme;
         JdbcTables databases;
+        boolean updates;
         ConsoleOptions line = consoleOptions(args);
         String information = line.options().information(LineEditor.isTerminal());
         if (information != null) {
@@ -188,6 +194,7 @@ public final class LegioConsole {
             config = line.config(env);
             theme = WebTheme.of(env.get(WebTheme.VARIABLE));
             databases = line.web() == null ? JdbcTables.NONE : JdbcTables.of(env);
+            updates = UpdateCheck.enabled(env, true);
         } catch (IllegalArgumentException e) {
             refuse(line.options().explain(e.getMessage()));
             return;
@@ -232,6 +239,9 @@ public final class LegioConsole {
                             out);
                     console.session().systemOutput();
                     terminal.complete(console.shell());
+                    if (updates) {
+                        console.greeted = () -> UpdateCheck.start(legio.info().version(), out::println);
+                    }
                     if (tui) {
                         console.terminal = terminal;
                         status = console.shell().execute("tui");

@@ -8,6 +8,7 @@ import io.fginc.legio.jdbc.server.JdbcServer;
 import io.fginc.legio.metrics.NodeMetrics;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.LauncherOptions;
+import io.fginc.legio.reports.UpdateCheck;
 import io.fginc.legio.reports.WebTheme;
 import io.fginc.legio.reports.spi.Telemetry;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
@@ -71,6 +72,7 @@ public final class LegioServer {
         boolean jmx;
         RecentLogs recent;
         String batchObjects;
+        boolean updates;
         Optional<Telemetry> telemetry = Optional.empty();
         Extensions extensions = null;
         try {
@@ -89,6 +91,7 @@ public final class LegioServer {
             theme = WebTheme.of(env.get(WebTheme.VARIABLE));
             jmx = jmx(env.get("LEGIO_JMX"));
             batchObjects = DurableBatchesApi.objects(env);
+            updates = UpdateCheck.enabled(env, false);
             // Last: a wrong setting of the server starts no extension.
             extensions = Extensions.start(env);
         } catch (RuntimeException e) {
@@ -183,6 +186,7 @@ public final class LegioServer {
         if (webUi) {
             log.info("Web console: {}://localhost:{}/", security.tls() == null ? "http" : "https", api.port());
         }
+        if (updates) UpdateCheck.start(legio.info().version(), log::info);
         System.exit(api.awaitExit());
     }
 

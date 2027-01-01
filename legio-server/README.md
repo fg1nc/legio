@@ -413,6 +413,7 @@ décrit chaque réglage, ceux du serveur compris (ports, HTTPS, jetons, limites 
 | `LEGIO_HTTP_TLS` | `true` si le nœud utilise TLS | API en HTTPS (TLS 1.3) |
 | `LEGIO_<NOM>_FILE` | aucun | Lit `LEGIO_<NOM>` dans un fichier : un secret monté reste hors de l'environnement du processus |
 | `LEGIO_UI` | `true` | `false` désactive la console web |
+| `LEGIO_UPDATE_CHECK` | `false` | `true` signale dans les logs une [nouvelle version](../docs/reference/configuration.fr.md#nouvelle-version-disponible) de Legio |
 | `LEGIO_EXTENSIONS` | aucune | [Extensions](#extensions) à démarrer, par leur nom |
 | `LEGIO_LOG_LEVEL` | `INFO` | Niveau initial du serveur. `--log-level` est prioritaire |
 | `LEGIO_LOG_DIR` | aucun | Répertoire des [fichiers de logs](#historique-local-des-logs). Sans ce réglage, aucun fichier |

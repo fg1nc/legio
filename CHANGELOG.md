@@ -39,6 +39,9 @@
 - Les membres et Nuntius peuvent réserver des blocs d’identifiants 64 bits, suivre des tâches
   durables et retirer leurs résultats sous condition. `LiveTopic` diffuse des messages éphémères
   entre membres. Le serveur peut redémarrer avec une autre taille de tas. (#258, #259, #260, #262)
+- La console [signale une nouvelle version](docs/reference/configuration.fr.md#nouvelle-version-disponible) de Legio dans un
+  terminal interactif, avec une requête par jour au plus. `LEGIO_UPDATE_CHECK=false` coupe cette vérification. Sur un
+  serveur, elle est désactivée par défaut.
 
 ### Workflows durables
 
