@@ -1,6 +1,7 @@
 name: Build
 # The light check of every pull request and of main. Simulations, demos, the JCache TCK and the other
-# systems run at night (nightly.yml).
+# systems run at night (nightly.yml). A pull request that touches the chart or legio-jcache also gets
+# the chart test or the TCK (EXTRA_CHECKS in scripts/ci/daily.py).
 on:
   merge_group:
   pull_request:
@@ -37,6 +38,15 @@ jobs:
       - name: Check documentation diff
         if: steps.scope.outputs.docs == 'true'
         run: git diff --check HEAD^1 HEAD
+      - name: Select the extra checks of the changed files
+        id: extra
+        if: steps.scope.outputs.docs != 'true' && github.event_name == 'pull_request'
+        run: python3 -B scripts/ci/daily.py extra >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: steps.extra.outputs.chart == 'true'
+      - name: Test the Helm chart
+        if: steps.extra.outputs.chart == 'true'
+        run: bash charts/legio/test.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -79,11 +89,14 @@ jobs:
         env:
           CACHE_PREFIX: ${{ steps.cache.outputs.prefix }}
           RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+          JCACHE: ${{ steps.extra.outputs.jcache }}
         run: |
           if [[ -n "$CACHE_PREFIX" && ( "$GITHUB_EVENT_NAME" == push || -n "$RESTORED" ) ]]; then
             export LEGIO_CI_BUILD_CACHE="$RUNNER_TEMP/legio-build-cache"
           fi
-          ./gradlew build -x simTest -x tck -x :legio-examples:test
+          tasks=(build -x simTest -x :legio-examples:test)
+          if [[ "$JCACHE" != true ]]; then tasks+=(-x tck); fi
+          ./gradlew "${tasks[@]}"
       - name: Share successful main task outputs
         if: >-
           success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&

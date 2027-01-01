@@ -1,8 +1,11 @@
 name: Nightly
-run-name: ${{ inputs.mode == 'night' && 'Night (100)' || inputs.mode == 'full' && 'Full (2000)' || 'Simulations' }} of ${{ github.ref_name }}
+run-name: ${{ inputs.mode == 'night' && 'Night (100)' || inputs.mode == 'simulations' && 'Simulations' || 'Full (2000)' }} of ${{ github.ref_name }}
 # Everything too long for the day. A machine of ours starts it every evening with mode=night: GitHub
-# delivers its own schedules hours late, in the middle of the working day (README, « Contribuer »).
+# delivers its own schedules hours late, in the middle of the working day. The full campaign takes up to
+# ten hours: GitHub starts it on main in the night of Friday to Saturday, when a late start disturbs nobody.
 on:
+  schedule:
+    - cron: '43 1 * * 6'
   workflow_dispatch:
     inputs:
       mode:
@@ -25,6 +28,7 @@ permissions:
 
 # scripts/release/qualified_main.py reads the names of the jobs `full build` and `simulation (…)`
 # and of their Gradle steps: a tag placed on the sources of a green night skips its own tests.
+# A scheduled run has no inputs: a missing mode means full.
 jobs:
   # The simulations of any branch on demand: N seeds drawn at random on every run, so that each run
   # tries new ones. The first seed is in the log and the job summary.
@@ -86,7 +90,7 @@ jobs:
   # Every test but the simulations, which the shards below run.
   build:
     name: full build
-    if: inputs.mode == 'full'
+    if: (inputs.mode || 'full') == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     services:
@@ -120,6 +124,11 @@ jobs:
         env:
           LEGIO_TEST_POSTGRESQL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?user=postgres&password=legio-test
         run: ./gradlew build -x simTest
+      # Without the variable above these tests are skipped and the build stays green.
+      - name: Check that the PostgreSQL contract ran
+        run: >-
+          python3 -B scripts/ci/daily.py ran legio-dataset-jdbc:test
+          'io.fginc.legio.dataset.jdbc.JdbcSinkContractTest$OnPostgresql'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -129,24 +138,24 @@ jobs:
             **/build/test-results/
 
   recovery:
-    if: inputs.mode == 'full'
+    if: (inputs.mode || 'full') == 'full'
     uses: ./.github/workflows/recovery.yml
 
   windows:
-    if: inputs.mode == 'full'
+    if: (inputs.mode || 'full') == 'full'
     uses: ./.github/workflows/windows.yml
 
   packages:
-    if: inputs.mode == 'full'
+    if: (inputs.mode || 'full') == 'full'
     uses: ./.github/workflows/packages.yml
 
   stress-docker:
-    if: inputs.mode == 'full'
+    if: (inputs.mode || 'full') == 'full'
     uses: ./.github/workflows/stress-docker.yml
 
   # One date for every shard: a night that starts before midnight ends on the next day.
   night:
-    if: inputs.mode == 'night' || inputs.mode == 'full'
+    if: inputs.mode != 'simulations'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -156,7 +165,7 @@ jobs:
     steps:
       - id: calendar
         env:
-          MODE: ${{ inputs.mode }}
+          MODE: ${{ inputs.mode || 'full' }}
         run: |
           {
             echo "date=$(TZ=Europe/Paris date +%Y%m%d)"
@@ -276,7 +285,7 @@ jobs:
   report-checks:
     needs: [build, recovery, windows, packages, stress-docker]
     if: >-
-      always() && inputs.mode == 'full' && github.ref == 'refs/heads/main' &&
+      always() && (inputs.mode || 'full') == 'full' && github.ref == 'refs/heads/main' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -62,7 +62,7 @@ def qualification(repo, head):
             break
         runs = api(
             f"repos/{repo}/actions/workflows/nightly.yml/runs"
-            f"?branch=main&event=workflow_dispatch&head_sha={sha}&per_page=20"
+            f"?branch=main&head_sha={sha}&per_page=20"
         )["workflow_runs"]
         for run in runs:  # The latest first.
             # All its jobs, each in its latest attempt: a night can turn green on a partial re-run.
@@ -73,7 +73,7 @@ def qualification(repo, head):
                 run["repository"]["full_name"] == repo
                 and run["head_repository"]["full_name"] == repo
                 and run["path"] == ".github/workflows/nightly.yml"
-                and run["event"] == "workflow_dispatch"
+                and run["event"] in ("workflow_dispatch", "schedule")
                 and run["head_branch"] == "main"
                 and run["head_sha"] == sha
                 and run["status"] == "completed"

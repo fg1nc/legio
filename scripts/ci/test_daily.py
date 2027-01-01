@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-from daily import docs_only, timings
+from daily import docs_only, extra_checks, skipped_or_missing, timings
 
 
 class DailyTest(unittest.TestCase):
@@ -68,6 +68,49 @@ class DailyTest(unittest.TestCase):
         base = self.commit()
         self.git("merge", "-q", "--no-ff", "-m", "merge", "topic")
         self.assertTrue(docs_only(base))
+
+    def test_extra_checks_follow_the_changed_files(self):
+        for path, expected in (("source.java", []), ("legio-jcache-other/A.java", []), ("charts/legio/values.yaml", ["chart"]),
+                               ("gradle.properties", ["chart"]), ("legio-jcache/src/A.java", ["jcache"])):
+            with self.subTest(path=path):
+                Path(path).parent.mkdir(exist_ok=True, parents=True)
+                Path(path).write_text("changed")
+                self.commit()
+                self.assertEqual(expected, extra_checks())
+
+    def test_extra_checks_of_a_merge_ignore_what_main_changed(self):
+        self.git("checkout", "-q", "-b", "topic")
+        Path("legio-jcache").mkdir()
+        Path("legio-jcache/A.java").write_text("code")
+        self.commit()
+        self.git("checkout", "-q", "-")
+        Path("charts").mkdir()
+        Path("charts/values.yaml").write_text("main moved on")
+        self.commit()
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "topic")
+        self.assertEqual(["jcache"], extra_checks())
+        self.git("rm", "-qr", "legio-jcache", "charts")
+        self.commit()
+        self.assertEqual(["chart", "jcache"], extra_checks())
+
+    def test_a_suite_counts_only_when_every_test_ran(self):
+        def reason():
+            return skipped_or_missing(Path.cwd(), "module:test", "a.B$C")
+
+        self.assertIn("no report", reason())
+        report = Path("module/build/test-results/test/TEST-a.B$C.xml")
+        report.parent.mkdir(parents=True)
+        for cases, expected in (
+            ('<testcase name="x()"/><testcase name="y()"/>', None),
+            ('<testcase name="x()"/><testcase name="y()"><skipped/></testcase>', "1 of 2"),
+            ("", "0 of 0"),
+        ):
+            with self.subTest(cases=cases):
+                report.write_text(f"<testsuite>{cases}</testsuite>")
+                if expected:
+                    self.assertIn(expected, reason())
+                else:
+                    self.assertIsNone(reason())
 
     def test_report(self):
         folder = Path("core/build/test-results/test")
