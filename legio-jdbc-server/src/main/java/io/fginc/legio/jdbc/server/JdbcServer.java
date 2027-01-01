@@ -7,11 +7,14 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.jdbc.server.JdbcOperation.Kind;
 import io.fginc.legio.jdbc.server.JdbcOperation.Outcome;
+import io.fginc.legio.jdbc.server.internal.AccountNames;
+import io.fginc.legio.jdbc.server.internal.SignInLimit;
 import io.fginc.legio.sql.SqlMaps;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -171,7 +174,7 @@ public final class JdbcServer implements AutoCloseable {
             return this;
         }
 
-        /** Use HTTPS with the supplied server context. */
+        /** Use HTTPS with TLS 1.3 and the supplied server context. */
         public Builder tls(SSLContext context) {
             tls = Objects.requireNonNull(context);
             return this;
@@ -191,12 +194,16 @@ public final class JdbcServer implements AutoCloseable {
         }
 
         /**
-         * Grant access to named maps for one HTTP Basic identity. The password verifier is invoked
-         * for every request, including page fetches. It must be thread safe and must not log secrets.
+         * Grant access to named maps for one HTTP Basic identity. Passwords must have at least 16 characters.
+         * The verifier checks each eligible password on every request, including page fetches.
+         * It must be thread safe and must not log secrets.
          */
         public Builder reader(String name, Predicate<String> verify, String... tables) {
             if (tables.length == 0) throw new IllegalArgumentException("Select at least one named SQL map");
-            if (name.isBlank() || name.contains(":") || name.chars().anyMatch(Character::isISOControl)) {
+            if (name.isBlank()
+                    || AccountNames.reserved(name)
+                    || name.contains(":")
+                    || name.chars().anyMatch(Character::isISOControl)) {
                 throw new IllegalArgumentException("Invalid reader name");
             }
             if (readers.putIfAbsent(name, new Reader(verify, Set.of(tables))) != null) {
@@ -277,7 +284,14 @@ public final class JdbcServer implements AutoCloseable {
             http = HttpServer.create(address, 32);
         } else {
             var https = HttpsServer.create(address, 32);
-            https.setHttpsConfigurator(new HttpsConfigurator(tls));
+            https.setHttpsConfigurator(new HttpsConfigurator(tls) {
+                @Override
+                public void configure(HttpsParameters parameters) {
+                    var settings = getSSLContext().getDefaultSSLParameters();
+                    settings.setProtocols(new String[] {"TLSv1.3"});
+                    parameters.setSSLParameters(settings);
+                }
+            });
             http = https;
         }
         var context = http.createContext(PATH, this::handle);
@@ -287,11 +301,12 @@ public final class JdbcServer implements AutoCloseable {
                 public boolean checkCredentials(String name, String password) {
                     var reader = readers.get(name);
                     return reader != null
-                            && !password.isEmpty()
+                            && password.length() >= 16
+                            && !password.isBlank()
                             && reader.password().test(password);
                 }
             };
-            context.setAuthenticator(signIn == null ? accounts : new Entrance(accounts, signIn));
+            context.setAuthenticator(new SignInLimit(signIn == null ? accounts : new Entrance(accounts, signIn)));
             if (audit != null) context.getFilters().add(new Strangers());
         }
         http.setExecutor(task -> Thread.ofVirtual().name("legio-jdbc").start(task));

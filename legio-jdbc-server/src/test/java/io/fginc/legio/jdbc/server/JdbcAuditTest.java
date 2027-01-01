@@ -121,7 +121,7 @@ class JdbcAuditTest {
     void aSignedInCallerKeepsItsSessionsAndReplacesNoReader() throws Exception {
         var idle = TimeUnit.MILLISECONDS.toNanos(200);
         try (var server = builder()
-                .reader("desk", "secret"::equals, "orders")
+                .reader("desk", "secret-test-only-123456"::equals, "orders")
                 .signIn(new Anyone(), principal -> new ReadOnly())
                 .limits(new ReadCursor.Limits(idle, idle))
                 .audit(operations::add)
@@ -135,7 +135,8 @@ class JdbcAuditTest {
                 }
                 assertEquals(Optional.of("guest"), operations.getLast().caller());
             }
-            DriverManager.getConnection(url(server), "desk", "secret").close();
+            DriverManager.getConnection(url(server), "desk", "secret-test-only-123456")
+                    .close();
             assertEquals(Optional.of("desk"), operations.getLast().caller());
             assertThrows(
                     SQLException.class,

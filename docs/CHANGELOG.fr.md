@@ -8,6 +8,10 @@
 
 ### Avant de mettre à jour
 
+- Renommez les clients HTTP et lecteurs JDBC appelés `anonymous`, `unauthenticated` ou `audit`.
+  Ces noms sont réservés au journal. Utilisez des mots de passe d’au moins 16 caractères
+  pour les lecteurs JDBC embarqués et TLS 1.3 pour JDBC en HTTPS.
+
 - **Arrêtez tous les membres avant de changer de version.** La 0.11.0 vérifie la suppression
   sur toutes les copies. Le protocole 4 empêche un membre de la 0.10.0 de confirmer la suppression
   sur le seul primaire. Finissez les lots et workflows en cours, sauvegardez les maps et copiez
@@ -132,6 +136,10 @@ Deuxième bêta publique. Cette version complète les objets distribués, donne 
 encore évoluer.
 
 ### Avant de mettre à jour
+
+- Renommez les clients HTTP et lecteurs JDBC appelés `anonymous`, `unauthenticated` ou `audit`.
+  Ces noms sont réservés au journal. Utilisez des mots de passe d’au moins 16 caractères
+  pour les lecteurs JDBC embarqués et TLS 1.3 pour JDBC en HTTPS.
 
 - **Arrêtez tous les membres, puis relancez-les en 0.10.0** avec les mêmes répertoires. Les maps persistantes et l’état
   CP s’ouvrent sans conversion. Finissez d’abord les lots durables en cours. La page

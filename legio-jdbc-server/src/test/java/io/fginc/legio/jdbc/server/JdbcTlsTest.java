@@ -22,6 +22,9 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -74,10 +77,20 @@ class JdbcTlsTest {
             try (var server = JdbcServer.on(node)
                     .bind(new InetSocketAddress("127.0.0.1", 0))
                     .tls(tls)
-                    .reader("reader", "sésame"::equals, "orders")
+                    .reader("reader", "sésame-test-only-123456"::equals, "orders")
                     .start()) {
                 String url = "jdbc:legio:https://127.0.0.1:" + server.address().getPort();
-                // Only the child JVM trusts the ephemeral certificate.
+                var trustManager = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+                trustManager.init(certificates);
+                var client = SSLContext.getInstance("TLS");
+                client.init(null, trustManager.getTrustManagers(), null);
+                try (var socket = (SSLSocket) client.getSocketFactory()
+                        .createSocket("127.0.0.1", server.address().getPort())) {
+                    socket.setSoTimeout(5000);
+                    socket.setEnabledProtocols(new String[] {"TLSv1.2"});
+                    assertThrows(SSLHandshakeException.class, socket::startHandshake);
+                }
+                // The driver runs with its own trust store in the child JVM.
                 run(
                         dir,
                         BIN.resolve("java").toString(),
@@ -94,7 +107,7 @@ class JdbcTlsTest {
     public static void main(String[] args) throws SQLException {
         var denied = assertThrows(SQLException.class, () -> DriverManager.getConnection(args[0], "reader", "wrong"));
         assertEquals("28000", denied.getSQLState());
-        try (var connection = DriverManager.getConnection(args[0], "reader", "sésame");
+        try (var connection = DriverManager.getConnection(args[0], "reader", "sésame-test-only-123456");
                 var statement = connection.createStatement();
                 var rows = statement.executeQuery("SELECT id FROM orders")) {
             assertTrue(rows.next());

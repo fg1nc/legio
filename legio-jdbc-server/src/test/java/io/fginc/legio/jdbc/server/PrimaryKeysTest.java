@@ -22,14 +22,14 @@ class PrimaryKeysTest {
         try (var node = JdbcDemo.member("metadata-" + UUID.randomUUID(), TestPorts.free(1)[0]);
                 var server = JdbcServer.on(node)
                         .bind(new InetSocketAddress("127.0.0.1", 0))
-                        .reader("writer", "pw"::equals, "legacy")
+                        .reader("writer", "pw-test-only-123456"::equals, "legacy")
                         .writableTables("writer", "Order_Items", "OrderXItems", "secret")
-                        .reader("reader", "pw"::equals, "legacy", "Order_Items", "OrderXItems")
+                        .reader("reader", "pw-test-only-123456"::equals, "legacy", "Order_Items", "OrderXItems")
                         .start()) {
             String url = "jdbc:legio://127.0.0.1:" + server.address().getPort();
             SqlMaps.of(node).declare("legacy", SqlSchema.of(new SqlColumn("id", SqlType.INTEGER)));
-            try (var writer = DriverManager.getConnection(url, "writer", "pw");
-                    var reader = DriverManager.getConnection(url, "reader", "pw");
+            try (var writer = DriverManager.getConnection(url, "writer", "pw-test-only-123456");
+                    var reader = DriverManager.getConnection(url, "reader", "pw-test-only-123456");
                     var s = writer.createStatement()) {
                 var meta = reader.getMetaData();
                 try (var keys = meta.getPrimaryKeys(null, null, "Order_Items")) {

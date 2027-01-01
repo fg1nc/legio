@@ -3,6 +3,7 @@ package io.fginc.legio.server;
 import com.sun.net.httpserver.Authenticator;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.TlsConfig;
+import io.fginc.legio.jdbc.server.internal.SignInLimit;
 import io.fginc.legio.server.spi.AuditSink;
 import java.util.Arrays;
 import java.util.Locale;

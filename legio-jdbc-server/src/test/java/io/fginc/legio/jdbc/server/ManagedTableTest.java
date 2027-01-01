@@ -30,14 +30,14 @@ class ManagedTableTest {
             b.memberMap("occupied").put(1, "private");
             try (var server = JdbcServer.on(a)
                     .bind(new InetSocketAddress("127.0.0.1", 0))
-                    .reader("writer", "pw"::equals, "orders")
+                    .reader("writer", "pw-test-only-123456"::equals, "orders")
                     .writableTables("writer", "customers", "orders", "occupied")
-                    .reader("view", "pw"::equals, "customers")
+                    .reader("view", "pw-test-only-123456"::equals, "customers")
                     .start()) {
                 String url = "jdbc:legio://127.0.0.1:" + server.address().getPort();
-                try (var c = DriverManager.getConnection(url, "writer", "pw");
+                try (var c = DriverManager.getConnection(url, "writer", "pw-test-only-123456");
                         var s = c.createStatement();
-                        var viewer = DriverManager.getConnection(url, "view", "pw");
+                        var viewer = DriverManager.getConnection(url, "view", "pw-test-only-123456");
                         var read = viewer.createStatement()) {
                     assertFalse(c.isReadOnly());
                     assertTrue(viewer.isReadOnly());

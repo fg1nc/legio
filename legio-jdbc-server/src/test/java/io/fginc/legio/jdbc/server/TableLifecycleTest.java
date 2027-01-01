@@ -35,10 +35,10 @@ class TableLifecycleTest {
     private static JdbcServer start(LegioNode node) throws Exception {
         return JdbcServer.on(node)
                 .bind(new InetSocketAddress("127.0.0.1", 0))
-                .reader("admin", "pass"::equals, "clients", "orders", "samples")
+                .reader("admin", "pass-test-only-123456"::equals, "clients", "orders", "samples")
                 .writableTables("admin", "clients", "orders", "samples")
                 .destructiveTables("admin", "clients", "orders", "samples")
-                .reader("writer", "pass"::equals, "clients")
+                .reader("writer", "pass-test-only-123456"::equals, "clients")
                 .writableTables("writer", "clients")
                 .start();
     }
@@ -58,10 +58,10 @@ class TableLifecycleTest {
             var data = b.<Integer, Row>memberMap("clients");
             try (var first = start(a);
                     var second = start(b);
-                    var c = DriverManager.getConnection(url(first), "admin", "pass");
+                    var c = DriverManager.getConnection(url(first), "admin", "pass-test-only-123456");
                     var command = c.createStatement();
                     var create = c.prepareStatement(CREATE);
-                    var observer = DriverManager.getConnection(url(second), "admin", "pass");
+                    var observer = DriverManager.getConnection(url(second), "admin", "pass-test-only-123456");
                     var other = observer.createStatement()) {
                 assertEquals(0, create.executeUpdate());
                 assertEquals(1, command.executeUpdate(INSERT));
@@ -115,9 +115,9 @@ class TableLifecycleTest {
     void destructiveCommandsRequireBothGrantsAndUnambiguousManagedStorage() throws Exception {
         try (var node = JdbcDemo.member("protected-" + UUID.randomUUID(), TestPorts.free(1)[0]);
                 var server = start(node);
-                var c = DriverManager.getConnection(url(server), "admin", "pass");
+                var c = DriverManager.getConnection(url(server), "admin", "pass-test-only-123456");
                 var command = c.createStatement();
-                var writer = DriverManager.getConnection(url(server), "writer", "pass");
+                var writer = DriverManager.getConnection(url(server), "writer", "pass-test-only-123456");
                 var write = writer.createStatement()) {
             var maps = SqlMaps.of(node);
             var data = node.<Object, Object>memberMap("clients");
@@ -218,7 +218,7 @@ class TableLifecycleTest {
                 .build();
         try (var node = LegioNode.start(config);
                 var server = start(node);
-                var c = DriverManager.getConnection(url(server), "admin", "pass");
+                var c = DriverManager.getConnection(url(server), "admin", "pass-test-only-123456");
                 var command = c.createStatement()) {
             var maps = SqlMaps.of(node);
             assertEquals(0, command.executeUpdate(CREATE));

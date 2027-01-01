@@ -205,13 +205,11 @@ final class Extensions implements AutoCloseable {
     }
 
     /**
-     * For the JDBC service, which has its own accounts: the sign-ins alone, slowed down after failures like those of
-     * the HTTP API. Empty when {@link #protect} adds none either.
+     * For the JDBC service, which has its own accounts: the sign-ins alone. JDBC limits failures
+     * across both its accounts and the extensions. Empty when {@link #protect} adds none either.
      */
     Optional<Authenticator> jdbcSignIn() {
-        return incomplete || signsIn()
-                ? Optional.of(new SignInLimit(new Entrance(null, ordered(signIns))))
-                : Optional.empty();
+        return incomplete || signsIn() ? Optional.of(new Entrance(null, ordered(signIns))) : Optional.empty();
     }
 
     private static <T> Map<String, T> ordered(Map<String, T> map) {

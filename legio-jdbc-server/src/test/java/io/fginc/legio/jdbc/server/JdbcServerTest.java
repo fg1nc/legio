@@ -239,8 +239,8 @@ class JdbcServerTest {
     @Test
     void authenticatesAndIsolatesReadersIncludingMetadata() throws Exception {
         try (var secured = builder()
-                .reader("finance", "sésame"::equals, "orders")
-                .reader("qa", "test"::equals, "samples")
+                .reader("finance", "sésame-test-only-123456"::equals, "orders")
+                .reader("qa", "test-test-only-123456"::equals, "samples")
                 .start()) {
             String jdbc = url(secured);
             assertThrows(SQLException.class, () -> DriverManager.getConnection(jdbc));
@@ -248,8 +248,8 @@ class JdbcServerTest {
                     "28000",
                     assertThrows(SQLException.class, () -> DriverManager.getConnection(jdbc, "qa", "wrong"))
                             .getSQLState());
-            try (var finance = DriverManager.getConnection(jdbc, "finance", "sésame");
-                    var qa = DriverManager.getConnection(jdbc, "qa", "test");
+            try (var finance = DriverManager.getConnection(jdbc, "finance", "sésame-test-only-123456");
+                    var qa = DriverManager.getConnection(jdbc, "qa", "test-test-only-123456");
                     var st = qa.createStatement()) {
                 assertEquals(List.of("orders"), tables(finance));
                 assertEquals(List.of("samples"), tables(qa));
@@ -293,6 +293,63 @@ class JdbcServerTest {
             } catch (SQLException ignored) {
                 // The original endpoint no longer exists.
             }
+        }
+    }
+
+    @Test
+    void aListenerWithOnlyNamedReadersAlsoLimitsFailures() throws Exception {
+        try (var secured =
+                builder().reader("finance", password -> false, "orders").start()) {
+            String jdbc = url(secured);
+            for (int i = 0; i < 10; i++) {
+                assertEquals(
+                        "28000",
+                        assertThrows(
+                                        SQLException.class,
+                                        () -> DriverManager.getConnection(jdbc, "finance", "test-only-reader")
+                                                .close())
+                                .getSQLState());
+            }
+            assertEquals(
+                    "08001",
+                    assertThrows(
+                                    SQLException.class,
+                                    () -> DriverManager.getConnection(jdbc, "finance", "test-only-reader")
+                                            .close())
+                            .getSQLState());
+        }
+    }
+
+    @Test
+    void systemAuditNamesCannotBeReaders() {
+        for (String name : List.of("anonymous", "unauthenticated", "audit")) {
+            assertThrows(IllegalArgumentException.class, () -> builder().reader(name, value -> true, "orders"));
+        }
+    }
+
+    @Test
+    void shortPasswordsNeverReachTheReaderVerifier() throws Exception {
+        var checked = new java.util.concurrent.atomic.AtomicInteger();
+        try (var secured = builder()
+                .reader(
+                        "finance",
+                        password -> {
+                            checked.incrementAndGet();
+                            return true;
+                        },
+                        "orders")
+                .start()) {
+            String jdbc = url(secured);
+            assertEquals(
+                    "28000",
+                    assertThrows(
+                                    SQLException.class,
+                                    () -> DriverManager.getConnection(jdbc, "finance", "x".repeat(15))
+                                            .close())
+                            .getSQLState());
+            assertEquals(0, checked.get());
+            DriverManager.getConnection(jdbc, "finance", "x".repeat(16)).close();
+            assertTrue(checked.get() > 0);
         }
     }
 }

@@ -238,14 +238,17 @@ partagés avec le port de cluster. `LEGIO_HTTP_PROBE_PORT` sert les sondes sur u
 connexions, en HTTP simple et sans jeton : réservez-le à l’orchestrateur.
 
 **Échecs d’authentification répétés.** Après dix réponses 401 consécutives pour une même
-adresse, le serveur répond [429](https://www.rfc-editor.org/rfc/rfc6585#section-4) avant de
+source, le serveur répond [429](https://www.rfc-editor.org/rfc/rfc6585#section-4) avant de
 vérifier les identifiants sur toutes les routes protégées. Attendez le nombre de secondes indiqué
 par `Retry-After`. Le délai commence à une seconde et double à chaque nouveau 401, jusqu’à
 30 secondes. Un 429 ne le prolonge pas. Une authentification réussie (même suivie
 d’un refus 403) ou une minute sans nouveau 401 remet le compteur à zéro. Les sondes restent accessibles.
 
-Chaque serveur garde en mémoire jusqu’à 4 096 adresses et retire en premier celle dont le
-dernier échec est le plus ancien. L’adresse est celle de la connexion. Les clients derrière
+Le serveur compte les échecs par adresse IPv4 ou préfixe IPv6 /64. Il garde jusqu’à 4 096
+compteurs et retire celui dont le dernier échec est le plus ancien. Après 64 échecs en une
+seconde, il répond aussi 429 à tous les clients des routes protégées tant que ce seuil
+est atteint sur la dernière seconde. Une connexion réussie remet à zéro le compteur de sa
+source uniquement. Les sondes restent disponibles. L’adresse est celle de la connexion. Les clients derrière
 un même proxy partagent le délai, même avec un jeton valide. Limitez aussi les tentatives
 par client sur le proxy. Les en-têtes de transfert ne changent pas l’adresse retenue par Legio.
 
@@ -274,7 +277,7 @@ vendeur:$vendeur:rw=prix,read=produits"
 ```
 
 - Une ligne par identité ASCII (lettres, chiffres, point, tiret, soulignement). `operator` est
-  réservé. Les jetons sont uniques, en ASCII visible sans deux-points ni espaces. Le serveur
+  réservé, ainsi que les noms d’audit `anonymous`, `unauthenticated` et `audit`. Les jetons sont uniques, en ASCII visible sans deux-points ni espaces. Le serveur
   refuse une liste vide, un doublon ou une règle invalide au démarrage.
 - Les noms de map sont exacts et sensibles à la casse, sans virgule, astérisque ni espaces
   aux extrémités. Le préfixe `__legio` est réservé. `read` permet les lectures, le listage
@@ -306,8 +309,9 @@ vérifie l’appelant à chaque requête.
   entrent encore.
 - L’audit des opérations d’une extension couvre aussi JDBC : connexions, lectures, écritures, changements de schéma et
   refus, avec l’acteur et le résultat. Le texte SQL et les valeurs n’y figurent jamais.
-- Après dix échecs, les essais auprès des extensions ralentissent comme en HTTP. Les comptes `LEGIO_JDBC_READERS` n’ont
-  pas ce délai : limitez les tentatives au niveau du réseau.
+- JDBC applique les mêmes délais que HTTP, avec ses propres compteurs. Les lecteurs nommés
+  et les extensions partagent ces compteurs. JDBC en HTTPS exige TLS 1.3. Les noms
+  `anonymous`, `unauthenticated` et `audit` sont réservés aussi pour les lecteurs JDBC.
 
 **Métriques seulement.** `metrics` laisse un client lire `GET /metrics` sur chaque serveur, et rien d’autre : ni
 maps, ni fichiers, ni logs, ni vues du cluster, ni administration (403 partout hors `/health`).

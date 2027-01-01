@@ -237,6 +237,9 @@ class JdbcProcessTest {
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_MAX_ROWS", "0"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_BIND_ADDRESS", "0.0.0.0"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", ""),
+                Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "anonymous:supersecret123456:orders"),
+                Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "unauthenticated:supersecret123456:orders"),
+                Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "audit:supersecret123456:orders"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_TABLES", "a,A"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "user:supersecret:orders"),
                 Map.of(
