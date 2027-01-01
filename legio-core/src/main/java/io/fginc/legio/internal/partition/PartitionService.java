@@ -129,8 +129,13 @@ public final class PartitionService implements MembershipListener {
         long version;
         /** Current sync round; answers of an older round still merge but do not finish the sync. */
         long round;
-        /** A backup refused a write that its current pull may have missed. */
+        /** The primary holds writes that the current pull may have missed: pull from it once more. */
         boolean pullAgain;
+        /**
+         * As backup of a primary that served apart: when its claims stop meaning that it only now counts
+         * this copy, and may have written without it until then ({@link #nanos}); 0 for none.
+         */
+        long claimsTell;
         /** Completes when the copy leaves {@code SYNCING}. */
         CompletableFuture<Void> ready = CompletableFuture.completedFuture(null);
         /** While {@code LEAVING}: version each owner acknowledged, by uuid. */
@@ -1184,6 +1189,7 @@ public final class PartitionService implements MembershipListener {
         List<Member> lately = others(placedMembers).stream()
                 .filter(m -> settling.containsKey(m.uuid()))
                 .toList();
+        long settled = clock.nanos() + config.suspicionTimeout().multipliedBy(2).toNanos();
         boolean leaving = false;
         for (int p = 0; p < slots.length; p++) {
             int partition = p;
@@ -1194,6 +1200,7 @@ public final class PartitionService implements MembershipListener {
             Slot slot = slots[p];
             synchronized (slot) {
                 if (replica) {
+                    if (arrived.contains(next.primary(p))) slot.claimsTell = settled;
                     boolean joins = slot.state == null || slot.state == ReplicaState.LEAVING;
                     boolean primaryOfChangedSet = replicasChanged && isSelf(next.primary(p));
                     boolean syncingSetChanged = replicasChanged && slot.state == ReplicaState.SYNCING;
@@ -1236,7 +1243,9 @@ public final class PartitionService implements MembershipListener {
                         // A copy of one side is served, or counts as one, only with the entries of the other.
                         List<Member> asked =
                                 slot.state == ReplicaState.SYNCING ? union(slot.sources, arrived, view) : arrived;
+                        boolean again = slot.pullAgain;
                         long round = startSync(slot, asked);
+                        slot.pullAgain = again;
                         syncs.add(() -> pull(partition, round, asked));
                     }
                 } else if (store.isEmpty(p)) {
@@ -1259,11 +1268,7 @@ public final class PartitionService implements MembershipListener {
         // then, so it serves no write before it claimed its epoch (writes of the unclaimed epoch would
         // escape the fencing of the backups and the numbering of the events).
         table = next;
-        long settled = clock.nanos() + config.suspicionTimeout().multipliedBy(2).toNanos();
-        for (Member m : arrived) {
-            outsiders.remove(m.uuid());
-            settling.put(m.uuid(), settled);
-        }
+        ranked.stream().filter(m -> outsiders.remove(m.uuid())).forEach(m -> settling.put(m.uuid(), settled));
         if (!syncs.isEmpty()) {
             scheduler.execute("partition-sync", () -> syncs.forEach(Runnable::run));
         }
@@ -1785,6 +1790,16 @@ public final class PartitionService implements MembershipListener {
         Slot slot = slots[claim.partition()];
         synchronized (slot) {
             slot.epoch = Math.max(slot.epoch, claim.epoch());
+            Member primary = table.primary(claim.partition());
+            if (slot.claimsTell != 0 && primary != null && !isSelf(primary)) {
+                if (clock.nanos() - slot.claimsTell >= 0) {
+                    slot.claimsTell = 0;
+                } else if (slot.state == ReplicaState.SYNCING) {
+                    slot.pullAgain = true;
+                } else if (slot.state == ReplicaState.ACTIVE) {
+                    pullPrimary(claim.partition(), slot, primary);
+                }
+            }
         }
         return new Ack();
     }
