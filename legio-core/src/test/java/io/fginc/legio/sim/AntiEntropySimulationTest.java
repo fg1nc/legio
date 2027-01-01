@@ -130,13 +130,13 @@ class AntiEntropySimulationTest {
     void aRoundAfterWritesEverywhereVisitsNoEntry() {
         for (long seed : new long[] {3, 4, 5}) {
             var visits = new AtomicInteger();
-            var largest = new AtomicInteger();
+            var compared = new AtomicInteger();
             try (var sim = Simulation.builder(seed)
                     .nodes(b -> b.partitionCount(20)
                             .backupCount(1)
                             .antiEntropyInterval(Duration.ofSeconds(1))
                             .partitionStore(n -> new ReadCounting(
-                                    new InMemoryPartitionStore(n), new AtomicInteger(), visits, largest)))
+                                    new InMemoryPartitionStore(n), new AtomicInteger(), visits, new AtomicInteger())))
                     .build()) {
                 SimNode a = sim.start(), b = sim.start();
                 sim.awaitMembers(2, a, b);
@@ -145,18 +145,21 @@ class AntiEntropySimulationTest {
                 int entries = 2000;
                 for (int k = 0; k < entries; k++) map.set(k, "value-" + k);
                 sim.runFor(Duration.ofSeconds(3));
+                sim.network().observeRequests(bytes -> {
+                    if (ByteBuffer.wrap(bytes).getShort() == 34) compared.incrementAndGet();
+                });
                 visits.set(0);
-                int rounds = 10;
-                for (int round = 0; round < rounds; round++) {
+                for (int round = 0; round < 10; round++) {
                     for (int k = 0; k < entries; k += 2) map.set(k, "round-" + round + "-" + k);
                     sim.runFor(Duration.ofSeconds(1));
                 }
-                // Each of the ten rounds reads a tenth of the partitions whole, on both copies. Writing takes
-                // simulated time too, hence more rounds than passes of the loop.
+                // A round compares the twenty partitions, and reads a tenth of them whole, on both copies.
+                int rounds = compared.get() / 20;
+                assertTrue(rounds >= 10, rounds + " rounds");
                 assertTrue(
-                        visits.get() <= 4 * 2 * entries,
-                        "seed " + seed + ": " + visits.get() + " entries visited for " + entries + " entries in "
-                                + rounds + " rounds with writes everywhere");
+                        visits.get() <= 2 * rounds * 2 * entries / 10,
+                        "seed " + seed + ": " + visits.get() + " entries visited in " + rounds + " rounds, for twice "
+                                + entries + " entries with writes everywhere");
             }
         }
     }

@@ -169,6 +169,7 @@ class MessageLimitSimulationTest {
                     SimNode primary = aLeads ? a : b;
                     LargeValueStore held = stores.get(aLeads ? 0 : 1);
                     LargeValueStore lacking = stores.get(aLeads ? 1 : 0);
+                    sim.storesChangedByTheTest();
                     // Entries the backup lacks, all in one range of the Merkle tree: one repair.
                     int range = -1;
                     int written = 0;
