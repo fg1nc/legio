@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/windows.yml
+      - build.gradle.kts
 
 permissions:
   contents: read
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,38 @@ jobs:
           --tests io.fginc.legio.console.CapturedTest
           --tests io.fginc.legio.console.PersistenceCommandsTest
           :legio-workflow-yaml:test --tests io.fginc.legio.workflow.yaml.internal.FolderTest
+      - name: Install, run and remove the development commands
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'Legio commands'
+          $env:Path = "$bin;$env:Path"
+          $commands = 'legio', 'legio-server', 'legio-console', 'legio-demo', 'legio-chaos'
+          .\gradlew.bat --max-workers=2 devInstall "-PbinDir=$bin"
+          if ($LASTEXITCODE) { throw 'devInstall failed' }
+          foreach ($command in $commands) {
+            if ((Get-Command $command).Source -ne "$bin\$command.cmd") { throw "Missing $command" }
+          }
+          $version = legio --version
+          if ($LASTEXITCODE -or $version[0] -notmatch '^legio ') { throw "Unexpected version: $version" }
+          cmd /d /c legio --version
+          if ($LASTEXITCODE) { throw 'cmd failed to run legio' }
+
+          legio-demo
+          if ($LASTEXITCODE) { throw 'Failed to list the demos' }
+          foreach ($command in 'legio-server', 'legio-console') {
+            & $command --version
+            if ($LASTEXITCODE) { throw "Failed to run $command" }
+          }
+
+          # Even a generated wrapper belongs to the user once edited.
+          Add-Content "$bin\legio.cmd" 'rem local changes'
+          $before = (Get-FileHash "$bin\legio.cmd").Hash
+          .\gradlew.bat --max-workers=2 devInstall "-PbinDir=$bin"
+          if (!$LASTEXITCODE) { throw 'devInstall accepted an edited command' }
+          .\gradlew.bat devUninstall "-PbinDir=$bin"
+          if ($LASTEXITCODE) { throw 'devUninstall failed' }
+          if ((Get-FileHash "$bin\legio.cmd").Hash -ne $before) { throw 'Edited command changed' }
+          if (@(Get-ChildItem $bin).Count -ne 1) { throw 'Leftover commands' }
       - name: Report test results and check TCP duration
         if: always() && !cancelled()
         shell: pwsh

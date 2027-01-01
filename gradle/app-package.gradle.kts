@@ -20,7 +20,14 @@ val arch = when (val name = System.getProperty("os.arch")) {
     else -> name
 }
 val image = layout.buildDirectory.dir("package/image")
-val legalFiles = listOf(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+val packageFiles = buildList {
+    add(rootProject.file("LICENSE"))
+    add(rootProject.file("NOTICE"))
+    if (os == "windows" && program == "legio-server") {
+        add(rootProject.file("scripts/windows/legio-cluster.bat"))
+        add(rootProject.file("scripts/windows/_legio-port.bat"))
+    }
+}
 val numericVersion = project.version.toString().substringBefore('-')
 // macOS requires a positive first component in CFBundleVersion. Count builds from major 1
 // so that 0.9.0 -> 1.9.0 and 1.0.0 -> 2.0.0 stay ordered. Finder shows the release version.
@@ -59,7 +66,7 @@ val packageImage = tasks.register<Exec>("packageImage") {
     inputs.dir(install.map { it.destinationDir.resolve("lib") })
     inputs.property("modules", modules)
     inputs.property("java", System.getProperty("java.runtime.version"))
-    inputs.files(legalFiles)
+    inputs.files(packageFiles)
     outputs.dir(image)
     executable = javaHome.resolve("bin/jpackage").path
     argumentProviders.add(CommandLineArgumentProvider {
@@ -83,11 +90,11 @@ val packageImage = tasks.register<Exec>("packageImage") {
         else -> "$program/lib/app"
     }) }
     val bundle = image.map { it.dir("$program.app") }
-    val legal = image.map { if (os == "macos") it else it.dir(program) }
+    val packageRoot = image.map { if (os == "macos") it else it.dir(program) }
     val exec = serviceOf<ExecOperations>()
     val files = serviceOf<FileSystemOperations>()
     doLast {
-        files.copy { from(legalFiles); into(legal) }
+        files.copy { from(packageFiles); into(packageRoot) }
         val settings = application.get().file("$program.cfg").asFile
         val lines = settings.readLines()
         val last = lines.indexOfLast { it.startsWith("app.classpath=") }

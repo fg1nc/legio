@@ -18,6 +18,8 @@ on:
       - .github/workflows/packages.yml
       - gradle/app-package.gradle.kts
       - scripts/release/CheckPackages.java
+      - scripts/windows/legio-cluster.bat
+      - scripts/windows/_legio-port.bat
 
 permissions:
   contents: read
@@ -119,6 +121,20 @@ jobs:
           done
           java scripts/release/CheckPackages.java extracted "legio-core/build/libs/legio-$VERSION.jar" "$VERSION"
           ls -l dist
+      - name: Start two servers with the Windows archive
+        # A release can be built from a tag that predates the cluster script in the archive.
+        if: matrix.os == 'windows' && hashFiles('scripts/windows/_legio-port.bat') != ''
+        shell: pwsh
+        run: |
+          $server = (Resolve-Path .\extracted\legio-server\legio-server.exe).Path
+          try {
+            .\extracted\legio-server\legio-cluster.bat 2
+            if ($LASTEXITCODE) { throw 'Cluster script failed' }
+            $nodes = @(Get-Process legio-server | Where-Object Path -eq $server)
+            if ($nodes.Count -ne 2) { throw 'Expected two packaged servers' }
+          } finally {
+            Get-Process legio-server -ErrorAction SilentlyContinue | Where-Object Path -eq $server | Stop-Process
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.os }}-${{ matrix.arch }}
