@@ -1123,10 +1123,9 @@ devient une `UnknownOutcomeException`.
 de la clé stockée (`Arrays.compareUnsigned`). Le curseur (`Maps.Cursor`) est une partition et la
 dernière clé lue, ou aucune pour le début de la partition. L'appelant demande une **fenêtre** de
 partitions à partir du curseur : un `PageRequest` (85) par primaire, avec le début de chacune de
-ses partitions de la fenêtre et la limite. Le primaire lit chaque partition sous son verrou, garde
-dans un tas les `limite` plus petites clés après le début (sans copier les autres), les trie et les
-renvoie dans un `PartitionPage`, marqué complet s'il n'en reste pas d'autres ; il s'arrête à la
-limite ou à 4 Mio de clés et valeurs (`PageResponse`, 86). Une partition qu'il ne sert pas (ou à
+ses partitions de la fenêtre et la limite. Le primaire prend les clés suivantes dans l'ordre que tient
+`KeyOrders` (voir ci-dessous), lit leurs valeurs et les renvoie dans un `PartitionPage`, marqué complet
+s'il n'en reste pas d'autres ; il s'arrête à la limite ou à 4 Mio de clés et valeurs (`PageResponse`, 86). Une partition qu'il ne sert pas (ou à
 laquelle il manque des clés de la map, voir [Maps persistantes](#maps-persistantes)) revient non
 servie. L'appelant garde les partitions lues **en tête, dans l'ordre**, jusqu'à la première non
 lue ou lue en partie, coupe à la limite et en déduit le curseur suivant ; il redemande la
@@ -1141,6 +1140,19 @@ Un curseur ancien ou celui d’une autre map est refusé. Il faut reprendre à l
 La map fournit aussi ses vues `entrySet`, `keySet`, `values`, dont l'itérateur lit des pages croissantes (100, puis ×4
 jusqu'à 10 000). `entries(map)`, qui rend toute la map, passe par les requêtes (`QueryRequest`) ; `Scan`
 ne sert plus qu'à `size` et `clear`.
+
+**Ordre des clés.** Un store ne range pas ses clés : trouver les suivantes demanderait de parcourir toute
+la map à chaque page. La première lecture d'une map dans une partition range donc ses clés vivantes
+(`KeyOrders`, un arbre par map et partition lues), par morceaux de 1 000 entrées entre lesquels elle rend
+le verrou de la partition ; les pages suivantes ne lisent que leurs clés. `TrackedStore`, par où passe tout
+changement de la partition, tient cet ordre à jour tant qu'il existe : il reste exact quel que soit le
+lecteur, et un curseur ne désigne toujours qu'une clé. À la fin du parcours, son nombre de clés est comparé à
+`liveCount` : un store qui a déplacé des entrées entre deux morceaux (index hors tas qui grandit) est
+parcouru de nouveau. L'ordre est libéré quand un lecteur atteint la fin de la partition, après 10 s sans
+lecture, ou quand la map est vidée ou la copie abandonnée. Il coûte environ 40 octets de tas par clé, plus
+la clé pour une map hors tas, et un ajout dans l'arbre par écriture ; une map que personne ne parcourt ne
+paie qu'un test par écriture. Un index trié permanent coûterait ces 40 octets et cet ajout à toutes les maps.
+`removeAll(prédicat)` et `executeOnEntries` sans index, et le chargement d'une map suivie, avancent dans le même ordre.
 
 **`putAll`.** `Maps.setAll` regroupe les entrées par partition, puis par primaire, en envois d'au plus
 `Messenger.PIECE_BYTES` (1 Mio) de clés et de valeurs : le `BatchRequest` d'un `Set`, dont chaque `Slice` porte la valeur de

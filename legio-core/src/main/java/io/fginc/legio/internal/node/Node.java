@@ -342,6 +342,7 @@ public final class Node {
                 membership,
                 partitions,
                 dataStore,
+                tracked.orders(),
                 messenger,
                 events,
                 this::offHeapUsage,

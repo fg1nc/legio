@@ -278,7 +278,10 @@ orders.putAll(nouvelles);                                          // une requê
   (`next()`, `null` à la fin), un texte opaque à repasser tel quel, même à un autre membre ou par
   HTTP. Une page peut compter moins d'entrées que la limite et avoir une suite (elle s'arrête avant
   une partition pas encore lisible) : seul `next() == null` marque la fin. Seule la page en cours
-  est en mémoire dans la JVM, et chaque membre en envoie au plus une.
+  est en mémoire dans la JVM, et chaque membre en envoie au plus une. Le membre qui sert une partition
+  garde ses clés en ordre pendant qu'on la lit, jusqu'à sa fin ou 10 s sans lecture : environ 40 octets
+  de tas par entrée, plus la clé pour une map hors tas. La première page trie ces clés ; les suivantes ne
+  lisent que leurs propres entrées.
   L'ordre est celui des partitions, puis des octets des clés, pas celui des clés. Une entrée
   présente du début à la fin du parcours est lue exactement une fois, même si des partitions
   changent de membre entre deux pages ; une entrée écrite ou supprimée pendant le parcours peut

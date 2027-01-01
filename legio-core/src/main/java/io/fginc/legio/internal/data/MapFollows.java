@@ -453,6 +453,7 @@ final class MapFollows {
                         work.read += entry.key().length + entry.value().length;
                     }
                     boolean last = end && piece.next() == keys.size();
+                    if (last) maps.keysRead(map, p);
                     if (last || work.over()) {
                         events.loaded(load.id(), p, last ? null : keys.get(piece.next() - 1), start.request());
                         return Integer.MAX_VALUE;
