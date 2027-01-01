@@ -2141,16 +2141,15 @@ public final class MapService implements Maps, LocalPartitions {
         long epoch;
         int required;
 
-        /** Whether a write for these replicas and epoch can join the ones already here. */
-        boolean takes(List<Member> replicas, long epoch) {
-            return writes.isEmpty() || this.epoch == epoch && this.replicas.equals(replicas);
-        }
-
-        void add(List<Member> replicas, long epoch, int required, Backups.Write write) {
-            this.replicas = replicas;
-            this.epoch = epoch;
-            this.required = required;
-            writes.add(write);
+        /** Whether a write for these replicas, at this epoch, goes with the ones already here; the first one decides. */
+        boolean joins(List<Member> replicas, long epoch, int required) {
+            if (this.replicas == null) {
+                this.replicas = replicas;
+                this.epoch = epoch;
+                this.required = required;
+                return true;
+            }
+            return this.epoch == epoch && this.replicas.equals(replicas);
         }
     }
 
@@ -2299,7 +2298,7 @@ public final class MapService implements Maps, LocalPartitions {
         }
 
         /**
-         * Sets the keys from {@code from} on under one lock and one sync, and sends them to the backups
+         * Sets the keys from {@code from} on under one lock and one sync, then sends them to the backups
          * without waiting. Returns the index of the first key not run: one left to {@link #visit}, which
          * runs it alone or sends it back, when it is {@code from}.
          */
@@ -2356,8 +2355,8 @@ public final class MapService implements Maps, LocalPartitions {
                 var sending = replication.send(group.replicas, new Backups(map, p, group.epoch, group.writes), wanted);
                 backups.add(sending.ready());
                 sent.add(new Sent(sending, group.required, first, outcomes.size()));
-                discard(p, group.epoch, group.dropped);
             }
+            discard(p, group.epoch, group.dropped);
             if (stopped[0] != null) throw stopped[0];
             return next[0];
         }
@@ -2753,7 +2752,7 @@ public final class MapService implements Maps, LocalPartitions {
                 && replicas.size() > 1
                 && clock.millis() - HybridClock.physicalMillis(issuedAt)
                         >= config.callTimeout().toMillis();
-        if (group != null && (late || !group.takes(replicas, observedEpoch))) return ALONE;
+        if (group != null && (late || !group.joins(replicas, observedEpoch, required))) return ALONE;
         // Reconcile before evaluating predicates and previous values. Blind sets only need W.
         boolean reconcile = late || (required > 1 && !(operation instanceof MapOperation.Set));
         List<Observed> replies = reconcile
@@ -3062,7 +3061,8 @@ public final class MapService implements Maps, LocalPartitions {
         if (outcome == QUORUM_LOST) return NO_QUORUM;
         if (outcome == LOAD_AGAIN) return RELOAD;
         if (outcome == REFUSE) {
-            discard(p, observedEpoch, dropped); // entries evicted to make room before the store refused
+            if (group != null) group.dropped.addAll(dropped);
+            else discard(p, observedEpoch, dropped); // entries evicted to make room before the store refused
             return new Refused(decision.refusal());
         }
         if (outcome == SKIP) {
@@ -3076,8 +3076,7 @@ public final class MapService implements Maps, LocalPartitions {
         Replication.Acknowledged acknowledged = null;
         if (group != null) {
             if (outcome.written() != null) {
-                var write = new Backups.Write(key, outcome.written(), decision.event(), decision.receipt());
-                group.add(replicas, observedEpoch, required, write);
+                group.writes.add(new Backups.Write(key, outcome.written(), decision.event(), decision.receipt()));
             }
             group.dropped.addAll(dropped);
             dropped.clear();

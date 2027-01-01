@@ -284,7 +284,9 @@ orders.putAll(nouvelles);                                          // one reques
   does the same with the text rendering of the consoles and keeps only the entries that the filter accepts.
 - **`putAll`** groups the entries by partition and by member: one request per member and
   per send of about 1 MiB of keys and values, instead of one per key. Each key is written as by
-  `set`: atomic on its own, not the call as a whole, and without reading the old value. As with
+  `set`: atomic on its own, not the call as a whole, and without reading the old value. On a
+  persistent map with `persistenceSync=always`, each copy waits for the disk once per partition and
+  per send, not once per entry: prefer `putAll` to a series of `set`. As with
   `set`, a lost response makes the batch be sent again when there is no explicit level: a key already written by the
   first attempt is not written again (no second event), and a late attempt
   does not overwrite a more recent write, including after a change of primary. A key
@@ -666,7 +668,8 @@ startup, the node reads snapshots and logs back before it joins the cluster.
 - **Failed disk.** If an `fsync` fails, the member no longer trusts its logs: it
   refuses every write of the persistent maps (a `Refused` error that quotes the cause) until it
   restarts, and logs it at `ERROR`. Reads continue. A write refused this way
-  does not come back at restart. The redundancy status covers whole partitions.
+  does not come back at restart. If the failure hits a `putAll`, no entry of the group is
+  confirmed, but they may stay readable: the outcome is uncertain. The redundancy status covers whole partitions.
   As long as the member refuses these writes, its copies no longer count as active
   in `clusterInfo()`, even if the disk has space again. The partitions concerned
   keep the cluster in `AT_RISK`. The first synchronization error keeps its

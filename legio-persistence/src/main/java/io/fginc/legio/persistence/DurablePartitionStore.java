@@ -52,7 +52,7 @@ import java.util.random.RandomGenerator;
  * <p><b>Durability</b> ({@link Sync}): {@code ALWAYS} returns from a change once its record is on
  * the disk; {@code INTERVAL} hands the record to the operating system at once and syncs every
  * interval ({@link #syncDirty}); {@code NONE} leaves syncing to the operating system. A batch of
- * changes ({@link #inBatch}: a migrated copy, an expiry sweep) is synced once, at its end. A killed
+ * changes ({@link #inBatch}: a {@code putAll}, a migrated copy, an expiry sweep) is synced once, at its end. A killed
  * process loses nothing that was applied, its records being in the operating system's hands,
  * except with {@code INTERVAL} the changes of a partition made while its journal was being synced:
  * they wait in memory meanwhile, so as not to stall behind the sync, and are written when it ends.

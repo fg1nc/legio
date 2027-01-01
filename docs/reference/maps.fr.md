@@ -286,7 +286,9 @@ orders.putAll(nouvelles);                                          // une requê
   fait de même avec le rendu texte des consoles et ne garde que les entrées que le filtre accepte.
 - **`putAll`** regroupe les entrées par partition et par membre : une requête par membre et
   par envoi d'environ 1 Mio de clés et de valeurs, au lieu d'une par clé. Chaque clé est écrite comme par
-  `set` : atomique à elle seule, pas l'ensemble de l'appel, et sans lire l'ancienne valeur. Comme
+  `set` : atomique à elle seule, pas l'ensemble de l'appel, et sans lire l'ancienne valeur. Sur une
+  map persistante en `persistenceSync=always`, chaque copie attend le disque une fois par partition et
+  par envoi, pas une fois par entrée : préférez `putAll` à une suite de `set`. Comme
   `set`, une réponse perdue fait renvoyer le lot sans niveau explicite : une clé déjà écrite par la
   première tentative n'est pas réécrite (pas de second événement), et une tentative en retard
   n'écrase pas une écriture plus récente, y compris après un changement de primaire. Une clé
@@ -669,7 +671,8 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
 - **Disque en panne.** Si un `fsync` échoue, le membre ne fait plus confiance à ses journaux : il
   refuse toute écriture des maps persistantes (erreur `Refused` qui cite la cause) jusqu'à son
   redémarrage, et le journalise en `ERROR`. Les lectures continuent. Une écriture refusée ainsi
-  ne revient pas au redémarrage. Le bilan de redondance porte sur des partitions entières.
+  ne revient pas au redémarrage. Si l'échec touche un `putAll`, aucune entrée du groupe n'est
+  confirmée, mais elles peuvent rester lisibles : le résultat est incertain. Le bilan de redondance porte sur des partitions entières.
   Tant que le membre refuse ces écritures, ses copies ne comptent plus comme actives
   dans `clusterInfo()`, même si le disque a retrouvé de la place. Les partitions concernées
   maintiennent le cluster en `AT_RISK`. La première erreur de synchronisation conserve sa

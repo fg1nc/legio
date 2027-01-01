@@ -77,6 +77,9 @@
 
 ### Corrections
 
+- **`putAll` sur une map persistante.** Avec `persistenceSync=always`, `putAll` attendait le disque et les copies à
+  chaque entrée. Il les attend maintenant une fois par partition et par envoi. Un workflow dont deux étapes lisent la
+  même sortie n’est plus ralenti par son enregistrement. (#276)
 - **Remplacer un résultat sans le perdre.** Avec `overwrite`, CSV et Parquet gardent les anciens fichiers jusqu’à ce que
   les nouveaux soient tous écrits. Un job qui échoue avant ne change plus rien au répertoire.
 - **Source en très nombreuses parts.** Un job échouait quand une source, ou un mélange, comptait plus de parts que le
