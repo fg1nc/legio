@@ -22,12 +22,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -117,11 +119,15 @@ class DurableTasksTest {
             try {
                 await(() -> a.members().size() == 3 && a.isReady() && b.isReady());
                 var signals = a.<String, String>memberMap("task-signals");
-                String id = IntStream.range(0, 1000)
+                Supplier<Optional<String>> owned = () -> IntStream.range(0, 1000)
                         .mapToObj(i -> "work-" + i)
-                        .filter(key -> signals.ownerOf(key).orElseThrow().uuid().equals("victim"))
-                        .findFirst()
-                        .orElseThrow();
+                        .filter(key -> signals.ownerOf(key)
+                                .filter(member -> member.uuid().equals("victim"))
+                                .isPresent())
+                        .findFirst();
+                // A member has joined before it owns any partition.
+                await(() -> owned.get().isPresent());
+                String id = owned.get().orElseThrow();
                 var task = deploy(a, example.RecoveringTask.class);
                 try (var submitter = Nuntius.connect(url(one), OP)) {
                     assertTrue(submitter.capabilities().contains(Capabilities.DURABLE_TASKS));
