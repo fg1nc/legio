@@ -1276,8 +1276,8 @@ File blocks, for their part, keep their digest in their reference (`BlockPartiti
 
 ### Map events (listeners)
 
-`internal.data.MapEvents` holds both ends. Messages 90–94 (`EventMessages`): `Subscribe`,
-`Unsubscribe`, `Events` (a batch), `EventsAck`, `SubscribeRefused`.
+`internal.data.MapEvents` holds both ends. Messages 89–94 and 99 (`EventMessages`): `Subscribe`,
+`Unsubscribe`, `Events` (a batch), `EventsAck`, `SubscribeRefused`, `Renew` and its answer `Unknown`.
 
 - **Numbering.** Each change made by a primary (write, deletion, expiration,
   eviction) receives, under the partition lock, a place `EventMark(epoch, number)` in the stream
@@ -1303,12 +1303,15 @@ File blocks, for their part, keep their digest in their reference (`BlockPartiti
   otherwise it holds the events (sorted by place) for `callTimeout` to let the
   last ones of the previous epoch arrive, then reports the gap. An event from an epoch already passed,
   beyond what was seen, is reported as lost (delivering it would break the order of its key).
-- **Registration.** The subscription goes to each data member, then is sent again every
-  second (member that arrived, restarted, or believed the subscriber gone). The member opens it partition by
+- **Registration.** The subscription goes to each data member. Every second, the subscriber names all of its
+  subscriptions to each of them in one message (`Renew`, at most 10,000 per message) and sends again only those
+  that the member does not know (member that arrived, restarted, or believed the subscriber gone). The member opens it partition by
   partition under the lock and queues a mark (`Item.MARK`) with the place of the stream. A member that
   gives a copy attaches its subscriptions to it (`partition.Handover`, items opaque to the partition
   layer): a member that arrives has them before it serves. A member that leaves gracefully sends its
   last events after the announcement of its departure, before it closes (`MapEvents.drain`).
+- **Cost per write.** The primary files the subscriptions to a single key by key (`Outbounds`): a write costs
+  nothing for those of the other keys. It costs one place in a queue per subscription to the whole map, and one test per predicate.
 - **Filters.** `Subscribe.filter` (`Maps.EventFilter`) carries a stored key or a serialized predicate. The primary
   chooses under the partition lock, before the queue: `Outbound.transition` compares the old and the new value with the
   predicate and gives `ADDED`, `UPDATED`, `REMOVED` or nothing. The places of the general stream would have gaps for a
