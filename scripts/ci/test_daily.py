@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-from daily import docs_only, extra_checks, skipped_or_missing, timings
+from daily import docs_only, extra_checks, not_run, timings
 
 
 class DailyTest(unittest.TestCase):
@@ -93,17 +93,17 @@ class DailyTest(unittest.TestCase):
         self.commit()
         self.assertEqual(["chart", "jcache"], extra_checks())
 
-    def test_a_suite_counts_only_when_every_test_ran(self):
+    def test_a_suite_whose_tests_are_all_skipped_did_not_run(self):
         def reason():
-            return skipped_or_missing(Path.cwd(), "module:test", "a.B$C")
+            return not_run(Path.cwd(), "module:test", "a.B$C")
 
         self.assertIn("no report", reason())
         report = Path("module/build/test-results/test/TEST-a.B$C.xml")
         report.parent.mkdir(parents=True)
         for cases, expected in (
-            ('<testcase name="x()"/><testcase name="y()"/>', None),
-            ('<testcase name="x()"/><testcase name="y()"><skipped/></testcase>', "1 of 2"),
-            ("", "0 of 0"),
+            ('<testcase name="x()"/><testcase name="y()"><skipped/></testcase>', None),
+            ('<testcase name="x()"><skipped/></testcase><testcase name="y()"><skipped/></testcase>', "every test"),
+            ("", "every test"),
         ):
             with self.subTest(cases=cases):
                 report.write_text(f"<testsuite>{cases}</testsuite>")

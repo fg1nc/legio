@@ -49,16 +49,15 @@ def extra_checks():
     ]
 
 
-def skipped_or_missing(root, task, suite):
-    """Why `suite` is no proof that its tests ran in `task` (module:task), or None when every one of them did."""
+def not_run(root, task, suite):
+    """Why `suite` proves nothing about `task` (module:task), or None when it ran. Some tests may be skipped: a
+    contract leaves out what an implementation does not promise. A class whose condition is not met skips them all."""
     module, name = task.split(":")
     report = root / module / "build/test-results" / name / f"TEST-{suite}.xml"
     if not report.is_file():
         return f"{suite}: no report of {task}"
-    cases = list(ET.parse(report).iter("testcase"))
-    skipped = [case.get("name", "") for case in cases if case.find("skipped") is not None]
-    if not cases or skipped:
-        return f"{suite}: {len(skipped)} of {len(cases)} tests skipped"
+    if all(case.find("skipped") is not None for case in ET.parse(report).iter("testcase")):
+        return f"{suite}: every test skipped"
     return None
 
 
@@ -82,7 +81,7 @@ if __name__ == "__main__":
             print(f"{check}=true")
     elif sys.argv[1] == "ran":
         # daily.py ran <module>:<task> <test class>
-        sys.exit(skipped_or_missing(Path.cwd(), *sys.argv[2:]))
+        sys.exit(not_run(Path.cwd(), *sys.argv[2:]))
     elif sys.argv[1] == "timings":
         print("### 15 tests les plus longs dans les rapports JUnit (cache compris)\n")
         for seconds, module, name in heapq.nlargest(15, timings(Path.cwd())):
