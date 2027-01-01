@@ -11,8 +11,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -26,7 +30,8 @@ import org.slf4j.LoggerFactory;
 /**
  * A database table, or the result of a query, read as a dataset of {@link Row}s through JDBC.
  * Columns are named as the database labels them (see {@link Row#get(String)} for case); SQL dates
- * and times come as {@code java.time} values.
+ * and times come as {@code java.time} values, a date as the database holds it whatever its year and the zone of the
+ * member. With a driver that cannot give a {@code LocalDate}, a date before 1901 may be some days off, and the log says so.
  *
  * <pre>{@code
  * JdbcConnector db = JdbcConnector.url("jdbc:postgresql://db/shop", "reader", "SHOP_PASSWORD");
@@ -362,6 +367,12 @@ public record JdbcSource(
      * transaction and giving the connection back its auto-commit.
      */
     private static final class Rows implements Iterator<Row>, AutoCloseable {
+        /**
+         * From here on, {@code java.sql} and {@code java.time} agree on the day and the offset of an instant. Before,
+         * {@code java.sql} uses the Julian calendar until 1582, and not the local mean time of a zone.
+         */
+        private static final long EXACT = Instant.parse("1901-01-01T00:00:00Z").toEpochMilli();
+
         private final Connection connection;
         private final ResultSet rows;
         private final boolean autoCommit;
@@ -370,6 +381,10 @@ public record JdbcSource(
         private final List<String> names;
         /** Whether a row fetched is already a row of the source. */
         private final boolean whole;
+        /** The columns whose dates the driver does not give as {@code java.time}. */
+        private final BitSet refused = new BitSet();
+
+        private final BitSet warned = new BitSet();
 
         private Row next;
         private boolean closed;
@@ -396,7 +411,7 @@ public record JdbcSource(
                     }
                     Object[] values = new Object[fetched.size()];
                     for (int i = 0; i < values.length; i++) {
-                        values[i] = plain(rows.getObject(i + 1));
+                        values[i] = value(i);
                     }
                     Row row = new Row(fetched, Arrays.asList(values));
                     if (query.check() == null || query.check().test(row)) {
@@ -427,14 +442,49 @@ public record JdbcSource(
             return row;
         }
 
-        /** {@code java.sql} dates and times as {@code java.time} values; anything else as it is. */
-        private static Object plain(Object value) {
-            return switch (value) {
-                case java.sql.Date d -> d.toLocalDate();
-                case java.sql.Timestamp t -> t.toLocalDateTime();
+        /** A value of the current row: {@code java.sql} dates and times as {@code java.time}, anything else as it is. */
+        private Object value(int index) throws SQLException {
+            return switch (rows.getObject(index + 1)) {
+                case java.sql.Date d -> local(index, LocalDate.class, d.toLocalDate(), d.getTime() < EXACT);
+                // A recent time stamp stays as the driver places it in the zone of the member: asked for a local
+                // one, some drivers would give it in the zone of the database.
+                case java.sql.Timestamp t ->
+                    t.getTime() < EXACT
+                            ? local(index, LocalDateTime.class, t.toLocalDateTime(), true)
+                            : t.toLocalDateTime();
                 case java.sql.Time t -> t.toLocalTime();
-                case null, default -> value;
+                case null -> null;
+                case Object other -> other;
             };
+        }
+
+        /**
+         * The same value asked from the driver as a {@code type}, which has no zone and only one calendar, or {@code
+         * converted} when the driver refuses. It is then asked no more for this column.
+         *
+         * @param converted the value as {@code java.sql} converts it
+         * @param old       whether {@code converted} may not be the value in the database
+         */
+        private <T> T local(int index, Class<T> type, T converted, boolean old) {
+            if (!refused.get(index)) {
+                try {
+                    T value = type.cast(rows.getObject(index + 1, type));
+                    if (value != null) {
+                        return value;
+                    }
+                } catch (SQLException | RuntimeException | LinkageError e) {
+                    LOG.debug("The driver gives no {} for column {}", type.getSimpleName(), fetched.get(index), e);
+                }
+                refused.set(index);
+            }
+            if (old && !warned.get(index)) {
+                warned.set(index);
+                LOG.warn(
+                        "The driver gives no {} for column {}: its values before 1901 may be some days off",
+                        type.getSimpleName(),
+                        fetched.get(index));
+            }
+            return converted;
         }
 
         @Override

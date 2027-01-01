@@ -509,7 +509,8 @@ class WorkflowFileRunTest {
                             + " jour DATE, ref UUID, vu TIMESTAMP)");
             sql.execute(
                     "INSERT INTO commandes SELECT x, CASE MOD(x, 3) WHEN 0 THEN 'Lyon' WHEN 1 THEN 'Lille' END, x * 0.25,"
-                            + " 0.5, MOD(x, 2) = 0, DATE '2026-12-31', RANDOM_UUID(), NOW() FROM SYSTEM_RANGE(-50, 949)");
+                            + " 0.5, MOD(x, 2) = 0, CASE x WHEN -50 THEN DATE '0001-01-01' ELSE DATE '2026-12-31' END,"
+                            + " RANDOM_UUID(), NOW() FROM SYSTEM_RANGE(-50, 949)");
             sql.execute("CREATE TABLE totaux (ville VARCHAR(40), prix DECIMAL(20, 2), nombre INT, jour DATE)");
             var status = run("""
                     format: 1
@@ -527,11 +528,11 @@ class WorkflowFileRunTest {
                         type: Aggregate
                         from: payees.filter_on
                         groupBy: [ville]
-                        agg: { prix: sum, nombre: { column: id, aggregate: count }, jour: max }
+                        agg: { prix: sum, nombre: { column: id, aggregate: count }, jour: min }
                       sortie: { type: JdbcWriter, from: totaux, database: ventes, table: totaux }
                     """);
             assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
-            String all = " (SELECT ville, SUM(prix), COUNT(id), MAX(jour) FROM commandes WHERE payee GROUP BY ville)";
+            String all = " (SELECT ville, SUM(prix), COUNT(id), MIN(jour) FROM commandes WHERE payee GROUP BY ville)";
             for (String missing : List.of("SELECT * FROM totaux EXCEPT" + all, all + " EXCEPT SELECT * FROM totaux")) {
                 assertFalse(sql.executeQuery(missing).next(), missing);
             }
