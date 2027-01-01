@@ -1,6 +1,6 @@
 # Journal des versions
 
-## 0.11.0
+## 0.11.0-RC1
 
 ### Avant de mettre à jour
 
