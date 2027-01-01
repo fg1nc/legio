@@ -122,8 +122,10 @@ class WorkflowsTest extends WorkflowCluster {
     void aFailedBranchBlocksOnlyWhatReadsIt() throws Exception {
         var node = startAll();
         load(node);
-        var workflow = Workflow.named("close", code(node, "1"));
-        var input = workflow.input("positions", positions(node, "today"), String.class, Position.class);
+        var code = code(node, "1");
+        var positions = positions(node, "today");
+        var workflow = Workflow.named("close", code);
+        var input = workflow.input("positions", positions, String.class, Position.class);
         var base = workflow.batch("base", 0, 20, new Amount(calls, "base", NEVER, 0, input), CREDITS);
         // Three indices fail in the first segment, and the second one never ends.
         var bad = workflow.batch("bad", 0, 300, new Sum(calls, "bad", 256, 3, base), CREDITS, 2);
@@ -151,13 +153,23 @@ class WorkflowsTest extends WorkflowCluster {
         assertEquals(7 * 2 * 55_000L + 3 + 4 + 5 + 6 + 7 + 8 + 9, value(node, status, "total", 0));
         assertFalse(workflows(node).cancel("close"), "it failed first");
 
+        // Members go through the workflows by name: once one of them conducts the witness, "close" has been looked at.
+        var witness = Workflow.named("witness", code);
+        var seen = witness.input("positions", positions, String.class, Position.class);
+        witness.batch("witness", 0, 1, new Amount(calls, "witness", 0, 0, seen), CREDITS);
+        workflows(node).submit(witness.build());
+        awaitCall("witness", 0);
+
         // Nothing starts again, neither with the members nor when asked again.
+        var history = workflows(node).history("close");
         int before = calls("bad").values().stream().mapToInt(Integer::intValue).sum();
         crashAll();
         node = startAll();
         assertFalse(workflows(node).submit(workflow.build()).created());
-        Thread.sleep(4_000);
+        open("witness");
+        awaitState(node, "witness", State.SUCCEEDED);
         assertEquals(status, status(node, "close"));
+        assertEquals(history, workflows(node).history("close"));
         assertEquals(
                 before,
                 calls("bad").values().stream().mapToInt(Integer::intValue).sum());
