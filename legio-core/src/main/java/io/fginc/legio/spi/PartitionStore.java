@@ -158,8 +158,9 @@ public interface PartitionStore {
 
     /// Runs `writes`, calls of this store for `partition`, as one unit of durability: a store that makes
     /// each change durable before returning (on disk, synced) may instead do it once for all of them,
-    /// before this method returns. Legio wraps the changes of a migrated copy, a repair or an expiry sweep
-    /// in it. Nested calls are allowed. The default just runs them.
+    /// before this method returns. Legio wraps the changes of a migrated copy, a repair, an expiry sweep or
+    /// the sets of a batch in it. Nested calls are allowed. When the changes cannot be made durable, the
+    /// outermost call throws an `UncheckedIOException`; they may stay in memory. The default just runs them.
     ///
     /// @param partition zero-based partition holding the data
     /// @param writes group of updates to perform in the same partition

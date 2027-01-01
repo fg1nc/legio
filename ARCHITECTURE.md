@@ -979,8 +979,9 @@ application ──put(k,v)──► nœud local
   recommence jusqu'à `operationTimeout` si rien n'est appliqué ou si l'opération est un `Set` : un
   nœud tombé quitte la table, et les copies restantes suffisent alors.
 - À niveau explicite, une écriture conserve l'horodatage HLC de son départ pendant les
-  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`),
-  de même que chaque requête groupée d'écriture (`BatchRequest.issuedAt`), `set` ou non.
+  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`).
+  Chaque requête groupée d'écriture aussi (`BatchRequest.issuedAt`), avec ou sans niveau : les clés
+  qu'elle renvoie n'ont jamais été exécutées, et un long lot n'est donc pas en retard dès son départ.
   Une requête reçue après `callTimeout` en présence d'une version plus récente est écartée
   sous verrou (`Superseded`). Avant de la servir, le primaire envoie un `Probe` à ses copies de
   secours, à son époque, et fusionne les versions qu'elles donnent : sa propre copie ne connaît
@@ -1141,7 +1142,14 @@ ne sert plus qu'à `size` et `clear`.
 **`putAll`.** `Maps.setAll` regroupe les entrées par partition, puis par primaire, en envois d'au plus
 `Messenger.PIECE_BYTES` (1 Mio) de clés et de valeurs : le `BatchRequest` d'un `Set`, dont chaque `Slice` porte la valeur de
 chacune de ses clés (`values`, refusé pour une autre opération). Le membre exécute chaque clé
-comme un `set` seul. En cas de réponse perdue sans niveau explicite, seules les clés de
+comme un `set` seul, mais par groupes d'une partition (`MapService.BatchRun.group`, `GROUP_KEYS` = 1 024 clés
+au plus) : le verrou de la partition est pris une fois, le journal forcé une fois (`inBatch`), puis le groupe part vers
+chaque copie en un message `Backups`, que la copie applique et force de même. Les copies de tous les groupes sont
+attendues ensemble à la fin, avec ou sans niveau. Une clé du groupe n'est confirmée que si tout le groupe est sur le
+disque du nombre de copies demandé. Si le `fsync` du groupe échoue, aucune ne l'est et aucun reçu n'est gardé, mais
+leurs valeurs restent en mémoire : le résultat est incertain. Un écouteur peut recevoir l'événement avant le `fsync`.
+Une map devant une base et une requête lue avec `callTimeout` de retard restent clé par clé, car elles appellent la
+base ou les copies pendant l'écriture. En cas de réponse perdue sans niveau explicite, seules les clés de
 la requête concernée sont renvoyées avec la date de cette requête (`resentSince`) et l'émetteur
 (`Writer`). Le reçu d'une clé de lot inclut ses octets sérialisés : le primaire a pu n'exécuter
 qu'une partie de la requête. Les clés d'une même écriture forment une entrée du registre, jamais
@@ -1573,7 +1581,9 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   rejouée. `Forget` et `DropMap` ne demandent pas de place : ajout au journal, puis changement en
   mémoire. Un ajout qui échoue ne change rien en mémoire, lève une `UncheckedIOException` et ferme
   le journal (le suivant en ouvre un nouveau). `always` force le fichier à chaque changement, ou
-  une fois à la fin d'un `inBatch` (migration, fusion, balayage d'expiration, `HandOff`) ;
+  une fois à la fin d'un `inBatch` (`putAll`, migration, fusion, balayage d'expiration, `HandOff`). Un
+  ajout raté au milieu d'un lot ferme le journal : le store force d'abord ce que le lot y a écrit, et la fin
+  du lot échoue si ce `fsync` a échoué ;
   `interval` laisse `syncDirty` forcer tous les journaux changés en parallèle à chaque période,
   puis les répertoires des journaux créés ; `none` ne force rien.
 - **Pendant le `fsync` périodique.** Le système bloque les écritures d'un fichier pendant son
@@ -1587,7 +1597,8 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   un `fsync` suivant peut réussir sans rien écrire : le store n'est plus digne de confiance. Il note
   la cause (`failure()`, journalisée en `ERROR`) et refuse dès lors tout changement d'une map
   persistante (`UncheckedIOException`, `Refused` pour l'appelant) jusqu'au redémarrage du membre ;
-  les lectures continuent sur la mémoire, qui ne contient que des changements acceptés. En
+  les lectures continuent sur la mémoire, qui ne contient que des changements acceptés, sauf ceux du
+  lot (`inBatch`) dont le `fsync` a échoué : ils y restent jusqu'au redémarrage, sans avoir été confirmés. En
   `always`, les enregistrements écrits depuis le dernier `fsync` réussi ont été refusés : le store
   écrit `doubt-<g>` (octets du journal `g` couverts par ce `fsync`, écrit à part, synchronisé,
   renommé) ; la relecture s'arrête à cet octet, met la suite de côté comme une partie abîmée,

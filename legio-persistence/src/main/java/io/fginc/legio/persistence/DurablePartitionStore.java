@@ -52,7 +52,7 @@ import java.util.random.RandomGenerator;
  * <p><b>Durability</b> ({@link Sync}): {@code ALWAYS} returns from a change once its record is on
  * the disk; {@code INTERVAL} hands the record to the operating system at once and syncs every
  * interval ({@link #syncDirty}); {@code NONE} leaves syncing to the operating system. A batch of
- * changes ({@link #inBatch}: a migrated copy, an expiry sweep) is synced once, at its end. A killed
+ * changes ({@link #inBatch}: a {@code putAll}, a migrated copy, an expiry sweep) is synced once, at its end. A killed
  * process loses nothing that was applied, its records being in the operating system's hands,
  * except with {@code INTERVAL} the changes of a partition made while its journal was being synced:
  * they wait in memory meanwhile, so as not to stall behind the sync, and are written when it ends.
@@ -135,6 +135,8 @@ final class DurablePartitionStore implements MapJournal {
         boolean dirPending;
         /** Nesting depth of {@link #inBatch}. */
         int batch;
+        /** A sync failed inside the batch: what it covered is not kept, and the end of the batch says so. */
+        boolean batchLost;
         /** Bytes of the open journal, its header included. */
         long logLength;
         /** Bytes of the open journal known to be on the disk: up to its last successful sync. */
@@ -618,8 +620,9 @@ final class DurablePartitionStore implements MapJournal {
                 }
             } catch (IOException e) {
                 // A torn append retires this journal. The next periodic sync will see only
-                // its successor, so first force the earlier acknowledged records here.
-                if (sync == Sync.INTERVAL) {
+                // its successor, so first force the earlier acknowledged records here. So must a
+                // batch, whose end forces the successor only.
+                if (sync == Sync.INTERVAL || sync == Sync.ALWAYS && part.batch > 0) {
                     try {
                         forceLocked(part);
                     } catch (UncheckedIOException failedSync) {
@@ -708,6 +711,7 @@ final class DurablePartitionStore implements MapJournal {
         } catch (IOException e) {
             if (sync == Sync.ALWAYS) {
                 recordDoubt(part);
+                part.batchLost |= part.batch > 0;
             }
             abandonLog(part);
             syncFailed(part.id, e);
@@ -1302,8 +1306,18 @@ final class DurablePartitionStore implements MapJournal {
         } finally {
             synchronized (part) {
                 part.batch--;
-                if (part.batch == 0 && sync == Sync.ALWAYS) {
-                    forceLocked(part);
+                if (part.batch == 0) {
+                    boolean lost = part.batchLost;
+                    part.batchLost = false;
+                    if (lost) {
+                        // The sync that failed covered earlier writes of the batch, already returned.
+                        throw new UncheckedIOException(
+                                "Cannot sync the journal of partition " + partition + " in " + root,
+                                new IOException(failure));
+                    }
+                    if (sync == Sync.ALWAYS) {
+                        forceLocked(part);
+                    }
                 }
             }
         }

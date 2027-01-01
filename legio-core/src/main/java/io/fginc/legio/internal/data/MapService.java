@@ -12,6 +12,7 @@ import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.internal.cluster.Membership;
 import io.fginc.legio.internal.data.DataMessages.Backup;
 import io.fginc.legio.internal.data.DataMessages.BackupAck;
+import io.fginc.legio.internal.data.DataMessages.Backups;
 import io.fginc.legio.internal.data.DataMessages.BatchRequest;
 import io.fginc.legio.internal.data.DataMessages.BatchResponse;
 import io.fginc.legio.internal.data.DataMessages.CompareMaps;
@@ -363,6 +364,7 @@ public final class MapService implements Maps, LocalPartitions {
         messenger.register(Copy.TYPE);
         messenger.register(Probe.TYPE, replication::probe);
         messenger.register(Backup.TYPE, this::handleBackup);
+        messenger.register(Backups.TYPE, this::handleBackups);
         messenger.register(Discard.TYPE, this::handleDiscard);
         messenger.register(Scan.TYPE, this::handleScan);
         messenger.register(Destroy.TYPE, this::handleDestroy);
@@ -1007,11 +1009,10 @@ public final class MapService implements Maps, LocalPartitions {
         private final String map;
         private final MapOperation operation;
         private final boolean datedSet;
-        // As for a single key: with a level, the first date across redirects; without one, each
-        // request dated when it leaves, so that a primary reading it callTimeout late can tell.
-        // Only a set names its writer (write receipts).
-        private final boolean dated;
-        private final long issuedAt;
+        // Each request of a write is dated when it leaves, so that a primary reading it callTimeout
+        // late can tell. With a level too, unlike a single key: the keys sent again never ran, and a
+        // long batch would otherwise end up with requests late as soon as they leave.
+        // Only a set without a level names its writer (write receipts).
         private final Writer writer;
         private final List<KeyResult> results = new ArrayList<>();
         // Each request carries one retry date. Keep the keys of an unanswered request together
@@ -1035,8 +1036,6 @@ public final class MapService implements Maps, LocalPartitions {
             this.map = map;
             this.operation = operation;
             this.datedSet = level == null && operation instanceof MapOperation.Set;
-            this.dated = level == null && !operation.isRead();
-            this.issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
             this.writer = datedSet ? writer() : null;
             queue.add(new Pending(Long.MAX_VALUE, slices));
         }
@@ -1081,7 +1080,7 @@ public final class MapService implements Maps, LocalPartitions {
                     byPrimary.computeIfAbsent(primary, m -> new ArrayList<>()).add(slice);
                 }
             }
-            sentAt = dated ? hybridClock.now() : issuedAt;
+            sentAt = operation.isRead() ? Long.MAX_VALUE : hybridClock.now();
             calls = new LinkedHashMap<>();
             Map<Member, List<Slice>> local = new LinkedHashMap<>();
             byPrimary.replaceAll((member, all) -> firstPiece(all, pending));
@@ -2111,9 +2110,13 @@ public final class MapService implements Maps, LocalPartitions {
      * <p>The answer leaves well before the caller gives up, and stays small: after {@link
      * #BATCH_SHARE} of {@code callTimeout}, or once its outcomes hold {@link Messenger#PIECE_BYTES},
      * the keys not yet run go back in {@code retry}, from where this member stopped, and the caller
-     * sends them again at once. Without a level, the backups of the writes
-     * are sent without waiting key by key, and awaited together at the end, at most half of
-     * {@code callTimeout}, like the backups of a single write.
+     * sends them again at once.
+     *
+     * <p>The sets of a partition run in groups of {@link #GROUP_KEYS} at most: each group takes the
+     * partition lock once, is made durable once, and is copied to each backup in one message. The
+     * backups of all the groups are awaited together at the end, as long as for a single write of the
+     * same level. Of the other operations, each key runs on its own; without a level, their backups are
+     * awaited at the end too.
      */
     private BatchResponse handleBatch(BatchRequest request) {
         if (!request.operation().isRead()) requireWritable();
@@ -2121,51 +2124,111 @@ public final class MapService implements Maps, LocalPartitions {
             // nothing applied: the caller retries, and gives up once its own view lacks the members too
             return new BatchResponse(List.of(), request.slices());
         }
-        Attempt attempt = Attempt.of(request.writer(), request.issuedAt(), request.resentSince());
-        Prepared prepared = prepare(request.operation());
-        List<KeyOutcome> outcomes = new ArrayList<>();
-        List<Slice> retry = new ArrayList<>();
-        List<CompletableFuture<Void>> backups = new ArrayList<>();
-        long stopAt = clock.nanos() + config.callTimeout().toNanos() / BATCH_SHARE;
-        boolean ran = false;
-        long answered = 0;
-        List<Slice> slices = request.slices();
-        // Nobody reads which entries were evicted: one outcome tells the caller that the run goes on.
-        boolean dropsAll = request.operation() instanceof MapOperation.Evict
-                && slices.stream().allMatch(Slice::liveOnly);
-        slices:
-        for (int s = 0; s < slices.size(); s++) {
-            Slice slice = slices.get(s);
-            int p = slice.partition();
-            if (ran && (clock.nanos() > stopAt || answered >= Messenger.PIECE_BYTES)) {
-                retry.addAll(slices.subList(s, slices.size()));
-                break;
+        return new BatchRun(request).run();
+    }
+
+    /** Sets applied under one lock of their partition at most: what the other callers of the partition wait for. */
+    static final int GROUP_KEYS = 1_024;
+
+    /** The sets a batch applied to one partition under one lock, to copy to its backups together. */
+    private static final class WriteGroup {
+        final List<Backups.Write> writes = new ArrayList<>();
+        final List<Dropped> dropped = new ArrayList<>(0);
+        List<Member> replicas;
+        long epoch;
+        int required;
+
+        /** Whether a write for these replicas, at this epoch, goes with the ones already here; the first one decides. */
+        boolean joins(List<Member> replicas, long epoch, int required) {
+            if (this.replicas == null) {
+                this.replicas = replicas;
+                this.epoch = epoch;
+                this.required = required;
+                return true;
             }
+            return this.epoch == epoch && this.replicas.equals(replicas);
+        }
+    }
+
+    /** One {@link #handleBatch}. */
+    private final class BatchRun {
+        private final BatchRequest request;
+        private final Attempt attempt;
+        private final Prepared prepared;
+        private final List<KeyOutcome> outcomes = new ArrayList<>();
+        private final List<Slice> retry = new ArrayList<>();
+        private final List<CompletableFuture<?>> backups = new ArrayList<>();
+        private final List<Sent> sent = new ArrayList<>();
+        private final long stopAt = clock.nanos() + config.callTimeout().toNanos() / BATCH_SHARE;
+        // Nobody reads which entries were evicted: one outcome tells the caller that the run goes on.
+        private final boolean dropsAll;
+        private boolean ran;
+        private long answered;
+
+        /** A group on its way to the backups, and where its outcomes are. */
+        private record Sent(Replication.Sending sending, int required, int from, int to) {}
+
+        BatchRun(BatchRequest request) {
+            this.request = request;
+            this.attempt = Attempt.of(request.writer(), request.issuedAt(), request.resentSince());
+            this.prepared = prepare(request.operation());
+            this.dropsAll = request.operation() instanceof MapOperation.Evict
+                    && request.slices().stream().allMatch(Slice::liveOnly);
+        }
+
+        BatchResponse run() {
+            List<Slice> slices = request.slices();
+            for (int s = 0; s < slices.size(); s++) {
+                if (!visit(slices.get(s))) {
+                    retry.addAll(slices.subList(s + 1, slices.size())); // in a later request
+                    break;
+                }
+            }
+            confirm();
+            if (ran && outcomes.isEmpty() && dropsAll)
+                outcomes.add(new KeyOutcome(new byte[0], KeyOutcome.Status.TRUE, null));
+            return new BatchResponse(outcomes, retry);
+        }
+
+        /** Time to answer: what is left goes back to the caller. */
+        private boolean full() {
+            return ran && (clock.nanos() > stopAt || answered >= Messenger.PIECE_BYTES);
+        }
+
+        /** Runs the keys of one partition; false when the batch must stop there. */
+        private boolean visit(Slice slice) {
+            if (full()) {
+                retry.add(slice);
+                return false;
+            }
+            int p = slice.partition();
             List<byte[]> keys = slice.keys();
             if (keys == null) {
                 keys = membership.joined() && partitions.isPrimary(p) ? liveKeys(request.map(), p) : null;
                 if (keys == null) {
                     retry.add(slice);
-                    continue;
+                    return true;
                 }
             }
+            boolean grouped = request.operation() instanceof MapOperation.Set
+                    && !slice.liveOnly()
+                    && storeOf(request.map()) == null;
             Map<ByteBuffer, Loaded> preloaded =
                     slice.liveOnly() ? Map.of() : preload(request.map(), request.operation(), keys);
-            for (int i = 0; i < keys.size(); i++) {
-                if (ran && (clock.nanos() > stopAt || answered >= Messenger.PIECE_BYTES)) {
-                    // the rest of the partition, and the other partitions, in a later request
+            int i = 0;
+            while (i < keys.size()) {
+                if (full()) {
                     retry.add(rest(slice, keys, i));
-                    retry.addAll(slices.subList(s + 1, slices.size()));
-                    break slices;
+                    return false;
                 }
-                ran = true;
+                int next = grouped ? group(slice, keys, i) : i;
+                if (next > i) {
+                    i = next;
+                    continue;
+                }
                 byte[] key = keys.get(i);
-                MapOperation operation = request.operation();
-                if (slice.values() != null) {
-                    operation = operation instanceof MapOperation.Set set
-                            ? new MapOperation.Set(slice.values().get(i), set.ttl(), set.idle())
-                            : null;
-                }
+                ran = true;
+                MapOperation operation = operation(slice, i);
                 Message answer;
                 if (operation == null) {
                     answer = new Refused("values per key come only with a set");
@@ -2187,33 +2250,156 @@ public final class MapService implements Maps, LocalPartitions {
                         answer = new Refused(refused.getMessage());
                     }
                 }
-                if ((answer instanceof MapResponse response && !response.primary()) || answer == NO_QUORUM) {
+                if (elsewhere(answer)) {
                     retry.add(rest(slice, keys, i));
-                    break;
+                    return true;
                 }
-                if (answer == SKIPPED || dropsAll && answer instanceof MapResponse) {
-                    continue;
+                record(key, answer);
+                i++;
+            }
+            return true;
+        }
+
+        /** What the batch runs on the key at {@code i} of the slice; {@code null} when the request makes no sense. */
+        private MapOperation operation(Slice slice, int i) {
+            MapOperation operation = request.operation();
+            if (slice.values() == null) return operation;
+            return operation instanceof MapOperation.Set set
+                    ? new MapOperation.Set(slice.values().get(i), set.ttl(), set.idle())
+                    : null;
+        }
+
+        /** Whether the key did not run here: the caller asks again, its primary or a member with quorum. */
+        private static boolean elsewhere(Message answer) {
+            return answer instanceof MapResponse response && !response.primary() || answer == NO_QUORUM;
+        }
+
+        private void record(byte[] key, Message answer) {
+            if (answer == SKIPPED || dropsAll && answer instanceof MapResponse) {
+                return;
+            }
+            KeyOutcome.Status status = switch (answer) {
+                case MapResponse r -> r.flag() ? KeyOutcome.Status.TRUE : KeyOutcome.Status.FALSE;
+                case Unavailable u -> KeyOutcome.Status.UNAVAILABLE;
+                case Refused r -> KeyOutcome.Status.UNAVAILABLE;
+                default -> KeyOutcome.Status.SUPERSEDED;
+            };
+            byte[] value = switch (answer) {
+                case MapResponse r -> r.value();
+                // the reason, which a caller that predates it ignores with the status
+                case Refused r -> r.reason().getBytes(StandardCharsets.UTF_8);
+                default -> null;
+            };
+            outcomes.add(new KeyOutcome(key, status, value));
+            answered += key.length + (value == null ? 0 : value.length) + OUTCOME_BYTES;
+        }
+
+        /**
+         * Sets the keys from {@code from} on under one lock and one sync, then sends them to the backups
+         * without waiting. Returns the index of the first key not run: one left to {@link #visit}, which
+         * runs it alone or sends it back, when it is {@code from}.
+         */
+        private int group(Slice slice, List<byte[]> keys, int from) {
+            String map = request.map();
+            int p = slice.partition();
+            int to = Math.min(keys.size(), from + GROUP_KEYS);
+            List<MapOperation> sets = new ArrayList<>(to - from);
+            List<Runnable> indexed = new ArrayList<>();
+            WriteGroup group = new WriteGroup();
+            int first = outcomes.size();
+            int[] next = {from};
+            RuntimeException[] stopped = {null};
+            partitions.awaitReady(p); // not under the lock
+            try {
+                for (int i = from; i < to; i++) {
+                    MapOperation set = operation(slice, i);
+                    sets.add(set);
+                    if (indexes != null) indexed.add(indexes.prepareWrite(p, map, keys.get(i), written(set)));
                 }
-                KeyOutcome.Status status = switch (answer) {
-                    case MapResponse r -> r.flag() ? KeyOutcome.Status.TRUE : KeyOutcome.Status.FALSE;
-                    case Unavailable u -> KeyOutcome.Status.UNAVAILABLE;
-                    case Refused r -> KeyOutcome.Status.UNAVAILABLE;
-                    default -> KeyOutcome.Status.SUPERSEDED;
+                Runnable writes = () -> {
+                    try {
+                        while (next[0] < to && !full()) {
+                            byte[] key = keys.get(next[0]);
+                            Message answer = groupedSet(key, sets.get(next[0] - from), group);
+                            if (answer == ALONE || elsewhere(answer)) return;
+                            ran = true;
+                            record(key, answer);
+                            next[0]++;
+                        }
+                    } catch (RuntimeException e) {
+                        stopped[0] = e; // once the writes before it are on their way
+                    }
                 };
-                byte[] value = switch (answer) {
-                    case MapResponse r -> r.value();
-                    // the reason, which a caller that predates it ignores with the status
-                    case Refused r -> r.reason().getBytes(StandardCharsets.UTF_8);
-                    default -> null;
-                };
-                outcomes.add(new KeyOutcome(key, status, value));
-                answered += key.length + (value == null ? 0 : value.length) + OUTCOME_BYTES;
+                partitions.withLock(p, () -> {
+                    if (!partitions.serves(p, map)) return;
+                    if (to - from == 1) writes.run();
+                    else store.inBatch(p, writes);
+                    // Known as applied only once durable: the same attempt sent again must not be answered sooner.
+                    for (Backups.Write w : group.writes) {
+                        if (w.receipt() != null) ownership[p].receipts.remember(w.receipt(), w.key(), clock.millis());
+                    }
+                });
+            } catch (UncheckedIOException unsynced) {
+                // In memory, maybe not on the disk: none is confirmed, and the journal refuses the next ones.
+                fail(first, outcomes.size(), unsynced.getMessage() + "; part of the batch may have been applied");
+                return next[0];
+            } finally {
+                indexed.forEach(Runnable::run);
+            }
+            if (!group.writes.isEmpty()) {
+                // as for a single write: without a level, or with AVAILABLE, every copy is wanted
+                int wanted = patient() ? group.replicas.size() : group.required;
+                var sending = replication.send(group.replicas, new Backups(map, p, group.epoch, group.writes), wanted);
+                backups.add(sending.ready());
+                sent.add(new Sent(sending, group.required, first, outcomes.size()));
+            }
+            discard(p, group.epoch, group.dropped);
+            if (stopped[0] != null) throw stopped[0];
+            return next[0];
+        }
+
+        private Message groupedSet(byte[] key, MapOperation set, WriteGroup group) {
+            try {
+                return execute(
+                        request.level(),
+                        request.issuedAt(),
+                        attempt,
+                        request.map(),
+                        key,
+                        set,
+                        prepared,
+                        false,
+                        null,
+                        null,
+                        backups,
+                        group);
+            } catch (UncheckedIOException refused) {
+                return new Refused(refused.getMessage()); // the store cannot keep this write: not applied
             }
         }
-        replication.await(backups, backupPatience);
-        if (ran && outcomes.isEmpty() && dropsAll)
-            outcomes.add(new KeyOutcome(new byte[0], KeyOutcome.Status.TRUE, null));
-        return new BatchResponse(outcomes, retry);
+
+        private boolean patient() {
+            return request.level() == null || request.level() == Consistency.AVAILABLE;
+        }
+
+        /** Waits for the backups; the keys of a group that reached too few copies are not confirmed. */
+        private void confirm() {
+            replication.await(backups, patient() ? backupPatience : null);
+            if (request.level() == null) return; // without a level, acknowledgements decide nothing
+            for (Sent group : sent) {
+                if (group.sending.acknowledged().copies() < group.required) fail(group.from, group.to, null);
+            }
+        }
+
+        /** The keys that ran among these outcomes are not confirmed, for {@code reason}: {@code null}, too few copies. */
+        private void fail(int from, int to, String reason) {
+            for (int i = from; i < to; i++) {
+                KeyOutcome o = outcomes.get(i);
+                if (o.status() != KeyOutcome.Status.TRUE && o.status() != KeyOutcome.Status.FALSE) continue;
+                byte[] why = reason == null ? null : reason.getBytes(StandardCharsets.UTF_8);
+                outcomes.set(i, new KeyOutcome(o.key(), KeyOutcome.Status.UNAVAILABLE, why));
+            }
+        }
     }
 
     /** The keys of {@code slice} from {@code from} on; {@code keys} are those it was run on (all live keys when it named none). */
@@ -2328,6 +2514,9 @@ public final class MapService implements Maps, LocalPartitions {
     /** {@link #execute}'s answer when this primary does not see the map's minimum cluster size; never sent as is. */
     private static final Refused NO_QUORUM = new Refused("no quorum");
 
+    /** {@link #execute}'s answer for a write that cannot join a {@link WriteGroup}: not run; never sent. */
+    private static final Refused ALONE = new Refused("alone");
+
     private Prepared prepare(MapOperation operation) {
         if (!(operation instanceof MapOperation.Process process)) {
             return null;
@@ -2378,7 +2567,7 @@ public final class MapService implements Maps, LocalPartitions {
             Prepared prepared,
             boolean liveOnly,
             Loaded preloaded,
-            List<CompletableFuture<Void>> deferred) {
+            List<? super CompletableFuture<Void>> deferred) {
         Store external = storeOf(map);
         if (external == null && operation instanceof MapOperation.Load) {
             return new Refused("the map has no MapLoader on its primary");
@@ -2401,7 +2590,8 @@ public final class MapService implements Maps, LocalPartitions {
                     }
                 }
                 Message answer = execute(
-                        level, issuedAt, attempt, map, key, operation, prepared, liveOnly, external, loaded, deferred);
+                        level, issuedAt, attempt, map, key, operation, prepared, liveOnly, external, loaded, deferred,
+                        null);
                 if (answer != RELOAD) {
                     return answer;
                 }
@@ -2496,7 +2686,12 @@ public final class MapService implements Maps, LocalPartitions {
         return required > 0 ? required : existing;
     }
 
-    /** One attempt of {@link #execute}: {@link #RELOAD} when the loaded value no longer applies. */
+    /**
+     * One attempt of {@link #execute}: {@link #RELOAD} when the loaded value no longer applies.
+     *
+     * @param group where to put the copies of a set and its receipt, for a batch that holds the partition lock and
+     *              sends them itself: nothing here then waits for another member. {@code null} otherwise
+     */
     private Message execute(
             Consistency level,
             long issuedAt,
@@ -2508,7 +2703,8 @@ public final class MapService implements Maps, LocalPartitions {
             boolean liveOnly,
             Store external,
             Loaded loaded,
-            List<CompletableFuture<Void>> deferred) {
+            List<? super CompletableFuture<Void>> deferred,
+            WriteGroup group) {
         int p = partitions.partitionOf(key);
         if (!membership.joined() || !partitions.isPrimary(p)) {
             return MapResponse.NOT_PRIMARY;
@@ -2553,6 +2749,7 @@ public final class MapService implements Maps, LocalPartitions {
                 && replicas.size() > 1
                 && clock.millis() - HybridClock.physicalMillis(issuedAt)
                         >= config.callTimeout().toMillis();
+        if (group != null && (late || !group.joins(replicas, observedEpoch, required))) return ALONE;
         // Reconcile before evaluating predicates and previous values. Blind sets only need W.
         boolean reconcile = late || (required > 1 && !(operation instanceof MapOperation.Set));
         List<Observed> replies = reconcile
@@ -2802,7 +2999,7 @@ public final class MapService implements Maps, LocalPartitions {
                 }
                 if (attempt != null) {
                     receipt[0] = attempt.receipt(batched, result.flag());
-                    ownership[p].receipts.remember(receipt[0], named, now);
+                    if (group == null) ownership[p].receipts.remember(receipt[0], named, now);
                 }
                 if (lacked) {
                     partitions.known(p, map, key);
@@ -2861,7 +3058,8 @@ public final class MapService implements Maps, LocalPartitions {
         if (outcome == QUORUM_LOST) return NO_QUORUM;
         if (outcome == LOAD_AGAIN) return RELOAD;
         if (outcome == REFUSE) {
-            discard(p, observedEpoch, dropped); // entries evicted to make room before the store refused
+            if (group != null) group.dropped.addAll(dropped);
+            else discard(p, observedEpoch, dropped); // entries evicted to make room before the store refused
             return new Refused(decision.refusal());
         }
         if (outcome == SKIP) {
@@ -2873,7 +3071,13 @@ public final class MapService implements Maps, LocalPartitions {
         }
         if (operation.isRead() || outcome.written() != null) keyMeter.primary(map, key, outcome.written() != null);
         Replication.Acknowledged acknowledged = null;
-        if (outcome.written() != null) {
+        if (group != null) {
+            if (outcome.written() != null) {
+                group.writes.add(new Backups.Write(key, outcome.written(), decision.event(), decision.receipt()));
+            }
+            group.dropped.addAll(dropped);
+            dropped.clear();
+        } else if (outcome.written() != null) {
             Backup backup =
                     new Backup(map, p, observedEpoch, key, outcome.written(), decision.event(), decision.receipt());
             // Without a level, wait for every backup, but answer well before the caller gives up:
@@ -3224,20 +3428,67 @@ public final class MapService implements Maps, LocalPartitions {
                 });
             }
         } catch (UncheckedIOException | StoreFullException e) {
-            // Not acknowledged: the primary keeps the write as a hint and sends it again later.
-            long now = clock.millis();
-            long last = lastBackupRefusalLog;
-            if (now - last >= BACKUP_REFUSAL_LOG_INTERVAL_MILLIS) {
-                lastBackupRefusalLog = now;
-                LOG.log(
-                        System.Logger.Level.WARNING,
-                        () -> "Backup copies refused here, " + backup.map() + " first: " + e.getMessage()
-                                + " (logged once a minute at most)");
-            }
-            return new Failure(e.getMessage());
+            return refusedBackup(backup.map(), e);
         }
         if (verdict == BackupVerdict.ACCEPTED) keyMeter.backup(backup.map(), backup.key());
         return new BackupAck(verdict, partitions.epoch(p));
+    }
+
+    /** Not acknowledged: the primary keeps the write as a hint and sends it again later. */
+    private Failure refusedBackup(String map, RuntimeException e) {
+        long now = clock.millis();
+        long last = lastBackupRefusalLog;
+        if (now - last >= BACKUP_REFUSAL_LOG_INTERVAL_MILLIS) {
+            lastBackupRefusalLog = now;
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    () -> "Backup copies refused here, " + map + " first: " + e.getMessage()
+                            + " (logged once a minute at most)");
+        }
+        return new Failure(e.getMessage());
+    }
+
+    /** {@link #handleBackup} for a group, made durable once. It is acknowledged whole, or not at all. */
+    private Message handleBackups(Backups group) {
+        int p = group.partition();
+        String map = group.map();
+        if (p < 0 || p >= ownership.length) return new Failure("No partition " + p);
+        BackupVerdict[] verdict = {BackupVerdict.ACCEPTED};
+        RuntimeException[] refused = {null};
+        List<Backups.Write> taken = new ArrayList<>(group.writes().size());
+        try {
+            partitions.withLock(p, () -> {
+                store.inBatch(p, () -> {
+                    for (Backups.Write w : group.writes()) {
+                        try {
+                            verdict[0] = partitions.applyBackup(
+                                    p,
+                                    map,
+                                    w.key(),
+                                    w.value(),
+                                    group.epoch(),
+                                    w.event().mark());
+                        } catch (UncheckedIOException | StoreFullException e) {
+                            if (refused[0] == null) refused[0] = e; // the others may fit
+                            continue;
+                        }
+                        if (verdict[0] != BackupVerdict.ACCEPTED) return; // for the same reason, every write
+                        events.note(p, w.event());
+                        taken.add(w);
+                    }
+                });
+                for (Backups.Write w : taken) {
+                    WriteReceipt receipt = w.receipt();
+                    if (receipt != null)
+                        ownership[p].receipts.remember(receipt, receipt.keyed() ? w.key() : null, clock.millis());
+                }
+            });
+        } catch (UncheckedIOException unsynced) {
+            return refusedBackup(map, unsynced);
+        }
+        if (refused[0] != null) return refusedBackup(map, refused[0]);
+        for (Backups.Write w : taken) keyMeter.backup(map, w.key());
+        return new BackupAck(verdict[0], partitions.epoch(p));
     }
 
     /**

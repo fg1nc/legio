@@ -29,6 +29,7 @@ import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.WorkflowStatus.StepState;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -281,6 +282,40 @@ class DatasetStepsTest extends WorkflowCluster {
         assertEquals(
                 before,
                 calls("tens").values().stream().mapToInt(Integer::intValue).sum());
+    }
+
+    /// The stop falls while the rows of the step are being kept, a message of many rows at a time. One
+    /// partition waits, so that the step cannot end before.
+    @Test
+    void aStepCutWhileItKeepsItsRowsLeavesEachRowOnce() throws Exception {
+        int lines = 5;
+        int numbers = 5_000;
+        var node = startAll();
+        var file = Files.write(
+                tmp.resolve("numbers.txt"),
+                LongStream.range(0, lines)
+                        .mapToObj(line -> (line == 0 ? Read.WAIT : "")
+                                + LongStream.range(0, numbers / lines)
+                                        .mapToObj(i -> Long.toString(line + lines * i))
+                                        .collect(Collectors.joining(" ")))
+                        .toList());
+        var built = Workflow.named("close", code(node, "1"));
+        built.dataset("read", new Read(file.toString()));
+        var workflow = built.build();
+        workflows(node).submit(workflow);
+        var first = node;
+        await("the first rows", () -> rows(first, workflow, "read", 1) > 0);
+        assertEquals(StepState.RUNNING, status(node, "close").step("read").state());
+
+        crashAll();
+        Files.createFile(Path.of(file + ".go"));
+        startAll();
+        node = nodes.getFirst();
+        var status = awaitState(node, "close", State.SUCCEEDED);
+        assertEquals(2, status.step("read").attempts());
+        assertEquals(
+                LongStream.range(0, numbers).boxed().collect(Collectors.toMap(i -> i, i -> -i)),
+                output(node, status, "read"));
     }
 
     @Test
