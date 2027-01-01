@@ -26,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -255,7 +256,12 @@ final class SqlQueries implements SqlStudio {
                     throw new IllegalArgumentException(
                             "The columns of map '" + map + "' are not declared: the application does it with SqlMaps");
                 }
-                catalog = catalog.withMap(name, schema, map);
+                Optional<String> key = maps.managed(map)
+                        .filter(table -> table.schema().equals(schema))
+                        .map(SqlMaps.Managed::key);
+                catalog = key.isPresent()
+                        ? catalog.withMap(name, schema, map, key.get())
+                        : catalog.withMap(name, schema, map);
                 continue;
             }
             if (path.startsWith(JDBC)) {
@@ -395,7 +401,8 @@ final class SqlQueries implements SqlStudio {
                         .toList();
                 query.describe(result.schema().columns(), joined);
                 long started = System.nanoTime();
-                query.start(result.rows().visitWhileTracked(query::add), timeout, job -> {
+                // One more than the page shows: it says that there are others.
+                query.start(result.rows(MAX_ROWS + 1).visitWhileTracked(query::add), timeout, job -> {
                     long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
                     // Reads the cluster: not on the thread that ends the job.
                     Thread.ofPlatform()

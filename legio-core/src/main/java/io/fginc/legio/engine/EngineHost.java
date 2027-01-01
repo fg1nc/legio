@@ -109,6 +109,9 @@ public record EngineHost(
         /// Returns null if the primary changed while reading. Remote reads use bounded pages.
         List<KeyValue> entries(String map, int partition);
 
+        /// As [#entries(String, int)], for the live entries of `keys` only, stored keys of this partition.
+        List<KeyValue> entries(String map, int partition, List<byte[]> keys);
+
         /// Gives the version of every stored entry, removal markers included, when this member is the
         /// primary of the partition. Returns false otherwise.
         boolean versions(

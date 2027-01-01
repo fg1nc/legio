@@ -135,7 +135,7 @@ final class Joins {
     }
 
     /** Whether {@code condition} gives a result on any row, instead of failing on some, as a division does. */
-    private static boolean safe(Expr condition) {
+    static boolean safe(Expr condition) {
         return switch (condition) {
             case Expr.Column c -> true;
             case Expr.Constant c -> true;

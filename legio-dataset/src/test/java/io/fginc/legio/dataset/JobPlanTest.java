@@ -3,6 +3,7 @@ package io.fginc.legio.dataset;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -177,6 +178,24 @@ class JobPlanTest {
                                 new ShuffleOutput(0, new Partitioning(false, 3)),
                                 new byte[0]),
                         new Stage(1, 2, List.of(new ShuffleInput(0)), new ResultOutput(), new byte[0]))));
+    }
+
+    @Test
+    void aStageReadsAMapOrSomeKeysOfIt() {
+        List<JobPlan.Input> inputs = List.of(
+                new MapInput("all"),
+                new MapInput("some", List.of(new byte[] {1, -2}, new byte[0])),
+                new MapInput("none", List.of()));
+        var plan = new JobPlan(List.of(new Stage(0, 1, inputs, new ResultOutput(), new byte[0])));
+        List<MapInput> read = JobPlan.decode(plan.encode()).resultStage().inputs().stream()
+                .map(MapInput.class::cast)
+                .toList();
+        assertEquals(
+                List.of("all", "some", "none"), read.stream().map(MapInput::map).toList());
+        assertNull(read.get(0).keys());
+        assertEquals(2, read.get(1).keys().size());
+        assertArrayEquals(new byte[] {1, -2}, read.get(1).keys().getFirst());
+        assertEquals(List.of(), read.get(2).keys());
     }
 
     @Test

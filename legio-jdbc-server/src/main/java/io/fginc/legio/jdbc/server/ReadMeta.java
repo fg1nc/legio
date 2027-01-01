@@ -191,9 +191,15 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
         var sql = empty;
         for (var table : tables.entrySet()) {
             String name = table.getKey();
-            sql = tables instanceof MapCatalog.Snapshot snapshot && snapshot.scalar(name)
-                    ? sql.withMapEntries(name, table.getValue(), name)
-                    : sql.withMap(name, table.getValue(), name);
+            MapCatalog.Snapshot snapshot = tables instanceof MapCatalog.Snapshot s ? s : null;
+            SqlMaps.Managed managed = snapshot == null ? null : snapshot.managed(name);
+            if (snapshot != null && snapshot.scalar(name)) {
+                sql = sql.withMapEntries(name, table.getValue(), name);
+            } else if (managed != null) {
+                sql = sql.withMap(name, table.getValue(), name, managed.key());
+            } else {
+                sql = sql.withMap(name, table.getValue(), name);
+            }
         }
         return sql;
     }
@@ -393,7 +399,9 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
                 cursor = new ReadCursor(slots, limits, maxRows, limit);
                 try {
                     if (closed) throw error("07000", "Closed JDBC statement");
-                    cursor.start(plan.rows()::visitWhileAsync);
+                    // One more than the server gives: a result too large is an error.
+                    long most = limit < 0 ? maxRows + 1L : Math.min(limit, maxRows + 1L);
+                    cursor.start(plan.rows(most)::visitWhileAsync);
                     frame = page(0, size);
                 } catch (RuntimeException failure) {
                     discard();

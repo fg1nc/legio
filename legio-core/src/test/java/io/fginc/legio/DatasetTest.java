@@ -97,6 +97,30 @@ class DatasetTest {
                 data.toKeyed(i -> i, i -> 1).reduceByKey(Integer::sum).collectAsMap());
     }
 
+    @Test
+    void someKeysOfAMapAreReadAlone() {
+        LegioMap<Object, Object> map = a.memberMap("some-keys");
+        for (int i = 0; i < 50; i++) {
+            map.put(i, "v" + i);
+        }
+        map.put(7L, "another class");
+        map.remove(3);
+        var datasets = Datasets.on(b);
+        var some = datasets.<Object, Object>fromMap("some-keys", List.of(1, 40, 1, 3, 99, 7L));
+        assertEquals(Map.of(1, "v1", 40, "v40", 7L, "another class"), some.collectAsMap());
+        assertEquals(3, some.count());
+        assertEquals(3, some.entries().count());
+        assertEquals(0, datasets.fromMap("some-keys", List.of()).count());
+        assertEquals(datasets.fromMap("some-keys").partitions(), some.partitions());
+        assertTrue(some.explain().contains("5 keys of map 'some-keys'"), some::explain);
+        // Co-partitioned with the map, like a read of every entry.
+        assertEquals(
+                3,
+                some.join(datasets.<Object, Object>fromMap("some-keys"))
+                        .collectAsMap()
+                        .size());
+    }
+
     private static List<Integer> sizes(Dataset<Integer> data) {
         return data.mapPartitions(it -> {
                     int count = 0;

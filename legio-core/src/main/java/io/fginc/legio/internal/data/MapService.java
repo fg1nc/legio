@@ -3647,6 +3647,11 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     @Override
+    public List<KeyValue> primaryEntries(String map, int partition, List<byte[]> keys) {
+        return readPrimary(map, partition, () -> keys);
+    }
+
+    @Override
     public boolean primaryVersions(String map, int partition, java.util.function.Consumer<EntryVersion> visitor) {
         return partitions.withLock(partition, () -> {
             if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) return false;

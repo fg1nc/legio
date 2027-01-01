@@ -677,7 +677,7 @@ public final class Dataset<T> {
     ///
     /// @return a future reporting the total number of elements, including duplicates
     public CompletableFuture<Long> countAsync() {
-        if (plan instanceof DatasetPlan.MapSource source && datasets.canCountDirectly())
+        if (plan instanceof DatasetPlan.MapSource source && source.keys() == null && datasets.canCountDirectly())
             return datasets.countMap(source.map());
         return countTracked().result();
     }
