@@ -3523,15 +3523,14 @@ public final class MapService implements Maps, LocalPartitions {
         return new BackupAck(verdict, partitions.epoch(p));
     }
 
-    /** Not acknowledged: the primary keeps the write as a hint and sends it again later. */
     /** What this copy holds of an entry, once its disk keeps it: the primary counts it as a copy that has the value. */
     private Message handleProbe(Probe probe) {
         UncheckedIOException[] unsynced = {null};
-        Message copy =
-                durably(probe.partition(), probe.map(), probe.key(), unsynced, () -> replication.probe(probe));
+        Message copy = durably(probe.partition(), probe.map(), probe.key(), unsynced, () -> replication.probe(probe));
         return unsynced[0] == null ? copy : new Failure(unsynced[0].getMessage());
     }
 
+    /** Not acknowledged: the primary keeps the write as a hint and sends it again later. */
     private Failure refusedBackup(String map, RuntimeException e) {
         long now = clock.millis();
         long last = lastBackupRefusalLog;
