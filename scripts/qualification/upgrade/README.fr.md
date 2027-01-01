@@ -31,16 +31,6 @@ Chaque lancement écrit `report.md`, les disques et les logs dans `build/qualifi
 `ok` et `BROKEN` comparent une promesse à ce qui s’est passé, `-` note un comportement que rien ne promet. Le script se
 termine en erreur s’il trouve un `BROKEN`. `--work` change de répertoire et `--from` part d’une autre version publiée.
 
-## Intégration continue
-
-Chaque week-end et à la demande en mode `full`, [Nightly](../../../.github/workflows/nightly.yml)
-exécute les quatre cas dans le job `upgrade`. Le rapport est dans l’artefact `upgrade`, y compris si un cas échoue.
-Les modes `night` et `simulations` ne lancent pas ce parcours.
-
-Pour réutiliser une campagne de `main`, [Release](../../../.github/workflows/release.yml) vérifie que les sources
-sont identiques à la version près et que le build, le parcours de mise à jour et les seize groupes de simulations
-ont réussi dans la même campagne. À défaut, le tag relance aussi les quatre cas avant publication.
-
 ## Adapter
 
 - [Member.java](Member.java), [Client.java](Client.java) et [Kept.java](Kept.java) n’utilisent que l’API de l’ancienne version. Ils sont

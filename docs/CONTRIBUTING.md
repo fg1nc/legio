@@ -187,8 +187,7 @@ python3 build_public_docs.py       # builds the site, needs mkdocs-material
 
 The simulations bring members down and cut the network in a reproducible way. [Nightly](../.github/workflows/nightly.yml)
 plays more of them on `main`, with fixed seeds and seeds drawn from the date. Every weekend the full
-campaign adds the demos, the JCache TCK, PostgreSQL, the other systems
-and the [upgrade checks](../scripts/qualification/upgrade/README.md).
+campaign adds the demos, the JCache TCK, PostgreSQL and the other systems.
 A failure gives its seed and the command that replays it alone, for example
 
 ```sh

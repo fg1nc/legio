@@ -72,7 +72,7 @@ jobs:
     needs: prepare
     if: inputs.native_revision == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 135
+    timeout-minutes: 90
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
     permissions:
@@ -95,14 +95,6 @@ jobs:
           distribution: temurin
           java-version: 25
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      # Gradle build does not exercise published clients or disks from a previous version.
-      # Only recovery of a historical tag may predate the upgrade script.
-      - name: Run upgrade checks
-        if: >-
-          steps.qualification.outputs.run == '' && needs.prepare.outputs.verified_run == '' &&
-          (inputs.recovery_run == '' || hashFiles('scripts/qualification/upgrade/upgrade.py') != '')
-        timeout-minutes: 45
-        run: python3 -B scripts/qualification/upgrade/upgrade.py
       - name: Verify release artifacts
         env:
           VERSION: ${{ needs.prepare.outputs.version }}

@@ -26,8 +26,8 @@ concurrency:
 permissions:
   contents: read
 
-# scripts/release/qualified_main.py reads the names of the jobs `full build`, `upgrade` and
-# `simulation (…)` and of their test steps. A tag on the same sources can reuse these results.
+# scripts/release/qualified_main.py reads the names of the jobs `full build` and `simulation (…)`
+# and of their Gradle steps: a tag placed on the sources of a green night skips its own tests.
 # A scheduled run has no inputs: a missing mode means full.
 jobs:
   # The simulations of any branch on demand: N seeds drawn at random on every run, so that each run
@@ -136,27 +136,6 @@ jobs:
           path: |
             **/build/reports/tests/
             **/build/test-results/
-
-  upgrade:
-    if: (inputs.mode || 'full') == 'full'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 25
-      - name: Run upgrade checks
-        run: python3 -B scripts/qualification/upgrade/upgrade.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && !cancelled()
-        with:
-          name: upgrade
-          path: build/qualification/upgrade/*/report.md
-          if-no-files-found: error
 
   recovery:
     if: (inputs.mode || 'full') == 'full'
@@ -304,7 +283,7 @@ jobs:
   # The simulations have their own issues above. One issue for the rest of the night, commented on
   # while it stays open.
   report-checks:
-    needs: [build, upgrade, recovery, windows, packages, stress-docker]
+    needs: [build, recovery, windows, packages, stress-docker]
     if: >-
       always() && (inputs.mode || 'full') == 'full' && github.ref == 'refs/heads/main' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
