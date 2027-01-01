@@ -118,10 +118,9 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(409, conflict.exception.status)
 
     def test_a_task_whose_answer_is_lost_may_have_changed(self):
-        ready = 200, b"READY", {"X-Legio-Capabilities": DURABLE_TASKS}
         with Nuntius(self.url) as client:
             tasks = client.compute()
-            self.server.replies[:] = [ready, (200, b"~\n", {})]
+            self.server.reply = 200, b"~\n", {}
             self.assertIsNone(tasks.task_status("mine"))
             changes = tasks.take_result, tasks.cancel_task, tasks.release_result
             for change in changes:
@@ -137,9 +136,10 @@ class ClientTest(unittest.TestCase):
                 with self.assertRaises(LegioError) as refused:
                     call("mine")
                 self.assertEqual(409, refused.exception.status)
-        self.server.reply = 200, b"READY", {}
-        with Nuntius(self.url) as client, self.assertRaises(UnsupportedCapability):
-            client.compute().cancel_task("mine")
+            self.server.reply = 404, b"Unknown operation", {}
+            with self.assertRaises(UnsupportedCapability) as older:
+                tasks.cancel_task("mine")
+            self.assertEqual(DURABLE_TASKS, older.exception.capability)
 
     def test_a_durable_batch_with_a_lost_answer_is_sent_again_unchanged(self):
         request = DurableRequest(
