@@ -60,6 +60,7 @@ class MapChangeSavepointTest {
                 data.put(1, 2);
                 var job = plan.start("view");
                 awaitTail(node, job, List.of("BEGIN=null", "READY=null", "UPSERT=1", "UPSERT=2"));
+                assertTrue(job.awaitCheckpoint(1, TIMEOUT), job::error);
                 long first = job.savepoint("v1").checkpoint();
                 assertTrue(job.awaitCheckpoint(first + 1, TIMEOUT), job::error);
                 var saved = job.savepoint("v1");
