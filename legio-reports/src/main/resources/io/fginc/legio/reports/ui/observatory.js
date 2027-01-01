@@ -699,7 +699,8 @@ const observatory = (() => {
   function header() {
     if (!state.live || state.infoError) alerts.update(null, null, Date.now(), events);
     const version = installedViews.edition()?.version ?? state.info?.version;
-    document.querySelector("#release span").textContent = version ? "v" + version : "";
+    const release = document.getElementById("release");
+    release.lastElementChild.textContent = release.title = version ? "v" + version : "";
     const shown = document.getElementById("alerts"), next = alerts.button();
     if (shown.textContent !== next.textContent || shown.disabled !== next.disabled) shown.replaceWith(next);
   }
