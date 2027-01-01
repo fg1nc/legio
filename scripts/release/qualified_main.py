@@ -36,6 +36,7 @@ def api(endpoint):
 
 EVIDENCE = {
     "full build": "Run ./gradlew build -x simTest",
+    "upgrade": "Run upgrade checks",
     **{f"simulation ({series}-{part})": "Run simulations"
        for series in ("fixed", "new") for part in range(1, 9)},
 }
@@ -98,12 +99,12 @@ def main():
         url = f"https://github.com/{repo}/actions/runs/{run}"
         message = (
             f"Reusing [night #{run}]({url}) of `{sha}` "
-            "(successful build and simulations, identical sources)."
+            "(successful build, upgrade checks and simulations, identical sources)."
         )
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
             print(f"run={run}", file=out)
     else:
-        message = "No green night on these sources. Running full checks including simulations."
+        message = "No green night on these sources. Running full checks including upgrades and simulations."
     print(message)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         print(message, file=summary)

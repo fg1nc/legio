@@ -31,6 +31,16 @@ Each run writes `report.md`, the disks and the logs to `build/qualification/upgr
 `ok` and `BROKEN` compare a promise with what happened, `-` notes a behavior that nothing promises. The script
 ends with an error if it finds a `BROKEN`. `--work` changes the directory and `--from` starts from another published version.
 
+## Continuous integration
+
+Each weekend and on demand in `full` mode, [Nightly](../../../.github/workflows/nightly.yml)
+runs all four cases in the `upgrade` job. The `upgrade` artifact contains the report even if a case fails.
+The `night` and `simulations` modes skip these checks.
+
+To reuse a run on `main`, [Release](../../../.github/workflows/release.yml) checks that the sources match
+apart from the version and that the build, the upgrade checks and all sixteen simulation shards passed
+in the same run. Otherwise the tag runs all four cases again before publication.
+
 ## Adapt
 
 - [Member.java](Member.java), [Client.java](Client.java) and [Kept.java](Kept.java) use only the API of the old version. They are

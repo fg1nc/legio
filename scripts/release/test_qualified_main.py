@@ -10,6 +10,7 @@ import qualified_main as gate
 
 
 REPO = "example/legio"
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 
 class ApiTest(unittest.TestCase):
@@ -22,6 +23,22 @@ class ApiTest(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 gate.api("endpoint")
             self.assertEqual(2, call.call_count)
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_night_and_release_run_the_complete_upgrade_suite(self):
+        nightly = (WORKFLOWS / "nightly.yml").read_text()
+        release = (WORKFLOWS / "release.yml").read_text()
+        step = f"- name: {gate.EVIDENCE['upgrade']}"
+        command = "run: python3 -B scripts/qualification/upgrade/upgrade.py"
+        upgrade = nightly.split("  upgrade:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("if: (inputs.mode || 'full') == 'full'", upgrade)
+        self.assertIn(f"{step}\n        {command}\n", upgrade)
+        self.assertIn("upgrade", nightly.split("  report-checks:\n    needs: ", 1)[1].splitlines()[0])
+        verify = release.split("  verify:\n", 1)[1].split("  publish:\n", 1)[0]
+        fallback = verify.split(step, 1)[1].split("- name:", 1)[0]
+        self.assertIn("steps.qualification.outputs.run == ''", fallback)
+        self.assertIn(command, [line.strip() for line in fallback.splitlines()])
 
 
 class QualificationTest(unittest.TestCase):
@@ -144,6 +161,24 @@ class QualificationTest(unittest.TestCase):
                 with self.subTest(missing=name), patch.object(self, "jobs", others):
                     with self.assertRaises(ValueError):  # main falls back to full checks
                         self.check()
+
+    def test_green_build_and_simulations_without_an_upgrade_run_full_checks(self):
+        self.jobs = [job for job in self.jobs if job["name"] != "upgrade"]
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SHA=self.base,
+                   GITHUB_OUTPUT="out", GITHUB_STEP_SUMMARY="summary")
+        with patch.dict(os.environ, env):
+            Path("out").touch()
+            gate.main()
+            self.assertEqual("", Path("out").read_text())
+            self.assertIn("full checks", Path("summary").read_text())
+
+    def test_upgrade_must_succeed_in_the_same_run(self):
+        upgrade = next(job for job in self.jobs if job["name"] == "upgrade")
+        for conclusion in ("skipped", "failure", "cancelled"):
+            with self.subTest(conclusion=conclusion), patch.dict(upgrade["steps"][0], conclusion=conclusion):
+                self.assertIsNone(self.check())
+        with patch.dict(upgrade, run_id=456):
+            self.assertIsNone(self.check())
 
     def test_every_job_and_step_must_have_run(self):
         for job in self.jobs:
