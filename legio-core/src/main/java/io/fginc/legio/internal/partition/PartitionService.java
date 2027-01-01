@@ -133,7 +133,7 @@ public final class PartitionService implements MembershipListener {
         boolean pullAgain;
         /**
          * As backup of a primary that served apart: when its claims stop meaning that it only now counts
-         * this copy, and may have written without it until then ({@link #nanos}); 0 for none.
+         * this copy, and may have written without it until then, on {@link Clock#nanos}.
          */
         long claimsTell;
         /** Completes when the copy leaves {@code SYNCING}. */
@@ -241,6 +241,7 @@ public final class PartitionService implements MembershipListener {
         this.slots = new Slot[config.partitionCount()];
         for (int i = 0; i < slots.length; i++) {
             slots[i] = new Slot();
+            slots[i].claimsTell = clock.nanos();
         }
         this.table = PartitionTable.empty(config.partitionCount());
         if (config.topology().declared()) {
@@ -1008,7 +1009,7 @@ public final class PartitionService implements MembershipListener {
     private final Set<String> outsiders = new HashSet<>();
 
     /**
-     * The outsiders pulled lately, by uuid, with when they stop counting as such ({@link #nanos}). Until
+     * The outsiders pulled lately, by uuid, with when they stop counting as such ({@link Clock#nanos}). Until
      * then the rest of their side may be unknown here, and their copies may be on their way to the
      * owners: a member that entered through one is an outsider too, and a new owner pulls from them as
      * well. Guarded by this.
@@ -1189,7 +1190,7 @@ public final class PartitionService implements MembershipListener {
         List<Member> lately = others(placedMembers).stream()
                 .filter(m -> settling.containsKey(m.uuid()))
                 .toList();
-        long settled = clock.nanos() + config.suspicionTimeout().multipliedBy(2).toNanos();
+        long settled = settledAt();
         boolean leaving = false;
         for (int p = 0; p < slots.length; p++) {
             int partition = p;
@@ -1783,22 +1784,46 @@ public final class PartitionService implements MembershipListener {
         }
     }
 
+    /**
+     * Caller holds the lock. This active copy was left out of an epoch: the others declared this node dead
+     * (paused longer than the suspicion timeout, or cut off) and served without it, while it may have lost
+     * none of them from its view. A primary takes the copies of its replicas before it serves on, a backup
+     * that of its primary.
+     */
+    private void catchUp(int partition, Slot slot) {
+        Member primary = table.primary(partition);
+        if (primary == null) {
+            return;
+        }
+        if (!isSelf(primary)) {
+            slot.claimsTell = settledAt();
+            pullPrimary(partition, slot, primary);
+            return;
+        }
+        List<Member> sources = others(table.replicas(partition));
+        long round = startSync(slot, sources);
+        scheduler.execute("partition-resync", () -> pull(partition, round, sources));
+    }
+
+    private long settledAt() {
+        return clock.nanos() + config.suspicionTimeout().multipliedBy(2).toNanos();
+    }
+
     private Message handleClaim(Claim claim) {
         if (refused(claim.partition(), claim.epoch(), "a claim")) {
             return new Failure("Claim refused: partition or epoch out of bounds");
         }
         Slot slot = slots[claim.partition()];
         synchronized (slot) {
+            boolean leftOut = claim.epoch() > slot.epoch + 1; // each claim is one above the last
             slot.epoch = Math.max(slot.epoch, claim.epoch());
-            Member primary = table.primary(claim.partition());
-            if (slot.claimsTell != 0 && primary != null && !isSelf(primary)) {
-                if (clock.nanos() - slot.claimsTell >= 0) {
-                    slot.claimsTell = 0;
-                } else if (slot.state == ReplicaState.SYNCING) {
-                    slot.pullAgain = true;
-                } else if (slot.state == ReplicaState.ACTIVE) {
-                    pullPrimary(claim.partition(), slot, primary);
-                }
+            if (isPrimary(claim.partition())) {
+                return new Ack();
+            }
+            if (slot.state == ReplicaState.ACTIVE && (leftOut || clock.nanos() - slot.claimsTell < 0)) {
+                catchUp(claim.partition(), slot);
+            } else if (slot.state == ReplicaState.SYNCING && clock.nanos() - slot.claimsTell < 0) {
+                slot.pullAgain = true;
             }
         }
         return new Ack();
@@ -1857,8 +1882,10 @@ public final class PartitionService implements MembershipListener {
                 // Check before enumerating the entries. A sync that finishes during the
                 // enumeration cannot certify the partial list already taken for this transfer.
                 complete = completePrimary(p);
+                if (pull.epoch() > slot.epoch && slot.state == ReplicaState.ACTIVE) {
+                    catchUp(p, slot);
+                }
                 slot.epoch = Math.max(slot.epoch, pull.epoch());
-                overtakeLaterEpoch(p, slot);
                 marks = Map.copyOf(slot.eventMarks);
             }
             // Receipts before the versions too: a receipt never travels without the write it covers.
