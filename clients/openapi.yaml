@@ -108,6 +108,26 @@ paths:
           $ref: '#/components/responses/KeyTooLarge'
         default:
           $ref: '#/components/responses/Failure'
+  /maps/{name}/{key}:
+    put:
+      summary: Créer ou remplacer une valeur depuis la console (rw)
+      description: >-
+        Route historique. Pour les clients, préférer PUT /v1/maps/{name}/entries/{key}
+        avec l’en-tête X-Legio-Ttl-Millis. Un paramètre inconnu ou répété donne 400.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/MapKey'
+        - $ref: '#/components/parameters/Threshold'
+        - name: ttl
+          in: query
+          deprecated: true
+          description: Durée de vie en secondes. Zéro désactive l’expiration.
+          schema: {type: integer, format: int64, minimum: 0}
+      requestBody: {$ref: '#/components/requestBodies/Value'}
+      responses:
+        '200': {$ref: '#/components/responses/PreviousLine'}
+        '201': {description: Nouvelle entrée, sans valeur précédente}
+        default: {$ref: '#/components/responses/Failure'}
   /map-ops/{name}/getAll:
     parameters:
       - $ref: '#/components/parameters/MapName'
@@ -591,11 +611,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/MapName'
         - $ref: '#/components/parameters/Capacity'
-        - name: timeoutMillis
-          in: query
-          required: false
-          description: Attente maximale en millisecondes. 0 par défaut.
-          schema: {type: integer, minimum: 0, maximum: 300000}
+        - $ref: '#/components/parameters/TimeoutMillis'
       requestBody: {$ref: '#/components/requestBodies/Value'}
       responses:
         '200': {$ref: '#/components/responses/Service'}
@@ -618,7 +634,20 @@ paths:
   /structures/queue/{name}/poll:
     post:
       summary: Retirer la tête de la file avec attente facultative
-      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/Capacity'}, {$ref: '#/components/parameters/WaitMillis'}]
+      description: >-
+        Indiquer au plus une durée. timeoutMillis et waitMillis sont synonymes.
+        Sans durée, la réponse est immédiate. Un paramètre inconnu, répété ou
+        incompatible avec un autre donne 400 avant tout retrait.
+      parameters:
+        - $ref: '#/components/parameters/MapName'
+        - $ref: '#/components/parameters/Capacity'
+        - $ref: '#/components/parameters/TimeoutMillis'
+        - $ref: '#/components/parameters/WaitMillis'
+        - name: wait
+          in: query
+          deprecated: true
+          description: Attente maximale en secondes. Préférer timeoutMillis.
+          schema: {type: integer, minimum: 0, maximum: 300}
       responses:
         '200': {$ref: '#/components/responses/Service'}
         '204': {description: File vide}
@@ -2281,8 +2310,15 @@ components:
       required: true
       description: Nombre d’éléments gardés, fixé par le premier ajout.
       schema: {type: integer, minimum: 1, maximum: 10000}
+    TimeoutMillis:
+      name: timeoutMillis
+      in: query
+      required: false
+      description: Attente maximale en millisecondes. 0 par défaut.
+      schema: {type: integer, minimum: 0, maximum: 300000}
     WaitMillis:
       name: waitMillis
+      description: Alias de timeoutMillis, en millisecondes. Compatible avec les anciens serveurs.
       in: query
       required: false
       schema: {type: integer, minimum: 0, maximum: 300000}

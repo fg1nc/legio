@@ -909,6 +909,7 @@ public final class HttpApi implements AutoCloseable {
                     send(ex, value == null ? 404 : 200, value == null ? "" : value);
                 }
                 case "PUT" -> {
+                    Http.onlyParameters(ex, "ttl");
                     byte[] body = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
                     if (body.length > ClientApi.MAX_BYTES) {
                         Http.sendError(ex, 413, "value_too_large");

@@ -15,6 +15,9 @@
 
 ### Compatibilité des API Java depuis la 0.10.0
 
+- `StreamJob.status()` et `awaitTermination(...)` renvoient `UNKNOWN` quand le cluster
+  a oublié le flux. Prévoir ce cas dans les `switch` exhaustifs sur `StreamJob.Status`.
+  `CANCELLED` reste réservé aux annulations enregistrées.
 - `CsvSource` ajoute les composants `multiline` et `partBytes`, et `CsvSource.FileSplit`
   ajoute `from` et `to`. Adapter les motifs de déconstruction de ces records. Les anciens
   constructeurs restent disponibles et lisent chaque fichier en entier.

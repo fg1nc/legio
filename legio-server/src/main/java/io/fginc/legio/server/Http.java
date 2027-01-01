@@ -10,6 +10,7 @@ import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.zip.GZIPOutputStream;
 
 /** Request parsing and response writing shared by the handlers of {@link HttpApi}. */
@@ -32,6 +33,18 @@ final class Http {
         ex.getResponseHeaders().set(header, level.name());
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         return level;
+    }
+
+    /** Reject unknown and repeated options before a misspelled duration can change an operation. */
+    static void onlyParameters(HttpExchange ex, String... names) {
+        String query = ex.getRequestURI().getRawQuery();
+        if (query == null || query.isEmpty()) return;
+        var allowed = new HashSet<>(Arrays.asList(names));
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (!allowed.remove(decode(eq < 0 ? pair : pair.substring(0, eq))))
+                throw new IllegalArgumentException("Unknown or repeated query parameter");
+        }
     }
 
     /** The parameter's value; "" when present without a value, {@code null} when absent. */

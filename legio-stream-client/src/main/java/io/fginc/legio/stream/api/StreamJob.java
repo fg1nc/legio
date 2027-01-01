@@ -15,7 +15,7 @@ import java.util.Objects;
  */
 public final class StreamJob {
 
-    /** Where a stream job is. A job that ended stays visible a few minutes. */
+    /** What the cluster knows about a job. See {@link Streams#jobs()} for retention. */
     public enum Status {
         /** Its subtasks are being placed and started. */
         STARTING,
@@ -25,10 +25,12 @@ public final class StreamJob {
         RESTARTING,
         /** Every source ended and everything was written. */
         FINISHED,
-        /** Stopped by {@link #cancel()}. */
+        /** Stopped by {@link StreamJob#cancel()}. */
         CANCELLED,
         /** Stopped for good: its subtasks failed too many times, or it could not start. */
-        FAILED
+        FAILED,
+        /** The cluster has no record of this job. Its outcome cannot be inferred. */
+        UNKNOWN
     }
 
     private final Streams streams;
@@ -51,14 +53,14 @@ public final class StreamJob {
         return name;
     }
 
-    /// {@return where the job is now; {@link Status#CANCELLED} once its state is gone from the cluster}
+    /// {@return where the job is now, or [Status#UNKNOWN] if the cluster no longer has its state}
     public Status status() {
         return streams.status(id);
     }
 
     /// Why the job failed; `null` unless it is [Status#FAILED].
     ///
-    /// @return the failure description, or `null` if the job has not failed
+    /// @return the failure description, or `null` if no failure is recorded
     public String error() {
         return streams.error(id);
     }
@@ -89,7 +91,8 @@ public final class StreamJob {
     /// Waits until the job is no longer [Status#STARTING], [Status#RUNNING] or [Status#RESTARTING].
     ///
     /// @param timeout maximum time the caller waits
-    /// @return the status it ended with; the current one when `timeout` passed first
+    /// @return the recorded outcome, [Status#UNKNOWN] if the record is gone,
+    ///         or the current status when `timeout` passes first
     public Status awaitTermination(Duration timeout) {
         Objects.requireNonNull(timeout, "timeout");
         return streams.awaitTermination(id, timeout);

@@ -129,7 +129,7 @@ java.nio.file.Files.write(file, point.toBytes(), java.nio.file.StandardOpenOptio
 var verified = StreamSavepoint.fromBytes(java.nio.file.Files.readAllBytes(file));
 job.cancel();
 if (job.awaitTermination(wait) != StreamJob.Status.CANCELLED) {
-    throw new IllegalStateException("Ancien job encore actif");
+    throw new IllegalStateException("Annulation de l’ancien job non confirmée");
 }
 var resumed = plan.startFrom("orders-replay", 3, "orders-v1", verified);
 ```

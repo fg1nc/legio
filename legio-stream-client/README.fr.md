@@ -43,6 +43,12 @@ du coordinateur qui l’enregistre. Le demandeur ne participe à aucune barrièr
 et peut quitter le cluster. Depuis un autre membre, retrouvez le job avec
 `StreamClient.connect(node).job(id)` pour le suivre ou l’annuler.
 
+Sans votants CP fixes, le cluster conserve l’état d’un flux terminé pendant
+environ cinq minutes. Une fois cet état oublié, `streams.job(id)` renvoie `null`.
+Sur un `StreamJob` déjà obtenu, `status()` et `awaitTermination(...)` renvoient
+`UNKNOWN` et `error()` renvoie `null`. Seule une annulation enregistrée donne
+`CANCELLED`.
+
 Les appels de suivi recherchent un membre Streaming disponible à chaque lecture.
 Le plan et les réponses doivent tenir dans le budget d’un message. Chaque appel
 est borné par `callTimeout`. Après une réponse perdue au démarrage, vérifiez

@@ -154,7 +154,7 @@ public final class Streams {
 
     StreamJob.Status status(String id) {
         StreamEngine.JobInfo info = info(id);
-        return info == null ? StreamJob.Status.CANCELLED : StreamJob.Status.valueOf(info.status());
+        return info == null ? StreamJob.Status.UNKNOWN : StreamJob.Status.valueOf(info.status());
     }
 
     String error(String id) {

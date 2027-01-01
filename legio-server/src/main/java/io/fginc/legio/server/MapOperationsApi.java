@@ -191,6 +191,8 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                 }
                 return;
             }
+            // Single-key writes take durations in headers, never in the query.
+            if (!replicated && method.equals("PUT")) Http.onlyParameters(ex);
             if (action.equals("contains") && method.equals("GET")) {
                 Http.send(ex, 200, String.valueOf(map.containsKey(key)));
             } else if (!replicated && method.equals("PUT") && action.equals("replaceIf")) {
