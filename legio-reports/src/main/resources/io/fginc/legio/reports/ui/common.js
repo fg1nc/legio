@@ -144,11 +144,12 @@ function graft(shown, next) {
   return shown;
 }
 
+/** The JSON of an answer; a refusal is thrown with the message of the server and its status. */
 async function getJson(url, init) {
   const res = await fetch(url, { ...init, headers: { Accept: "application/json" } });
   let body = null;
   try { body = await res.json(); } catch (e) { /* not JSON */ }
-  if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw Object.assign(new Error((body && body.error) || `${res.status} ${res.statusText}`), { status: res.status });
   return body;
 }
 
@@ -997,16 +998,31 @@ function stageTable(job, members) {
 }
 
 // A trusted module is shipped by the local host, never by a cluster peer or an external URL.
+// The list of the host says which views are installed. One that is installed but does not answer keeps its tab and its
+// module: the page says why and asks again every 30 seconds. Only a view that is no longer installed, or whose available()
+// answers no, loses its tab.
 const installedViews = (() => {
   const base = "/api/observatory/views";
+  const LIMIT = 10000, SILENT = "Aucune réponse en 10 s.";
+  // active: route to { item, ready: it answered once, failure: why it does not answer now, denied: refused, not only silent,
+  // shell: the element shown, shown: the failure written there, blank: the empty page }.
   const loaded = new Map(), active = new Map();
-  let checking = false, revision = 0;
+  let checking = false, revision = 0, ask;
 
+  /** The answer, or an error after ten seconds: a silent service does not hold back the other views. */
+  function inTime(answer) {
+    let timer;
+    return Promise.race([answer, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(SILENT)), LIMIT);
+    })]).finally(() => clearTimeout(timer));
+  }
+
+  /** The module of a view and why its service does not answer; null when there is nothing to show. */
   async function load(id, request) {
     if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) return null;
     const prefix = base + "/" + id + "/";
     if (!loaded.has(id)) {
-      const module = await import(prefix + "view.js");
+      const module = await inTime(import(prefix + "view.js"));
       const scoped = (path, options) => request(prefix + path, options);
       const item = module.create({ request: scoped, h, num, page });
       if (!item || typeof item.title !== "string" || !item.title || typeof item.view !== "function" ||
@@ -1014,23 +1030,34 @@ const installedViews = (() => {
       loaded.set(id, item);
     }
     const item = loaded.get(id);
-    return !item.available || await item.available() ? item : null;
+    try { return !item.available || await inTime(item.available()) ? { item } : null; }
+    catch (error) { return { item, error: error ?? new Error() }; }
+  }
+
+  function reason({ status, expired, message }) {
+    if (expired || message === SILENT) return message;
+    if (!status) return "Connexion interrompue ou réponse illisible.";
+    if (status === 401 || status === 403) return `Accès refusé (${message}). Vérifiez vos droits.`;
+    return `Son service ne répond pas (${message}).`;
   }
 
   async function discover(request) {
     if (checking) return;
     checking = true;
+    ask = request;
     try {
-      let ids = [];
-      try {
-        const manifest = await request(base);
-        if (manifest.version === 1 && Array.isArray(manifest.views)) ids = manifest.views;
-      } catch { /* Loss of access also removes installed tabs. */ }
       const next = new Map();
-      const resolved = await Promise.all(ids.map(id => load(id, request).catch(() => null)));
-      resolved.forEach((item, i) => { if (item) next.set("view-" + ids[i], item); });
+      try {
+        const manifest = await inTime(request(base));
+        const ids = manifest?.version === 1 && Array.isArray(manifest.views) ? manifest.views : [];
+        const found = await Promise.all(ids.map(id => load(id, request).catch(() => null)));
+        found.forEach((view, i) => { if (view) next.set("view-" + ids[i], view); });
+      } catch (error) {
+        // 404: this host has no views. Any other failure says nothing about what is installed.
+        if (error?.status !== 404) for (const [key, { item }] of active) next.set(key, { item, error: error ?? new Error() });
+      }
       const previous = revision;
-      for (const [key, item] of active) {
+      for (const [key, { item }] of active) {
         if (next.has(key)) continue;
         const tabs = sectionOf(key)[1];
         tabs.splice(tabs.findIndex(([v]) => v === key), 1);
@@ -1040,23 +1067,61 @@ const installedViews = (() => {
         try { item.dispose?.(); } catch { /* One extension cannot keep the others visible. */ }
         if (location.hash.split("/")[0] === "#" + key) location.replace("#" + item.section);
       }
-      for (const [key, item] of next) {
-        if (active.has(key)) continue;
-        active.set(key, item);
-        VIEWS.push(key);
-        sectionOf(item.section)[1].push([key, item.title]);
-        revision++;
+      for (const [key, { item, error }] of next) {
+        if (!active.has(key)) {
+          active.set(key, { item });
+          VIEWS.push(key);
+          sectionOf(item.section)[1].push([key, item.title]);
+          revision++;
+        }
+        const entry = active.get(key), failure = error && reason(error);
+        if (entry.failure !== failure) revision++;
+        entry.failure = failure;
+        entry.denied = [401, 403].includes(error?.status);
+        if (!error) entry.ready = true;
       }
       if (revision !== previous) render();
     } finally { checking = false; }
   }
 
-  function view(key) {
+  /** What an installed view draws; an empty page before its first answer and after a refusal, when what was read leaves the page. */
+  function content(entry) {
+    if (!entry.ready || entry.denied) {
+      if (entry.blank?.revision !== revision) entry.blank = { revision, element: page(null) };
+      return entry.blank.element;
+    }
     try {
-      const element = active.get(key).view();
+      const element = entry.item.view();
       if (element instanceof Node) return element;
     } catch { /* Keep the rest of the interface usable. */ }
-    return page(null, h("p", { class: "notice" }, "Vue indisponible."));
+    return page(null, !entry.failure && h("p", { class: "notice" }, "Vue indisponible."));
+  }
+
+  async function retry(e) {
+    e.target.disabled = true;
+    await discover(ask);
+    const button = document.getElementById("retry-view");
+    if (!button) return;
+    button.disabled = false;
+    button.focus();
+  }
+
+  /** What the view draws, under the reason why its service does not answer: the same element as long as the view keeps its own. */
+  function view(key) {
+    const entry = active.get(key), { item, failure } = entry;
+    const element = content(entry);
+    if (entry.shell?.lastElementChild !== element) {
+      entry.shell = h("div", { class: "installed" }, element);
+      entry.shown = undefined;
+    }
+    if (entry.shown !== failure) {
+      if (entry.shown) entry.shell.firstElementChild.remove();
+      if (failure) entry.shell.prepend(h("div", { class: "notice", role: "alert" },
+        h("strong", {}, item.title + " indisponible."), " ", failure, " Nouvel essai toutes les 30 s. ",
+        h("button", { type: "button", id: "retry-view", class: "link", onclick: retry }, "Réessayer")));
+      entry.shown = failure;
+    }
+    return entry.shell;
   }
 
   return { discover, view, has: key => active.has(key), revision: () => String(revision) };
