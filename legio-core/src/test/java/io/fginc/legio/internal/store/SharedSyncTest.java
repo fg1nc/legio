@@ -215,9 +215,11 @@ class SharedSyncTest {
     /** The change is in memory by then: it must not pass for refused. */
     @Test
     void aSnapshotThatCannotSyncTheJournalLeavesTheChangeInDoubt() throws IOException {
-        try (MapJournal store = open(Sync.ALWAYS, 1)) {
+        try (MapJournal store = open(Sync.ALWAYS, 200)) {
+            set(store, 0, "first", "1"); // opens the journal
+            runTasks();
             disk.failNextForce();
-            CompletableFuture<Void> waiting = set(store, 0, "k", "v");
+            CompletableFuture<Void> waiting = set(store, 0, "k", "v".repeat(300)); // closes it for a snapshot
             runTasks();
             assertNotKept(waiting);
             assertNotKept(read(store, 0, "k"));
@@ -225,6 +227,7 @@ class SharedSyncTest {
         }
         disk.powerLoss(() -> 0L);
         try (MapJournal store = open()) {
+            assertEquals("1", value(store, 0, "first"));
             assertNull(value(store, 0, "k"));
         }
     }

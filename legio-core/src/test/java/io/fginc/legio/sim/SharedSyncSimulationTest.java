@@ -93,11 +93,15 @@ class SharedSyncSimulationTest {
         final Map<String, Integer> sent = new HashMap<>();
         final List<String> wrong = new ArrayList<>();
         int reads;
+        /** Whether what a client read must be found again, as what it was told of its writes. */
+        boolean countReads = true;
+
         boolean stop;
 
         /** The only writer of {@code key}: 1, 2, 3... */
-        void write(LegioMap<String, Integer> map, String key, SplittableRandom random) {
+        void write(SimNode node, LegioMap<String, Integer> map, String key, SplittableRandom random) {
             for (int i = 1; !stop; i++) {
+                node.sleep(Duration.ofNanos(random.nextLong(100_000))); // without syncs or backups, nothing else takes time
                 sent.put(key, i);
                 int value = i;
                 switch (random.nextInt(4)) {
@@ -125,7 +129,7 @@ class SharedSyncSimulationTest {
                 };
                 if (value == null) continue;
                 reads++;
-                seen(key, value);
+                if (countReads) seen(key, value);
             }
         }
 
@@ -149,11 +153,12 @@ class SharedSyncSimulationTest {
     private static Known crash(Simulation sim, int members, Consistency level, boolean machineLost) {
         List<SimNode> nodes = start(sim, members);
         Known known = new Known();
+        known.countReads = !machineLost; // a read promises no second copy
         for (int i = 0; i < 6; i++) {
             SimNode node = nodes.get(i % members);
             String key = "k" + i;
             long seed = sim.seed() * 31 + i;
-            node.run("writer-" + i, () -> known.write(map(node, level), key, new SplittableRandom(seed)));
+            node.run("writer-" + i, () -> known.write(node, map(node, level), key, new SplittableRandom(seed)));
             node.run("reader-" + i, () -> known.read(node, map(node, level), 6, new SplittableRandom(~seed)));
         }
         sim.runFor(Duration.ofMillis(200)
@@ -184,7 +189,7 @@ class SharedSyncSimulationTest {
         }
     }
 
-    /** Two copies confirmed it, or answered the read: either is enough. */
+    /** Two copies confirmed each write: either is enough. */
     @Test
     void whatTwoCopiesConfirmedOutlivesOneMachine() {
         Seeds.check(
@@ -307,7 +312,7 @@ class SharedSyncSimulationTest {
                 String key = "k" + i;
                 long seed = sim.seed() * 31 + i;
                 client.run("writer-" + i, () -> {
-                    known.write(client.map(MAP), key, new SplittableRandom(seed));
+                    known.write(client, client.map(MAP), key, new SplittableRandom(seed));
                     ended[0]++;
                 });
             }
