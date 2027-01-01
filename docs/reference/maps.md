@@ -220,6 +220,8 @@ A shorter HTTP timeout does not guarantee that the write is canceled.
 On the HTTP routes of an entry (`/maps/…` or `/v1/maps/…/entries/…`), send
 `X-Legio-Consistency: QUORUM` to ask for the same threshold. The server confirms the
 level in its response and returns HTTP 503 if the threshold cannot be reached.
+The code in the response says what happened to a write: after `unavailable`, nothing was written. After
+`unknown_outcome`, it may have been applied, for example on the primary alone: read again before you retry.
 
 **Lost response.** An operation on a key is applied at most once. If the primary is
 unreachable before the request is sent, the caller waits for the next primary. If the request was sent and

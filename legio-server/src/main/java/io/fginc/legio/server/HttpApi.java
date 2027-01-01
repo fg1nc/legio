@@ -687,13 +687,23 @@ public final class HttpApi implements AutoCloseable {
         send(ex, 200, Reports.persistence(legio.persistence(), json), json ? "application/json" : "text/plain");
     }
 
+    /** The routes whose errors are the codes of {@link ClientApi}. */
+    private static final java.util.Set<String> MAP_ROUTES =
+            java.util.Set.of("/maps/", "/map-ops/", "/replicated/", "/v1/");
+
     /**
      * Admission closes before checking peers, including for operations this member would proxy. The map
      * operations of an admitted request belong to the trace of its caller.
      */
     private static HttpHandler admitted(LegioNode legio, Telemetry telemetry, HttpHandler handler) {
         return exchange -> {
-            if (legio.inMaintenance()) Http.sendError(exchange, 503, "Member in maintenance");
+            if (legio.inMaintenance())
+                Http.sendError(
+                        exchange,
+                        503,
+                        MAP_ROUTES.contains(exchange.getHttpContext().getPath())
+                                ? "unavailable"
+                                : "Member in maintenance");
             else
                 io.fginc.legio.MapTraffic.fromHttp(() -> {
                     try (var _ = telemetry.received(exchange.getRequestHeaders()::getFirst)) {
@@ -893,7 +903,7 @@ public final class HttpApi implements AutoCloseable {
                 case "PUT" -> {
                     byte[] body = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
                     if (body.length > ClientApi.MAX_BYTES) {
-                        Http.sendError(ex, 413, "Value too large: at most " + ClientApi.MAX_BYTES + " bytes");
+                        Http.sendError(ex, 413, "value_too_large");
                         return;
                     }
                     String value = new String(body, StandardCharsets.UTF_8);
@@ -911,18 +921,18 @@ public final class HttpApi implements AutoCloseable {
                 }
                 default -> {
                     ex.getResponseHeaders().set("Allow", "GET, PUT, DELETE");
-                    send(ex, 405, "");
+                    Http.sendError(ex, 405, "method_not_allowed");
                 }
             }
         } catch (ClassCastException e) {
-            Http.sendError(ex, 409, MapOperationsApi.NOT_TEXT);
+            Http.sendError(ex, 409, "not_a_string");
         } catch (IllegalArgumentException e) {
-            send(ex, 400, "Invalid request");
+            Http.sendError(ex, 400, "invalid_request");
         } catch (LegioException e) {
-            send(ex, 503, "Unavailable");
+            ClientApi.sendUnavailable(ex, e, false);
         } catch (RuntimeException e) {
             log.warn("HTTP {} {} failed", ex.getRequestMethod(), ex.getRequestURI(), e);
-            Http.sendError(ex, 500, "Map operation failed: see the server log");
+            Http.sendError(ex, 500, "internal_error");
         }
     }
 

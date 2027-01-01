@@ -3,6 +3,7 @@ package io.fginc.legio.server;
 import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.ServiceMaps;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.reports.Observatory;
@@ -12,10 +13,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Public HTTP v1 wire contract for string maps. Success bodies have no framing newline. */
 record ClientApi(LegioNode legio, HttpKeyLimit keys, Observatory observatory) {
     static final int MAX_BYTES = 1 << 20;
+    private static final Logger log = LoggerFactory.getLogger(ClientApi.class);
     private static final String TEXT = "text/plain; charset=utf-8";
 
     void handle(HttpExchange ex) throws IOException {
@@ -65,11 +69,25 @@ record ClientApi(LegioNode legio, HttpKeyLimit keys, Observatory observatory) {
             Http.sendError(ex, 409, "not_a_string");
         } catch (CharacterCodingException | IllegalArgumentException e) {
             Http.sendError(ex, 400, "invalid_request");
-        } catch (UnknownOutcomeException e) {
-            Http.sendError(ex, 503, "unknown_outcome");
         } catch (LegioException e) {
-            Http.sendError(ex, 503, "unavailable");
+            sendUnavailable(ex, e, false);
+        } catch (RuntimeException e) {
+            log.warn("HTTP map operation failed", e);
+            Http.sendError(ex, 500, "internal_error");
         }
+    }
+
+    /**
+     * The 503 of a map operation: {@code unknown_outcome} when a write may have been applied, even in part,
+     * {@code unavailable} when nothing was written.
+     *
+     * @param several whether it writes several entries: some may be written when another one is refused
+     */
+    static void sendUnavailable(HttpExchange ex, LegioException failure, boolean several) throws IOException {
+        boolean unknown = several
+                || failure instanceof UnknownOutcomeException
+                || ServiceMaps.classify(failure) == ServiceMaps.Failure.PARTIAL;
+        Http.sendError(ex, 503, unknown ? "unknown_outcome" : "unavailable");
     }
 
     private static void reply(HttpExchange ex, String value, boolean put) throws IOException {

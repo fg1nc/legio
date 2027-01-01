@@ -43,8 +43,9 @@ et reste intacte. Utilisez HTTPS hors de la boucle locale.
 
 En cas d’erreur HTTP sur une opération de map, `LegioException` conserve
 `HttpStatusException` comme cause. Son `statusCode()` distingue notamment les statuts 401 et 403.
-Une réponse perdue après envoi d’une écriture peut provoquer `UnknownOutcomeException`.
-Relisez la clé avant toute nouvelle tentative. Fermer le client libère ses ressources.
+Une écriture peut-être appliquée, par exemple quand sa réponse se perd, provoque `UnknownOutcomeException` :
+relisez la clé avant toute nouvelle tentative. Une autre `LegioException` signale une écriture refusée, que vous
+pouvez refaire. Fermer le client libère ses ressources.
 
 Les [maps typées](../legio-api/README.md#maps-typées) utilisent les mêmes codecs
 que le membre. Pour un seuil explicite, passez une constante de

@@ -222,6 +222,8 @@ Un délai HTTP plus court ne garantit pas l’annulation de l’écriture.
 Sur les routes HTTP d’une entrée (`/maps/…` ou `/v1/maps/…/entries/…`), envoyez
 `X-Legio-Consistency: QUORUM` pour demander le même seuil. Le serveur confirme le
 niveau en réponse et renvoie HTTP 503 si le seuil ne peut pas être atteint.
+Le code de la réponse dit ce qu’est devenue une écriture : après `unavailable`, rien n’a été écrit. Après
+`unknown_outcome`, elle a pu être appliquée, par exemple sur le seul primaire : relisez avant de réessayer.
 
 **Réponse perdue.** Une opération sur une clé s'applique au plus une fois. Si le primaire est
 injoignable avant l'envoi, l'appelant attend le primaire suivant. Si la requête est partie sans
