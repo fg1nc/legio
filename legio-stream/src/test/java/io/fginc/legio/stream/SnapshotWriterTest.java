@@ -100,7 +100,8 @@ class SnapshotWriterTest {
     @Test
     void aWriterAheadOfTheStoreWaits() throws Exception {
         int pieces = MOST * 3;
-        AtomicInteger begun = new AtomicInteger();
+        AtomicInteger outstanding = new AtomicInteger();
+        CountDownLatch lastWrite = new CountDownLatch(1);
         AtomicInteger most = new AtomicInteger();
         CountDownLatch ahead = new CountDownLatch(1); // the store starts once the writer waits for it, or has finished
         SnapshotWriter writer = new SnapshotWriter(
@@ -114,17 +115,21 @@ class SnapshotWriterTest {
                 },
                 (index, piece) -> {
                     awaitLatch(ahead);
-                    most.accumulateAndGet(begun.get() - index, Math::max);
+                    // Let the other workers finish out of order. An index is not a completion count.
+                    if (index == 0) awaitLatch(lastWrite);
+                    outstanding.decrementAndGet();
                 },
                 () -> true,
                 MOST);
         byte[] block = new byte[CHUNK];
         for (int i = 0; i < pieces; i++) {
-            begun.incrementAndGet();
+            most.accumulateAndGet(outstanding.incrementAndGet(), Math::max);
             writer.write(block);
         }
         ahead.countDown();
+        lastWrite.countDown();
         assertEquals(pieces, writer.acknowledge().get());
+        assertEquals(0, outstanding.get());
         // Waiting, in the store, and the two the writer has in hand.
         int bound = MOST + SnapshotWriter.WRITERS + 2;
         assertTrue(most.get() <= bound, most.get() + " pieces in memory");
