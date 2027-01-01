@@ -1,3 +1,9 @@
+// Labels written by this script, in the language of the page.
+const labels =
+  document.documentElement.lang === "fr"
+    ? { copy: "Copier", copied: "Copié !", selected: "Texte sélectionné" }
+    : { copy: "Copy", copied: "Copied!", selected: "Text selected" };
+
 // Copy buttons: a terminal block gives its commands only, without the prompt or the expected output.
 document.querySelectorAll(".copy").forEach((button) => {
   button.hidden = false;
@@ -11,14 +17,14 @@ document.querySelectorAll(".copy").forEach((button) => {
       : code.textContent;
     try {
       await navigator.clipboard.writeText(text);
-      label.textContent = "Copié !";
+      label.textContent = labels.copied;
     } catch {
       getSelection().selectAllChildren(code);
-      label.textContent = "Texte sélectionné";
+      label.textContent = labels.selected;
     }
     clearTimeout(reset);
     reset = setTimeout(() => {
-      label.textContent = "Copier";
+      label.textContent = labels.copy;
     }, 2000);
   });
 });
@@ -37,4 +43,4 @@ buttons.forEach((button) =>
   button.addEventListener("click", () => showFile(button.getAttribute("aria-controls"))),
 );
 tabs.hidden = false;
-showFile("fichier-java");
+showFile(buttons[0].getAttribute("aria-controls"));

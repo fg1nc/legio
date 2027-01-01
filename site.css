@@ -149,6 +149,15 @@ header nav {
   width: 19px;
   height: 19px;
 }
+.side {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.6vw, 24px);
+}
+.lang {
+  font-size: 14px;
+  font-weight: 550;
+}
 .repo:hover,
 .secondary:hover {
   border-color: var(--accent);
