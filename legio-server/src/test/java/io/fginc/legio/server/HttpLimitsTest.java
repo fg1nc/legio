@@ -94,7 +94,7 @@ class HttpLimitsTest {
         var wrong = assertThrows(
                 IllegalArgumentException.class, () -> HealthProbes.port(Map.of(HealthProbes.PORT, "http")));
         assertTrue(wrong.getMessage().startsWith("LEGIO_HTTP_PROBE_PORT: "), wrong.getMessage());
-        try (var other = new ServerSocket(0)) {
+        try (var other = new ServerSocket(TestPorts.one())) {
             var busy = assertThrows(
                     BindException.class, () -> HealthProbes.start(null, null, other.getLocalPort(), HttpSecurity.NONE));
             assertTrue(busy.getMessage().contains("LEGIO_HTTP_PROBE_PORT"), busy.getMessage());
