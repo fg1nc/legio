@@ -667,7 +667,12 @@ as long after each failure, up to 1 min. At
 startup, the node reads snapshots and logs back before it joins the cluster.
 
 - **Guarantees according to `persistenceSync`.** `always`: a confirmed write is on the disk of
-  each of its copies; a power failure loses none. `interval` (default): the operating system
+  each of its copies; a power failure loses none. The writes of a partition that arrive during an
+  `fsync` share the next one, so the rate grows with the number of writers. Reading one entry (`get`,
+  `getAll`, `containsKey`, the answer of a conditional write) waits for the `fsync` of its last change:
+  it never shows a value that a power failure of the primary could take back. What goes through a whole
+  map (`values`, pages, queries, `size`) and the listeners do not wait: they may show a write a
+  few milliseconds before it is on disk. `interval` (default): the operating system
   receives the write at once, except during the periodic `fsync` of the log of its partition, when
   it waits in memory so as not to block the writer and leaves as soon as the `fsync` ends; a
   `kill -9` therefore loses only the writes made during this `fsync` (a few milliseconds). A
@@ -678,8 +683,10 @@ startup, the node reads snapshots and logs back before it joins the cluster.
 - **Failed disk.** If an `fsync` fails, the member no longer trusts its logs: it
   refuses every write of the persistent maps (a `Refused` error that quotes the cause) until it
   restarts, and logs it at `ERROR`. Reads continue. A write refused this way
-  does not come back at restart. If the failure hits a `putAll`, no entry of the group is
-  confirmed, but they may stay readable: the outcome is uncertain. The redundancy status covers whole partitions.
+  does not come back at restart. In `always` mode, the writes that were waiting for the failed `fsync`
+  are not confirmed: each caller receives an `UnknownOutcomeException`, or the partial failure of its
+  `putAll`. They stay in the memory of the member, which refuses to read these entries one by one
+  until it restarts; a listing or a listener may show them. The redundancy status covers whole partitions.
   As long as the member refuses these writes, its copies no longer count as active
   in `clusterInfo()`, even if the disk has space again. The partitions concerned
   keep the cluster in `AT_RISK`. The first synchronization error keeps its

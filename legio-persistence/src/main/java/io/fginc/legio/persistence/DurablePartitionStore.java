@@ -1109,6 +1109,9 @@ final class DurablePartitionStore implements MapJournal {
                 LOG.log(System.Logger.Level.WARNING, "Cannot close the journal of partition " + partition, e);
             } catch (UncheckedIOException syncFailed) {
                 snapshotsRunning.decrementAndGet();
+                if (part.grouped) {
+                    return; // the change is made: what its group waits for tells of the failure
+                }
                 throw syncFailed; // the change that called is refused
             } finally {
                 part.log = null;

@@ -3115,10 +3115,7 @@ public final class MapService implements Maps, LocalPartitions {
         if (unsynced[0] != null) {
             // What the answer tells is in memory only, and a restart of this member may bring back what was before.
             if (operation.isRead()) throw unsynced[0];
-            throw new UnknownOutcomeException(
-                    "Unknown outcome of " + operation.label() + " on " + map + ": its primary has it in memory, and its"
-                            + " disk did not keep it (" + unsynced[0].getMessage() + ")",
-                    unsynced[0]);
+            throw new UnknownOutcomeException(map, operation.label(), unsynced[0]);
         }
         if (outcome == SKIP) {
             if (decision.repair() != null) {

@@ -212,6 +212,23 @@ class SharedSyncTest {
         }
     }
 
+    /** The change is in memory by then: it must not pass for refused. */
+    @Test
+    void aSnapshotThatCannotSyncTheJournalLeavesTheChangeInDoubt() throws IOException {
+        try (MapJournal store = open(Sync.ALWAYS, 1)) {
+            disk.failNextForce();
+            CompletableFuture<Void> waiting = set(store, 0, "k", "v");
+            runTasks();
+            assertNotKept(waiting);
+            assertNotKept(read(store, 0, "k"));
+            assertEquals(0, store.stats().snapshots());
+        }
+        disk.powerLoss(() -> 0L);
+        try (MapJournal store = open()) {
+            assertNull(value(store, 0, "k"));
+        }
+    }
+
     /** As after a crash: nothing says that what was not synced is kept. */
     @Test
     void aJournalClosedWithoutASyncConfirmsNothing() throws IOException {

@@ -670,7 +670,13 @@ fois plus après chaque échec, jusqu'à 1 min. Au
 démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluster.
 
 - **Garanties selon `persistenceSync`.** `always` : une écriture confirmée est sur le disque de
-  chacune de ses copies ; une coupure de courant n'en perd aucune. `interval` (défaut) : le système
+  chacune de ses copies ; une coupure de courant n'en perd aucune. Les écritures d'une partition qui
+  arrivent pendant un `fsync` partagent le suivant : le débit augmente avec le nombre d'écrivains. La
+  lecture d'une entrée (`get`, `getAll`, `containsKey`, la réponse d'une écriture conditionnelle) attend
+  le `fsync` de son dernier changement : elle ne montre jamais une valeur qu'une coupure de courant du
+  primaire pourrait reprendre. Ce qui parcourt une map entière (`values`, pages, requêtes, `size`) et les
+  écouteurs n'attendent pas : ils peuvent montrer une écriture quelques millisecondes avant qu'elle soit
+  sur le disque. `interval` (défaut) : le système
   reçoit l'écriture aussitôt, sauf pendant le `fsync` périodique du journal de sa partition, où
   elle attend en mémoire pour ne pas bloquer l'écrivain et part dès la fin du `fsync` ; un
   `kill -9` ne perd donc que les écritures faites pendant ce `fsync` (quelques millisecondes). Une
@@ -681,8 +687,10 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
 - **Disque en panne.** Si un `fsync` échoue, le membre ne fait plus confiance à ses journaux : il
   refuse toute écriture des maps persistantes (erreur `Refused` qui cite la cause) jusqu'à son
   redémarrage, et le journalise en `ERROR`. Les lectures continuent. Une écriture refusée ainsi
-  ne revient pas au redémarrage. Si l'échec touche un `putAll`, aucune entrée du groupe n'est
-  confirmée, mais elles peuvent rester lisibles : le résultat est incertain. Le bilan de redondance porte sur des partitions entières.
+  ne revient pas au redémarrage. En `always`, les écritures qui attendaient le `fsync` en échec ne sont
+  pas confirmées : chaque appelant reçoit une `UnknownOutcomeException`, ou l'échec partiel de son
+  `putAll`. Elles restent dans la mémoire du membre, qui refuse de lire ces entrées une à une jusqu'à
+  son redémarrage ; une liste ou un écouteur peut les montrer. Le bilan de redondance porte sur des partitions entières.
   Tant que le membre refuse ces écritures, ses copies ne comptent plus comme actives
   dans `clusterInfo()`, même si le disque a retrouvé de la place. Les partitions concernées
   maintiennent le cluster en `AT_RISK`. La première erreur de synchronisation conserve sa
