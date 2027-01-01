@@ -211,6 +211,47 @@ class ForgottenWorkflowTest extends ExportCluster {
         assertNull(status(nodes.getFirst(), "close"));
     }
 
+    /// What keeps objects under the identifier when a member stops before it withdraws its submission.
+    private enum Kept {
+        NOTHING,
+        ANOTHER_DEFINITION,
+        THE_SAME_DEFINITION
+    }
+
+    /// A submission recorded the workflow after another call forgot it, then its member stopped.
+    @ParameterizedTest
+    @EnumSource(Kept.class)
+    void aSubmissionCutBeforeItsReceiptCanBeForgotten(Kept kept) throws Exception {
+        var node = startAll();
+        var workflow = mixed(node, "close", 3);
+        workflows(node).submit(workflow);
+        var accepted = registry(node).read("close");
+        awaitState(node, "close", State.SUCCEEDED);
+        assertTrue(workflows(node).forget("close"));
+        var parent = ParentBatches.on(node, "objects", "close");
+        if (kept == Kept.ANOTHER_DEFINITION)
+            parent.define(mixed(node, "close", 4).definition().encode());
+        if (kept == Kept.THE_SAME_DEFINITION)
+            parent.define(workflow.definition().encode());
+        assertNotNull(registry(node).create("close", accepted.plan(), accepted.checkpoint()));
+        crashAll();
+        startAll();
+        var back = nodes.get(1);
+
+        // With its definition, a member can take it over: it then fails by itself.
+        if (kept != Kept.THE_SAME_DEFINITION) {
+            var refused = assertThrows(
+                    io.fginc.legio.JobRefusedException.class,
+                    () -> workflows(back).submit(workflow));
+            assertTrue(refused.getMessage().contains("forget it first"), refused.getMessage());
+        }
+        assertTrue(workflows(back).forget("close"));
+        assertNull(status(back, "close"));
+        await("nothing left", () -> left(back).isEmpty());
+        assertTrue(workflows(back).submit(workflow).created());
+        awaitState(back, "close", State.SUCCEEDED);
+    }
+
     @Test
     void submissionsAndForgettingAtOnceNeverMixTwoRuns() throws Exception {
         var node = startAll();

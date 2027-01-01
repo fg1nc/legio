@@ -320,6 +320,9 @@ A call cut off by a stop leaves the workflow unknown to `status`, or intact. Not
 make the call again, from any member. Submitting the identifier again completes it too. What the
 stop cut off in the removal of a large object goes away at the next `clean`.
 
+If a member stops in the middle of a submission while another call deletes the same workflow, the identifier can stay
+taken by a workflow that never started. `submit` then keeps answering `forgotten meanwhile`: call `forget`, then submit again.
+
 ### Reuse the identifier
 
 The identifier becomes free again, for the same definition or for another one. All the steps are computed again:
