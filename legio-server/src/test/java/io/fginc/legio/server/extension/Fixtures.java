@@ -1,6 +1,7 @@
 package io.fginc.legio.server.extension;
 
 import io.fginc.legio.server.spi.Access;
+import io.fginc.legio.server.spi.AdminAction;
 import io.fginc.legio.server.spi.AuditSink;
 import io.fginc.legio.server.spi.ServerExtension;
 import io.fginc.legio.server.spi.SignIn;
@@ -9,9 +10,11 @@ import io.fginc.legio.spi.MemberService;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -80,6 +83,64 @@ public final class Fixtures {
                     }
                 }
             };
+        }
+    }
+
+    /** Signs Basic callers in and appends every operation to the file TEST_AUDIT. Uses nothing newer than 0.10.0. */
+    public static final class Directory implements ServerExtension.Provider {
+        @Override
+        public String name() {
+            return "directory";
+        }
+
+        @Override
+        public int contract() {
+            return ServerExtension.CONTRACT;
+        }
+
+        @Override
+        public ServerExtension start(Map<String, String> environment) {
+            Path file = Path.of(environment.get("LEGIO_TEST_AUDIT"));
+            return new ServerExtension() {
+                @Override
+                public Optional<SignIn> signIn() {
+                    String alice = "Basic "
+                            + Base64.getEncoder()
+                                    .encodeToString("alice:alice-password".getBytes(StandardCharsets.UTF_8));
+                    return Optional.of(request -> request.header("Authorization")
+                            .filter(alice::equals)
+                            .map(ignored -> new Access() {
+                                @Override
+                                public String name() {
+                                    return "alice";
+                                }
+
+                                @Override
+                                public boolean map(String map, boolean write) {
+                                    return map.equals("orders");
+                                }
+                            }));
+                }
+
+                @Override
+                public Optional<AuditSink> operationAudit() {
+                    return Optional.of(action -> append(file, action));
+                }
+
+                @Override
+                public Optional<AuditSink> audit() {
+                    return operationAudit();
+                }
+            };
+        }
+
+        private static synchronized void append(Path file, AdminAction action) {
+            String line = action.actor() + " " + action.action() + " " + action.result() + "\n";
+            try {
+                Files.writeString(file, line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
     }
 

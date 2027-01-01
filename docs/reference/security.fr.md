@@ -286,6 +286,19 @@ vendeur:$vendeur:rw=prix,read=produits"
   montre une lecture autorisée puis une écriture refusée. Redémarrez les serveurs pour changer
   les droits. Ces contrôles s’appliquent aux clients HTTP, les membres du cluster sont de confiance.
 
+**JDBC.** Le [service JDBC](../../legio-server/README.md#jdbc), désactivé par défaut, écoute sur son propre port et
+vérifie l’appelant à chaque requête.
+
+- Il reconnaît d’abord ses comptes `LEGIO_JDBC_READERS`, puis les utilisateurs que connecte une
+  [extension](../../legio-server/README.md#jdbc-et-extensions), avec les mêmes droits par map qu’en HTTP. Les jetons HTTP
+  n’ouvrent pas JDBC.
+- Avec une telle extension, l’accès local anonyme est refusé. Si elle est écartée au démarrage, seuls les comptes JDBC
+  entrent encore.
+- L’audit des opérations d’une extension couvre aussi JDBC : connexions, lectures, écritures, changements de schéma et
+  refus, avec l’acteur et le résultat. Le texte SQL et les valeurs n’y figurent jamais.
+- Après dix échecs, les essais auprès des extensions ralentissent comme en HTTP. Les comptes `LEGIO_JDBC_READERS` n’ont
+  pas ce délai : limitez les tentatives au niveau du réseau.
+
 **Métriques seulement.** `metrics` laisse un client lire `GET /metrics` sur chaque serveur, et rien d’autre : ni
 maps, ni fichiers, ni logs, ni vues du cluster, ni administration (403 partout hors `/health`).
 

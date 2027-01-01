@@ -26,6 +26,10 @@ A 2xx response means that the server accepted the command. After a restart,
 check the new generation and the state of the node. 4xx responses are refusals.
 Status -1 means that no HTTP response was observed.
 
+Over JDBC, the status is 500 for every statement that fails. Read `result`, which is `accepted`,
+`refused` or `error`. The `target` field gives the table, unless the refused request is about a table
+that the cluster does not declare.
+
 - `local-owner` identifies a local command authenticated with the private secret
   of the JVM. `trusted:<id>` identifies the maintenance profile verified by the authority.
 - `operator` stands for the shared token. With the web console, the address is that of
@@ -36,10 +40,13 @@ Status -1 means that no HTTP response was observed.
   `anonymous` a server without authentication. Reading the journal always
   requires an operator token.
 - State changes, attribute changes, the reload of TLS certificates, maintenance, backup,
-  restore and the acceptance of a loss are recorded. Reads, business
+  restore, the acceptance of a loss and, over JDBC, `table.create`, `table.alter` and `table.drop`
+  are recorded. Reads, business
   operations, direct Java calls and connection failures before HTTP are not.
   Free-form arguments and secrets are excluded. Protect the logs that contain
   the addresses and identifiers.
+- An extension can also receive the reads and the writes, over HTTP and JDBC. See the
+  [actions and their limits](../../legio-server/README.md#jdbc-et-extensions).
 - The embedded console writes its local state and attribute changes, backups
   and restores to `LEGIO_CONSOLE_LOG` (`legio-console.log` by default), under
   `io.fginc.legio.console.AdminAudit` with the identity `local-console`. Maintenance

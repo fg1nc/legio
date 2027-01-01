@@ -49,9 +49,10 @@ public interface ServerExtension extends AutoCloseable {
     }
 
     /**
-     * Optional high-volume HTTP data and compute requests. Separate from administration so existing
-     * extensions receive no extra traffic. The outcome describes the HTTP response, not completion of
-     * remote work. No resource names, keys, payloads, job IDs or query parameters are passed.
+     * Optional high-volume data and compute requests, over HTTP or JDBC. Separate from administration so existing
+     * extensions receive no extra traffic. The outcome describes the response, not completion of
+     * remote work. No resource names, keys, payloads, job IDs, query parameters or SQL texts are passed. Only
+     * {@link AuditSink#recordWithTargets} also gives the names of the SQL tables.
      */
     default Optional<AuditSink> operationAudit() {
         return Optional.empty();

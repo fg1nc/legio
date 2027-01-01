@@ -37,6 +37,7 @@ dependencies {
     // The optional JDBC listener plans SQL on the member itself.
     implementation(project(":legio-jdbc-server"))
     testImplementation(project(":legio-jdbc"))
+    testImplementation(libs.avatica.core)
 
     testFixturesApi(platform(libs.junit.bom))
     testFixturesApi(libs.junit.jupiter)

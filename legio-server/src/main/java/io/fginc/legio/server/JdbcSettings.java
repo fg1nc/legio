@@ -70,10 +70,13 @@ record JdbcSettings(
             }
             if (readers.isEmpty()) throw new IllegalArgumentException("Empty LEGIO_JDBC_READERS");
         }
-        if (!address.getAddress().isLoopbackAddress() && (security.tls() == null || readers.isEmpty())) {
+        // Only the started extensions tell whether one signs callers in: start() checks again.
+        boolean extended = !env.getOrDefault(Extensions.VARIABLE, "").isBlank();
+        boolean nobody = readers.isEmpty() && !extended;
+        if (!address.getAddress().isLoopbackAddress() && (security.tls() == null || nobody)) {
             throw new IllegalArgumentException("Remote JDBC requires HTTPS and LEGIO_JDBC_READERS");
         }
-        if (security.authenticator() != null && readers.isEmpty())
+        if (security.authenticator() != null && nobody)
             throw new IllegalArgumentException("Authenticated HTTP requires LEGIO_JDBC_READERS for JDBC");
         return new JdbcSettings(address, limit, tables, writes, destructive, discover, Map.copyOf(readers));
     }
@@ -110,10 +113,24 @@ record JdbcSettings(
         return list;
     }
 
-    JdbcServer start(LegioNode node, HttpSecurity security) throws IOException {
-        var builder = JdbcServer.on(node).bind(address).maxRows(maxRows).discoverMaps(discover);
+    /** Recognizes callers as the HTTP API does: the accounts of this service, then the sign-in of the extensions. */
+    JdbcServer start(LegioNode node, HttpSecurity security, Extensions extensions, AdminAudit audit)
+            throws IOException {
+        var builder = JdbcServer.on(node)
+                .bind(address)
+                .maxRows(maxRows)
+                .discoverMaps(discover)
+                .audit(audit::jdbc);
         if (security.tls() != null) builder.tls(node.followTls(security.tls()));
-        if (readers.isEmpty()) {
+        var signIn = extensions.jdbcSignIn();
+        signIn.ifPresent(authenticator -> builder.signIn(authenticator, principal -> ((MapAccess) principal).jdbc()));
+        if (readers.isEmpty() && signIn.isPresent()) {
+            // The local lists are for anonymous callers, which a sign-in excludes. An extension left out must not
+            // stop the member: the service then refuses everyone.
+            if (extensions.signsIn() && !(tables.isEmpty() && writes.isEmpty()))
+                throw new IllegalArgumentException(
+                        "Choose local JDBC tables or an extension that signs callers in: " + Extensions.VARIABLE);
+        } else if (readers.isEmpty()) {
             if (security.authenticator() != null)
                 throw new IllegalArgumentException("Authenticated HTTP requires LEGIO_JDBC_READERS for JDBC");
             builder.localTables(tables.toArray(String[]::new))

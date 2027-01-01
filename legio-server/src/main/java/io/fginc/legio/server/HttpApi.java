@@ -142,6 +142,12 @@ public final class HttpApi implements AutoCloseable {
     private final LogLevels levels;
     private final MaintenanceAccess access;
     private final IncidentHistory history;
+    private final AdminAudit audit;
+
+    /** The administration history of this member, for the other services of the server. */
+    AdminAudit audit() {
+        return audit;
+    }
 
     int awaitExit() {
         return maintenance.exit.join();
@@ -155,7 +161,9 @@ public final class HttpApi implements AutoCloseable {
             MaintenanceApi maintenance,
             LogLevels levels,
             IncidentHistory history,
-            MaintenanceAccess access) {
+            MaintenanceAccess access,
+            AdminAudit audit) {
+        this.audit = audit;
         this.access = access;
         this.history = history;
         this.portable = portable;
@@ -563,7 +571,7 @@ public final class HttpApi implements AutoCloseable {
         server.start();
         legio.setMemberAttribute(URL_ATTRIBUTE, url);
         if (history != null) history.start(legio);
-        return new HttpApi(legio, server, url, portable, maintenance, levels, history, access);
+        return new HttpApi(legio, server, url, portable, maintenance, levels, history, access, audit);
     }
 
     /**

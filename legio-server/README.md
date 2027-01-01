@@ -87,8 +87,9 @@ Une map autorisée apparaît dès qu’un membre déclare ses colonnes dans
 Pour limiter l’accès par compte, remplacez `--jdbc-tables` par `--jdbc-readers-file=/run/secrets/jdbc`.
 Le fichier contient une ligne `utilisateur:mot-de-passe:orders,samples` par lecteur, avec un secret
 distinct du jeton HTTP, sans deux-points et d’au moins 16 caractères. Protégez ce fichier.
-Les lecteurs sont obligatoires quand l’API HTTP exige une authentification.
-Hors de la boucle locale, `--jdbc-bind-address` exige aussi HTTPS. JDBC reprend le certificat de
+Les lecteurs sont obligatoires quand l’API HTTP exige une authentification, sauf si une
+[extension](#extensions) connecte les utilisateurs. Les jetons HTTP n’ouvrent pas JDBC.
+Hors de la boucle locale, `--jdbc-bind-address` exige des lecteurs ou une telle extension, et HTTPS. JDBC reprend le certificat de
 l’API HTTPS et utilise alors une URL comme `jdbc:legio:https://sql.example.org:8765`.
 Le port `--jdbc-port` doit être libre. La valeur 0 demande un port attribué par le système et affiché au démarrage.
 `--jdbc-max-rows` limite chaque résultat à 100 000 lignes par défaut.
@@ -437,12 +438,14 @@ droits : n’installez que du code de confiance.
 **Connexion.** Les jetons du serveur sont toujours vérifiés en premier. Une extension qui connecte des utilisateurs
 rend l’authentification obligatoire, même sans jeton configuré. Chaque droit est refusé par défaut. Dans l’audit, le
 nom d’un utilisateur est précédé de celui de l’extension, par exemple `ldap:alice`.
+Le [service JDBC](#jdbc) suit la même règle : ses comptes `LEGIO_JDBC_READERS`, puis les extensions. Voir
+[JDBC et extensions](#jdbc-et-extensions).
 `Access.metrics()` ouvre `/metrics` et limite l’appelant à cette route. S’il a aussi des droits sur des maps, des
 lots ou des workflows, `metricsOnly()` doit renvoyer `false`. `Access.workflows()` ouvre les fichiers de workflow.
 
 **Audit.** Une extension d’audit reçoit chaque demande d’administration une fois exécutée, avant l’envoi de la réponse.
 L’appelant attend donc la fin de l’écriture : limitez sa durée. Seul le refus d’un appelant inconnu est transmis après
-la réponse.
+la réponse. Les créations, modifications et suppressions de tables par JDBC suivent cette règle.
 
 **Panne.** Une extension absente, incompatible ou en erreur au démarrage est écartée et le log en donne la raison.
 Le membre démarre quand même, avec ses données et ses calculs. L’API refuse alors tout appelant sans jeton du
@@ -452,12 +455,12 @@ serveur : gardez `LEGIO_HTTP_TOKEN` comme accès de secours. Seule une liste `LE
 |---|---|---|
 | Extension installée, non nommée | Démarre | Inchangée |
 | Extension nommée, démarrée | Démarre | Jetons du serveur, puis connexion de l’extension |
-| Extension nommée, écartée | Démarre | Jetons du serveur seulement. Sans jeton : 401, sauf `/health` |
+| Extension nommée, écartée | Démarre | Jetons du serveur seulement. Sans jeton : 401, sauf `/health`. JDBC : comptes `LEGIO_JDBC_READERS` seulement |
 | Erreur pendant une connexion ou un contrôle de droit | Continue | Refus de cette demande |
 | Erreur pendant l’écriture de l’audit | Continue | Inchangée, erreur dans le log. L’audit du serveur garde la ligne |
 
 **Accès aux données et calculs.** Une extension peut fournir un récepteur facultatif via
-`ServerExtension.operationAudit()`. Il reçoit les requêtes HTTP de données (`data.*`) et de calcul
+`ServerExtension.operationAudit()`. Il reçoit les requêtes HTTP et JDBC de données (`data.*`) et les requêtes HTTP de calcul
 (`compute.*`), y compris les refus. Les noms d’actions sont prédéfinis et excluent les noms des ressources,
 les clés, les valeurs et les arguments. L’acteur, l’adresse source, le membre et le code HTTP restent visibles.
 Les opérations ne remplissent ni l’historique de `/cluster/audit` ni son log d’administration.
@@ -500,6 +503,53 @@ dependencies {
 
 `ServerExtension.CONTRACT` donne la version des contrats. Un serveur écarte une extension compilée pour une autre
 version. Une extension ne peut pas encore ajouter de route HTTP, ni connecter un utilisateur par cookie.
+
+#### JDBC et extensions
+
+**Connexion.** Le pilote Legio envoie `user` et `password` en HTTP Basic à chaque requête, pages suivantes comprises.
+Un compte de `LEGIO_JDBC_READERS` est reconnu en premier. Sinon, chaque `SignIn` reçoit la requête, avec l’en-tête
+`Authorization: Basic …`. Une extension qui ne lit que des jetons `Bearer` refuse donc les connexions du pilote.
+Un appelant inconnu reçoit 401 (SQLState `28000`). Après dix échecs depuis une même adresse, les essais auprès des extensions
+ralentissent comme pour [l’API HTTP](../docs/reference/security.fr.md#sécurité), avec un compteur séparé.
+
+Les droits de `Access` s’appliquent à la table du même nom. Ils sont relus à chaque requête, pages suivantes comprises.
+
+| Droit | Effet en JDBC |
+|---|---|
+| `map(nom, false)` | Voir et lire la table. Seules les maps déclarées dans `SqlMaps` apparaissent, et les autres avec `--jdbc-discover` |
+| `map(nom, true)` | `CREATE TABLE`, `ALTER TABLE`, `INSERT`, `UPSERT`, `UPDATE`, `DELETE` |
+| `operator()` | Les deux précédents sur toutes les tables, plus `TRUNCATE` et `DROP`, comme `clear` et `destroy` en HTTP |
+| `metricsOnly()` | JDBC refusé (403) |
+
+`LEGIO_JDBC_TABLES` et `LEGIO_JDBC_WRITABLE_TABLES` ouvrent un accès anonyme. Le serveur refuse de démarrer si une
+extension connecte aussi des utilisateurs.
+
+**Audit.** `operationAudit()` reçoit une ligne par opération, avant l’envoi de la réponse.
+
+| Action | Opération |
+|---|---|
+| `data.sql.connect` | Ouverture d’une connexion, ou identifiants refusés |
+| `data.sql.metadata` | Liste des tables, des colonnes ou des clés |
+| `data.sql.read` | `SELECT`. Une seule ligne, avant la première page |
+| `data.sql.write` | `INSERT`, `UPSERT`, `UPDATE`, `DELETE`. Un lot entier donne une seule ligne |
+| `data.sql.ddl` | `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`, `TRUNCATE TABLE` |
+| `data.sql.unknown` | Requête refusée sans opération reconnue, par exemple une instruction non prise en charge |
+
+- `CREATE`, `ALTER` et `DROP` ajoutent une deuxième ligne, `table.create`, `table.alter` ou `table.drop`, dans
+  [`/cluster/audit`](../docs/guides/audit.fr.md), son log et `audit()`. C’est le cas même sans `operationAudit()`.
+  Une extension qui écrit les deux audits dans le même journal reçoit donc deux lignes.
+- **Acteur.** Le compte JDBC, `<extension>:<nom>`, `anonymous` en accès local ou `unauthenticated`.
+- **Résultat.** `refused` signifie que rien n’a changé : droit absent, instruction ou valeur invalide, doublon, conflit, limite.
+  `error` couvre les pannes, les issues inconnues et les lots interrompus après une première écriture. Le code HTTP vaut 500 pour toute
+  instruction en échec : lisez le résultat.
+- **Cible.** `AuditSink.recordWithTargets` donne le nom des tables. `AuditSink.record`, seule méthode connue des
+  extensions écrites pour la 0.10.0, ne le reçoit pas. Une instruction refusée cite seulement les tables déclarées
+  dans `SqlMaps` qui suivent `FROM`, `JOIN`, `INTO`, `UPDATE` ou `TABLE`.
+- **Jamais transmis.** Le texte SQL, les valeurs, les paramètres et les messages d’erreur.
+- **Sans ligne.** La préparation réussie d’une instruction, les pages suivantes, la fermeture et les tests de connexion
+  `SELECT 1` et `SELECT 'keep alive'`. Une lecture qui échoue ou perd son droit après la première page ajoute une ligne.
+- **Panne.** Comme en HTTP, l’appelant attend la fin de l’écriture et une exception va seulement dans le log du serveur.
+  Un récepteur lent occupe l’une des 32 places du service.
 
 ### Historique local des logs
 

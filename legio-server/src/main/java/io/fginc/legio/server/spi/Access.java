@@ -12,12 +12,18 @@ public interface Access {
      */
     String name();
 
-    /** Whether the caller administers the cluster, like the operator token: every right, on every map. */
+    /**
+     * Whether the caller administers the cluster, like the operator token: every right, on every map. Over JDBC,
+     * only such a caller empties or drops a table, as it does for a map over HTTP.
+     */
     default boolean operator() {
         return false;
     }
 
-    /** Whether the caller may read this map or structure, or also change it. Never asked for Legio's own maps. */
+    /**
+     * Whether the caller may read this map or structure, or also change it. Never asked for Legio's own maps.
+     * Over JDBC, the same right opens the table of that name. To change a table is also to create it or add columns.
+     */
     default boolean map(String map, boolean write) {
         return false;
     }
