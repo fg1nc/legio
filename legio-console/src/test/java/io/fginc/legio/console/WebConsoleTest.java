@@ -842,7 +842,10 @@ class WebConsoleTest {
                 redrawn(browser, ".pgrid");
                 assertEquals(cell, browser.eval(active));
                 assertEquals(cell, browser.eval(stops));
-                screenshot(browser, screenshots, root.endsWith(":" + server.port()) ? "grid-focus-server" : "grid-focus-console");
+                screenshot(
+                        browser,
+                        screenshots,
+                        root.endsWith(":" + server.port()) ? "grid-focus-server" : "grid-focus-console");
                 press(browser, "Tab", 9, 8);
                 assertEquals("partition-numbers", browser.eval(active));
                 press(browser, "Tab", 9, 0);
@@ -858,7 +861,8 @@ class WebConsoleTest {
                 // Enter on an entry draws the table again around it.
                 browser.navigate(root + "/#maps/keyboard");
                 browser.await("document.querySelectorAll('.map-entries tbody tr').length", "3"::equals);
-                String second = browser.eval("document.querySelectorAll('.map-entries tbody td:first-child')[1].innerText");
+                String second =
+                        browser.eval("document.querySelectorAll('.map-entries tbody td:first-child')[1].innerText");
                 use(browser, ".map-entries tbody tr:nth-child(2)");
                 press(browser, "Enter", 13, 0);
                 assertEquals(
