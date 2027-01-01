@@ -746,11 +746,26 @@ par `Scheduler.await`.
   l'autre n'a pas. En rejoignant, chaque membre publie donc `legio.cluster.entry` (`EntryAttribute`) :
   le processus (identité et génération) d'un membre qui le précédait, ou le sien s'il a démarré seul.
   Quand un membre entre dans la vue, il arrive vide s'il n'a pas encore cet attribut ou s'il est entré
-  par un processus de ce côté ; sinon il était en service ailleurs (`PartitionService.noteOutsiders`).
-  Un primaire qui reste tire alors sa copie en `SYNCING` : une lecture attend, elle ne répond pas
-  « absent ». Une copie de secours la tire aussi, et ne compte pour `SAFE` qu'avec les entrées des deux
-  côtés. Il en est de même au retour d'une coupure. Dans le doute (le membre d'entrée est mort
+  par un processus de ce côté ; sinon il était en service ailleurs (`PartitionService.settleUnsure`).
+  Chaque copie d'ici, primaire ou secours, que sa liste change ou non, tire alors celles de **tous** les
+  membres de l'autre côté, en `SYNCING` : n'importe lequel peut tenir des entrées de la partition. Une
+  lecture attend, elle ne répond pas « absent », et la copie ne compte pour `SAFE` qu'avec les entrées
+  des deux côtés. Il en est de même au retour d'une coupure. Dans le doute (le membre d'entrée est mort
   depuis), la copie est tirée pour rien : seules les différences voyagent.
+  - **Dans une vue qui ne change pas.** Un membre tué puis relancé sous la même identité avant d'être
+    déclaré mort ne quitte jamais la vue des autres, et un membre dont la réponse d'admission s'est
+    perdue y est compté alors qu'il démarre seul. C'est l'attribut publié par ce nouveau processus qui
+    dit s'il a servi seul (`memberChanged`) ; un redémarrage ordinaire, entré par les autres, ne leur
+    fait rien tirer. Si l'attribut nomme un processus dont les nouvelles ne sont pas arrivées
+    (redémarrages en chaîne), la décision les attend.
+  - **Le temps de la rencontre**, soit deux fois `suspicionTimeout`. Un membre entré par un membre de
+    l'autre côté en vient aussi, et un nouveau propriétaire tire encore de tout ce côté. Un primaire venu
+    de l'autre côté a pu écrire sans ses secours d'ici tant qu'il ne les comptait pas : quand il réclame
+    l'époque (`Claim`), chaque secours tire sa copie une fois de plus.
+  - **Un membre déclaré mort qui n'en sait rien** (figé plus longtemps que `suspicionTimeout`, ou coupé
+    dans un seul sens) retrouve les autres sans que sa propre vue ait changé. Chaque réclamation ajoute 1 à
+    l'époque : une copie `ACTIVE` qui en découvre une plus loin a été laissée de côté, et se
+    resynchronise avant de servir (`PartitionService.catchUp`).
 - **Transferts découpés** (`Transfers`, `CopyTransfers`). Une copie voyage par morceaux d'au plus
   1 Mio (une entrée plus grosse part seule). Le `Pull` du morceau 0 ouvre un transfert : la source
   prend alors les **versions** de sa copie (`forEachVersion` : aucun bloc de fichier lu, longueur

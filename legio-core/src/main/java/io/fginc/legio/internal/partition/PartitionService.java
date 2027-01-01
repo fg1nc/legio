@@ -1044,7 +1044,9 @@ public final class PartitionService implements MembershipListener {
             before.members().forEach(m -> processOf(m).ifPresent(met::add));
             for (Member m : view.members()) {
                 Origin origin = origins.get(m.uuid());
-                if (!before.contains(m.uuid()) && origin != null && origin.entry().isPresent()) {
+                if (!before.contains(m.uuid())
+                        && origin != null
+                        && origin.entry().isPresent()) {
                     (met.contains(origin.process()) ? outsiders : unsure).add(m.uuid());
                 }
             }

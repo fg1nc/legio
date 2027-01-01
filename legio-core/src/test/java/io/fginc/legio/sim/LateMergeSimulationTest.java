@@ -209,24 +209,33 @@ class LateMergeSimulationTest {
         }
     }
 
-    /** A member that restarts among the others holds nothing: they serve on and pull nothing from it. */
+    /**
+     * Members that restart among the others, one right after the other, hold nothing: each pulls its copies, the
+     * others serve on and pull nothing.
+     */
     @Test
     void aMemberThatRestartsAmongTheOthersCostsThemNoCopy() {
-        Seeds.check(sim -> {
-            SimNode[] all = startAll(sim, 3);
-            List<String> askers = new ArrayList<>();
-            sim.network().dropRequests((from, bytes) -> {
-                if (ByteBuffer.wrap(bytes).getShort() == Pull.TYPE.id()) askers.add(from);
-                return false;
+        for (int members : new int[] {3, 5}) {
+            Seeds.check(sim -> {
+                SimNode[] all = startAll(sim, members);
+                for (SimNode n : all) awaitKnown(sim, all, n);
+                sim.runFor(Duration.ofSeconds(20)); // their first meeting is over: no copy is pulled once more
+                List<String> askers = new ArrayList<>();
+                sim.network().dropRequests((from, bytes) -> {
+                    if (ByteBuffer.wrap(bytes).getShort() == Pull.TYPE.id()) askers.add(from);
+                    return false;
+                });
+                for (int i = 0; i < members; i++) {
+                    all[i].crash();
+                    all[i] = sim.start(all[i].host());
+                    SimulatedClusterTest.awaitRedundancy(sim, all[i], Redundancy.SAFE);
+                    if (i == members - 1) sim.runFor(Duration.ofSeconds(5));
+                    assertEquals(Set.of(all[i].host()), Set.copyOf(askers));
+                    askers.clear();
+                }
+                for (SimNode n : all) assertReads(n, 0, KEYS, "v");
             });
-            all[0].crash();
-            all[0] = sim.start(all[0].host());
-            awaitKnown(sim, all, all[0]);
-            SimulatedClusterTest.awaitRedundancy(sim, all[1], Redundancy.SAFE);
-            sim.runFor(Duration.ofSeconds(5));
-            assertEquals(Set.of(all[0].host()), Set.copyOf(askers));
-            for (SimNode n : all) assertReads(n, 0, KEYS, "v");
-        });
+        }
     }
 
     /** The others heard of a member that joins, no answer reached it: they count it while it serves alone. */
