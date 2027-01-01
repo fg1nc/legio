@@ -44,6 +44,9 @@ class SimulatedFilteredListenerTest {
 
     private static final short SUBSCRIBE = 90;
 
+    /** Names the subscriptions of a member to another, every second. */
+    private static final short RENEW = 99;
+
     private static final EntryPredicate<String, Integer> EVEN = (key, value) -> value % 2 == 0;
 
     /** Three data members and a lite one, which holds nothing: the primary is always remote. */
@@ -218,6 +221,77 @@ class SimulatedFilteredListenerTest {
             sim.await("event", () -> even.size() == 1, Duration.ofSeconds(10));
             assertEquals(2, sent.get());
             sim.network().observeRequests(bytes -> {});
+        });
+    }
+
+    /** The members are told every second which listeners there are: in one message each, however many. */
+    @Test
+    void theListenersOfAMemberAreRenewedTogether() {
+        Seeds.runOne(20, withLite(c -> c), sim -> {
+            Cluster c = cluster(sim);
+            LegioMap<String, Integer> followed = c.lite().map("m");
+            List<Recorder<String, Integer>> recorders = new ArrayList<>();
+            for (int i = 0; i < 30; i++) {
+                Recorder<String, Integer> recorder = new Recorder<>();
+                followed.addEntryListener("k" + i, recorder, true);
+                recorders.add(recorder);
+            }
+            sim.runFor(Duration.ofSeconds(2));
+            AtomicInteger registrations = new AtomicInteger();
+            AtomicInteger renewals = new AtomicInteger();
+            sim.network().observeRequests(bytes -> {
+                short type = ByteBuffer.wrap(bytes).getShort();
+                if (type == SUBSCRIBE) registrations.incrementAndGet();
+                if (type == RENEW) renewals.incrementAndGet();
+            });
+            sim.runFor(Duration.ofSeconds(10));
+            sim.network().observeRequests(bytes -> {});
+            assertEquals(0, registrations.get(), "every member knows every listener");
+            assertTrue(renewals.get() >= 27 && renewals.get() <= 33, renewals + " messages to 3 members in 10 s");
+            for (int i = 0; i < 30; i++)
+                c.data().getFirst().<String, Integer>map("m").put("k" + i, i);
+            sim.await("events", () -> recorders.stream().allMatch(r -> r.size() == 1), Duration.ofSeconds(10));
+        });
+    }
+
+    /** Two listeners of one key beside one of a neighbour: each opens, hears and closes on its own. */
+    @Test
+    void listenersOfTheSameKeyAreIndependent() {
+        Seeds.check(withLite(c -> c), sim -> {
+            Cluster c = cluster(sim);
+            LegioMap<String, Integer> followed = c.lite().map("m");
+            String key = keyOwnedBy(c.data().getLast());
+            String other = neighbours(c.lite(), key, 1).getFirst();
+            Recorder<String, Integer> first = new Recorder<>();
+            Recorder<String, Integer> second = new Recorder<>();
+            Recorder<String, Integer> beside = new Recorder<>();
+            ListenerRegistration one = followed.addEntryListener(key, first, true);
+            ListenerRegistration two = followed.addEntryListener(key, second, true);
+            followed.addEntryListener(other, beside, true);
+            LegioMap<String, Integer> map = c.data().getFirst().map("m");
+            map.put(key, 1);
+            map.put(other, 10);
+            sim.await("both", () -> first.size() == 1 && second.size() == 1, Duration.ofSeconds(10));
+            one.close();
+            map.put(key, 2);
+            sim.await("the one left", () -> second.size() == 2, Duration.ofSeconds(10));
+            two.close();
+            map.put(key, 3);
+            Recorder<String, Integer> third = new Recorder<>();
+            followed.addEntryListener(key, third, true);
+            map.put(key, 4);
+            c.data().getLast().shutdown(); // the next primary has the listeners by key too
+            sim.awaitMembers(3, c.data().get(0), c.data().get(1), c.lite());
+            map.put(key, 5);
+            map.put(other, 11);
+            sim.await("the new one", () -> third.size() == 2 && beside.size() == 2, Duration.ofSeconds(20));
+            sim.runFor(Duration.ofSeconds(3));
+            assertEquals(List.of(event(Type.ADDED, key, null, 1)), first.events());
+            assertEquals(List.of(event(Type.ADDED, key, null, 1), event(Type.UPDATED, key, 1, 2)), second.events());
+            assertEquals(List.of(event(Type.UPDATED, key, 3, 4), event(Type.UPDATED, key, 4, 5)), third.events());
+            assertEquals(
+                    List.of(event(Type.ADDED, other, null, 10), event(Type.UPDATED, other, 10, 11)), beside.events());
+            for (var recorder : List.of(first, second, third, beside)) assertEquals(List.of(), recorder.lost());
         });
     }
 

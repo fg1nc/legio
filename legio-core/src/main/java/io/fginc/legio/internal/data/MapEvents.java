@@ -10,8 +10,10 @@ import io.fginc.legio.internal.data.EventMessages.Events;
 import io.fginc.legio.internal.data.EventMessages.EventsAck;
 import io.fginc.legio.internal.data.EventMessages.Item;
 import io.fginc.legio.internal.data.EventMessages.Origin;
+import io.fginc.legio.internal.data.EventMessages.Renew;
 import io.fginc.legio.internal.data.EventMessages.Subscribe;
 import io.fginc.legio.internal.data.EventMessages.SubscribeRefused;
+import io.fginc.legio.internal.data.EventMessages.Unknown;
 import io.fginc.legio.internal.data.EventMessages.Unsubscribe;
 import io.fginc.legio.internal.data.Maps.Event;
 import io.fginc.legio.internal.data.Maps.EventSink;
@@ -32,6 +34,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -76,9 +79,10 @@ import java.util.function.Supplier;
  * says which process numbers its items ({@link Origin}), so that such a primary is told from a late item:
  * the stream goes back to its place, and events are reported lost.
  *
- * <p><b>Registration.</b> A subscription is sent to every data member, and sent again every second
- * ({@link #refresh}): a member that joins, restarts or dropped the subscription (it thought the
- * subscriber gone) registers it again. Registering takes each partition's lock in turn and queues a
+ * <p><b>Registration.</b> A subscription is sent to every data member. Every second the subscriber names
+ * all of its subscriptions to each of them, in one message ({@link #refresh}), and sends again those
+ * the member answers it does not know: a member that joins, restarts or dropped the subscription (it
+ * thought the subscriber gone) registers it again. Registering takes each partition's lock in turn and queues a
  * {@link Item#MARK} with the stream's place, so that the subscriber can tell the events it missed.
  * A partition that changes primary during the registration starts at its first event received.
  * A member that hands a partition over passes its subscriptions along ({@link Handover}): a member
@@ -158,10 +162,10 @@ public final class MapEvents implements MembershipListener, Handover {
     /** Local subscriptions of this member, by map. */
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<Listener>> locals = new ConcurrentHashMap<>();
     /** Subscriptions this member sends events to, as a primary, by map. */
-    private final ConcurrentHashMap<String, CopyOnWriteArrayList<Outbound>> outbound = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Outbounds> outbound = new ConcurrentHashMap<>();
 
-    /** The filtered subscriptions of {@link #outbound}, by id. */
-    private final ConcurrentHashMap<String, Outbound> filtered = new ConcurrentHashMap<>();
+    /** The subscriptions of {@link #outbound}, by id. */
+    private final ConcurrentHashMap<String, Outbound> byId = new ConcurrentHashMap<>();
 
     /** Runs the predicates of the filters; {@code null} refuses them. */
     private volatile Maps.EventPredicates predicates;
@@ -190,7 +194,9 @@ public final class MapEvents implements MembershipListener, Handover {
     public void registerHandlers() {
         messenger.register(EventsAck.TYPE);
         messenger.register(SubscribeRefused.TYPE);
+        messenger.register(Unknown.TYPE);
         messenger.register(Subscribe.TYPE, this::handleSubscribe);
+        messenger.register(Renew.TYPE, this::handleRenew);
         messenger.register(Unsubscribe.TYPE, this::handleUnsubscribe);
         messenger.register(Events.TYPE, this::handleEvents);
     }
@@ -219,8 +225,8 @@ public final class MapEvents implements MembershipListener, Handover {
     }
 
     private boolean pending() {
-        for (CopyOnWriteArrayList<Outbound> list : outbound.values()) {
-            for (Outbound out : list) {
+        for (Outbounds map : outbound.values()) {
+            for (Outbound out : map.all) {
                 synchronized (out) {
                     if (!out.closed && (!out.queue.isEmpty() || out.dropped > 0)) {
                         return true;
@@ -244,35 +250,15 @@ public final class MapEvents implements MembershipListener, Handover {
     EventStamp publish(
             LongAdder delivered, int p, String map, EventType type, byte[] key, byte[] oldValue, byte[] newValue) {
         EventPosition position = partitions.nextEvent(p, map);
-        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        Outbounds remote = outbound.get(map);
         CopyOnWriteArrayList<Listener> local = locals.get(map);
         List<EventStamp.Place> places = List.of();
         int reached = 0;
-        if (remote != null && !remote.isEmpty()) {
-            Item item = new Item(p, position.mark(), position.prior(), (byte) type.ordinal(), key, oldValue, newValue);
-            Change change = null;
-            for (Outbound out : remote) {
-                if (out.filter == null) {
-                    out.offer(p, item);
-                    reached++;
-                    continue;
-                }
-                if (!out.open[p]) {
-                    continue;
-                }
-                if (change == null) {
-                    change = new Change(predicates, type, key, oldValue, newValue);
-                }
-                Item selected = out.select(p, position.mark().epoch(), change);
-                if (selected != null) {
-                    out.offer(p, selected);
-                    reached++;
-                    if (places.isEmpty()) {
-                        places = new ArrayList<>();
-                    }
-                    places.add(new EventStamp.Place(out.id, selected.mark()));
-                }
-            }
+        if (remote != null) {
+            places = new ArrayList<>(0);
+            Change change = new Change(predicates, type, key, oldValue, newValue);
+            reached = publish(remote.ofMap, p, position, change, places)
+                    + publish(remote.of(key), p, position, change, places);
         }
         if (local != null) {
             reached += local.size();
@@ -287,11 +273,37 @@ public final class MapEvents implements MembershipListener, Handover {
         return new EventStamp(position.mark(), places);
     }
 
-    /** Whether a change of the map made here would reach a listener. */
-    boolean listened(String map) {
-        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+    /** Queues a change for those of {@code subscriptions} that want it, and adds their places; how many get it. */
+    private static int publish(
+            List<Outbound> subscriptions, int p, EventPosition position, Change change, List<EventStamp.Place> places) {
+        int reached = 0;
+        Item item = null;
+        for (Outbound out : subscriptions) {
+            if (out.filter == null) {
+                if (item == null) item = change.at(p, position);
+                out.offer(p, item);
+                reached++;
+                continue;
+            }
+            if (!out.open[p]) {
+                continue;
+            }
+            Item selected = out.select(p, position.mark().epoch(), change);
+            if (selected != null) {
+                out.offer(p, selected);
+                reached++;
+                places.add(new EventStamp.Place(out.id, selected.mark()));
+            }
+        }
+        return reached;
+    }
+
+    /** Whether a change of the entry made here may reach a listener. */
+    boolean listened(String map, byte[] key) {
+        Outbounds remote = outbound.get(map);
         CopyOnWriteArrayList<Listener> local = locals.get(map);
-        return remote != null && !remote.isEmpty() || local != null && !local.isEmpty();
+        return remote != null && (!remote.ofMap.isEmpty() || !remote.of(key).isEmpty())
+                || local != null && !local.isEmpty();
     }
 
     /**
@@ -300,7 +312,7 @@ public final class MapEvents implements MembershipListener, Handover {
      */
     void note(int p, EventStamp stamp) {
         for (EventStamp.Place place : stamp.filtered()) {
-            Outbound out = filtered.get(place.subscription());
+            Outbound out = byId.get(place.subscription());
             if (out != null) {
                 out.place(p).note(place.mark());
             }
@@ -312,10 +324,10 @@ public final class MapEvents implements MembershipListener, Handover {
      * Caller holds the partition lock of a partition this member serves.
      */
     EventStamp latest(int p, String map) {
-        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        Outbounds remote = outbound.get(map);
         List<EventStamp.Place> places = new ArrayList<>();
         if (remote != null) {
-            for (Outbound out : remote) {
+            for (Outbound out : remote.all) {
                 if (out.filter != null && out.open[p]) {
                     places.add(new EventStamp.Place(out.id, out.place(p).known));
                 }
@@ -333,9 +345,9 @@ public final class MapEvents implements MembershipListener, Handover {
      */
     EventMark cleared(int p, String map) {
         EventPosition position = partitions.nextEvent(p, map);
-        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
-        if (remote != null && !remote.isEmpty()) {
-            for (Outbound out : remote) {
+        Outbounds remote = outbound.get(map);
+        if (remote != null) {
+            for (Outbound out : remote.all) {
                 if (out.filter != null && !out.open[p]) {
                     continue;
                 }
@@ -367,10 +379,10 @@ public final class MapEvents implements MembershipListener, Handover {
      */
     void sooner(int p, String map, byte[] key) {
         EventPosition position = partitions.nextHint(p, map);
-        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        Outbounds remote = outbound.get(map);
         if (remote != null) {
             Item item = null;
-            for (Outbound out : remote) {
+            for (Outbound out : remote.ofMap) {
                 if (out.filter != null) {
                     continue;
                 }
@@ -387,11 +399,11 @@ public final class MapEvents implements MembershipListener, Handover {
      * no event. Called by the primary under the partition lock.
      */
     void fetched(int p, String map, byte[] key, byte[] value) {
-        CopyOnWriteArrayList<Outbound> remote = outbound.get(map);
+        Outbounds remote = outbound.get(map);
         if (remote == null) {
             return;
         }
-        for (Outbound out : remote) {
+        for (Outbound out : remote.ofMap) {
             if (out.follows && out.open[p]) {
                 out.state(p, partitions.lastEvent(p, map).mark().epoch(), key, value);
             }
@@ -403,7 +415,7 @@ public final class MapEvents implements MembershipListener, Handover {
      * its queue has room for a load. Caller holds the partition lock.
      */
     boolean loads(String id, int p) {
-        Outbound out = filtered.get(id);
+        Outbound out = byId.get(id);
         if (out == null || !out.follows || !out.open[p]) {
             return false;
         }
@@ -419,7 +431,7 @@ public final class MapEvents implements MembershipListener, Handover {
      * @return how many were stated
      */
     int state(String id, int p, List<Maps.KeyValue> entries) {
-        Outbound out = filtered.get(id);
+        Outbound out = byId.get(id);
         if (out == null) {
             return 0;
         }
@@ -433,7 +445,7 @@ public final class MapEvents implements MembershipListener, Handover {
 
     /** Ends the answer to a load, see {@link Item#LOADED}. Caller holds the lock of the partition. */
     void loaded(String id, int p, byte[] last, long request) {
-        Outbound out = filtered.get(id);
+        Outbound out = byId.get(id);
         if (out != null) {
             long epoch = partitions.lastEvent(p, out.map).mark().epoch();
             out.offer(p, Item.loaded(p, out.place(p).at(epoch), last, request));
@@ -456,6 +468,21 @@ public final class MapEvents implements MembershipListener, Handover {
         return register(s, s.established());
     }
 
+    private Message handleRenew(Renew renew) {
+        List<String> unknown = new ArrayList<>();
+        for (Renew.Renewal r : renew.subscriptions()) {
+            if (!known(r.id(), r.established())) unknown.add(r.id());
+        }
+        return new Unknown(unknown);
+    }
+
+    /** Whether this member has the subscription, which its subscriber may now count on. */
+    private boolean known(String id, boolean established) {
+        Outbound out = byId.get(id);
+        if (out != null && established) out.established = true;
+        return out != null;
+    }
+
     /**
      * Registers a subscription this member does not have yet.
      *
@@ -463,15 +490,11 @@ public final class MapEvents implements MembershipListener, Handover {
      *                 here is not refused, each change is reported lost instead
      */
     private Message register(Subscribe s, boolean accepted) {
-        CopyOnWriteArrayList<Outbound> list = outbound.computeIfAbsent(s.map(), m -> new CopyOnWriteArrayList<>());
+        if (known(s.id(), s.established())) return new Ack();
+        Outbounds map = outbound.computeIfAbsent(s.map(), m -> new Outbounds());
         Outbound out;
-        synchronized (list) {
-            for (Outbound o : list) {
-                if (o.id.equals(s.id())) {
-                    if (s.established()) o.established = true;
-                    return new Ack();
-                }
-            }
+        synchronized (map.registering) {
+            if (known(s.id(), s.established())) return new Ack();
             Maps.EventPredicate predicate = null;
             if (s.filter() instanceof Maps.EventFilter.Matching matching) {
                 try {
@@ -492,10 +515,10 @@ public final class MapEvents implements MembershipListener, Handover {
                 }
             }
             out = new Outbound(s, predicate, partitions.partitionCount());
-            if (out.filter != null) {
-                filtered.put(out.id, out);
+            synchronized (map) {
+                map.add(out);
+                byId.put(out.id, out);
             }
-            list.add(out);
         }
         // Opened partition by partition under its lock: from its mark on, every event of the
         // partition reaches the queue.
@@ -553,8 +576,8 @@ public final class MapEvents implements MembershipListener, Handover {
     @Override
     public List<Handover.Payload> export(int partition) {
         List<Handover.Payload> items = new ArrayList<>();
-        for (CopyOnWriteArrayList<Outbound> list : outbound.values()) {
-            for (Outbound o : list) {
+        for (Outbounds map : outbound.values()) {
+            for (Outbound o : map.all) {
                 synchronized (o) {
                     if (o.closed) {
                         continue;
@@ -601,7 +624,7 @@ public final class MapEvents implements MembershipListener, Handover {
         locals.values().forEach(ofMap -> resetLocals(ofMap, partition));
         for (var e : outbound.entrySet()) {
             EventPosition at = null;
-            for (Outbound out : e.getValue()) {
+            for (Outbound out : e.getValue().all) {
                 if (at == null) {
                     at = partitions.lastEvent(partition, e.getKey());
                 }
@@ -639,7 +662,7 @@ public final class MapEvents implements MembershipListener, Handover {
             }
             if (running && membership.view().contains(s.subscriber().uuid())) {
                 register(s, true);
-                Outbound out = filtered.get(s.id());
+                Outbound out = byId.get(s.id());
                 if (out != null && known != null) {
                     EventMark place = known;
                     partitions.withLock(partition, () -> out.place(partition).note(place));
@@ -650,13 +673,8 @@ public final class MapEvents implements MembershipListener, Handover {
     }
 
     private Message handleUnsubscribe(Unsubscribe u) {
-        for (CopyOnWriteArrayList<Outbound> list : outbound.values()) {
-            for (Outbound o : list) {
-                if (o.id.equals(u.id())) {
-                    drop(o);
-                }
-            }
-        }
+        Outbound out = byId.get(u.id());
+        if (out != null) drop(out);
         return new Ack();
     }
 
@@ -666,10 +684,53 @@ public final class MapEvents implements MembershipListener, Handover {
             out.queue.clear();
             out.queuedBytes = 0;
         }
-        filtered.remove(out.id, out);
-        CopyOnWriteArrayList<Outbound> list = outbound.get(out.map);
-        if (list != null) {
-            list.remove(out);
+        Outbounds map = outbound.get(out.map);
+        synchronized (map) {
+            map.remove(out);
+            byId.remove(out.id, out);
+        }
+    }
+
+    /**
+     * The subscriptions of one map. Those of a single key are also found by that key: a change costs nothing
+     * for the subscriptions of the others. Changed under its monitor, read without it.
+     */
+    private static final class Outbounds {
+        /** Held while a subscription is prepared, one at a time: reading its predicate may take long. */
+        final Object registering = new Object();
+
+        final CopyOnWriteArrayList<Outbound> all = new CopyOnWriteArrayList<>();
+        /** Those that may want a change of any key. */
+        final CopyOnWriteArrayList<Outbound> ofMap = new CopyOnWriteArrayList<>();
+        /** Those of a single key, by stored key; no list is empty. */
+        private final ConcurrentHashMap<ByteBuffer, CopyOnWriteArrayList<Outbound>> ofKeys = new ConcurrentHashMap<>();
+
+        /** The subscriptions of this key alone. */
+        List<Outbound> of(byte[] key) {
+            List<Outbound> found = ofKeys.isEmpty() ? null : ofKeys.get(ByteBuffer.wrap(key));
+            return found == null ? List.of() : found;
+        }
+
+        void add(Outbound out) {
+            all.add(out);
+            if (out.filter instanceof Maps.EventFilter.Key one) {
+                ofKeys.computeIfAbsent(ByteBuffer.wrap(one.key()), k -> new CopyOnWriteArrayList<>())
+                        .add(out);
+            } else {
+                ofMap.add(out);
+            }
+        }
+
+        void remove(Outbound out) {
+            all.remove(out);
+            if (out.filter instanceof Maps.EventFilter.Key one) {
+                ofKeys.computeIfPresent(ByteBuffer.wrap(one.key()), (k, list) -> {
+                    list.remove(out);
+                    return list.isEmpty() ? null : list;
+                });
+            } else {
+                ofMap.remove(out);
+            }
         }
     }
 
@@ -737,6 +798,11 @@ public final class MapEvents implements MembershipListener, Handover {
             this.key = key;
             this.oldValue = oldValue;
             this.newValue = newValue;
+        }
+
+        /** The change as every subscription without filter gets it. */
+        Item at(int p, EventPosition position) {
+            return new Item(p, position.mark(), position.prior(), (byte) type.ordinal(), key, oldValue, newValue);
         }
 
         boolean oldMatches(Maps.EventPredicate predicate) throws Exception {
@@ -1201,22 +1267,44 @@ public final class MapEvents implements MembershipListener, Handover {
     }
 
     /**
-     * Sends every map-wide subscription of this member to every data member again: a member that
-     * joined, restarted, or dropped it registers it. Meant to run every second.
+     * Names the map-wide subscriptions of this member to every data member, and sends again those that it does
+     * not know: it joined, restarted, or dropped them. Meant to run every second.
      */
     public void refresh() {
         if (!membership.joined()) {
             return;
         }
-        for (Listener listener : listeners.values()) {
-            listener.turnAll();
+        List<Listener> current = List.copyOf(listeners.values());
+        current.forEach(Listener::turnAll);
+        for (int from = 0; from < current.size(); from += Renew.LIMIT) {
+            List<Listener> some = current.subList(from, Math.min(current.size(), from + Renew.LIMIT));
+            Renew renew = new Renew(some.stream()
+                    .map(l -> new Renew.Renewal(l.id, l.established))
+                    .toList());
             for (Member m : membership.view().dataMembers()) {
-                subscribeAt(listener, m).whenComplete((answer, error) -> {
-                    if (answer instanceof Ack && !listener.closed) {
-                        listener.registered.add(m.uuid());
-                    }
+                CompletableFuture<Message> answer = isSelf(m)
+                        ? CompletableFuture.completedFuture(handleRenew(renew))
+                        : messenger.request(m.address(), renew);
+                answer.whenComplete((known, error) -> {
+                    if (known instanceof Unknown unknown) renewed(some, m, Set.copyOf(unknown.ids()));
                 });
             }
+        }
+    }
+
+    /** The member has these subscriptions, but for the unknown ones: it is sent them. */
+    private void renewed(List<Listener> subscriptions, Member member, Set<String> unknown) {
+        for (Listener listener : subscriptions) {
+            if (listener.closed) continue;
+            if (!unknown.contains(listener.id)) {
+                listener.registered.add(member.uuid());
+                continue;
+            }
+            subscribeAt(listener, member).whenComplete((answer, error) -> {
+                if (answer instanceof Ack && !listener.closed) {
+                    listener.registered.add(member.uuid());
+                }
+            });
         }
     }
 
@@ -1769,8 +1857,8 @@ public final class MapEvents implements MembershipListener, Handover {
 
     @Override
     public void viewChanged(ClusterView previous, ClusterView view) {
-        for (CopyOnWriteArrayList<Outbound> list : outbound.values()) {
-            for (Outbound o : list) {
+        for (Outbounds map : outbound.values()) {
+            for (Outbound o : map.all) {
                 if (!view.contains(o.subscriber.uuid())) {
                     drop(o);
                 }
@@ -1783,8 +1871,8 @@ public final class MapEvents implements MembershipListener, Handover {
 
     @Override
     public void memberRestarted(Member member) {
-        for (CopyOnWriteArrayList<Outbound> list : outbound.values()) {
-            for (Outbound o : list) {
+        for (Outbounds map : outbound.values()) {
+            for (Outbound o : map.all) {
                 if (o.subscriber.uuid().equals(member.uuid())) {
                     drop(o);
                 }
