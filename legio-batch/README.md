@@ -160,7 +160,7 @@ try (var cursor = batch.cursor(node, credits, 1000)) {
 ```
 
 `estimatedRemaining()` estimates the duration of the next calls to `nextPage()`, without the pauses
-of the reader. It multiplies the remaining indexes by the throughput observed since the first
+of the reader. It multiplies the remaining indexes by the average time per index since the first
 page: the time spent in `nextPage()` divided by the indexes delivered. The pages served
 from memory and those that wait for a packet offset each other, whatever the
 page size. For a regular batch, the estimate stays within 15% of the real time after
@@ -180,7 +180,7 @@ Between two reads, only the packets already submitted can finish. The page
 size limits the number of objects, on top of the budget of the serialized packets.
 Do not keep the old pages if you want to bound the memory.
 
-In **Observatory → Tâches** (Observatory → Tasks), select the batch that matches `jobId()`.
+In Observatory, open **Calculs → Tâches** (Computations → Tasks), select the batch that matches `jobId()`.
 Each member shows the indexes processed, the errors per index and the average throughput
 in indexes per second of computation, serialization included. These measurements cover
 the packets finished on the member, which can be ahead of what the client has read.

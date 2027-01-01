@@ -100,9 +100,9 @@ chez l’écouteur suivant. Avec un numéro de séquence, la position reste dans
 la reprise après un écrasement sont décrites dans
 [Écouter un topic](../docs/reference/services.fr.md#écouter-un-topic).
 
-Les files et les topics utilisent les sauvegardes des partitions. Le client
+Les files et les topics utilisent les copies de secours des partitions. Le client
 transmet uniquement l’opération et les éléments concernés. Le primaire
-réplique encore la valeur complète vers ses sauvegardes à chaque modification, une seule fois par lot :
+réplique encore la valeur complète vers ses copies de secours à chaque modification, une seule fois par lot :
 préférez `addAll`, `drainTo` et `publishAll` quand plusieurs éléments sont prêts. Voir
 [les lots, leur coût et ce qu’une réponse perdue emporte](../docs/reference/services.fr.md#lots-sur-une-file-ou-un-topic).
 Choisissez la même capacité sur tous les membres. En maintenance, les nouvelles
@@ -150,8 +150,8 @@ Dédupliquez sur `livraison.id()`, stable au fil des tentatives. Une réponse pe
 Chaque opération lit toute la file. Chaque modification remplace une entrée de map
 par comparaison sur le primaire avec `Consistency.ALL`. Réservez cet usage aux petites
 files qui tiennent dans une valeur de map. Il faut un cluster connecté et toutes
-les copies configurées disponibles, donc deux membres de données avec une sauvegarde.
-Pour continuer après une panne avec une sauvegarde, démarrez au moins trois membres.
+les copies configurées disponibles, donc deux membres de données avec une copie de secours.
+Pour continuer après une panne avec une copie de secours, démarrez au moins trois membres.
 Une coupure réseau peut laisser une écriture partiellement appliquée.
 
 Pour retrouver les messages et les réservations après un arrêt complet, installez

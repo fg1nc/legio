@@ -57,7 +57,7 @@ other programs: above two, measure again.
 | Replicated map | `memberReplicatedMap` | `ReplicatedMap` | A copy on each member, eventual convergence |
 | Counter | `counter` | `PNCounter` | Eventual convergence on both sides |
 | Set | `memberSet` | `ISet` | **Different guarantees**: a copy on each member and eventual convergence for Legio, one owner and one backup copy for Hazelcast |
-| List | — | `IList` | Legio has no distributed list |
+| List | — | `IList` | Not compared yet: Legio has `list(name)` |
 | Compute | — | — | To come |
 
 In a single JVM, `benchmarkLocal` goes through the Spring `Cache` interface, the one behind `@Cacheable`,

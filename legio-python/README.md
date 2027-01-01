@@ -16,7 +16,7 @@ the `io.fginc.legio.spi.TaskRuntime` interface of the core:
 | `GraalPython` | GraalPy, in the JVM, a new interpreter per script | the `payload` variable: the input decoded as UTF-8 | the text of the last expression |
 | `ArrowPython` | one CPython process per call | the `table` variable: a PyArrow table read from the Arrow IPC stream received | the PyArrow table assigned to `result`, as an Arrow IPC stream (`byte[]`) |
 
-- **Depends on**: [`legio-core`](../legio-core/README.md) (exposed as `api`) and GraalVM Polyglot 25.0.5.1 (`graalpy` in `gradle/libs.versions.toml`);
+- **Depends on**: [`legio-core`](../legio-core/README.md) (exposed as `api`) and GraalVM Polyglot 25.6.5.1 (`graalpy` in `gradle/libs.versions.toml`);
   Gradle supplies the GraalPy environment (`python-community`, which is heavy) at runtime. `ArrowPython`
   uses no Java library but requires an external CPython. Module `io.fginc.legio.python`.
 - Put it **on each member that runs** these scripts. Reserve them for trusted code:

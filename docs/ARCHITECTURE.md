@@ -39,12 +39,17 @@ io.fginc.legio.internal.node        Assembly: creates the services and connects 
 io.fginc.legio.engine               Engine host, binary storage and compute
 io.fginc.legio.collections          Full replication, counters, sets, queues and topics
 io.fginc.legio.compute              Optional module legio-compute, execution and retries
+io.fginc.legio.batch                Optional module legio-batch, durable batches
 io.fginc.legio.coordination         Module legio-coordination, mandates and exclusive commit
 io.fginc.legio.dataset              Optional module legio-dataset, placement, exchanges and results
 io.fginc.legio.workflow             Optional module legio-workflow, durable workflows of Batch, Dataset and export steps
 io.fginc.legio.workflow.yaml        Optional module legio-workflow-yaml, workflows described in YAML: reading, checking, ready-made steps
 io.fginc.legio.stream               Optional module legio-stream, execution of streams and checkpoints
 io.fginc.legio.files                Optional module legio-files, file trees, blocks and the `legio:` file system
+io.fginc.legio.query                Optional module legio-query, indexes and predicate queries of the maps
+io.fginc.legio.ids                  Optional module legio-ids, numeric identifiers reserved in blocks
+io.fginc.legio.jdbc                 Module legio-jdbc, Java 17 JDBC driver, without a Legio member
+io.fginc.legio.jdbc.server          Optional module legio-jdbc-server, JDBC service of a member
 io.fginc.legio.internal.crypto      Adapter from Maps to ValueCipherProvider, conditional operations on sealed bytes
 io.fginc.legio.internal.nearcache   Adapter from Maps to NearCacheProvider, quorum check and forwarding of invalidations
 io.fginc.legio.internal.data        Map operations, replication, read repair, hinted handoff, anti-entropy
@@ -209,6 +214,7 @@ legio-backup      io.fginc.legio.backup                              core
 legio-collections io.fginc.legio.collections, api                    core
 legio-compute    io.fginc.legio.compute, protocol                    core
 legio-coordination  io.fginc.legio.coordination                     core, raft at runtime
+legio-batch      io.fginc.legio.batch, protocol                      core, operations-api, compute, coordination; metrics optional
 legio-dataset-client  io.fginc.legio.dataset.api, client, protocol         core
 legio-stream-client   io.fginc.legio.stream.api, client, protocol          core
 legio-dataset    io.fginc.legio.dataset                            dataset-client, compute, coordination, operations-api
@@ -224,6 +230,8 @@ legio-crypto     application-side encryption                     core
 legio-persistence  journals, snapshots and blocks on disk        core
 legio-nearcache  local memory and invalidations                  core
 legio-query-cache  local views of a predicate, JDK 17            legio-api
+legio-query      indexes and predicate queries                   core
+legio-ids        64-bit identifiers reserved in blocks, JDK 17   legio-api
 legio-trust      profile and authorization of managed members     core
 legio-pem        PEM certificates and keys in memory             core
 legio-offheap    off-heap map entries (FFM)                     core
@@ -232,6 +240,8 @@ legio-console    embedded launcher, local web page (--ui)       core, files, ope
 legio-examples   one demo per key feature, run by a test        core, server, python, nuntius, cli, dataset-*, sql, jcache, metrics, otel, offheap, spring-boot-starter, OpenTelemetry SDK, slf4j, Logback
 legio-python     Python scripts                                 core, GraalPy
 legio-nuntius    HTTP client                                    operations-api, java.net.http (JDK 17)
+legio-nuntius-quarkus  HTTP client in Quarkus                  nuntius, Quarkus
+legio-nuntius-spring-boot-starter  HTTP client in Spring Boot  nuntius, spring-boot-starter
 legio-render     text and JSON output of the commands           operations-api, JDK 21 only
 legio-cli        commands and native HTTP launcher              nuntius, render, Picocli, JLine, Gson
 legio-reports    rendering, launcher options, web resources     core, files, operations-api, dataset-client, metrics, render, picocli, jdk.httpserver
@@ -240,6 +250,8 @@ legio-dataset-csv      CSV source and sink                      dataset-client, 
 legio-dataset-jdbc     JDBC source and sink                     dataset-client, java.sql, slf4j
 legio-dataset-parquet  Parquet source and sink (in-house format)  dataset-client, dataset-files, slf4j
 legio-sql              SQL queries on datasets                  dataset-client, dataset-parquet, dataset-jdbc, Calcite
+legio-jdbc             JDBC driver (JDK 17), no Legio member    Avatica
+legio-jdbc-server      JDBC service of a member                 core, sql, Avatica; dataset at runtime
 legio-stream-kafka     Kafka source and destination of streams  stream-client, slf4j, kafka-clients
 legio-jcache           JCache provider (JSR-107)                core, slf4j, cache-api, java.management
 legio-service-test     echo provider for the SPI tests               core, never published
@@ -436,7 +448,7 @@ fixed message, the detail goes to the log. `WebUi` sends a content policy
 
 ## 3. Main interfaces
 
-These are sketches: the exact signatures will be settled in the code and documented in Javadoc.
+These are simplified extracts: the exact signatures are in the code and the Javadoc.
 
 ```java
 // --- io.fginc.legio.spi: replaceable by configuration ---------------------------------------------
@@ -485,6 +497,8 @@ interface Scheduler {
     <T> T await(CompletableFuture<T> future, Duration timeout);   // and without a timeout
     void close();
 }
+
+// --- io.fginc.legio.spi, continued ------------------------------------------------------------------
 
 /** Local storage of the entries of a partition. Default: heap; journal on disk; off-heap (legio-offheap). */
 public interface PartitionStore {
@@ -886,7 +900,7 @@ The wait lasts at most `callTimeout`: beyond that, all the callers have given up
 | Two groups of different versions find each other again after a network cut | Each stays on its side, with its data |
 
 - **When to increase it.** By one, once per published version, as soon as a message, a field, a code or a CP command changes or is added, even at the end of a message. Two versions that keep the same number can share a cluster and replace each other one member at a time.
-- **Version 0.9.0.** There, this byte named the format of the frames: it sends 1 and accepts 1 or 2. It therefore refuses 3 by itself, and the current version refuses 1. A 0.9.0 member that is refused does not stop: it forms a cluster alone, `AT_RISK` as soon as a backup copy is requested. Nothing that 0.9.0 receives can prevent it.
+- **Version 0.9.0.** There, this byte named the format of the frames: it sends 1 and accepts 1 or 2. It therefore refuses 3 and above by itself, and the current version refuses 1. A 0.9.0 member that is refused does not stop: it forms a cluster alone, `AT_RISK` as soon as a backup copy is requested. Nothing that 0.9.0 receives can prevent it.
 - **Transport provided by the application.** It must refuse the other version itself, since only the TCP transport carries `ClusterProtocol`.
 - **Extra bytes.** `Messenger` refuses a message that it has not read to the end: an unknown field is never ignored nor taken for another. `Wire.appended` reads an absent field, the reverse does not exist.
 
@@ -1008,7 +1022,7 @@ application ──put(k,v)──► local node
   an HTTP request) carry no arrival date: read when the member wakes up from a stop, they would be
   dated from the wakeup, like a `clear` or a load from the store, and would win over the
   writes confirmed in the meantime. A timer reads the monotonic clock every quarter of
-  `callTimeout` (between 10 and 250 ms). If its previous reading is `callTimeout` old or more, or if an
+  `callTimeout`, and at least every 250 ms. If its previous reading is `callTimeout` old or more, or if an
   operation notices such a gap before the timer runs again, the member writes nothing until
   `callTimeout` later: `MapService.route` and `batch` refuse the writes and the reads of a
   map with a store (`LegioException`), `clear` is refused without another attempt, and as a primary the member
@@ -1890,8 +1904,8 @@ writes by default, reads, or both). `internal.data.Quorums` enforces it:
   merge on return like any write (last write wins).
 - **Maps without protection.** Both sides write; on return, transfers (`Pull`, `HandOff`)
   then Merkle anti-entropy merge key by key with the highest HLC (section 7): the concurrent
-  write of the other side disappears without an error. A resolution chosen by the application
-  will go through `ConflictResolver`.
+  write of the other side disappears without an error. For another resolution, the map sets
+  its `ConflictResolver` (section 7).
 - **Exposure.** `LegioMap.hasQuorum()` (`Maps.hasQuorum`), `ClusterInfo.quorums()` (one
   `QuorumInfo` per configured name or pattern, rendered as the `QUORUM` table), `GET /info`, card of the
   web console, gauges without a label `legio_quorum_protected` / `legio_quorum_missing`, and a
@@ -2545,8 +2559,8 @@ What a node takes from its machine goes through interfaces; the simulation repla
 - **The testkit** lives in the test sources of `legio-core` (package `io.fginc.legio.sim`): `Simulation`
   (starts, stops, cuts, moves time forward; `Builder.node(host, settings)` gives a node a
   configuration different from the others), `SimNode`, `SimNetwork`, `SimScheduler`, `Seeds`.
-  It uses internal entry points (`Node`, `Machine`, `Scheduler`) that will change with
-  steps 4 to 7: it is not published. A `legio-testkit` module for applications will come when
+  It uses internal entry points (`Node`, `Machine`, `Scheduler`) that can change in
+  any version: it is not published. A `legio-testkit` module for applications will come when
   these interfaces are stable.
 - **One loop, one task at a time.** Time advances only when all the tasks are waiting;
   the loop then jumps to the next event. Among the tasks ready at the same instant, the seed
@@ -2715,7 +2729,7 @@ change nothing.
 generation marked as stored), shared blocks (more than one holder), dead generations. Nothing new on
 the network. What each member keeps comes from the storage report already requested by
 `clusterInfo()` (`StorageReport`, per map): `ClusterInfoCollector` adds up the
-`…/blocks` maps of each member in `MemberInfo.Storage.blocks()` and `blockBytes()`, without changing
+`…/@blocks` maps of each member in `MemberInfo.Storage.blocks()` and `blockBytes()`, without changing
 any message. The statistics of a tree have no local version: the references
 of a block live on the primary of its digest, so a share per member would make no sense.
 
@@ -3032,9 +3046,10 @@ and ignores security; it replays the same scenarios as before.
        of the acceptor and its proof; the caller checks it and sends its own, and the acceptor returns a verdict.
        Proof = HMAC(secret, label of the side, caller nonce, acceptor nonce): nothing can be replayed on
        another connection, nothing can be sent back to its author. Comparisons in constant time.
-  Each read of the handshake is bounded by the `connectTimeout`; the handshake runs on its own
-  virtual thread, never on the accept loop. The reads are not buffered: no
-  byte of the first frame is consumed.
+
+    Each read of the handshake is bounded by the `connectTimeout`; the handshake runs on its own
+    virtual thread, never on the accept loop. The reads are not buffered: no
+    byte of the first frame is consumed.
 
 - **Acceptance** (`internal.net.Acceptor`). An accepted connection has three times the `connectTimeout` for its
   whole handshake (TLS, hello, proof). At most 1,024 are in progress at once, 512 of them per address: beyond that, the
@@ -3060,8 +3075,8 @@ and ignores security; it replays the same scenarios as before.
   built from `LegioConfig.javaSerializationAllow()` and the registered types): set on each
   stream of `JavaSerialization` (values) and of `TaskCodec` (tasks, mappers, entry processors, queries,
   dataset and stream plans, broadcasts, exceptions sent back). Allowlist: exported packages
-  of `java.base`, `io.fginc.legio.**`, classes defined by a `TrustedClassLoader` (loader
-  of a deployed application), registered types, configured patterns; the JVM filter, if any, is
+  of `java.base`, `io.fginc.legio.**`, classes defined by the loader of a deployed
+  application (the exact class that an `spi.DeploymentTrust` names), registered types, configured patterns; the JVM filter, if any, is
   merged (a refusal wins). A refused class throws the exception when its descriptor is read,
   before any instantiation; the message names the class.
 - **Tasks**: `ComputeService` refuses (`TaskAnswer.refused("not a member")`) a request whose
@@ -3083,7 +3098,7 @@ and ignores security; it replays the same scenarios as before.
   task and its result (the task fails), a CP command or request (`LegioException`, the group
   continues). These remain bounded only by the size of a message: the response of a partition to a
   query and the result of a dataset job on a member (`collect`). Each
-  body is read in an `internal.serial.BoundedInput`, which knows the remaining bytes:
+  body is read in an `spi.BoundedInput`, which knows the remaining bytes:
   `Wire.readBytes` and `BoundedInput.count(in, minBytesPerElement)` refuse (`IOException`,
   `Failure` response) a length that is negative or larger than what follows, before any allocation; any array or collection
   sized by a length that was read goes through them. The records stored in the maps (files,
@@ -3188,8 +3203,8 @@ commands and the snapshots. `RaftNode` handles the elections and the log.
   suffix of the log as it is at the time the snapshot is published.
   The in-memory log also keeps `cpSnapshotEntries` entries before the snapshot and, on the
   leader, those that follow a snapshot it is still sending to a follower that answers.
-  A follower that is slightly behind therefore catches up through `Append`. A follower that is too far behind receives
-  `InstallSnapshot` in pieces of 64 KiB, and the transfer completes the snapshot with which it
+  A follower that is slightly behind therefore catches up through `AppendRequest`. A follower that is too far behind receives
+  `SnapshotRequest` in pieces of 64 KiB, and the transfer completes the snapshot with which it
   started, even if the leader takes a more recent one in the meantime. The follower refuses a snapshot
   larger than the largest array, or that its machine cannot read back, without changing anything. A
   follower refuses in full an `Append` that has an unreadable `CONFIG` entry: its in-memory
@@ -3233,7 +3248,7 @@ commands and the snapshots. `RaftNode` handles the elections and the log.
   the commands that arrived during the previous sync. The leader sends an entry to the followers without
   waiting for its own disk, and counts itself in the majority only up to `written`, the last
   index that its storage holds (lowered by a truncation). A follower writes the queue before it
-  answers `Append` or `InstallSnapshot`: it acknowledges only what its disk holds. The batches
+  answers `AppendRequest` or `SnapshotRequest`: it acknowledges only what its disk holds. The batches
   go one by one (`writer` lock), in the order in which they were taken. The vote is still written under
   the monitor, before any answer. With in-memory storage (`onDisk()` false), nothing is put
   in the queue.
@@ -3242,7 +3257,7 @@ commands and the snapshots. `RaftNode` handles the elections and the log.
   crashes of the leader including a power cut, stays linearizable (each acknowledged value is
   in the final log, in real-time order; each read is a prefix of it that contains
   what was acknowledged before the read, and no less than a read finished before it).
-- **Messages** 160 to 169 (`RaftMessages`): vote (and pre-vote), `Append`, `InstallSnapshot`,
+- **Messages** 160 to 169 (`RaftMessages`): vote (and pre-vote), `AppendRequest`, `SnapshotRequest`,
   forwarded `Submit`, `Query` and `Watch` (169), and their answers.
 
 ### CP structures: sessions, locks, counters, references, semaphores, countdown latches
@@ -3417,7 +3432,7 @@ The build is green at each step. The cluster tests of 0.1
 (crash, arrival, departures, simultaneous start, network partition, multicast) remain acceptance
 criteria at each step.
 
-1. **Packages and interfaces**: split into the packages of section 2, `spi` interfaces, assembly
+1. ✅ **Packages and interfaces**: split into the packages of section 2, `spi` interfaces, assembly
    in `internal.node`, events in place of cross calls, one class per `MapOperation`.
    No change in behavior.
 2. ✅ **Simulation**: simulated `Transport` and `Clock`, seeded testkit, architecture test. The
@@ -3427,5 +3442,5 @@ criteria at each step.
    merging disappear.
 5. ✅ **Primaries with epochs** and partition states (`SYNCING`, `ACTIVE`, `LEAVING`), stable identity.
 6. ✅ **Tunable consistency**, hinted handoff, read repair.
-7. **Anti-entropy** with Merkle trees.
+7. ✅ **Anti-entropy** with Merkle trees.
     - [x] Comparison of the digests per range and repair of only the diverging ranges (`merkle` demo).

@@ -173,6 +173,7 @@ indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lance
 | | SQL Studio | [Requêtes sur des fichiers Parquet](#sql-studio) |
 | | Lancer | `fill`, `total`, `top`, `where`, `nodes`, avec les tâches de la console |
 | | Applications | Applications déployées (retrait possible) |
+| **Workflows** | | [Exécutions](../docs/guides/workflows.fr.md#voir-lexécution) : graphe, chronologie, ce qui a pris du temps, comparaison de deux workflows, déroulé pas à pas |
 | **Journal** | | [Historique du service](../docs/guides/incidents.fr.md) et changements observés par la page |
 
 Le bouton **Terminal**, en bas du menu, ouvre sur n’importe quelle page les commandes du shell avec la
@@ -413,9 +414,9 @@ liste **Jointures** offre trois choix, valables pour toutes les jointures de la 
 
 | Choix | Effet |
 |---|---|
-| Choix automatique (par défaut) | Copie une table estimée à 16 Mio au plus, comme [`legio-sql`](../legio-sql/README.fr.md#jointures) |
-| Copier la petite table | Copie jusqu’à 64 Mio. Chaque membre garde la copie sur son tas pendant la requête |
-| Redistribuer les deux tables | Ne copie jamais |
+| choix automatique (par défaut) | Copie une table estimée à 16 Mio au plus, comme [`legio-sql`](../legio-sql/README.fr.md#jointures) |
+| copier la petite table | Copie jusqu’à 64 Mio. Chaque membre garde la copie sur son tas pendant la requête |
+| redistribuer les deux tables | Ne copie jamais |
 
 Une map, une table JDBC ou le résultat d’une autre jointure ne sont jamais copiés : la page dit alors que la copie est impossible.
 
@@ -636,7 +637,6 @@ puis renvoie au plus les 100 dernières lignes correspondantes depuis la lecture
 La console indique les dates des plus anciennes lignes ordinaires et WARN/ERROR disponibles,
 ainsi que les membres indisponibles, sans tampon ou sans accès autorisé. Le tampon disparaît
 au redémarrage. Cette commande fonctionne sans collecteur OTLP.
-
 
 Dans **Journal → Logs** de `legio-console --ui`, choisir le niveau minimal, le préfixe du membre
 et le domaine. L’actualisation toutes les trois secondes est facultative et s’interrompt lorsque

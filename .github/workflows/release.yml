@@ -434,29 +434,29 @@ jobs:
             # @VERSION@, @FINAL@, @PYTHON@ and @TAG@ are replaced below; the backquotes are Markdown.
             cat >> notes.md <<'NOTES'
 
-          ## Essayer cette version candidate
+          ## Try this release candidate
 
-          Cette version candidate prépare la @FINAL@. Ce n’est pas une version stable : l’image Docker `latest`
-          reste sur la dernière version stable.
+          This release candidate prepares @FINAL@. It is not a stable version: the Docker image `latest`
+          stays on the last stable version.
 
-          Les modules Java sont dans GitHub Packages, avec la même version. Déclarez le dépôt comme indiqué dans
-          [Dépendance Gradle et publication](https://github.com/fg1nc/legio/blob/@TAG@/docs/REFERENCE.fr.md#dépendance-gradle-et-publication)
-          (un jeton personnel avec le seul droit `read:packages` suffit), puis :
+          The Java modules are in GitHub Packages, with the same version. Declare the repository as shown in
+          [Gradle dependency and publishing](https://github.com/fg1nc/legio/blob/@TAG@/docs/REFERENCE.md#gradle-dependency-and-publishing)
+          (a personal token with only the `read:packages` right is enough), then:
 
           ```kotlin
           dependencies { implementation("io.fginc.legio:legio:@VERSION@") }
           ```
 
-          Pour un client HTTP, prenez `io.fginc.legio:legio-nuntius:@VERSION@`. Le client Python joint ici s’appelle
-          `legio_client-@PYTHON@` (numérotation PEP 440). Signalez les problèmes dans les
-          [issues](https://github.com/fg1nc/legio/issues) en indiquant `@VERSION@`.
+          For an HTTP client, take `io.fginc.legio:legio-nuntius:@VERSION@`. The Python client attached here is named
+          `legio_client-@PYTHON@` (PEP 440 numbering). Report problems in the
+          [issues](https://github.com/fg1nc/legio/issues) and mention `@VERSION@`.
           NOTES
             sed -i -e "s/@VERSION@/$VERSION/g" -e "s/@FINAL@/${VERSION%-RC*}/g" -e "s/@PYTHON@/${VERSION/-RC/rc}/g" \
               -e "s/@TAG@/$TAG/g" notes.md
           fi
           echo >> notes.md
-          echo "Image Linux amd64 et arm64 · ghcr.io/fg1nc/legio:$VERSION@$DIGEST" >> notes.md
-          echo "Console Linux amd64 et arm64 · ghcr.io/fg1nc/legio-console:$VERSION@$CONSOLE_DIGEST" >> notes.md
+          echo "Linux image amd64 and arm64 · ghcr.io/fg1nc/legio:$VERSION@$DIGEST" >> notes.md
+          echo "Linux console amd64 and arm64 · ghcr.io/fg1nc/legio-console:$VERSION@$CONSOLE_DIGEST" >> notes.md
           (cd release-assets && sha256sum --check SHA256SUMS)
           gh release create "$TAG" --verify-tag "${options[@]}" --title "Legio $VERSION" --notes-file notes.md release-assets/*
 

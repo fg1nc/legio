@@ -96,13 +96,14 @@ query, when it is known.
 | Comparisons | `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN (list)`, `IS [NOT] DISTINCT FROM` |
 | Logic | `AND`, `OR`, `NOT`, `IS [NOT] NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE` |
 | Aggregates | `COUNT(*)`, `COUNT(x)`, `SUM(x)`, `AVG(x)`, `MIN(x)`, `MAX(x)`, with or without `GROUP BY`, and in `HAVING` |
-| Computation | `+`, `-`, `*`, `/`, sign, `CASE`, `COALESCE`, `CAST` to a wider type |
+| Computation | `+`, `-`, `*`, `/`, sign, `CASE`, `COALESCE`, `NULLIF`, `CAST` to a wider type |
 | Literals | numbers, text, booleans, `DATE '2026-12-24'` |
 
 **Refused:** joins without an equality (`CROSS JOIN`, comma), `USING` and `NATURAL`, subqueries, `DISTINCT` (in an
 aggregate too), `FILTER`, `ROLLUP`, `CUBE` and `GROUPING SETS`, the other aggregates, `ORDER BY`, `LIMIT`, `UNION`,
 `WITH`, window functions, modulo, `LIKE`, `||` and the other functions, conversion of a text, conversion that reduces
-precision, times and timestamps, `?` parameters, writes and DDL. A query exceeds the limit beyond 100,000 characters or
+precision, times and timestamps, writes and DDL. A `?` parameter is refused when the query comes without its values:
+give them with `query(text, parameters)`. A query exceeds the limit beyond 100,000 characters or
 64 levels of nested expressions.
 
 Write a reserved SQL word (`day`, `value`, `next`, `measure`…) between double quotes: `SELECT "day" FROM t`.

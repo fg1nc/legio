@@ -19,7 +19,7 @@ and enable the corresponding services.
 ## Usage
 
 ```kotlin
-// build.gradle.kts: GitHub Packages repository and version, see "Gradle dependency and publishing" in REFERENCE.md
+// build.gradle.kts: GitHub Packages repository and version, see "Gradle dependency and publishing" in docs/REFERENCE.md
 dependencies { implementation("io.fginc.legio:legio:$legioVersion") }
 ```
 
@@ -116,8 +116,8 @@ sets the same things in code (the core reads no system property). The most usefu
 | `LEGIO_BIND_ADDRESS` | `127.0.0.1` without a secret or TLS, otherwise `0.0.0.0` | Listen address of the TCP transport; without a secret or TLS, outside the loopback interface, the node refuses to start except with `LEGIO_INSECURE=true` |
 | `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Group and port of the multicast discovery |
 
-The [complete table](../docs/reference/configuration.md#configuration) (failure detection, files, encryption, TLS,
-cluster secret, protocol versions…) is in REFERENCE.md. The settings per map
+The [complete table](../docs/reference/configuration.md#configuration) also covers failure detection, files, encryption, TLS,
+the cluster secret and the protocol versions. The settings per map
 (`MapConfig`, expiration, maximum size) and per tree (`FileTreeConfig`) are made in code.
 
 ## Develop the module
@@ -142,7 +142,7 @@ The full campaign requests 1 to 1,000 and 1,000 new seeds drawn from the date. T
 test (`Seeds.seeds(n)`, `Seeds.seeds(n, limit)`) follow the same settings. The number of JUnit tests is not the
 number of seeds, because the trials of a scenario run in the same method.
 
-Each of these four regressions has its own test in the report of the short CI. They stay
+Each of these four regressions has its own test in the report of `simTest`. They stay
 present even if the requested range is smaller. From the root of the repository, this command replays them alone.
 
 ```bash
