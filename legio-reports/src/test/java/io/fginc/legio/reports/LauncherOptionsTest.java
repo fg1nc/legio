@@ -157,9 +157,13 @@ class LauncherOptionsTest {
     void theVersionStartsWithALineForScriptsThenShowsTheBanner() {
         String version = parse(Map.of(), "--version").information(false);
         assertTrue(version.lines().findFirst().orElseThrow().matches("legio-test \\S+"), version);
-        for (String field : List.of("edition", "version", "built", "runtime", "system")) {
-            assertTrue(version.contains("\n|   " + field), version);
-        }
+        assertTrue(
+                version.lines().anyMatch(line -> line.startsWith("|   edition ") && line.contains("-  version  ")),
+                version);
+        assertTrue(
+                version.lines().anyMatch(line -> line.startsWith("|   system ") && line.contains("-  runtime  ")),
+                version);
+        assertTrue(version.contains("\n|   built "), version);
         assertTrue(version.contains("S P Q R"), version);
         assertFalse(version.contains("\u001b"), "no color outside a terminal");
         assertTrue(parse(Map.of(), "--version").information(true).contains("\u001b["));

@@ -43,7 +43,12 @@ public final class LegioBanner {
     private static final int FIGURE_WIDTH = 26;
 
     /** Columns between the borders of the frame; a longer line widens it. */
-    private static final int MIN_INNER_WIDTH = 74;
+    private static final int MIN_INNER_WIDTH = 112;
+
+    private static final int LOGO_WIDTH = 74;
+    private static final int LABEL_WIDTH = 11; // "community" and two spaces
+    private static final int VALUE_WIDTH = MIN_INNER_WIDTH - 3 - LABEL_WIDTH - 3;
+    private static final int FIRST_VALUE_WIDTH = 19;
 
     private static final String RESET = "\u001b[0m";
     private static final String BOLD_CYAN = "\u001b[1;36m";
@@ -69,11 +74,18 @@ public final class LegioBanner {
         var fields = new LinkedHashMap<String, String>();
         fields.put("edition", EDITION);
         fields.put("version", version);
+        fields.putAll(environment());
         fields.put("built", buildTime().map(LegioBanner::builtAt).orElse("unknown"));
-        fields.put("runtime", runtime());
-        fields.put("system", System.getProperty("os.name") + " " + System.getProperty("os.arch"));
         fields.putAll(startup);
         return program + " " + version + "\n" + render(fields, color);
+    }
+
+    /** System and Java runtime shared by the version and member banners. */
+    public static Map<String, String> environment() {
+        var fields = new LinkedHashMap<String, String>();
+        fields.put("system", System.getProperty("os.name") + " " + System.getProperty("os.arch"));
+        fields.put("runtime", runtime());
+        return fields;
     }
 
     /// Draws the logo and the values in their frame.
@@ -83,17 +95,27 @@ public final class LegioBanner {
     /// @return the lines, without a final line break
     public static String render(Map<String, String> fields, boolean color) {
         var rows = rows(fields);
+        int firstWidth = Math.max(
+                FIRST_VALUE_WIDTH,
+                Math.max(
+                                fields.getOrDefault("edition", "").length(),
+                                fields.getOrDefault("system", "").length())
+                        + 2);
         int inner = MIN_INNER_WIDTH;
         for (String line : LOGO) inner = Math.max(inner, line.length() + 2);
-        for (var field : rows) inner = Math.max(inner, field(field, false).length() + 2);
+        for (var field : rows)
+            inner = Math.max(inner, field.text(false, firstWidth).length() + 3);
 
         StringBuilder text = new StringBuilder();
         border(text, color, '.', '=', inner);
         framed(text, color, inner, 0, "");
-        for (String line : LOGO) framed(text, color, inner, line.length(), logoLine(color, line));
+        String inset = " ".repeat((inner - LOGO_WIDTH) / 2);
+        for (String line : LOGO)
+            framed(text, color, inner, inset.length() + line.length(), inset + logoLine(color, line));
         framed(text, color, inner, 0, "");
         border(text, color, '+', '-', inner);
-        for (var field : rows) framed(text, color, inner, field(field, false).length(), field(field, color));
+        for (var field : rows)
+            framed(text, color, inner, field.text(false, firstWidth).length(), field.text(color, firstWidth));
         border(text, color, '\'', '=', inner);
         return text.toString().stripTrailing();
     }
@@ -125,26 +147,51 @@ public final class LegioBanner {
         }
     }
 
-    /** Keep paths and option lists inside the standard frame, with an empty label on subsequent lines. */
-    private static List<Map.Entry<String, String>> rows(Map<String, String> fields) {
-        var rows = new ArrayList<Map.Entry<String, String>>();
+    private record Row(String key, String value, String secondKey, String secondValue) {
+        Row(String key, String value) {
+            this(key, value, "", "");
+        }
+
+        String text(boolean color, int firstWidth) {
+            String label = "   " + styled(color, DIM, key) + " ".repeat(Math.max(2, LABEL_WIDTH - key.length()));
+            String first = key.equals("edition") ? styled(color, BOLD_CYAN, value) : value;
+            if (secondKey.isEmpty()) return label + first;
+            return label + first + " ".repeat(firstWidth - value.length()) + styled(color, BOLD_CYAN, "-  ")
+                    + styled(color, DIM, secondKey) + "  " + secondValue;
+        }
+    }
+
+    /** Pair related fields and wrap long paths and options under their first value. */
+    private static List<Row> rows(Map<String, String> fields) {
+        var rows = new ArrayList<Row>();
         fields.forEach((key, raw) -> {
+            if ((key.equals("version") && fields.containsKey("edition"))
+                    || (key.equals("runtime") && fields.containsKey("system"))) return;
+            if (key.equals("edition") && fields.containsKey("version")) {
+                rows.add(new Row(key, raw, "version", fields.get("version")));
+                return;
+            }
+            if (key.equals("system") && fields.containsKey("runtime")) {
+                rows.add(new Row(key, raw, "runtime", fields.get("runtime")));
+                return;
+            }
             boolean path = key.equals("binary") || key.equals("server");
             String value = raw;
             if (path || key.equals("options") || key.equals("jvm")) {
                 value = raw.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "?");
-                while (value.length() > 60) {
+                while (value.length() > VALUE_WIDTH) {
                     int split = path
-                            ? Math.max(value.lastIndexOf('/', 59), value.lastIndexOf('\\', 59))
-                            : value.lastIndexOf(' ', 60);
-                    int end = split > 0 ? split + (path ? 1 : 0) : 60;
+                            ? Math.max(
+                                    value.lastIndexOf('/', VALUE_WIDTH - 1), value.lastIndexOf('\\', VALUE_WIDTH - 1))
+                            : value.lastIndexOf(' ', VALUE_WIDTH);
+                    int end = split > 0 ? split + (path ? 1 : 0) : VALUE_WIDTH;
                     if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
-                    rows.add(Map.entry(key, value.substring(0, end)));
+                    rows.add(new Row(key, value.substring(0, end)));
                     key = "";
                     value = value.substring(path || split <= 0 ? end : end + 1);
                 }
             }
-            rows.add(Map.entry(key, value));
+            rows.add(new Row(key, value));
         });
         return rows;
     }
@@ -183,10 +230,6 @@ public final class LegioBanner {
                 .append(" ".repeat(inner - width))
                 .append(side)
                 .append('\n');
-    }
-
-    private static String field(Map.Entry<String, String> field, boolean color) {
-        return "   " + styled(color, DIM, String.format("%-8s", field.getKey())) + " " + field.getValue();
     }
 
     private static String styled(boolean color, String ansi, String text) {

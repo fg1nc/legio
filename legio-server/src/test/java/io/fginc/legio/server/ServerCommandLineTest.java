@@ -62,10 +62,10 @@ class ServerCommandLineTest {
 
     @Test
     void versionDescribesTheServerWithoutStartingIt(@TempDir Path dir) throws Exception {
-        assertRun(dir, 0, "   binary   ", "--version");
-        assertRun(dir, 0, "   memory   ", "--version");
-        assertRun(dir, 0, "   profiles managed, supervised", "--version", "--trust-dir=private", "--supervise");
-        assertRun(dir, 0, "   options  --http-port=8089", "--version", "--http-port=8089");
+        assertRun(dir, 0, "   binary     ", "--version");
+        assertRun(dir, 0, "   memory     ", "--version");
+        assertRun(dir, 0, "   profiles   managed, supervised", "--version", "--trust-dir=private", "--supervise");
+        assertRun(dir, 0, "   options    --http-port=8089", "--version", "--http-port=8089");
     }
 
     @Test

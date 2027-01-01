@@ -12,6 +12,29 @@ class LegioBannerTest {
     private static final String IMAGE_CODE = "org.graalvm.nativeimage.imagecode";
 
     @Test
+    void pairedFieldsAndWrappedValuesShareColumns() {
+        var fields = new java.util.LinkedHashMap<String, String>();
+        fields.put("edition", "Community");
+        fields.put("version", "1.2.3");
+        fields.put("system", "Mac OS X aarch64");
+        fields.put("runtime", "JVM, Java 27");
+        fields.put("binary", "/" + "a".repeat(92) + "/bin/legio");
+        fields.put("profiles", "default");
+        String plain = LegioBanner.render(fields, false);
+        var lines =
+                plain.lines().dropWhile(line -> !line.startsWith("+")).skip(1).toList();
+        assertTrue(lines.get(0).startsWith("|   edition    Community          -  version  1.2.3 "));
+        assertTrue(lines.get(1).startsWith("|   system     Mac OS X aarch64   -  runtime  JVM, Java 27 "));
+        assertTrue(lines.get(2).startsWith("|   binary     /" + "a".repeat(92) + "/"));
+        assertTrue(lines.get(3).startsWith("|              bin/legio "));
+        assertTrue(lines.get(4).startsWith("|   profiles   default "));
+        assertTrue(plain.lines().allMatch(line -> line.length() == 114), plain);
+        String colored = LegioBanner.render(fields, true);
+        assertTrue(colored.contains("\033[1;36mCommunity"));
+        assertEquals(plain, colored.replaceAll("\033\\[[0-9;]*m", ""));
+    }
+
+    @Test
     void longStartupValuesKeepTheFrameAndCannotInjectTerminalCodes() {
         var fields = Map.of(
                 "binary",
@@ -19,7 +42,7 @@ class LegioBannerTest {
                 "options",
                 "--port=5701 ".repeat(9) + "--ui=false");
         String plain = LegioBanner.render(fields, false);
-        assertTrue(plain.lines().allMatch(line -> line.length() == 76), plain);
+        assertTrue(plain.lines().allMatch(line -> line.length() == 114), plain);
         assertTrue(plain.contains("launcher??[31m"));
         assertTrue(plain.contains("--ui=false"));
         assertEquals(plain, LegioBanner.render(fields, true).replaceAll("\033\\[[0-9;]*m", ""));
@@ -29,10 +52,10 @@ class LegioBannerTest {
     void theLegionaryKeepsItsSpacingAndColors() {
         String plain = LegioBanner.render(Map.of(), false);
         String colored = LegioBanner.render(Map.of(), true);
-        assertTrue(plain.contains("|                         ^ "));
-        assertTrue(plain.contains("|        _,|||||||,_      |"));
+        assertTrue(plain.contains("|" + " ".repeat(44) + "^ "));
+        assertTrue(plain.contains("|" + " ".repeat(27) + "_,|||||||,_      |"));
         assertTrue(plain.contains("| .-------------. |--+        |_____||_____| \\____||___| \\___/"));
-        assertTrue(plain.lines().allMatch(line -> line.length() == 76));
+        assertTrue(plain.lines().allMatch(line -> line.length() == 114));
         assertTrue(colored.contains("\u001b[1;33m        _,|||||||,_      |"));
         assertTrue(colored.contains("\u001b[1;36m                 Divide et impera"));
         assertEquals(plain, colored.replaceAll("\u001b\\[[0-9;]*m", ""));
@@ -43,7 +66,7 @@ class LegioBannerTest {
     void theLogoTakesThirteenRowsWithTheNameTheRuleAndTheMottoApart() {
         var rows = LegioBanner.render(Map.of(), false).lines().toList();
         assertEquals(13 + 5, rows.size());
-        var text = rows.stream().map(row -> row.substring(27, 75).strip()).toList();
+        var text = rows.stream().map(row -> row.substring(46, 94).strip()).toList();
         assertEquals("_      _____   ____  ___   ___", text.get(4));
         assertEquals("|_____||_____| \\____||___| \\___/", text.get(8));
         assertEquals("", text.get(9));
@@ -64,17 +87,17 @@ class LegioBannerTest {
     @Test
     void theEditionIsTheFirstValueOfTheVersion() {
         String version = LegioBanner.version("legio", "1.2.3", false);
-        assertTrue(version.contains("-+\n|   edition  Community "), version);
+        assertTrue(version.contains("-+\n|   edition    Community "), version);
     }
 
     @Test
     void theRuntimeTellsANativeExecutableFromAJvm() {
-        assertTrue(LegioBanner.version("legio", "1.2.3", false).contains("|   runtime  JVM, Java "));
+        assertTrue(LegioBanner.version("legio", "1.2.3", false).contains("-  runtime  JVM, Java "));
         System.setProperty(IMAGE_CODE, "runtime");
         try {
             String version = LegioBanner.version("legio", "1.2.3", false);
             assertTrue(version.startsWith("legio 1.2.3\n.==="), version);
-            assertTrue(version.contains("|   runtime  native executable, Java "), version);
+            assertTrue(version.contains("-  runtime  native executable, Java "), version);
         } finally {
             System.clearProperty(IMAGE_CODE);
         }
