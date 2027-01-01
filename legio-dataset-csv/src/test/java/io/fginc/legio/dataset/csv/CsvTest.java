@@ -15,6 +15,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.Filter;
+import io.fginc.legio.dataset.api.Partitioning;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.io.BufferedReader;
@@ -417,6 +418,22 @@ class CsvTest {
         String message = assertThrows(IOException.class, () -> source.read(split, null, TASK))
                 .getMessage();
         assertTrue(message.contains("set multiline to true"), message);
+    }
+
+    @Test
+    void aFileMakesMorePartsThanTheClusterHasPartitions() throws IOException {
+        var lines = new ArrayList<>(List.of("n"));
+        for (int i = 0; i < 1_000; i++) lines.add("" + i);
+        var file = Files.write(dir.resolve("a.csv"), lines);
+        var source = CsvSource.of(file.toString()).type("n", CsvType.LONG).multiline(false);
+        var rows = Datasets.on(a).read(source.partBytes(10));
+        int known = a.info().partitions().size();
+        assertTrue(rows.partitions() > known, rows.partitions() + " parts, " + known + " partitions");
+        assertEquals(1_000, rows.count());
+        // The same holds for what a shuffle makes.
+        var one = rows.toKeyed(row -> (Long) row.get("n"), row -> 1)
+                .reduceByKey(Integer::sum, Partitioning.hash(known + 1));
+        assertEquals(1_000, one.entries().count());
     }
 
     /// Two members share one file.

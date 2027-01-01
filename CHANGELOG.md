@@ -77,6 +77,11 @@
 
 ### Corrections
 
+- **Source en très nombreuses parts.** Un job échouait quand une source, ou un mélange, comptait plus de parts que le
+  cluster n’a de partitions (271 par défaut) : plus de 271 fichiers CSV ou Parquet dans un dossier, par exemple.
+- **Dates anciennes d’une base.** `JdbcSource` rend les dates telles qu’elles sont dans la base : `0001-01-01` ne devient
+  plus `0001-01-03`. Les horodatages d’avant 1901 sont corrigés aussi. Si le pilote ne sait pas donner ces valeurs, le
+  journal du membre le signale.
 - Si une lecture JDBC est annulée pendant la connexion, la tâche peut se terminer sans
   attendre le pilote. Dès son arrivée, la connexion est fermée sans lancer la requête. (#51)
 - **Membre démarré seul.** Un membre dont les adresses de départ ne répondaient pas démarrait seul, puis retrouvait

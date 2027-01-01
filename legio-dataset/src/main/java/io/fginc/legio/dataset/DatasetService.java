@@ -567,9 +567,10 @@ public final class DatasetService implements DatasetEngine {
     }
 
     TaskPlacement.View placementView(JobPlan plan, Stage stage, Map<Integer, Map<Integer, TaskDone>> done) {
-        boolean joined = membership.joined();
+        // A stage can have more partitions than the cluster: a source cut into many splits, for example.
+        int known = membership.joined() ? partitions.partitionCount() : 0;
         return new TaskPlacement.View(
-                workers(stage), p -> joined ? partitions.primary(p) : null, done, plan, config.taskConcurrency());
+                workers(stage), p -> p < known ? partitions.primary(p) : null, done, plan, config.taskConcurrency());
     }
 
     /** See {@link PaidCompute#payer()}. */
