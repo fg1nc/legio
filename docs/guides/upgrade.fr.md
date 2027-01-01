@@ -41,7 +41,8 @@ une fois ce membre arrêté.
 ## Mettre à jour
 
 1. Arrêtez tous les membres, consoles comprises, et vérifiez qu’il ne reste aucun processus.
-2. Installez la 0.11.0. Gardez les réglages, les identités des membres et les répertoires de données.
+2. Installez la 0.11.0. Gardez les réglages, les identités des membres et les répertoires de données. Un serveur sans
+   jeton HTTP peut demander [un réglage de plus](#lapi-http-sans-contrôle-daccès).
 3. Lancez tous les membres. Les maps persistantes sont servies quand ils sont tous revenus.
 4. Vérifiez la version, la redondance et le nombre de membres. La redondance doit être `SAFE`.
 
@@ -61,6 +62,33 @@ recrée. Les mêmes commandes sortent d’une mise à jour qui attend son premie
 kubectl delete statefulset <release>-legio --cascade=foreground
 helm upgrade <release> charts/legio --reset-then-reuse-values --set-string image.tag=0.11.0
 ```
+
+## L’API HTTP sans contrôle d’accès
+
+En 0.10.0, l’API HTTP de `legio-server` écoutait sur toutes les interfaces, même sans jeton. En 0.11.0, un serveur sans jeton,
+sans `LEGIO_HTTP_CLIENTS` et sans extension qui connecte des utilisateurs n’écoute que sur `127.0.0.1`.
+
+| Votre serveur | Après la mise à jour |
+| --- | --- |
+| Avec un jeton, `LEGIO_HTTP_CLIENTS` ou une extension qui connecte des utilisateurs | Aucun changement |
+| Image Docker, `docker/compose.yaml`, `docker/quickstart.yaml` ou chart Helm, sans jeton | L’API reste joignable. Un avertissement au démarrage dit qu’elle est ouverte |
+| Archive, commande `legio-server`, Gradle ou votre propre image sans jeton, appelés depuis la même machine | Aucun changement par `127.0.0.1` ou `localhost`. L’adresse réseau de la machine ne répond plus |
+| Les mêmes, appelés depuis une autre machine ou un conteneur (client, navigateur, Prometheus, répartiteur, sonde) | Connexion refusée tant que vous n’avez pas choisi un réglage ci-dessous |
+
+Pour garder les appels des autres machines, réglez un jeton sur chaque serveur. Les clients l’envoient alors, et les sondes de `/health` s’en passent.
+
+```bash
+export LEGIO_HTTP_TOKEN_FILE=/etc/legio/http.token
+```
+
+Sur un réseau où chaque hôte est de confiance, vous pouvez à la place ouvrir l’API sans contrôle d’accès, comme en 0.10.0.
+
+```bash
+export LEGIO_HTTP_BIND_ADDRESS=0.0.0.0
+```
+
+La 0.10.0 ignore cette variable, mais refuse l’option `--http-bind-address`. Sans ce réglage, un membre annoncé sur
+le réseau ne publie plus son adresse dans Observatory : les autres membres n’affichent pas de lien vers sa page.
 
 ## Clients de l’autre version
 

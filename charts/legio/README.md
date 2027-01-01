@@ -51,6 +51,7 @@ Chaque pod reçoit :
 | `LEGIO_MULTICAST` | `false` (le multicast ne traverse pas le réseau des pods) |
 | `LEGIO_PUBLIC_ADDRESS` | IP du pod (downward API `status.podIP`) |
 | `LEGIO_PORT`, `LEGIO_HTTP_PORT` | `legio.clusterPort` (5701), `legio.httpPort` (8080) |
+| `LEGIO_HTTP_BIND_ADDRESS` | `0.0.0.0` : les sondes et le Service atteignent le pod par son adresse, avec ou sans jeton |
 | `LEGIO_HTTP_ADVERTISE` | `legio.httpAdvertise`, par défaut `<pod>.<release>-legio-headless.<namespace>.svc.<clusterDomain>:<httpPort>` : l'adresse de la console du pod, publiée aux autres membres pour que chaque console renvoie vers les autres |
 | `LEGIO_BACKUP_COUNT`, `LEGIO_PARTITION_COUNT` | `legio.backupCount` (1), `legio.partitionCount` (271) |
 | `JAVA_TOOL_OPTIONS` | cache DNS de la JVM à `jvm.dnsCacheTtlSeconds` (5 s) + `jvm.extraOptions` |

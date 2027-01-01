@@ -28,8 +28,12 @@ line, listed in the [changelog](CHANGELOG.md). Older versions receive no fix.
 - **Cluster members trust each other.** A member can run code on its peers. Whoever holds the cluster
   secret, or an approved Trusted Nodes profile, has access to all the data. A report that starts from
   a legitimate member is therefore not a vulnerability.
-- **A node listens on `127.0.0.1` by default.** Beyond one machine, set the same `LEGIO_CLUSTER_SECRET`
+- **The cluster port listens on `127.0.0.1` by default.** Beyond one machine, set the same `LEGIO_CLUSTER_SECRET`
   on every member and turn on TLS. Without TLS, the traffic between members is not encrypted.
+- **The HTTP API of `legio-server` has its own address.** Without HTTP access control, it listens on `127.0.0.1`.
+  With a token, or an extension that signs users in, it listens on every interface. `LEGIO_HTTP_BIND_ADDRESS`
+  chooses another address. The Docker image and the Helm chart set it to `0.0.0.0`: give them a token, or control who
+  reaches the port.
 - **`docker/quickstart.yaml` is for a local trial.** Its default cluster secret is public and its HTTP
   API takes no token. Do not expose its ports to another machine as they are.
 - **HTTP clients** are limited by tokens and per-map rights when the server is configured with them.

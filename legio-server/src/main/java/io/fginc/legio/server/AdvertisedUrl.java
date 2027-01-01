@@ -41,6 +41,25 @@ final class AdvertisedUrl {
         return url(scheme, host, bound.getPort());
     }
 
+    /**
+     * Whether another member can use the URL. An API bound to the loopback interface is for its own machine:
+     * told to the other machines, its URL would lead them to themselves.
+     */
+    static boolean reachable(String advertise, InetSocketAddress bound, String memberHost) {
+        return advertise != null && !advertise.isBlank()
+                || !bound.getAddress().isLoopbackAddress()
+                || loopback(memberHost);
+    }
+
+    private static boolean loopback(String host) {
+        if (host.equalsIgnoreCase("localhost")) return true;
+        try {
+            return InetAddress.ofLiteral(host).isLoopbackAddress();
+        } catch (IllegalArgumentException name) {
+            return false;
+        }
+    }
+
     private static String override(String advertise, String scheme, int boundPort) {
         if (advertise.contains("://")) {
             try {

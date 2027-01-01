@@ -56,7 +56,21 @@ class HttpApiHardeningTest {
                 .persistIdentity(false)
                 .banner(false)
                 .build());
-        open = HttpApi.start(legio, 0, false, true);
+        // Open to the network on purpose: what such an API still refuses is tested here.
+        open = HttpApi.start(
+                legio,
+                HttpAddress.ALL,
+                0,
+                false,
+                true,
+                HttpSecurity.NONE,
+                null,
+                HttpKeyLimit.fromEnvironment(Map.of()),
+                null,
+                io.fginc.legio.reports.WebTheme.DEFAULT,
+                HttpApi.NO_TELEMETRY,
+                null,
+                DurableBatchesApi.DEFAULT_OBJECTS);
         rights = HttpApi.start(
                 legio,
                 0,

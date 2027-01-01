@@ -10,6 +10,7 @@ What a member exposes to be observed.
 
 Each `legio-server` exposes `GET /metrics` on its HTTP port, in the Prometheus 0.0.4 text format.
 For a local server without authentication, try `curl http://localhost:8080/metrics`.
+From another machine, set a token or [`LEGIO_HTTP_BIND_ADDRESS`](configuration.md#configuration).
 If tokens are enabled, give Prometheus a client [with the `metrics` right alone](../guides/metrics-grafana.md#allow-prometheus-to-read-the-metrics),
 in the `Authorization: Bearer …` header over HTTPS. The operator token works too, tokens limited to maps do not. A node can also
 [send these metrics over OTLP](../guides/metrics-grafana.md).
@@ -234,6 +235,7 @@ The current node carries the mention “ce nœud” (this node). Dead or departe
 - `legio-server` publishes its web address in the `http.url` attribute once the HTTP port is bound.
   It uses its announced address (`LEGIO_PUBLIC_ADDRESS` or detected) and the port actually taken,
   or `LEGIO_HTTP_ADVERTISE` behind a proxy, a NAT or in Kubernetes.
+  A server whose API listens on the loopback interface gives no address to the members of other machines: its name has no link.
 - [`legio-console --ui`](../../legio-console/README.md#interface-web) publishes the address of its page
   in `legio.console.url`, without a token, even in lite mode. First open the session in the
   same browser with the launch link. Without `--ui`, the member has no web page.

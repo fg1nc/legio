@@ -422,7 +422,9 @@ subprojects {
                 jvmFlags = listOf("-XX:MaxRAMPercentage=70", "-XX:+ExitOnOutOfMemoryError") +
                     if (server) emptyList() else listOf("--enable-native-access=ALL-UNNAMED")
                 // docker logs and Kubernetes keep the logs as text: no ANSI codes in them.
-                environment = mapOf("LEGIO_MULTICAST" to "false", "LEGIO_LOG_COLOR" to "never")
+                environment = mapOf("LEGIO_MULTICAST" to "false", "LEGIO_LOG_COLOR" to "never") +
+                    // Inside a container, the published ports decide who reaches the API. On 127.0.0.1 nobody would.
+                    if (server) mapOf("LEGIO_HTTP_BIND_ADDRESS" to "0.0.0.0") else emptyMap()
             }
         }
     }

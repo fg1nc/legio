@@ -20,7 +20,9 @@ Pour essayer avec un tableau de bord prêt, voir [l'exemple complet](traces-graf
 
 ## Autoriser Prometheus à lire les métriques
 
-Sans jeton sur le serveur, `GET /metrics` est ouvert et cette section est inutile. Avec des jetons, déclarez un client qui
+Sans jeton, `GET /metrics` n’est ouvert qu’à la machine du serveur, sauf si
+[`LEGIO_HTTP_BIND_ADDRESS`](../reference/configuration.fr.md#configuration) ouvre l’API.
+Un Prometheus sur une autre machine a besoin d’un jeton. Avec des jetons, déclarez un client qui
 a le seul droit `metrics` : il lit les métriques de chaque serveur et rien d'autre.
 
 Mettez cette ligne, avec un jeton issu de `openssl rand -hex 32`, dans un fichier lu par tous les serveurs :

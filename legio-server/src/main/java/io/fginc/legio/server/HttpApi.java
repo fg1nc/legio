@@ -40,6 +40,7 @@ import io.fginc.legio.reports.WorkflowReport;
 import io.fginc.legio.reports.spi.Telemetry;
 import java.io.IOException;
 import java.net.BindException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -96,6 +97,8 @@ import org.slf4j.LoggerFactory;
  * and attributes, persistence, undeploy) answer only the loopback interface; deploying or running
  * code ({@code /compute/}) always needs the operator token.
  *
+ * <p>{@link HttpAddress} says where it listens: without an authenticator, on this machine only.
+ *
  * <p>Once bound, the API publishes its base URL to the cluster as the member attribute
  * {@value #URL_ATTRIBUTE} (see {@link AdvertisedUrl}), so that each console links to the others'; it
  * removes it when it stops.
@@ -143,6 +146,7 @@ public final class HttpApi implements AutoCloseable {
     private final MaintenanceAccess access;
     private final IncidentHistory history;
     private final AdminAudit audit;
+    private final boolean published;
 
     /** The administration history of this member, for the other services of the server. */
     AdminAudit audit() {
@@ -162,8 +166,10 @@ public final class HttpApi implements AutoCloseable {
             LogLevels levels,
             IncidentHistory history,
             MaintenanceAccess access,
-            AdminAudit audit) {
+            AdminAudit audit,
+            boolean published) {
         this.audit = audit;
+        this.published = published;
         this.access = access;
         this.history = history;
         this.portable = portable;
@@ -225,6 +231,7 @@ public final class HttpApi implements AutoCloseable {
             throws IOException {
         return start(
                 legio,
+                null,
                 port,
                 autoIncrement,
                 webUi,
@@ -238,8 +245,10 @@ public final class HttpApi implements AutoCloseable {
                 DurableBatchesApi.DEFAULT_OBJECTS);
     }
 
+    /** @param address where to listen, or null for the default ({@link HttpAddress#choose}) */
     static HttpApi start(
             LegioNode legio,
+            InetAddress address,
             int port,
             boolean autoIncrement,
             boolean webUi,
@@ -255,7 +264,7 @@ public final class HttpApi implements AutoCloseable {
         boolean managed = config != null && config.trustDirectory() != null;
         return start(
                 legio,
-                bind(legio, port, autoIncrement ? PORT_ATTEMPTS : 1, security, managed),
+                bind(legio, address, port, autoIncrement ? PORT_ATTEMPTS : 1, security, managed),
                 webUi,
                 security,
                 advertise,
@@ -312,6 +321,8 @@ public final class HttpApi implements AutoCloseable {
             String batchObjects) {
         HttpSecurity security = configured.withSignInLimit();
         String url;
+        boolean published = AdvertisedUrl.reachable(
+                advertise, server.getAddress(), legio.localMember().host());
         try {
             url = AdvertisedUrl.of(
                     advertise,
@@ -569,9 +580,9 @@ public final class HttpApi implements AutoCloseable {
             }
         });
         server.start();
-        legio.setMemberAttribute(URL_ATTRIBUTE, url);
+        if (published) legio.setMemberAttribute(URL_ATTRIBUTE, url);
         if (history != null) history.start(legio);
-        return new HttpApi(legio, server, url, portable, maintenance, levels, history, access, audit);
+        return new HttpApi(legio, server, url, portable, maintenance, levels, history, access, audit, published);
     }
 
     /**
@@ -760,16 +771,21 @@ public final class HttpApi implements AutoCloseable {
         return context;
     }
 
-    private static HttpServer bind(LegioNode legio, int first, int attempts, HttpSecurity security, boolean managed)
+    private static HttpServer bind(
+            LegioNode legio, InetAddress configured, int first, int attempts, HttpSecurity security, boolean managed)
             throws IOException {
         HttpLimits.install(System.getenv());
         SSLContext tls = security.tls() == null ? null : legio.followTls(security.tls());
+        InetAddress address = HttpAddress.choose(configured, security);
         for (int port = first; ; port++) {
             try {
+                // macOS would share the port with a program that holds it on every interface.
+                if (configured == null && address.isLoopbackAddress())
+                    HttpAddress.probe(new InetSocketAddress(HttpAddress.ALL, port));
                 if (tls == null) {
-                    return HttpServer.create(new InetSocketAddress(port), 0);
+                    return HttpServer.create(new InetSocketAddress(address, port), 0);
                 }
-                HttpsServer https = HttpsServer.create(new InetSocketAddress(port), 0);
+                HttpsServer https = HttpsServer.create(new InetSocketAddress(address, port), 0);
                 https.setHttpsConfigurator(new HttpsConfigurator(tls) {
                     @Override
                     public void configure(HttpsParameters parameters) {
@@ -794,7 +810,20 @@ public final class HttpApi implements AutoCloseable {
         return server.getAddress().getPort();
     }
 
-    /** The base URL published to the other members, ending with {@code /}. */
+    /** Whether the other members know {@link #url}. */
+    boolean published() {
+        return published;
+    }
+
+    /** Where the API listens. */
+    InetAddress address() {
+        return server.getAddress().getAddress();
+    }
+
+    /**
+     * The base URL of the API, ending with {@code /}. The other members know it, unless it only leads
+     * to this machine while the member is known by another address.
+     */
     public String url() {
         return url;
     }

@@ -14,6 +14,8 @@ import io.fginc.legio.reports.spi.Telemetry;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import io.fginc.legio.workflow.Workflows;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +33,8 @@ import org.slf4j.LoggerFactory;
  * set, the API takes 8080 or, if that port is in use, the next free one (several nodes can then run
  * on one machine); when it is set, that exact port or the server stops. The same port serves the
  * web console at {@code /}, unless {@code LEGIO_UI=false}.
+ * An API without access control listens on 127.0.0.1, unless {@code LEGIO_HTTP_BIND_ADDRESS} says otherwise
+ * (see {@link HttpAddress}).
  * The API is served over HTTPS and asks for a token as {@link HttpSecurity#fromEnvironment} says.
  * The node publishes the API's base URL to the other members, whose consoles link to it: the bound
  * port on the member's address, or {@code LEGIO_HTTP_ADVERTISE} (a URL, or host[:port]) when the
@@ -65,6 +69,7 @@ public final class LegioServer {
         HttpKeyLimit keys;
         JdbcSettings jdbcSettings;
         LegioConfig config;
+        InetAddress address;
         String configuredPort;
         int port;
         boolean webUi;
@@ -85,6 +90,7 @@ public final class LegioServer {
             jdbcSettings = JdbcSettings.fromEnvironment(env, security);
             keys = HttpKeyLimit.fromEnvironment(env);
             HttpLimits.install(env);
+            address = HttpAddress.configured(env);
             configuredPort = env.get("LEGIO_HTTP_PORT");
             port = configuredPort == null ? DEFAULT_HTTP_PORT : httpPort(configuredPort);
             webUi = webUi(env.get("LEGIO_UI"));
@@ -129,6 +135,7 @@ public final class LegioServer {
         try {
             api = HttpApi.start(
                     legio,
+                    address,
                     port,
                     configuredPort == null,
                     webUi,
@@ -185,17 +192,40 @@ public final class LegioServer {
                         },
                         "legio-shutdown"));
         log.info(
-                "Legio server {} ready, {} API on port {}, published as {}",
+                "Legio server {} ready, {} API on port {}, {} {}",
                 legio.localMember(),
                 security.describe(),
                 api.port(),
+                api.published() ? "published as" : "not published to the other members:",
                 api.url());
+        if (security.authenticator() == null) warnOpen(log, address != null, api);
         if (jdbc != null) log.info("JDBC listening on {} (TLS: {})", jdbc.address(), security.tls() != null);
         if (webUi) {
-            log.info("Web console: {}://localhost:{}/", security.tls() == null ? "http" : "https", api.port());
+            log.info("Web console: {}", consoleUrl(security.tls() == null ? "http" : "https", api));
         }
         if (updates) UpdateCheck.start(legio.info().version(), log::info);
         System.exit(api.awaitExit());
+    }
+
+    /** An API without access control: says who reaches it and how to change that. */
+    private static void warnOpen(Logger log, boolean chosen, HttpApi api) {
+        if (!api.address().isLoopbackAddress()) {
+            log.warn(
+                    "HTTP API open without a token on {} (port {}): whoever reaches it can read and change the data."
+                            + " Set LEGIO_HTTP_TOKEN, or LEGIO_HTTP_BIND_ADDRESS=127.0.0.1 to keep it on this machine",
+                    api.address().isAnyLocalAddress()
+                            ? "every interface"
+                            : api.address().getHostAddress(),
+                    api.port());
+        } else if (!chosen) {
+            log.info("HTTP API for this machine only, since it asks for no token. To open it to the other machines,"
+                    + " set LEGIO_HTTP_TOKEN, or LEGIO_HTTP_BIND_ADDRESS=0.0.0.0 to open it without access control");
+        }
+    }
+
+    private static String consoleUrl(String scheme, HttpApi api) {
+        String local = api.address().isLoopbackAddress() ? "localhost" : null;
+        return AdvertisedUrl.of(local, scheme, new InetSocketAddress(api.address(), api.port()), "localhost");
     }
 
     /** Tells the supervisor that this server works with the heap size it was given. */

@@ -400,6 +400,7 @@ class HttpApiTest {
         for (var security : java.util.List.of(HttpSecurity.NONE, auth)) {
             try (var api = HttpApi.start(
                             legio,
+                            null,
                             0,
                             false,
                             false,

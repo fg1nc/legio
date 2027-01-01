@@ -22,6 +22,7 @@ class ServerCommandLineTest {
         var env = ServerCommandLine.parse(
                         List.of(
                                 "--http-port=8099",
+                                "--http-bind-address=127.0.0.1",
                                 "--http-max-key-bytes=512",
                                 "--ui=false",
                                 "--jmx",
@@ -29,6 +30,7 @@ class ServerCommandLineTest {
                         Map.of("LEGIO_HTTP_PORT", "8080"))
                 .environment();
         assertEquals("8099", env.get("LEGIO_HTTP_PORT"));
+        assertEquals(HttpAddress.LOOPBACK, HttpAddress.configured(env));
         assertEquals(512, HttpKeyLimit.fromEnvironment(env).bytes());
         assertEquals(380 * 1024, HttpKeyLimit.fromEnvironment(Map.of()).bytes());
         assertFalse(LegioServer.webUi(env.get("LEGIO_UI")));
@@ -46,6 +48,7 @@ class ServerCommandLineTest {
         // Read by the server itself, once the options are known.
         assertRun(dir, 1, "--http-port", "--http-port=99999");
         assertRun(dir, 1, "--http-max-key-bytes", "--http-max-key-bytes=0");
+        assertRun(dir, 1, "--http-bind-address: cannot listen on '192.0.2.1'", "--http-bind-address=192.0.2.1");
         assertRun(dir, 1, "--port:", "--port=abc");
     }
 

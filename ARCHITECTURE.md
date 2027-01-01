@@ -413,8 +413,11 @@ compte que les attentes de plus de 5 s, par adresse : la sonde readiness n'est j
 `GET /map-ops/<map>/query` répond par pages (`LegioMap.page(curseur, limite, filtre)`) bornées en
 lignes et en caractères : le nœud ne tient qu'une page d'entrées à la fois.
 
-**Défenses de l'API sans jeton.** Sans authentificateur, chaque contexte (hors
-`/health`) passe par le filtre `BrowserGuard` : `Host` doit nommer le serveur
+**Défenses de l'API sans jeton.** `HttpAddress` lie l’API à `127.0.0.1` tant qu’aucun
+authentificateur ne la protège, sauf `LEGIO_HTTP_BIND_ADDRESS`. Le choix se fait après
+`Extensions.protect` : une extension écartée laisse un authentificateur qui refuse tout
+appelant sans jeton. Sans authentificateur, chaque contexte (hors `/health`) passe par le filtre
+`BrowserGuard` : `Host` doit nommer le serveur
 (adresse IP, `localhost`, ses noms, `LEGIO_HTTP_ALLOWED_HOSTS`), et une écriture
 portant un `Origin` d'un autre site est refusée (403). `MapAccess.administrator`
 réserve les écritures d'administration à la boucle locale, sans en-tête de proxy

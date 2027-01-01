@@ -27,6 +27,13 @@ final class ServerCommandLine {
             Setting.text("LOG_LEVEL", "<level>", HTTP, "TRACE, DEBUG, INFO (default), WARN, ERROR or OFF"),
             Setting.text("HTTP_PORT", "<port>", HTTP, "Exact port of the API (default: 8080, or the next free one)")
                     .shown(),
+            Setting.text(
+                            "HTTP_BIND_ADDRESS",
+                            "<address>",
+                            HTTP,
+                            "Address to listen on (default: 127.0.0.1 without token nor extension that signs in, else every"
+                                    + " interface)")
+                    .shown(),
             Setting.bool("UI", HTTP, "Serve the web console (default: true)").shown(),
             Setting.choice(
                     "UI_THEME", WebTheme.choices(), HTTP, "Colors and fonts of the web console (default: neutre)"),
