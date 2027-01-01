@@ -1,4 +1,4 @@
-[Guides Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](windows.md)
+[Guides Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](windows.md)
 
 <!-- À garder synchronisé avec windows.md. -->
 
@@ -12,7 +12,7 @@ pour écrire, tester et essayer une application. Faites tourner un cluster de pr
 - **Un cluster**, avec l’API HTTP et la console. Les paquets x64 incluent Java.
   [Le premier cluster sans Docker](../guides/getting-started.fr.md#sans-docker) montre comment en démarrer un.
 - **Le build et les commandes de développement**, décrits dans
-  [Contribuer](../../CONTRIBUTING.fr.md#sous-windows).
+  [Contribuer](../CONTRIBUTING.fr.md#sous-windows).
 
 Une partie des tests tourne sous Windows Server 2025 : réseau, stockage, chemins, certificats TLS, extensions du
 serveur et commandes de développement. Deux serveurs et une console issus des paquets y forment aussi un cluster. La

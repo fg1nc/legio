@@ -443,7 +443,7 @@ pour `legio-server` et `legio-console`. Décompressez l’archive où vous voule
 | macOS arm64 | `legio-server-<version>-macos-arm64.tar.gz` | `legio-server.app/Contents/MacOS/legio-server` |
 | Linux x64, arm64 (glibc) | `legio-server-<version>-linux-<arch>.tar.gz` | `legio-server/bin/legio-server` |
 
-Windows est pris en charge [pour le développement, pas pour la production](docs/reference/windows.fr.md).
+Windows est pris en charge [pour le développement, pas pour la production](reference/windows.fr.md).
 
 Sous Windows, lancez `.\legio-server\legio-cluster.bat` après extraction pour démarrer trois
 serveurs locaux, chacun dans sa fenêtre. Pour deux serveurs et la console interactive, extrayez

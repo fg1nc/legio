@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](windows.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](windows.fr.md)
 
 <!-- Keep in sync with windows.fr.md. -->
 
@@ -12,7 +12,7 @@ try an application. Run a production cluster on Linux.
 - **A cluster**, with the HTTP API and the console. The x64 packages include Java.
   [The first cluster without Docker](../guides/getting-started.md#without-docker) shows how to start one.
 - **The build and the development commands**, described in
-  [Contributing](../../CONTRIBUTING.md#on-windows).
+  [Contributing](../CONTRIBUTING.md#on-windows).
 
 A selection of the tests runs on Windows Server 2025: network, storage, paths, TLS certificates, extensions of the
 server and development commands. Two servers and a console from the packages also form a cluster there. The full
