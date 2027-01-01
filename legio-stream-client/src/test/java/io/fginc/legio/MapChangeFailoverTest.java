@@ -7,10 +7,12 @@ import io.fginc.legio.stream.api.MapChangeSource;
 import io.fginc.legio.stream.api.MapChangeSource.Change;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -110,6 +112,48 @@ class MapChangeFailoverTest {
                     });
                     assertEquals(List.of(new Change<>(p, UPSERT, 7, 2), new Change<>(p, DELETE, 7, null)), events);
                 }
+            }
+        }
+    }
+
+    @Test
+    void theLossOfOneCopyOfTheLogsResetsNoPartitionThatStays() throws Exception {
+        int[] ports = TestPorts.free(3);
+        try (var a = member(ports[0], ports[0]);
+                var b = member(ports[1], ports[0]);
+                var c = member(ports[2], ports[0])) {
+            await(() -> joined(a, 3) && joined(b, 3) && joined(c, 3));
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                var data = a.<Integer, Integer>memberMap("orders");
+                int keys = 50;
+                for (int k = 0; k < keys; k++) data.put(k, 1);
+                var reader = source.subscriber(a, "warehouse");
+                var events = new ArrayList<Change<Integer, Integer>>();
+                await(() -> {
+                    reader.poll(256, events::add);
+                    return events.stream().filter(e -> e.kind() == UPSERT).count() >= keys;
+                });
+                events.clear();
+                var owners = new HashMap<Integer, Member>();
+                for (int k = 0; k < keys; k++) owners.put(k, data.ownerOf(k).orElseThrow());
+
+                c.node().crash();
+                await(() -> joined(a, 2) && joined(b, 2));
+                for (int k = 0; k < keys; k++) data.put(k, 2);
+                await(() -> {
+                    reader.poll(256, events::add);
+                    return IntStream.range(0, keys)
+                            .allMatch(k -> events.contains(new Change<>(data.partitionOf(k), UPSERT, k, 2)));
+                });
+                int stayed = 0;
+                for (int k = 0; k < keys; k++) {
+                    if (!owners.get(k).equals(data.ownerOf(k).orElseThrow())) continue;
+                    stayed++;
+                    assertFalse(events.contains(new Change<Integer, Integer>(data.partitionOf(k), RESET, null, null)));
+                }
+                assertTrue(stayed > 0);
+                assertFalse(capture.completion().toCompletableFuture().isDone());
             }
         }
     }

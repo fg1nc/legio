@@ -15,15 +15,21 @@ import io.fginc.legio.stream.api.MapChangeSource.Change;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Timeout(90)
 class MapChangeSourceTest {
@@ -216,26 +222,228 @@ class MapChangeSourceTest {
                 data.clear();
                 await(() -> !foreign.equals(images.get(p + "/orders")));
                 assertEquals(List.of(reset, ready), image(source, a, "newer", p));
-                var changed =
-                        assertThrows(IllegalStateException.class, () -> source.consume(a, "live", p, 1, e -> fail()));
-                assertEquals("CDC log changed", changed.getMessage());
+                assertEquals(List.of(reset, ready), image(source, a, "live", p));
 
                 // The records are lost: a cursor on them must not end up among the new ones.
-                MemberContext.of(a)
-                        .maps(new Capability("collections", 1))
-                        .dataMap("topics")
-                        .clear();
+                loseLogs(a);
                 data.clear();
-                await(() -> {
-                    try {
-                        source.consume(a, "newer", p, 1, e -> fail());
-                        return false;
-                    } catch (IllegalStateException refused) {
-                        return refused.getMessage().equals("CDC log changed");
-                    }
-                });
-                assertEquals(List.of(reset, ready), image(source, a, "newest", p));
+                await(() -> source.progress(a, "newer", p).end() >= 2);
+                for (String name : List.of("newer", "live", "newest"))
+                    assertEquals(List.of(reset, ready), image(source, a, name, p));
                 assertFalse(capture.completion().toCompletableFuture().isDone());
+            }
+        }
+    }
+
+    /** Every copy of the records is lost. The boundaries and the cursors are not. */
+    private static void loseLogs(LegioNode node) {
+        MemberContext.of(node)
+                .maps(new Capability("collections", 1))
+                .dataMap("topics")
+                .clear();
+    }
+
+    private static List<Integer> keys(LegioMap<Integer, Integer> data, int p, int count) {
+        return IntStream.iterate(0, k -> k + 1)
+                .filter(k -> data.partitionOf(k) == p)
+                .limit(count)
+                .boxed()
+                .toList();
+    }
+
+    /** What a subscriber that only starts again on RESET holds of the partition. */
+    private static Map<Integer, Integer> apply(
+            Map<Integer, Integer> state, List<Change<Integer, Integer>> events, int p) {
+        for (var event : events) {
+            if (event.partition() != p) continue;
+            switch (event.kind()) {
+                case RESET -> state.clear();
+                case UPSERT -> state.put(event.key(), event.value());
+                case DELETE -> state.remove(event.key());
+                case BEGIN, READY -> {}
+            }
+        }
+        return state;
+    }
+
+    /** The three ways to read a partition, each after the first 5 records of its log. */
+    private static final class Readers {
+        final MapChangeSource<Integer, Integer> source;
+        final LegioNode node;
+        final int p;
+        final MapChangeSource<Integer, Integer>.Subscriber grouped;
+        final MapChangeSource.Partition split;
+        final byte[] saved;
+        final Map<Integer, Integer> before;
+
+        Readers(MapChangeSource<Integer, Integer> source, LegioNode node, int p) throws Exception {
+            this.source = source;
+            this.node = node;
+            this.p = p;
+            await(() -> source.progress(node, "named", p).end() == 5);
+            var events = new ArrayList<Change<Integer, Integer>>();
+            assertEquals(5, source.consume(node, "named", p, 10, events::add));
+            grouped = source.subscriber(node, "grouped");
+            grouped.poll(10, e -> {});
+            split = source.splits(new Context(node)).get(p);
+            try (var reader = source.open(split, null, new Context(node))) {
+                reader.poll(Duration.ZERO, new Output(new ArrayList<>()));
+                saved = reader.position();
+            }
+            before = apply(new HashMap<>(), events, p);
+        }
+
+        /** What each of them receives from there. */
+        List<List<Change<Integer, Integer>>> read() throws Exception {
+            var named = new ArrayList<Change<Integer, Integer>>();
+            assertTrue(source.progress(node, "named", p).available());
+            source.consume(node, "named", p, 20, named::add);
+            var together = new ArrayList<Change<Integer, Integer>>();
+            grouped.poll(20, e -> {
+                if (e.partition() == p) together.add(e);
+            });
+            var restored = new Output(new ArrayList<>());
+            try (var reader = source.openFromSavepoint(split, saved, new Context(node))) {
+                reader.poll(Duration.ZERO, restored);
+            }
+            return List.of(named, together, restored.values);
+        }
+
+        /** Each gets a RESET, then the map as it is, then nothing until the next change. */
+        void assertRebuilt(LegioMap<Integer, Integer> data) throws Exception {
+            var expected = new HashMap<Integer, Integer>();
+            data.entrySet().forEach(e -> {
+                if (data.partitionOf(e.getKey()) == p) expected.put(e.getKey(), e.getValue());
+            });
+            for (var events : read()) {
+                assertFalse(events.isEmpty());
+                assertEquals(RESET, events.getFirst().kind());
+                assertEquals(1, events.stream().filter(e -> e.kind() == RESET).count());
+                assertTrue(events.stream().anyMatch(e -> e.kind() == READY));
+                assertEquals(expected, apply(new HashMap<>(before), events, p));
+            }
+            assertEquals(0, source.consume(node, "named", p, 20, e -> fail()));
+        }
+    }
+
+    /** The log that starts again holds 3 records, plus {@code more}, against a position of 5. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3, 6})
+    void aLogLostWithoutCaptureResetsItsReadersWhateverItsNewLength(int more) throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var data = a.<Integer, Integer>memberMap("orders");
+            int p = data.partitionOf(1);
+            var keys = keys(data, p, 9);
+            Readers readers;
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                for (int i = 0; i < 3; i++) data.put(keys.get(i), 1);
+                readers = new Readers(source, a, p);
+            }
+            loseLogs(a);
+            data.remove(keys.get(0));
+            data.remove(keys.get(1));
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                for (int i = 0; i < more; i++) data.put(keys.get(3 + i), 2);
+                await(() -> source.progress(a, "named", p).end() == 3 + more);
+                readers.assertRebuilt(data);
+            }
+        }
+    }
+
+    /** The log that starts again holds 4 records, one before the image, plus {@code more}. */
+    @ParameterizedTest
+    @CsvSource({"0, false", "1, false", "4, false", "0, true", "1, true", "4, true"})
+    void aLogLostUnderItsCaptureResetsItsReadersWhateverItsNewLength(int more, boolean auto) throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var data = a.<Integer, Integer>memberMap("orders");
+            int p = data.partitionOf(1);
+            var keys = keys(data, p, 9);
+            try (var capture = auto ? source.autoCapture(a) : source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                data.put(keys.get(0), 1);
+                data.put(keys.get(1), 1);
+                data.put(keys.get(1), 2);
+                var readers = new Readers(source, a, p);
+                loseLogs(a);
+                data.remove(keys.get(0));
+                await(() -> source.progress(a, "named", p).end() == 4);
+                for (int i = 0; i < more; i++) data.put(keys.get(3 + i), 2);
+                await(() -> source.progress(a, "named", p).end() == 4 + more);
+                readers.assertRebuilt(data);
+                assertFalse(capture.completion().toCompletableFuture().isDone());
+            }
+        }
+    }
+
+    /** A late copy of the log takes over: it lacks the last records, and those that follow replace them. */
+    @Test
+    void aLogBackToAnEarlierStateResetsTheReadersOfTheLostRecords() throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var data = a.<Integer, Integer>memberMap("orders");
+            int p = data.partitionOf(1);
+            var keys = keys(data, p, 3);
+            var topics = MemberContext.of(a).maps(new Capability("collections", 1));
+            Readers readers;
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                byte[] log =
+                        ("__legio.cdc." + source.splits(new Context(a)).get(p).log()).getBytes(StandardCharsets.UTF_8);
+                data.put(keys.get(0), 1);
+                await(() -> source.progress(a, "named", p).end() == 3);
+                byte[] late = topics.readData("topics", log);
+                data.put(keys.get(1), 1);
+                data.put(keys.get(2), 1);
+                readers = new Readers(source, a, p);
+                assertTrue(topics.compareData("topics", log, topics.readData("topics", log), late));
+            }
+            data.remove(keys.get(0));
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                assertEquals(7, source.progress(a, "named", p).end());
+                readers.assertRebuilt(data);
+            }
+        }
+    }
+
+    @Test
+    void anotherCaptureOnTheSameLogAddsASingleResetAfterTheUnreadRecords() throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var data = a.<Integer, Integer>memberMap("orders");
+            int p = data.partitionOf(1);
+            var keys = keys(data, p, 2);
+            Readers readers;
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                for (int i = 1; i <= 3; i++) data.put(keys.get(0), i);
+                readers = new Readers(source, a, p);
+                data.put(keys.get(1), 1);
+                data.remove(keys.get(0));
+                await(() -> source.progress(a, "named", p).end() == 7);
+            }
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                assertEquals(5, source.progress(a, "named", p).next());
+                var expected = List.of(
+                        new Change<>(p, UPSERT, keys.get(1), 1),
+                        new Change<Integer, Integer>(p, DELETE, keys.get(0), null),
+                        new Change<Integer, Integer>(p, RESET, null, null),
+                        new Change<>(p, UPSERT, keys.get(1), 1),
+                        new Change<Integer, Integer>(p, READY, null, null));
+                for (var events : readers.read()) assertEquals(expected, events);
             }
         }
     }
