@@ -1073,6 +1073,7 @@ paths:
       parameters:
         - {name: details, in: query, schema: {type: string, enum: [stats, overview]}}
         - {name: format, in: query, schema: {type: string, enum: [names, fields, json, text]}}
+        - {$ref: '#/components/parameters/Shared'}
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
@@ -1123,7 +1124,11 @@ paths:
   /info:
     get:
       summary: Rapport du cluster
-      parameters: [{$ref: '#/components/parameters/ReportFormat'}]
+      description: |
+        Avec shared=true et le format JSON, le rapport n'a pas de champ maps, porte
+        ageMillis (temps écoulé depuis l'interrogation des membres) et est compressé
+        si la requête accepte gzip.
+      parameters: [{$ref: '#/components/parameters/ReportFormat'}, {$ref: '#/components/parameters/Shared'}]
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
@@ -2028,6 +2033,14 @@ paths:
         default: {$ref: '#/components/responses/ServiceFailure'}
 components:
   parameters:
+    Shared:
+      name: shared
+      in: query
+      description: |
+        true pour une page qui se rafraîchit. La réponse vient d'un relevé du cluster
+        partagé entre ces requêtes, en cours ou commencé il y a au plus 1,5 seconde. Sinon chaque requête
+        interroge les membres de données.
+      schema: {type: boolean, default: false}
     ReportFormat:
       name: format
       in: query

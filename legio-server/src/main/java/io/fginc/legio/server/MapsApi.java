@@ -30,6 +30,8 @@ import org.slf4j.LoggerFactory;
  *   <li>{@code GET /api/maps}: {@code {"complete":true,"maps":[{"name":"orders","entries":1010,
  *       "bytes":96973,"system":false}]}}, from {@link LegioNode#clusterInfo()}: maps with at least one
  *       stored entry; {@code system} for the reserved {@code __legio} maps (file trees)</li>
+ *   <li>{@code GET /api/maps?…&shared=true}: the same answer from a collection shared by the open pages,
+ *       slightly older ({@link SharedClusterInfo})</li>
  *   <li>{@code GET /api/maps?format=names}: readable user maps for completion, one name per line</li>
  *   <li>{@code GET /api/maps/{map}}: {@code {"name":"orders","stats":{"entries":…,"backupEntries":…,
  *       "memoryBytes":…,"hits":…,"misses":…,"hitRatio":0.5,"puts":…,"removals":…,"expirations":…,
@@ -64,9 +66,11 @@ final class MapsApi {
     private static final String PREFIX = "/api/maps";
 
     private final LegioNode legio;
+    private final SharedClusterInfo clusterInfo;
 
-    MapsApi(LegioNode legio) {
+    MapsApi(LegioNode legio, SharedClusterInfo clusterInfo) {
         this.legio = legio;
+        this.clusterInfo = clusterInfo;
     }
 
     void handle(HttpExchange ex) throws IOException {
@@ -82,12 +86,13 @@ final class MapsApi {
                             200,
                             MapExplorer.overview(
                                     legio,
+                                    clusterInfo.read(ex).info(),
                                     name -> MapAccess.readable(ex, name),
                                     Http.queryParameter(ex, "group"),
                                     Http.queryParameter(ex, "offset")));
                     return;
                 }
-                ClusterInfo info = legio.clusterInfo().join();
+                ClusterInfo info = clusterInfo.read(ex).info();
                 if ("stats".equals(Http.queryParameter(ex, "details"))) {
                     if ("fields".equals(Http.queryParameter(ex, "format"))) {
                         Http.send(

@@ -102,7 +102,7 @@ java -cp "build/bench:$cp" io.fginc.legio.server.ObservatoryProbe 30
 La sonde utilise un seul nœud local, deux ports de boucle locale et 75 % de GET
 pour 25 % de PUT sur une clé. Après échauffement, elle alterne la console
 désactivée (`off`), la collecte sans visiteur (`closed`) et la collecte avec
-lecture de `/info`, `/api/observatory` et `/api/observatory/traffic` toutes les deux secondes (`open`), puis
+lecture de `/info?shared=true`, `/api/observatory` et `/api/observatory/traffic` toutes les deux secondes (`open`), puis
 inverse l’ordre. Le débit et le CPU par opération incluent ces lectures. Le p99
 en microsecondes couvre uniquement les allers-retours HTTP de map, au plus le
 dernier million. Le CPU inclut le client dans la même JVM. La sonde ne mesure

@@ -303,7 +303,8 @@ JSON API (read-only, usable by tools; errors as `{"error":"..."}`):
 
 | Route | Response |
 |---|---|
-| `GET /info` | State of the cluster: members, partitions, transfers, maps (see [Cluster state](cluster.md#cluster-state)) |
+| `GET /info` | State of the cluster: members, partitions, transfers, maps (see [Cluster state](cluster.md#cluster-state)). Asks every data member |
+| `GET /info?shared=true` | For a page that polls: the same state without `maps`, compressed if the client accepts gzip, with `ageMillis` (see below) |
 | `GET /api/maps` | `{"complete":true,"maps":[{"name":"orders","entries":1010,"bytes":96973,"system":false}]}`; `system` for the internal `__legio…` maps |
 | `GET /api/maps/<map>` | `{"name":"orders","stats":{"entries":…,"backupEntries":…,"memoryBytes":…,"hits":…,"misses":…,"hitRatio":…,"puts":…,"removals":…,"expirations":…,"evictions":…}}` |
 | `GET /api/maps/<map>/entries?offset=0&limit=50&q=texte&cursor=…` | Page of entries taken in the read order of the map (partition, then stored key) and sorted by key within the page, `q` filters the keys that contain it: `{"total":1010,"matched":1010,"offset":0,"limit":50,"encrypted":false,"next":"AAAAAwE…","entries":[{"key":"\"A-42\"","value":"Order[…]","keyBytes":6,"valueBytes":40,"encrypted":false,"error":null,"truncated":false}]}`; `matched` is `null` with `q` if the request uses a cursor or if the read does not reach the end of the map; `next`, to pass back as `cursor`, gives the next page (`null` at the end); `limit` ≤ 500, text cut at 2,000 characters |
@@ -313,6 +314,11 @@ JSON API (read-only, usable by tools; errors as `{"error":"..."}`):
 | `GET /api/files/<arbre>?path=rapports/2026` | `{"tree":"docs","path":"rapports/2026","entries":[{"name":"q4.pdf","path":"rapports/2026/q4.pdf","directory":false,"size":18342,"modified":"2026-12-20T10:15:30Z"}]}` |
 | `GET /api/files/<arbre>/download?path=rapports/2026/q4.pdf` | The file, as a stream |
 | `GET /api/files/<arbre>/stats` | `{"tree":"docs","stats":{"fileBlocks":9,"storedBlocks":4,"sharedBlocks":3,"pendingGenerations":0,"deduplicationRatio":2.25}}` ([block statistics](files.md#block-statistics)) |
+
+With `shared=true`, `/info` and `/api/maps` answer from one reading of the cluster that all these requests share:
+the one under way, or the last one if it started at most 1.5 seconds ago. Ten open pages then cost the cluster no more than
+one or two. `ageMillis` in `/info` tells how long ago the members were asked. Each caller still gets only the maps it may read. Without `shared=true`, the members are asked for
+each request: use that form in a script that decides something from the answer, such as the next restart.
 
 A page of entries reads the map page by page, never whole: it reads the entries it skips
 (`offset`) and those it returns. To go far into a large map, pass `next` back as

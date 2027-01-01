@@ -40,11 +40,19 @@ final class InfoJson {
 
     static String render(ClusterInfo info) {
         InfoJson render = new InfoJson();
-        render.cluster(info);
+        render.cluster(info, -1);
         return render.json.toString();
     }
 
-    private void cluster(ClusterInfo info) {
+    /** With {@code "ageMillis":120} after {@code blocksAtRisk}, and without {@code maps}. */
+    static String polled(ClusterInfo info, long ageMillis) {
+        InfoJson render = new InfoJson();
+        render.cluster(info, ageMillis);
+        return render.json.toString();
+    }
+
+    /** @param ageMillis negative for the whole document */
+    private void cluster(ClusterInfo info, long ageMillis) {
         json.object()
                 .field("cluster", info.clusterName())
                 .field("version", info.version())
@@ -55,6 +63,7 @@ final class InfoJson {
                 .field("redundancy", info.redundancy().name())
                 .field("partitionsAtRisk", info.partitionsAtRisk())
                 .field("blocksAtRisk", info.blocksAtRisk());
+        if (ageMillis >= 0) json.field("ageMillis", ageMillis);
         json.name("reservedMembers").array();
         info.reservedMembers().forEach(json::value);
         PlacementInfo placement = info.placement();
@@ -74,9 +83,13 @@ final class InfoJson {
         info.members().forEach(this::member);
         json.end().name("migrations").array();
         info.migrations().forEach(this::migration);
-        json.end().name("maps").array();
-        info.maps().forEach(this::map);
-        json.end().name("quorums").array();
+        json.end();
+        if (ageMillis < 0) {
+            json.name("maps").array();
+            info.maps().forEach(this::map);
+            json.end();
+        }
+        json.name("quorums").array();
         info.quorums().forEach(this::quorum);
         json.end().name("partitions").array();
         info.partitions().forEach(this::partition);

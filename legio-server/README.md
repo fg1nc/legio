@@ -195,7 +195,7 @@ après redémarrage jusqu’à la réintégration explicite.
 | `GET /api/observatory/streams` | [Compteurs des flux du membre](#flux-continus-et-retard-cdc), si la console est activée | opérateur |
 | `POST /api/observatory/streams/cursor` | [Retard CDC d’une partition](#flux-continus-et-retard-cdc) en lecture seule, si la console est activée | opérateur |
 | `POST /api/network?peers=west,east` | [Test direct depuis ce membre](#diagnostic-réseau) | opérateur |
-| `/info` | état du cluster en JSON (`?format=text` : texte) | opérateur |
+| `/info` | état du cluster en JSON (`?format=text` : texte ; `?shared=true` : [relevé partagé](../docs/reference/observability.fr.md#console-web) pour une page qui se rafraîchit) | opérateur |
 | `/members` | membres | opérateur |
 | `/metrics` | jauges Prometheus de ce nœud | opérateur, ou [droit `metrics`](../docs/guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques) |
 | `/cluster/state` | `GET` ou `PUT ?value=ACTIVE\|FROZEN\|PASSIVE` | opérateur ; `PUT` : voir [administration sans jeton](#sans-jeton) |

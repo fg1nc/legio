@@ -11,7 +11,6 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
-import io.fginc.legio.ClusterInfo;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
@@ -64,7 +63,8 @@ import org.slf4j.LoggerFactory;
  *       answered and the time of the sample</li>
  *   <li>{@code GET /members}: one member per line, sorted by address</li>
  *   <li>{@code GET /info}: the cluster state ({@link LegioNode#clusterInfo()}) as JSON; {@code ?format=text}
- *       gives the aligned text table instead</li>
+ *       gives the aligned text table instead. A page that polls it adds {@code ?shared=true}: see
+ *       {@link SharedClusterInfo} and {@link Reports#polledInfo}</li>
  *   <li>{@code GET /maps/{map}}: every {@code key=value} of a map of strings</li>
  *   <li>{@code GET|PUT|DELETE /maps/{map}/{key}}: read, write (body = value, at most 1 MiB), remove
  *       one entry; {@code PUT ...?ttl=30} makes the entry expire after 30 seconds ({@code 0}: never)</li>
@@ -471,7 +471,8 @@ public final class HttpApi implements AutoCloseable {
             guarded(server, security, guard, NetworkProbe.LINK, network::link);
             guarded(server, security, guard, NetworkProbe.KEY, network::key);
         }
-        guarded(server, security, guard, "/info", ex -> info(legio, ex));
+        SharedClusterInfo clusterInfo = new SharedClusterInfo(legio);
+        guarded(server, security, guard, "/info", ex -> info(clusterInfo, ex));
         Observatory observatory = webUi ? new Observatory() : null;
         IncidentHistory history = webUi ? new IncidentHistory(observatory) : null;
         if (history != null) {
@@ -526,7 +527,11 @@ public final class HttpApi implements AutoCloseable {
         audit.watch(
                 authenticated(server, security, guard, "/stats/", admitted(legio, telemetry, ex -> stats(legio, ex))));
         audit.watch(authenticated(
-                server, security, guard, "/api/maps", admitted(legio, telemetry, new MapsApi(legio)::handle)));
+                server,
+                security,
+                guard,
+                "/api/maps",
+                admitted(legio, telemetry, new MapsApi(legio, clusterInfo)::handle)));
         audit.watch(guarded(
                 server,
                 security,
@@ -851,7 +856,7 @@ public final class HttpApi implements AutoCloseable {
     }
 
     /** Asks every member; one that does not answer within the call timeout is reported as unknown. */
-    private static void info(LegioNode legio, HttpExchange ex) throws IOException {
+    static void info(SharedClusterInfo clusterInfo, HttpExchange ex) throws IOException {
         if (!ex.getRequestMethod().equals("GET")) {
             send(ex, 405, "");
             return;
@@ -859,8 +864,11 @@ public final class HttpApi implements AutoCloseable {
         String query = ex.getRequestURI().getRawQuery();
         boolean text = query != null && List.of(query.split("&")).contains("format=text");
         try {
-            ClusterInfo info = legio.clusterInfo().join();
-            send(ex, 200, Reports.info(info, !text), text ? "text/plain" : "application/json");
+            SharedClusterInfo.Reading reading = clusterInfo.read(ex);
+            if (text) send(ex, 200, Reports.info(reading.info(), false));
+            else if (SharedClusterInfo.accepted(ex))
+                Http.sendPolled(ex, Reports.polledInfo(reading.info(), reading.ageMillis()));
+            else send(ex, 200, Reports.info(reading.info(), true), "application/json");
         } catch (RuntimeException e) {
             log.warn("HTTP GET /info failed", e);
             Http.sendError(ex, 500, "Cluster information unavailable: see the server log");

@@ -10,7 +10,8 @@ const VIEWS = ["cluster", "members", "network", "flux", "cp", "partitions", "bal
 
 const state = {
   live: true,
-  info: null,          // last /info
+  info: null,          // last /info, completed with maps
+  maps: null,          // last /api/maps, once the search or the key follower needed the names
   infoError: null,
   selectedPartition: null,
   entries: { map: null },
@@ -208,10 +209,17 @@ async function loadTreeStats() {
 
 // ---------------------------------------------------------------- polling
 
+/** The names of the maps, which /info?shared=true leaves out. Keeps the last ones when they cannot be read. */
+async function loadMaps() {
+  try { state.maps = (await getJson("/api/maps?shared=true")).maps; } catch (err) { state.maps ??= []; }
+  if (state.info) state.info.maps = state.maps;
+}
+
 async function refreshInfo() {
   try {
-    const info = await getJson("/info", { signal: AbortSignal.timeout(10000) });
+    const info = await getJson("/info?shared=true", { signal: AbortSignal.timeout(10000) });
     if (!state.live) return;
+    info.maps = state.maps || [];
     state.info = info;
     state.infoError = null;
     observatory.record(info);
@@ -236,6 +244,7 @@ async function tick() {
     const { view } = route();
     await refreshInfo();
     if (view === "maps" && route().args[0]) await fetchStats();
+    if (view === "flux" && state.maps === null) await loadMaps();
     if (view === "files" && state.files.trees === null) await loadTrees();
     if (view === "datasets" || view === "tasks") await refreshDatasets();
     if (view === "batches") await durableBatches.refresh();
@@ -265,6 +274,7 @@ window.addEventListener("pageshow", () => { document.getElementById("nodes").val
 window.addEventListener("hashchange", () => {
   const { view } = route();
   if (view !== "datasets") clearJobLookup();
+  if (view === "flux") loadMaps().then(render);
   if (view === "files") loadTrees();
   if (view === "batches") durableBatches.refresh().then(render);
   if (view === "workflows") workflowMonitor.refresh().then(render);

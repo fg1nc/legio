@@ -1,5 +1,6 @@
 package io.fginc.legio.reports;
 
+import io.fginc.legio.ClusterInfo;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MapInfo;
@@ -11,13 +12,14 @@ import java.util.function.Predicate;
 public final class MapExplorer {
     private MapExplorer() {}
 
-    public static Json overview(LegioNode node, Predicate<String> readable, String group, String start) {
+    /** @param info the cluster as {@link LegioNode#clusterInfo()} gives it, which may be a few seconds old */
+    public static Json overview(
+            LegioNode node, ClusterInfo info, Predicate<String> readable, String group, String start) {
         if (group != null && !group.equals("apps") && !group.equals("system")) {
             throw new IllegalArgumentException("Expected group=apps or group=system");
         }
         int offset = start == null ? 0 : Integer.parseInt(start);
         if (offset < 0) throw new IllegalArgumentException("Expected a non-negative offset");
-        var info = node.clusterInfo().join();
         var visible = new TreeMap<String, MapInfo>();
         for (var map : info.maps()) {
             if (readable.test(map.name())) visible.put(map.name(), map);

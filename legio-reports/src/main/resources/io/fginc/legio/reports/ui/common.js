@@ -621,7 +621,7 @@ function loading(error) {
 function mapOverview(request, opener) {
   function load(group, offset) {
     const next = state.mapOverview = { group, offset };
-    request("/api/maps?details=overview&group=" + group + "&offset=" + offset)
+    request("/api/maps?shared=true&details=overview&group=" + group + "&offset=" + offset)
       .then(data => { next.data = data; }, error => { next.error = error.message; })
       .finally(() => { if (next === state.mapOverview && route().view === "maps") render(); });
   }

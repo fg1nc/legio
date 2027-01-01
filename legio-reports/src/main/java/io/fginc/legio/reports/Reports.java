@@ -26,6 +26,14 @@ public final class Reports {
         return json ? InfoJson.render(info) : info.toString().stripTrailing();
     }
 
+    /**
+     * The JSON of {@link #info} for a page that polls: {@code ageMillis}, how long ago the members were asked, and no
+     * {@code maps}, a list without limit that a page asks for only where it shows it.
+     */
+    public static String polledInfo(ClusterInfo info, long ageMillis) {
+        return InfoJson.polled(info, ageMillis);
+    }
+
     /** Deployed applications in the order supplied by the node. */
     public static String applications(List<Application> apps, boolean asJson) {
         return io.fginc.legio.operations.ComputeLines.applications(
