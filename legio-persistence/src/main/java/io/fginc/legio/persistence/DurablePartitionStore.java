@@ -1257,6 +1257,11 @@ final class DurablePartitionStore implements MapJournal {
     }
 
     @Override
+    public EntryVersion version(int partition, String map, byte[] key) {
+        return entries.version(partition, map, key);
+    }
+
+    @Override
     public void put(int partition, String map, byte[] key, Versioned value) {
         if (!persistent(map)) {
             entries.put(partition, map, key, value);

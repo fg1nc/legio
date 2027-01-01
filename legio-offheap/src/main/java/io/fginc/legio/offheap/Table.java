@@ -164,6 +164,11 @@ final class Table {
         return slot < 0 ? null : versioned(ref(slot));
     }
 
+    EntryVersion version(byte[] key) {
+        long slot = find(key, hash(key));
+        return slot < 0 ? null : version(ref(slot));
+    }
+
     EntryAccess access(byte[] key) {
         long slot = find(key, hash(key));
         if (slot < 0) {

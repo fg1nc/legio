@@ -17,6 +17,7 @@ import io.fginc.legio.spi.PartitionStore;
 import io.fginc.legio.spi.StoredEntry;
 import io.fginc.legio.spi.Versioned;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -26,40 +27,34 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BooleanSupplier;
 
 /**
  * Compares the copies of each partition in the background and merges what differs. Only the active
- * primary starts a comparison. No network or digest work under the lock. A concurrent write can make
- * the snapshot stale: merge against the current version on both sides.
+ * primary starts a comparison. No network work under the lock, which is never held for more than a slice of
+ * the partition ({@link PartitionScan}). A concurrent write can make what was compared stale: merge against
+ * the current version on both sides.
  *
- * <p>Each node keeps the leaves of its last tree per partition, with the change counts of {@link
- * TrackedStore} they were hashed at: a round rehashes only the ranges changed since, and reads no
- * entry at all when nothing changed. Every {@link #VERIFY_EVERY} rounds a partition is rehashed
- * whole on both sides, which catches what changed in the store without going through it.
+ * <p>A round compares the digests {@link TrackedStore} keeps up to date: it reads no entry while they match,
+ * and then only looks for the entries of the ranges that differ. Every {@link #VERIFY_EVERY} rounds a partition
+ * is read whole on both sides, values included: that finds what changed in the store without going through it,
+ * and puts the digests right.
  */
 public final class AntiEntropy {
-    /** A partition is rehashed whole once every this many rounds. */
+    /** A partition is read whole once every this many rounds. */
     static final int VERIFY_EVERY = 10;
-
-    /** The leaves of the last tree of a partition and the change counts they were hashed at. */
-    private record Known(long[] changes, byte[] leaves) {}
-
-    /** What a round compares: the items of the changed ranges, and the leaves kept from before. */
-    private record Snapshot(long[] changes, List<MerkleTree.Item> items, Known known, boolean[] kept) {
-        MerkleTree tree() {
-            return new MerkleTree(items, known == null ? null : known.leaves(), kept);
-        }
-    }
 
     private final PartitionService partitions;
     private final PartitionStore store;
     private final TrackedStore tracked;
     private final Messenger messenger;
     private final Clock clock;
-    private final AtomicReferenceArray<Known> known;
     private final AtomicBoolean running = new AtomicBoolean();
     private long round;
+    /** When the round under way started, {@code null} between two rounds, and how long the last one took. */
+    private volatile Long startedAt;
+
+    private volatile long lastNanos;
 
     /**
      * @param store   the store the node reads and writes
@@ -73,7 +68,6 @@ public final class AntiEntropy {
         this.tracked = tracked;
         this.messenger = messenger;
         this.clock = clock;
-        this.known = new AtomicReferenceArray<>(partitions.partitionCount());
         messenger.register(Compare.TYPE, this::compare);
         messenger.register(Leaves.TYPE);
         messenger.register(Exchange.TYPE, this::exchange);
@@ -85,12 +79,22 @@ public final class AntiEntropy {
      */
     public void repair() {
         if (!running.compareAndSet(false, true)) return;
+        long start = clock.nanos();
+        startedAt = start;
         try {
             long r = round++;
             for (int p = 0; p < partitions.partitionCount(); p++) repair(p, (p + r) % VERIFY_EVERY == 0);
         } finally {
+            lastNanos = clock.nanos() - start;
+            startedAt = null;
             running.set(false);
         }
+    }
+
+    /** How long the last round took, or the one under way once it has taken longer; zero before the first. */
+    public Duration roundTime() {
+        Long start = startedAt;
+        return Duration.ofNanos(start == null ? lastNanos : Math.max(lastNanos, clock.nanos() - start));
     }
 
     private void repair(int p, boolean verify) {
@@ -99,25 +103,21 @@ public final class AntiEntropy {
         List<Member> copies = table.replicas(p);
         if (copies.size() < 2) return;
         long epoch = partitions.epoch(p);
-        Snapshot snapshot = partitions.withLock(p, () -> current(p, table, epoch) ? snapshot(p, verify) : null);
-        if (snapshot == null) return;
-        var tree = snapshot.tree();
-        known.set(p, new Known(snapshot.changes(), tree.leaves()));
+        byte[] mine = digests(p, verify, () -> current(p, table, epoch));
+        if (mine == null) return;
         String primary = copies.getFirst().uuid();
         for (Member backup : copies.subList(1, copies.size())) {
             if (!current(p, table, epoch)) return;
             try {
-                Message response =
-                        messenger.call(backup.address(), new Compare(p, epoch, primary, tree.root(), verify));
+                Message response = messenger.call(backup.address(), new Compare(p, epoch, primary, mine, verify));
                 if (response instanceof Claim ahead && ahead.partition() == p && ahead.epoch() > partitions.epoch(p)) {
                     // Another primary served this backup meanwhile: take what it left before serving on.
                     partitions.resync(p);
                     return;
                 }
                 if (!(response instanceof Leaves leaves)) continue;
-                List<Integer> differences = tree.differences(leaves.hashes());
-                Map<Integer, List<EntryVersion>> versions =
-                        partitions.withLock(p, () -> versions(p, new HashSet<>(differences)));
+                List<Integer> differences = MerkleTree.differences(mine, leaves.hashes());
+                Map<Integer, List<EntryVersion>> versions = versions(p, new HashSet<>(differences));
                 for (int range : differences) {
                     if (!exchange(p, table, epoch, primary, backup, range, versions.getOrDefault(range, List.of()))) {
                         return;
@@ -192,48 +192,50 @@ public final class AntiEntropy {
     }
 
     /**
-     * Caller holds the lock. The change counts of the partition, and the versions of the entries of
-     * the ranges changed since the last tree (all of them with {@code verify}), with the value of
-     * each entry whose digest the store does not keep: hashed later, outside the lock. Blocks are
-     * not read. Nothing is read when no range changed.
+     * The digests of this copy, range after range: those kept up to date with the writes, or with {@code verify}
+     * the leaves of a tree of every entry and its value. {@code null} once {@code valid}, tested under the lock,
+     * is false, or while another comparison reads the same partition.
      */
-    private Snapshot snapshot(int p, boolean verify) {
-        long[] changes = tracked.changes(p);
-        Known before = verify ? null : known.get(p);
-        boolean[] kept = new boolean[MerkleTree.FANOUT];
-        boolean changed = false;
-        for (int i = 0; i < kept.length; i++) {
-            kept[i] = before != null && before.changes()[i] == changes[i];
-            changed |= !kept[i];
+    private byte[] digests(int p, boolean verify, BooleanSupplier valid) {
+        byte[][] known = {null};
+        PartitionScan scan = partitions.withLock(p, () -> {
+            if (!valid.getAsBoolean()) return null;
+            if (!verify) known[0] = tracked.digests(p);
+            return known[0] != null ? null : tracked.scan(p, verify);
+        });
+        if (scan == null) return known[0];
+        try {
+            while (true) {
+                Boolean over = partitions.withLock(p, () -> valid.getAsBoolean() ? (Boolean) scan.read() : null);
+                if (over == null) return null;
+                if (over) return verify ? scan.tree().leaves() : scan.digests();
+                scan.hash();
+            }
+        } finally {
+            partitions.withLock(p, () -> tracked.close(p));
         }
-        List<MerkleTree.Item> items = new ArrayList<>();
-        if (changed) {
-            store.forEachVersion(p, v -> {
-                if (kept[MerkleTree.range(v.map(), v.key())]) {
-                    return;
-                }
-                if (v.removed() || v.digest() != null) {
-                    items.add(new MerkleTree.Item(v, null));
-                    return;
-                }
-                Versioned value = store.get(p, v.map(), v.key());
-                if (value != null && !value.removed()) {
-                    items.add(new MerkleTree.Item(v, value.value()));
-                }
-            });
-        }
-        return new Snapshot(changes, items, before, kept);
     }
 
-    /** Caller holds the lock. The versions of the entries of {@code ranges}, by range. */
+    /**
+     * The versions of the entries of {@code ranges}, by range, read slice by slice: an entry changed meanwhile
+     * can be missing or there twice, and one the store moved can be missing. The next round finds it.
+     */
     private Map<Integer, List<EntryVersion>> versions(int p, Set<Integer> ranges) {
         Map<Integer, List<EntryVersion>> byRange = new HashMap<>();
         if (ranges.isEmpty()) return byRange;
-        store.forEachVersion(p, v -> {
-            int range = MerkleTree.range(v.map(), v.key());
-            if (ranges.contains(range))
-                byRange.computeIfAbsent(range, r -> new ArrayList<>()).add(v);
-        });
+        for (String map : partitions.withLock(p, () -> store.maps(p))) {
+            long[] cursor = {0};
+            do {
+                partitions.withLock(p, () -> {
+                    cursor[0] = store.forEachVersion(p, map, cursor[0], PartitionScan.STEP, v -> {
+                        int range = MerkleTree.range(v.map(), v.key());
+                        if (ranges.contains(range))
+                            byRange.computeIfAbsent(range, r -> new ArrayList<>())
+                                    .add(v);
+                    });
+                });
+            } while (cursor[0] != 0);
+        }
         byRange.values().forEach(range -> range.sort(Floors.FIRST));
         return byRange;
     }
@@ -249,37 +251,40 @@ public final class AntiEntropy {
     }
 
     /**
-     * Answers the leaves of this backup when its root differs, and a {@link Claim} of the epoch it knows
+     * Answers the digests of this backup when they differ, and a {@link Claim} of the epoch it knows
      * when that is above the primary's: the primary then syncs again before any comparison.
      */
     private Message compare(Compare request) {
         int p = request.partition();
         long epoch = partitions.withLock(p, () -> backs(p, request.primary()) ? partitions.epoch(p) : 0L);
         if (epoch > request.epoch()) return new Claim(p, epoch);
-        Snapshot snapshot = partitions.withLock(
-                p, () -> accepts(p, request.primary(), request.epoch()) ? snapshot(p, request.verify()) : null);
-        if (snapshot == null) return new Ack();
-        var local = snapshot.tree();
-        known.set(p, new Known(snapshot.changes(), local.leaves()));
-        return Arrays.equals(local.root(), request.root()) ? new Ack() : new Leaves(local.leaves());
+        byte[] mine = digests(p, request.verify(), () -> accepts(p, request.primary(), request.epoch()));
+        if (mine == null || Arrays.equals(mine, request.digests())) return new Ack();
+        return new Leaves(mine);
     }
 
     private Message exchange(Exchange request) {
         int p = request.partition();
-        return partitions.withLock(p, () -> {
-            if (!accepts(p, request.primary(), request.epoch())) return new Ack();
+        BooleanSupplier accepted = () -> accepts(p, request.primary(), request.epoch());
+        boolean merged = partitions.withLock(p, () -> {
+            if (!accepted.getAsBoolean()) return false;
             merge(p, request.range(), request.entries(), true);
-            if (!request.page()) return new Ack();
-            List<EntryVersion> range =
-                    new ArrayList<>(versions(p, Set.of(request.range())).getOrDefault(request.range(), List.of()));
-            range.sort(ORDER);
-            int from = 0;
-            if (request.afterMap() != null) {
-                EntryVersion after =
-                        new EntryVersion(request.afterMap(), request.afterKey(), 0, "", Expiry.NONE, true, 0, null);
-                while (from < range.size() && ORDER.compare(range.get(from), after) <= 0) from++;
-            }
-            int end = from;
+            return true;
+        });
+        if (!merged || !request.page()) return new Ack();
+        List<EntryVersion> range =
+                new ArrayList<>(versions(p, Set.of(request.range())).getOrDefault(request.range(), List.of()));
+        range.sort(ORDER);
+        int from = 0;
+        if (request.afterMap() != null) {
+            EntryVersion after =
+                    new EntryVersion(request.afterMap(), request.afterKey(), 0, "", Expiry.NONE, true, 0, null);
+            while (from < range.size() && ORDER.compare(range.get(from), after) <= 0) from++;
+        }
+        int first = from;
+        return partitions.withLock(p, () -> {
+            if (!accepted.getAsBoolean()) return new Ack();
+            int end = first;
             List<StoredEntry> entries = List.of();
             while (entries.isEmpty() && end < range.size()) { // a piece whose entries all went: the next one
                 int start = end;

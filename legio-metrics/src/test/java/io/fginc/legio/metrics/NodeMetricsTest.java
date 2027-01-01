@@ -48,6 +48,7 @@ class NodeMetricsTest {
                 var text = metrics.prometheus();
                 assertTrue(text.contains("# TYPE legio_primary_entries gauge\nlegio_primary_entries 1\n"));
                 assertTrue(text.endsWith("\n"));
+                assertTrue(text.contains("# TYPE legio_anti_entropy_round_seconds gauge\n"), text);
                 assertTrue(text.contains("legio_file_blocks 0\n"));
                 assertTrue(text.contains("legio_file_blocks_at_risk 0\n"));
                 assertTrue(text.contains("legio_quorum_protected 1\n"), text);
@@ -65,7 +66,7 @@ class NodeMetricsTest {
                     assertEquals(0.0, value(text, metric));
                 }
                 assertEquals(
-                        28,
+                        29,
                         text.lines()
                                 .filter(line -> line.startsWith("legio_") && !line.startsWith("legio_jvm_"))
                                 .count());

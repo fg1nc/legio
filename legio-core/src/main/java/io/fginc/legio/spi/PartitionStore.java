@@ -31,6 +31,19 @@ public interface PartitionStore {
     /// @return the stored version, or `null` if absent
     Versioned get(int partition, String map, byte[] key);
 
+    /// The version of the entry, as [#forEachVersion] gives it; `null` when the key was never stored. Called
+    /// before writes: a store that keeps values away from the heap answers without reading them. The
+    /// default goes through [#get].
+    ///
+    /// @param partition zero-based partition holding the data
+    /// @param map name of the map within this partition
+    /// @param key serialized entry key
+    /// @return the version metadata, or `null` if absent
+    default EntryVersion version(int partition, String map, byte[] key) {
+        Versioned value = get(partition, map, key);
+        return value == null ? null : EntryVersion.of(new StoredEntry(map, key, value));
+    }
+
     /// Stores or replaces the entry. Replacing keeps its [EntryAccess].
     ///
     /// @param partition zero-based partition holding the data

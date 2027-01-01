@@ -290,6 +290,31 @@ public abstract class PartitionStoreContract {
     }
 
     @Test
+    void theVersionOfAnEntryIsTheOneAPassGives() {
+        store.put(1, "m", key("a"), new Versioned(key("hello"), 77, "w1", new Expiry(500, 20)));
+        store.put(1, "m", key("b"), marker(78));
+        store.put(1, "n", key("a"), value("", 79));
+        assertNull(store.version(1, "m", key("c")));
+        assertNull(store.version(1, "none", key("a")));
+        assertNull(store.version(0, "m", key("a")));
+        int[] seen = {0};
+        store.forEachVersion(1, v -> {
+            EntryVersion one = store.version(1, v.map(), v.key());
+            assertEquals(v.map(), one.map());
+            assertArrayEquals(v.key(), one.key());
+            assertEquals(v.timestamp(), one.timestamp());
+            assertEquals(v.writer(), one.writer());
+            assertEquals(v.expiry(), one.expiry());
+            assertEquals(v.removed(), one.removed());
+            assertEquals(v.length(), one.length());
+            seen[0]++;
+        });
+        assertEquals(3, seen[0]);
+        store.remove(1, "m", key("a"));
+        assertNull(store.version(1, "m", key("a")));
+    }
+
+    @Test
     void aPassOverAMapEndsWhileItChangesAndCountsItsRemovalMarkers() {
         for (int i = 0; i < 200; i++) {
             store.put(2, "m", key("k" + i), i % 4 == 0 ? marker(i + 1) : value("v" + i, i + 1));

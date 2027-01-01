@@ -125,6 +125,16 @@ public final class BlockPartitionStore implements PartitionStore {
         return resolve(partition, map, key, stored);
     }
 
+    /** A block's length and digest come from its reference: it is not read. */
+    @Override
+    public EntryVersion version(int partition, String map, byte[] key) {
+        if (!blockMap.test(map)) return entries.version(partition, map, key);
+        Versioned stored = entries.get(partition, map, key);
+        if (stored == null) return null;
+        StoredEntry entry = new StoredEntry(map, key, stored);
+        return stored.removed() ? EntryVersion.of(entry) : blockVersion(entry);
+    }
+
     /** The version with its bytes read back; {@code null} (and the entry forgotten) when they cannot be. */
     private Versioned resolve(int partition, String map, byte[] key, Versioned stored) {
         byte[] reference = stored.value();

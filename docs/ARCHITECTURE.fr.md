@@ -1243,19 +1243,40 @@ charger le fournisseur. Les index configurés au démarrage exigent le module.
 
 ### Réconciliation périodique des partitions
 
-Chaque primaire actif prend un instantané des références sous le verrou de partition.
-L'instantané ne contient que les versions (`PartitionStore.forEachVersion`) et, pour les
-valeurs dont le stockage ne garde pas l'empreinte, une référence vers les octets : un bloc de
-fichier sur disque n'est jamais relu pour comparer des copies. Hors verrou, il répartit les
-entrées en 64 plages par hachage du nom de map et de la clé, puis trie chaque plage par nom et
-octets de clé. Une feuille est le SHA-256 de ses entrées : map, clé, horodatage, auteur,
-expiration, suppression, et SHA-256 de la valeur. La racine est le SHA-256 des 64 empreintes
-ordonnées. Les entrées des plages divergentes sont relues, octets compris, au moment de l'échange.
+Les entrées d'une partition se répartissent en 64 plages par hachage du nom de map et de la clé. Chaque
+copie tient une empreinte par plage (`RangeDigests`) : la somme, sur 64 bits, d'un hachage de chaque
+entrée (map, clé, horodatage, auteur, expiration, suppression). Une écriture retire le hachage de
+l'entrée qu'elle remplace et ajoute celui de la nouvelle : elle ne lit que cette version
+(`PartitionStore.version`, sans la valeur). Comparer deux copies ne demande donc aucune lecture, quel que
+soit le nombre d'écritures depuis le tour d'avant. Coût : 512 octets par partition, rien par entrée.
 
-Le primaire envoie la racine à chaque sauvegarde. Une sauvegarde qui connaît une époque plus
+**Une empreinte fausse cacherait une divergence pour toujours.** Trois gardes :
+
+- tout changement d'une partition passe par `TrackedStore`, et l'empreinte n'y change qu'à un endroit
+  (`changed`, ou `forget` quand beaucoup d'entrées changent d'un coup : l'empreinte est alors oubliée, et
+  recalculée au tour suivant). Les simulations comparent, à la fin de chaque scénario, l'empreinte tenue et
+  celle recalculée entrée par entrée ;
+- à chaque tour, le nombre d'entrées comptées dans l'empreinte doit être celui du store ;
+- une partition sur dix est lue en entier à chaque tour, des deux côtés (`Compare.verify`) : les empreintes
+  tenues sont remplacées par celles de cette lecture (un écart donne un `WARNING`), et les copies sont
+  comparées par les feuilles d'un arbre de Merkle qui couvre aussi les valeurs. Une feuille est le SHA-256
+  des entrées de la plage triées par nom et octets de clé : map, clé, horodatage, auteur, expiration,
+  suppression, et SHA-256 de la valeur, ou l'empreinte que le stockage en garde (un bloc de fichier n'est
+  jamais relu). Une valeur abîmée sous la même version se trouve donc en dix tours au plus.
+
+La lecture d'une partition entière (`PartitionScan`) ne tient jamais le verrou pour plus de 1 000 versions
+ou 1 Mio de valeurs, et hache hors verrou. Entre deux tranches, `TrackedStore` lui dit quelles clés
+changent ; elle les relit à la fin, sous un même verrou pour les dernières, et finit ainsi sur l'état de la
+partition à un instant. Un store qui déplace ses entrées entre deux tranches (index hors tas qui grandit)
+peut en faire manquer : le nombre d'entrées le dit, et la lecture recommence. Après trois passages, ou si
+les écritures vont plus vite qu'elle, une dernière se fait d'un seul tenant. Un store qui ne compte pas ses
+entrées (`removedCount` à -1) est toujours lu d'un seul tenant.
+
+Le primaire envoie ses 64 empreintes à chaque sauvegarde. Une sauvegarde qui connaît une époque plus
 grande répond par un `Claim` de cette époque : un autre primaire l'a servie, et peut lui avoir laissé
 des entrées. Le primaire se resynchronise alors. En cas d’écart, la sauvegarde renvoie
-les empreintes des feuilles. Pour chaque feuille divergente, les deux membres fusionnent
+les siennes. Les versions des plages divergentes sont alors cherchées, par tranches aussi, puis relues, octets
+compris, au moment de l'échange. Pour chaque plage divergente, les deux membres fusionnent
 leurs entrées sous verrou en vérifiant le rôle et l’époque. La version la plus récente
 gagne. À version identique, la suppression gagne et les octets du primaire départagent
 deux valeurs vivantes. Une modification concurrente ou une liaison indisponible peut
@@ -1264,15 +1285,10 @@ les siens (`Exchange`, accusés un à un), puis lit ceux de la sauvegarde page p
 reprenant après la dernière entrée reçue (map puis clé, dans l'ordre de la plage) ; une plage
 plus grosse qu'un message se répare donc aussi.
 
-Le store du tas ne garde pas le SHA-256 de chaque valeur (calculé à l'écriture, il éviterait de
-hacher les valeurs des plages modifiées à chaque tour) : mesuré sous écritures continues (2 membres,
-500 000 entrées, 2 000 écritures par seconde réparties sur toutes les clés, un tour par seconde), un
-tour qui ne hache aucune valeur ne coûte pas moins pour des valeurs de 100 octets (le coût est dans
-l'en-tête de chaque entrée, le tri et l'instantané), et environ 100 à 170 ms de processeur par
-seconde de moins pour des valeurs de 1 Kio, soit 3 à 6 ms par seconde avec l'intervalle par défaut
-de 30 s. En face : 32 octets de plus par entrée (320 Mo pour 10 millions d'entrées, environ 10 % de
-la mémoire d'une entrée de 100 octets) et un SHA-256 de plus à chaque écriture, sur chaque copie.
-Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`BlockPartitionStore`).
+Le store du tas ne garde pas le SHA-256 de chaque valeur : seule la lecture d'une partition sur dix par
+tour en a besoin. Le garder coûterait 32 octets de plus par entrée (320 Mo pour 10 millions d'entrées) et
+un SHA-256 de plus à chaque écriture, sur chaque copie. Les blocs de fichiers, eux, gardent leur empreinte
+dans leur référence (`BlockPartitionStore`).
 
 ### Événements de map (écouteurs)
 
@@ -1584,7 +1600,7 @@ filtres et écouteurs n'ont pas à voyager ni à être sérialisables.
 | Un nœud revient | Reconnu par son identité (génération plus récente) ; ses copies passent `SYNCING`, tirent celles des autres propriétaires, puis `ACTIVE`. Les comparaisons périodiques reprennent sur les copies actives |
 | Arrêt propre | Transfert de chaque copie aux propriétaires de la vue sans ce nœud (par morceaux, quelques partitions à la fois, chacun ne recevant que les plages Merkle où sa copie diffère : un propriétaire qui avait déjà tout ne reçoit presque rien), puis diffusion `LEFT` ; ces copies, gardées `LEAVING` par un receveur qui n'est pas encore propriétaire, ne sont jamais perdues. Dès le début du transfert, le nœud qui part refuse les `HandOff` (`Failure`) : le receveur garde sa copie `LEAVING` et la redonne quand sa vue ne compte plus ce nœud, au lieu de la lui rendre. Il ne prend plus d'écriture comme primaire (l'appelant redemande, puis s'adresse au nouveau propriétaire) ; les lectures restent servies. Ainsi une écriture acquittée survit au départ, même avec `backupCount=0` |
 | Coupure réseau | Chaque côté déclare l'autre `DEAD` et continue avec ses propres primaires. Au retour, le push-pull vers les adresses de `Discovery` absentes de la vue remet les deux côtés en contact ; chacun réfute la mort que l'autre lui attribue (incarnation +1) et la vue grandit. Les nouveaux propriétaires et les primaires dont les copies changent tirent les copies (`SYNCING`) ; les anciens détenteurs passent `LEAVING` et transmettent jusqu'à accusé de chaque propriétaire ; chaque entrée se fusionne par « dernière écriture gagne » (HLC, suppressions comprises). Garanti : toute version écrite et acquittée d'un côté ou de l'autre survit, sauf si une version plus récente (HLC, puis écrivain) de la même clé existe. Une suppression d'une clé absente de ce côté n'écrit rien. Pendant la réconciliation, une lecture peut encore voir l'ancienne valeur. Une map protégée par `minClusterSize` ne sert ses opérations protégées que du côté qui voit assez de membres (ci-dessous) |
-| Copie silencieusement divergente | **Anti-entropie** de fond : les copies comparent les arbres de Merkle de chaque partition et n'échangent que les branches différentes. `TrackedStore`, sous le store des blocs, compte les changements de chacune des 64 plages par partition ; `AntiEntropy` garde les feuilles de son dernier arbre avec ces compteurs et ne rehache que les plages dont le compteur a bougé (rien n'est lu sans écriture). Une partition sur dix est hachée en entier à chaque tour, des deux côtés (`Compare.verify`), pour ce qui a changé dans le stockage sans passer par le store. Le tour tourne sur un fil à lui, jamais deux à la fois |
+| Copie silencieusement divergente | **Anti-entropie** de fond : les copies comparent l'empreinte de chacune des 64 plages de chaque partition, tenue à jour par chaque écriture (`TrackedStore`, sous le store des blocs), et n'échangent que les plages différentes : rien n'est lu tant que les copies concordent. Une partition sur dix est lue et hachée en entier à chaque tour, valeurs comprises, des deux côtés (`Compare.verify`), pour ce qui a changé dans le stockage sans passer par le store, et pour remettre les empreintes justes. Le tour tourne sur un fil à lui, jamais deux à la fois |
 
 Il n'y a plus de « fusion de clusters » : un cluster coupé en deux reste un seul cluster dont les
 nœuds se sont perdus de vue un moment.
@@ -1823,7 +1839,8 @@ Le nœud possède le store qu'il a créé et le ferme à son arrêt quand il est
   Un futur commit groupé devra garder la règle « réserver avant de journaliser » : la place est
   réservée, ou le refus décidé, avant que l'enregistrement entre dans un tampon de commit.
 - **Empreintes.** `forEachVersion` ne donne pas de SHA-256 : la réconciliation (Merkle) lit la
-  valeur par `get`, comme pour le store sur le tas, pour les seules plages modifiées.
+  valeur par `get`, comme pour le store sur le tas, pour les partitions qu'un tour lit en entier. `version`,
+  appelée avant chaque écriture pour tenir l'empreinte de la plage, ne copie que l'en-tête de l'entrée.
 - **Compteurs.** Chaque table tient le nombre d'entrées vivantes, leurs octets de clé et de valeur
   et le nombre d'entrées à durée de vie : `size()` d'une map sans durée de vie et le rapport de
   stockage (`info()`, `/metrics`) les lisent sans parcourir les entrées. Le store des blocs
@@ -3406,4 +3423,4 @@ d'acceptation à chaque étape.
 5. ✅ **Primaires à époque** et états de partition (`SYNCING`, `ACTIVE`, `LEAVING`), identité stable.
 6. ✅ **Cohérence réglable**, hinted handoff, read repair.
 7. **Anti-entropie** par arbres de Merkle.
-    - [x] Comparaison des racines et réparation des seules plages divergentes (démo `merkle`).
+    - [x] Comparaison des empreintes par plage et réparation des seules plages divergentes (démo `merkle`).

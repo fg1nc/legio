@@ -28,6 +28,7 @@ nodes of the same cluster. Backup copies are counted separately.
 | `legio_primary_partitions`, `legio_backup_partitions` | Partitions held locally |
 | `legio_primary_entries`, `legio_backup_entries` | Local entries |
 | `legio_primary_bytes`, `legio_backup_bytes` | Bytes of the local serialized keys and values |
+| `legio_anti_entropy_round_seconds` | Duration of the last [comparison of the copies](cluster.md#background-repair) with the backups, or of the current one once it has taken longer; 0 before the first. Grows with the data held by the node, hardly with the writes. Beyond `antiEntropyInterval`, rounds follow one another with little rest: lengthen the interval |
 | `legio_placement_topology_aware` | 1 when the placement of the copies follows the [topology](cluster.md#topology) (zone, host) of all the data members |
 | `legio_placement_degraded_partitions` | Partitions where two copies share a host, a rack or a zone: not enough zones or hosts |
 | `legio_placement_undeclared_members` | Data members without a topology while others declare one: the topology is ignored |

@@ -44,6 +44,11 @@ public final class SplitPartitionStore implements PartitionStore, AutoCloseable 
     }
 
     @Override
+    public EntryVersion version(int partition, String map, byte[] key) {
+        return of(map).version(partition, map, key);
+    }
+
+    @Override
     public void put(int partition, String map, byte[] key, Versioned value) {
         of(map).put(partition, map, key, value);
     }
