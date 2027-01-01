@@ -11,6 +11,7 @@ const TOKEN = document.querySelector('meta[name="legio-token"]').content;
 const state = {
   info: null,            // last "info" event: the document of info --json
   apps: null,            // last "apps" event: the document of apps --json
+  undeployed: null,      // the result of the last undeploy of this visit
   live: false,
   selectedPartition: null,
   datasets: null, datasetsError: null,
@@ -18,7 +19,7 @@ const state = {
   map: null,             // explorer and entry form of the open map
   structures: { open: "counter", form: { counter: "visites", delta: "1", set: "tags", setValue: "", queue: "jobs", queueValue: "",
     capacity: "", wait: "0", topic: "actu", topicValue: "" }, log: [] },
-  files: { path: null, listing: null, error: null, view: null, open: null },
+  files: { path: null, listing: null, error: null, view: null, open: null, sending: null },
   compute: { open: "fill", form: { count: "10000", seed: "2026", n: "5", map: "orders", key: "", nodesMap: "" }, log: [] },
   terminal: { open: false, lines: [], history: [], index: 0, prompt: "legio> ", busy: false },
   quit: false,
@@ -88,19 +89,41 @@ function resultBlock(entry) {
     !entry.output && !entry.errors ? h("pre", { class: "muted" }, entry.code === 0 ? "(fait)" : `(code ${entry.code})`) : null);
 }
 
-/** Runs words, keeps the result at the top of log (at most 30), then re-renders. */
-async function logged(log, words) {
-  let entry;
+/** Runs words; the result for resultBlock(), a failed call included. */
+async function execute(words) {
   try {
     const r = await run(words);
-    entry = { command: commandText(words), output: r.output, errors: r.errors, code: r.code };
+    return { command: commandText(words), output: r.output, errors: r.errors, code: r.code };
   } catch (err) {
-    entry = { command: commandText(words), output: "", errors: err.message, code: -1 };
+    return { command: commandText(words), output: "", errors: err.message, code: -1 };
   }
+}
+
+/** Keeps a result at the top of log (at most 30), then re-renders. */
+function keep(log, entry) {
   log.unshift(entry);
   log.length = Math.min(log.length, 30);
   render();
-  return entry;
+}
+
+/** The commands of destroy() without an answer yet. */
+const destroying = new Set();
+/** Whether destroy() runs these words: a button drawn meanwhile stays disabled. */
+const isDestroying = words => destroying.has(commandText(words));
+
+/**
+ * Runs a command that deletes or replaces data: asks first, disables button until the answer, then show(result) tells how it
+ * ended. Draw the button with disabled: isDestroying(words) when its view can be drawn again during the call.
+ */
+async function destroy(button, question, words, show) {
+  if (isDestroying(words) || !confirm(question)) return;
+  const key = commandText(words);
+  destroying.add(key);
+  button.disabled = true;
+  const entry = await execute(words);
+  destroying.delete(key);
+  button.disabled = false;
+  show(entry);
 }
 
 // ---------------------------------------------------------------- routing
@@ -114,6 +137,7 @@ function render() {
   const { view, args } = route();
   closeLogs();
   if (view !== "maps" || args[0]) state.mapOverview = null;
+  if (view !== "apps") state.undeployed = null;
   if (state.map && (view !== "maps" || args[0] !== state.map.name)) {
     state.map.explorer.close();
     state.map = null;
@@ -197,16 +221,18 @@ const networkView = createNetworkView(api, () => { if (!state.quit && route().vi
 function viewApps() {
   const apps = state.apps ? state.apps.applications : null;
   if (!apps) return loading(null);
-  return page(null, apps.length === 0
+  return page(null, state.undeployed && h("div", { class: "log", role: "status" }, resultBlock(state.undeployed)), apps.length === 0
     ? h("div", { class: "empty" }, "Aucune application. Le premier calcul y range les classes de la console.")
     : dataTable(["Identifiant", ">Classes", ">Taille", "Déployée", ""], apps.map(a => h("tr", {},
       h("td", { class: "mono" }, a.id),
       h("td", { class: "num" }, num(a.classes)),
       h("td", { class: "num" }, bytes(a.bytes)),
       h("td", { class: "muted" }, new Date(a.deployedAt).toLocaleString("fr-FR")),
-      h("td", { class: "num" }, h("button", { type: "button", onclick: async () => {
-        if (confirm(`Retirer l'application ${a.id} du cluster ?`)) await run(command("undeploy", [a.id]));
-      } }, "Retirer"))))));
+      h("td", { class: "num" }, h("button", { type: "button", class: "danger", disabled: isDestroying(command("undeploy", [a.id])),
+        onclick: e => destroy(e.target, `Retirer l’application ${a.id} du cluster ?`, command("undeploy", [a.id]), entry => {
+          state.undeployed = entry;
+          if (route().view === "apps") render();
+        }) }, "Retirer"))))));
 }
 
 // ---------------------------------------------------------------- maps
@@ -223,9 +249,9 @@ function viewMaps([name]) {
   const m = state.map;
   return mapPage(name, m.replicated ? null : m.stats, [
     h("button", { type: "button", onclick: loadMap }, "Actualiser"),
-    h("button", { type: "button", onclick: () => {
-      if (confirm(`Vider la map ${m.name} ?`)) mapCommand(command("clear", [m.name], mapOptions(m, false)));
-    } }, "Vider"),
+    h("button", { type: "button", class: "danger", disabled: isDestroying(command("clear", [m.name], mapOptions(m, false))),
+      onclick: e => destroy(e.target, `Vider la map ${m.name} ?`, command("clear", [m.name], mapOptions(m, false)),
+        entry => showResult(m, entry)) }, "Vider"),
     h("button", { type: "button", id: "write-entry", class: "main", onclick: () => { m.side = true; render(); m.key.focus(); } },
       "Écrire une entrée")],
     m.explorer, m.side && m.aside,
@@ -254,7 +280,7 @@ function openMap(name) {
   m.consistency = h("select", { id: "entry-consistency" }, ["", "ONE", "QUORUM", "ALL"].map(c =>
     h("option", { value: c }, c || "Par défaut")));
   m.result = h("div", { class: "log", role: "status" });
-  const key = name => () => mapCommand(command(name, [m.name, m.key.value], mapOptions(m, true)), name === "del");
+  const key = name => command(name, [m.name, m.key.value], mapOptions(m, true));
   const write = e => {
     e.preventDefault();
     const ttl = m.when.value === "put" && m.ttl.value ? [option("--ttl", m.ttl.value)] : [];
@@ -267,9 +293,11 @@ function openMap(name) {
         labelled("Durée de vie (s)", m.ttl, "Maps partitionnées uniquement"),
         labelled("Cohérence", m.consistency, "Pour une clé, en lecture et en écriture")),
       h("div", { class: "toolbar" }, h("button", { type: "submit", class: "main" }, "Écrire"),
-        h("button", { type: "button", title: "get", onclick: key("get") }, "Lire"),
-        h("button", { type: "button", title: "contains", onclick: key("contains") }, "Vérifier"),
-        h("button", { type: "button", title: "del", class: "danger", onclick: key("del") }, "Supprimer"))),
+        h("button", { type: "button", title: "get", onclick: () => mapCommand(key("get"), false) }, "Lire"),
+        h("button", { type: "button", title: "contains", onclick: () => mapCommand(key("contains"), false) }, "Vérifier"),
+        h("button", { type: "button", title: "del", class: "danger", onclick: e =>
+          destroy(e.target, `Supprimer la clé « ${m.key.value} » de la map ${m.name} ?`, key("del"), entry => showResult(m, entry)) },
+        "Supprimer"))),
     m.result);
   loadMap();
 }
@@ -294,16 +322,14 @@ async function loadMap() {
   if (state.map === m && route().view === "maps") render();
 }
 
-/** Runs a map command, shows its result; a write reloads the entries. */
-async function mapCommand(words, write = true) {
+/** Runs a map command and shows its result. */
+async function mapCommand(words, write) {
   const m = state.map;
-  let result;
-  try {
-    const r = await run(words);
-    result = { command: commandText(words), output: r.output, errors: r.errors, code: r.code };
-  } catch (err) {
-    result = { command: commandText(words), output: "", errors: err.message, code: -1 };
-  }
+  showResult(m, await execute(words), write);
+}
+
+/** Shows the result of a command of m, unless another map is open; a write reloads the entries. */
+function showResult(m, result, write = true) {
   if (state.map !== m) return;
   m.side = true;
   m.result.replaceChildren(resultBlock(result));
@@ -314,27 +340,31 @@ async function mapCommand(words, write = true) {
 
 /**
  * A menu of command groups and the form of the open one, then the results. A group is
- * [id, title, note, fields as [key, label, input attributes], actions as [label, words, main]].
+ * [id, title, note, fields as [key, label, input attributes], actions as [label, words, main, question]].
+ * An action with a question deletes or replaces data: see destroy().
  * The command checks the values, not the browser: what is typed is always sent.
  */
 function commandForms(store, groups, hint) {
   const [, title, note, fields, actions] = groups.find(([id]) => id === store.open);
   // The words are read at the click: the page is not drawn again while typing.
-  const go = words => logged(store.log, words());
+  const go = async ([, words, , question], button) => {
+    if (question) destroy(button, question(), words(), entry => keep(store.log, entry));
+    else keep(store.log, await execute(words()));
+  };
   const main = actions.find(([, , main]) => main) ?? actions[0];
   return h("div", { class: "commands" },
     h("div", { class: "menu", role: "group", "aria-label": "Commandes" }, groups.map(([id, label]) => h("button", {
       id: "form-" + id, type: "button", "aria-pressed": String(id === store.open),
       onclick: () => { store.open = id; render(); } }, label))),
     h("div", {},
-      h("form", { class: "form", novalidate: true, onsubmit: e => { e.preventDefault(); go(main[1]); } },
+      h("form", { class: "form", novalidate: true, onsubmit: e => { e.preventDefault(); go(main, e.target.querySelector("[type=submit]")); } },
         h("h2", {}, title), note && h("p", { class: "note" }, note),
         fields.length > 0 && h("div", { class: "fields" }, fields.map(([key, label, attrs]) =>
           h("label", {}, label, field(store.form, key, { id: "field-" + key, ...attrs })))),
         h("div", { class: "toolbar" }, actions.map(action => {
-          const [label, words] = action;
-          return h("button", { type: action === main ? "submit" : "button", class: action === main ? "main" : null,
-            onclick: action === main ? null : () => go(words) }, label);
+          const [label, words, , question] = action;
+          return h("button", { type: action === main ? "submit" : "button", class: action === main ? "main" : question && "danger",
+            disabled: question && isDestroying(words()), onclick: action === main ? null : e => go(action, e.target) }, label);
         }))),
       h("section", {}, h("h2", {}, "Résultats"),
         store.log.length === 0 ? h("p", { class: "note" }, hint) : h("div", { class: "log" }, store.log.map(resultBlock)))));
@@ -351,14 +381,16 @@ function viewStructures() {
       ["Lire", () => command(["counter", "get"], [f.counter])]]],
     ["set", "Ensemble", null, [["set", "Nom"], ["setValue", "Élément"]], [
       ["Ajouter", () => command(["set", "add"], [f.set, f.setValue]), true],
-      ["Retirer", () => command(["set", "remove"], [f.set, f.setValue])],
+      ["Retirer", () => command(["set", "remove"], [f.set, f.setValue]), false,
+        () => `Retirer « ${f.setValue} » de l’ensemble ${f.set} ?`],
       ["Lister", () => command(["set", "list"], [f.set])]]],
     ["queue", "File", null, [["queue", "Nom"], ["queueValue", "Élément"], size,
       ["wait", "Attente au plus (s)", { type: "number", min: "0", max: "300", title: "Pour retirer un élément d’une file vide" }]], [
       ["Déposer", () => command(["queue", "offer"], [f.queue, f.queueValue], capacity()), true],
       ["Consulter", () => command(["queue", "peek"], [f.queue], capacity())],
       ["Retirer", () => command(["queue", "poll"], [f.queue],
-        [...capacity(), ...(f.wait && f.wait !== "0" ? [option("--wait", f.wait)] : [])])],
+        [...capacity(), ...(f.wait && f.wait !== "0" ? [option("--wait", f.wait)] : [])]), false,
+        () => `Retirer le premier élément de la file ${f.queue} ? Les autres membres ne le recevront plus.`],
       ["Compter", () => command(["queue", "size"], [f.queue], capacity())]]],
     ["topic", "Topic", null, [["topic", "Nom"], ["topicValue", "Message"], size], [
       ["Publier", () => command(["topic", "publish"], [f.topic, f.topicValue], capacity()), true]]],
@@ -398,17 +430,8 @@ function viewFiles(args) {
         icon("chevron-right"))));
   }));
 
-  const upload = h("input", { type: "file", multiple: true, hidden: true, "aria-label": "Fichiers à déposer", onchange: async ev => {
-    for (const file of ev.target.files) {
-      try {
-        const r = await api(withToken("/api/files/content", { path: child(file.name) }), { method: "PUT", body: file });
-        f.view = { command: `upload ${file.name} ${r.path}`, output: `${r.path} : ${bytes(r.size)}`, errors: "", code: 0 };
-      } catch (err) {
-        f.view = { command: `upload ${file.name}`, output: "", errors: err.message, code: -1 };
-      }
-    }
-    loadListing();
-  } });
+  const upload = h("input", { type: "file", multiple: true, hidden: true, "aria-label": "Fichiers à déposer", onchange: ev =>
+    uploadFiles([...ev.target.files], child) });
   const result = f.view && h("div", { class: "log", role: "status" }, resultBlock(f.view));
   const entry = f.listing?.entries.find(e => e.path === f.open);
   return [page([
@@ -417,7 +440,8 @@ function viewFiles(args) {
       const name = prompt("Nom du nouveau dossier :");
       if (name) fileCommand(command("mkdir", [child(name)]));
     } }, "Nouveau dossier"),
-    h("button", { type: "button", id: "upload", class: "main", onclick: () => upload.click() }, "Déposer un fichier"), upload],
+    h("button", { type: "button", id: "upload", class: "main", disabled: !!f.sending, onclick: () => upload.click() },
+      f.sending ?? "Déposer un fichier"), upload],
     crumbs, body, !entry && result),
     entry && sidePanel(entry.name, () => { f.open = null; f.view = null; render(); },
       h("dl", {}, h("dt", {}, "Chemin"), h("dd", { class: "mono" }, entry.path),
@@ -433,9 +457,31 @@ function viewFiles(args) {
           const to = prompt(`Déplacer ou renommer ${entry.path} vers :`, entry.path);
           if (to && to !== entry.path) fileCommand(command("mv", [entry.path, to]));
         } }, "Renommer"),
-        h("button", { type: "button", class: "danger", onclick: () => {
-          if (confirm(`Supprimer ${entry.path} ?`)) fileCommand(command("rm", [entry.path]));
-        } }, "Supprimer")), result)];
+        h("button", { type: "button", class: "danger", disabled: isDestroying(command("rm", [entry.path])), onclick: e =>
+          destroy(e.target, `Supprimer ${entry.path} ?`, command("rm", [entry.path]), result => { f.view = result; loadListing(); })
+        }, "Supprimer")), result)];
+}
+
+/** Sends the chosen files one after the other, whatever happens to each; child(name) is the path where one goes. */
+async function uploadFiles(files, child) {
+  const f = state.files;
+  const replaced = files.map(file => file.name).filter(name => f.listing?.entries.some(e => e.name === name));
+  if (replaced.length && !confirm(`Remplacer ${replaced.join(", ")} ?`)) return render();
+  const sent = [], failed = [];
+  for (const file of files) {
+    f.sending = files.length > 1 ? `Envoi ${sent.length + failed.length + 1} sur ${files.length}…` : "Envoi…";
+    if (route().view === "files") render();
+    try {
+      sent.push(await api(withToken("/api/files/content", { path: child(file.name) }), { method: "PUT", body: file }));
+    } catch (err) {
+      failed.push(`${file.name} : ${err.message}`);
+    }
+  }
+  f.sending = null;
+  const total = `${num(sent.length)} envoyé${sent.length > 1 ? "s" : ""}` + (failed.length ? `, ${num(failed.length)} en échec` : "");
+  f.view = { command: files.length > 1 ? `upload (${num(files.length)} fichiers)` : `upload ${files[0].name}`, code: failed.length ? -1 : 0,
+    output: files.length > 1 ? total : sent.map(r => `${r.path} : ${bytes(r.size)}`).join(), errors: failed.join("\n") };
+  loadListing();
 }
 
 async function loadListing() {
@@ -450,15 +496,9 @@ async function loadListing() {
   if (route().view === "files") render();
 }
 
-/** rm, mv, mkdir, cat: the console's file commands. */
+/** mv, mkdir, cat: the console's file commands. */
 async function fileCommand(words, readOnly = false) {
-  const f = state.files;
-  try {
-    const r = await run(words);
-    f.view = { command: commandText(words), output: r.output, errors: r.errors, code: r.code };
-  } catch (err) {
-    f.view = { command: commandText(words), output: "", errors: err.message, code: -1 };
-  }
+  state.files.view = await execute(words);
   if (readOnly) render(); else loadListing();
 }
 
@@ -470,7 +510,8 @@ function viewCompute() {
   return page(h("a", { class: "button", href: "#tasks" }, "Suivre les tâches"), commandForms(state.compute, [
     ["fill", "Données de démo", "Remplace le contenu de la map orders par des commandes inventées.",
       [["count", "Nombre", { type: "number", min: "1" }], ["seed", "Graine", { type: "number" }]], [
-        ["Remplir", () => command("fill", [f.count], f.seed ? [option("--seed", f.seed)] : []), true]]],
+        ["Remplir", () => command("fill", [f.count], f.seed ? [option("--seed", f.seed)] : []), true,
+          () => "Remplacer tout le contenu de la map orders ?"]]],
     ["total", "Total et meilleurs clients", "Un map/reduce sur la map orders.",
       [["n", "Nombre de clients", { type: "number", min: "1" }]], [
         ["Total", () => command("total"), true], ["Meilleurs clients", () => command("top", [f.n || "5"])]]],

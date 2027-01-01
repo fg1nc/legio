@@ -184,6 +184,9 @@ terminal, comme dans le shell, un mot qui commence par `-` reste une option : `p
 `unknown option -42`, et `put m k -- -42` écrit `-42`. La valeur `-` seule de `put` désigne l'entrée
 standard, même après `--`, et n'est pas acceptée par la page.
 
+Une action qui supprime ou remplace des données demande une confirmation, puis affiche son résultat.
+Pour un dépôt de plusieurs fichiers, la page compte les envois réussis et nomme les fichiers en échec.
+
 Les transferts de fichiers et le diagnostic réseau ont chacun leur route. Dans
 **Membres → Liaisons**, **Tester les liaisons** lance les pings depuis le membre embarqué, même s’il est lite.
 **Observer la liaison** montre les [flux TCP entre deux membres](../docs/guides/observatory-network.fr.md)

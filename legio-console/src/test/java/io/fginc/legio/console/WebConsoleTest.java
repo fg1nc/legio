@@ -1594,6 +1594,7 @@ class WebConsoleTest {
 
             browser.navigate(base(page) + "/#structures");
             browser.await("document.querySelectorAll('.menu button').length", "5"::equals);
+            browser.eval("window.confirm = () => true");
             ends(
                     "-42",
                     submit(browser, "Compteur", "Ajouter", "counter add -- -k -42", "Nom", "-k", "Incrément", "-42"));
@@ -1637,6 +1638,7 @@ class WebConsoleTest {
             console.<String, String>memberMap("-w").put("--help", "-42");
             browser.navigate(base(page) + "/#compute");
             browser.await("document.querySelectorAll('.menu button').length", "4"::equals);
+            browser.eval("window.confirm = () => true");
             shows(
                     "value = -42",
                     submit(
@@ -1682,6 +1684,104 @@ class WebConsoleTest {
             act(browser, "clickRow('-r/', 'Supprimer')");
             succeeded(result(browser, "rm -- -r"));
             browser.await(names(), n -> !n.contains(",-r/,"));
+        }
+    }
+
+    @Test
+    void destructiveActionsAskRunOnceAndTellHowTheyEnded(@TempDir Path dir) throws Exception {
+        var executable = HeadlessBrowser.find();
+        Assumptions.assumeTrue(executable.isPresent(), "Headless browser unavailable");
+        WebConsole page = web();
+        var map = console.<String, String>memberMap("articles");
+        map.put("k1", "v");
+        run(page, "total"); // deploys the console's tasks: an application
+        String shots = System.getenv("LEGIO_TEST_SCREENSHOTS");
+        try (var browser = HeadlessBrowser.start(executable.get(), dir.resolve("profile"))) {
+            browser.navigate(page.url() + "#maps/articles");
+            browser.await("!!document.getElementById('write-entry')", "true"::equals);
+            // finish() lets the command on its way go, finish(message) makes it fail.
+            browser.eval("""
+                    (() => {
+                      Object.assign(window, { asked: [], sent: [], agree: false });
+                      window.confirm = question => { asked.push(question); return agree; };
+                      const fetched = window.fetch;
+                      window.fetch = async (url, init) => {
+                        if (init?.method === 'PUT' && url.includes('b.txt')) return new Response('{"error":"disque plein"}', { status: 500 });
+                        const words = init?.body instanceof URLSearchParams ? init.body.getAll('w') : [];
+                        if (!['del', 'undeploy'].includes(words[0])) return fetched(url, init);
+                        sent.push(words.join(' '));
+                        const error = await new Promise(resolve => { window.finish = resolve; });
+                        return error ? new Response(JSON.stringify({ error }), { status: 500 }) : fetched(url, init);
+                      };
+                      document.getElementById('write-entry').click();
+                      document.getElementById('entry-key').value = 'k1';
+                    })()
+                    """);
+            String delete = "[...document.querySelectorAll('.side button')].find(b => b.textContent === 'Supprimer')";
+            browser.eval(delete + ".click()");
+            assertEquals(
+                    "Supprimer la clé « k1 » de la map articles ? 0", browser.eval("asked.join() + ' ' + sent.length"));
+            browser.eval("(() => { agree = true; const b = " + delete + "; b.click(); b.click(); })()");
+            browser.await("sent.length", "1"::equals);
+            assertEquals("2 true", browser.eval("asked.length + ' ' + " + delete + ".disabled"));
+            assertEquals("v", map.get("k1"));
+            browser.eval("finish()");
+            result(browser, "del -- articles k1");
+            assertNull(map.get("k1"));
+            assertEquals("false", browser.eval(delete + ".disabled"));
+
+            browser.eval("(() => { asked.length = sent.length = 0; location.hash = '#apps'; })()");
+            String remove =
+                    "[...document.querySelectorAll('main tbody button')].find(b => b.textContent === 'Retirer')";
+            browser.await("!!" + remove, "true"::equals);
+            int count = Integer.parseInt(browser.eval("document.querySelectorAll('main tbody tr').length"));
+            browser.eval("(() => { const b = " + remove + "; b.click(); b.click(); })()");
+            browser.await("sent.length", "1"::equals);
+            assertEquals("1 true", browser.eval("(render(), asked.length + ' ' + " + remove + ".disabled)"));
+            browser.eval("finish('membre injoignable')");
+            shows("membre injoignable", result(browser, browser.eval("sent[0]")));
+            assertEquals("false", browser.eval(remove + ".disabled"));
+            screenshot(browser, shots, "undeploy-failed");
+            browser.eval(remove + ".click()");
+            browser.await("sent.length", "2"::equals);
+            browser.eval("finish()");
+            browser.await("document.querySelectorAll('main tbody tr').length", String.valueOf(count - 1)::equals);
+            assertFalse(result(browser, browser.eval("sent[1]")).contains("injoignable"));
+            screenshot(browser, shots, "undeploy-done");
+
+            browser.eval("(() => { asked.length = 0; agree = false; location.hash = '#structures'; })()");
+            browser.await("!!document.getElementById('form-set')", "true"::equals);
+            act(
+                    browser,
+                    "type('Ensemble', 'Nom', 'tags'); type('Ensemble', 'Élément', 'bleu'); click('Ensemble', 'Retirer');"
+                            + " click('File', 'Retirer'); location.hash = '#compute'");
+            browser.await("!!document.getElementById('form-fill')", "true"::equals);
+            act(browser, "click('Données de démo', 'Remplir')");
+            assertEquals(
+                    "Retirer « bleu » de l’ensemble tags ?|Retirer le premier élément de la file jobs ? Les autres membres"
+                            + " ne le recevront plus.|Remplacer tout le contenu de la map orders ?",
+                    browser.eval("asked.join('|')"));
+
+            browser.eval("(() => { asked.length = 0; location.hash = '#files'; })()");
+            browser.await(
+                    "!!document.querySelector('main tbody, main .empty')?.innerText && !!state.files.listing",
+                    "true"::equals);
+            String upload = """
+                    (() => {
+                      const input = document.querySelector('input[type=file]'), chosen = new DataTransfer();
+                      for (const name of [%s]) chosen.items.add(new File(['Salve'], name));
+                      input.files = chosen.files;
+                      input.dispatchEvent(new Event('change'));
+                    })()
+                    """;
+            browser.eval(upload.formatted("'a.txt', 'b.txt', 'c.txt'"));
+            String sent = result(browser, "upload (3 fichiers)");
+            assertTrue(sent.contains("2 envoyés, 1 en échec") && sent.contains("b.txt : disque plein"), sent);
+            browser.await(names(), n -> n.contains(",a.txt,") && n.contains(",c.txt,"));
+            screenshot(browser, shots, "upload-failed");
+            assertEquals("0", browser.eval("asked.length"));
+            browser.eval(upload.formatted("'a.txt', 'd.txt'"));
+            assertEquals("Remplacer a.txt ? false", browser.eval("asked.join() + ' ' + !!state.files.sending"));
         }
     }
 
