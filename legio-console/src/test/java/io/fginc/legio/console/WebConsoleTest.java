@@ -1632,6 +1632,80 @@ class WebConsoleTest {
     }
 
     @Test
+    void anInstalledViewWhoseServiceIsDownKeepsItsTabAndSaysWhy(@TempDir Path dir) throws Exception {
+        Optional<Path> executable = HeadlessBrowser.find();
+        Assumptions.assumeTrue(
+                executable.isPresent(),
+                "no Chrome, Chromium or Edge found; set " + HeadlessBrowser.BROWSER_VARIABLE + " to run this test");
+        String screenshots = System.getenv("LEGIO_TEST_SCREENSHOTS");
+        try (HeadlessBrowser browser = HeadlessBrowser.start(executable.get(), dir.resolve("profile"))) {
+            browser.navigate(web().url());
+            browser.await("document.getElementById('live-label').textContent", "En direct"::equals);
+            browser.eval(INSTALLED_VIEW);
+            String tab = "document.getElementById('tab-view-orders')?.textContent";
+            String shown = "document.querySelector('#view .installed')?.innerText.replace(/\\s+/g, ' ')";
+            browser.await("(installedViews.discover(api), location.hash = '#view-orders', " + tab + ")", "Commandes"::equals);
+            browser.eval("(() => { const q = document.getElementById('orders-filter'); q.focus(); q.value = 'lyon'; })()");
+
+            answer(browser, "status", 503, "Service des commandes arrêté");
+            String notice = browser.await(shown, t -> t.contains("indisponible"));
+            assertTrue(
+                    notice.startsWith("Commandes indisponible. Son service ne répond pas (Service des commandes arrêté)."
+                            + " Nouvel essai toutes les 30 s. Réessayer"),
+                    notice);
+            assertTrue(notice.contains("3 commandes"), notice);
+            assertEquals("Commandes", browser.eval(tab));
+            assertEquals("lyon", browser.eval("document.activeElement.id === 'orders-filter' && document.activeElement.value"));
+            screenshot(browser, screenshots, "console-ui-view-unavailable");
+
+            answer(browser, "status", 403, "Droit de lecture requis");
+            notice = browser.await(shown, t -> t.contains("Accès refusé"));
+            assertTrue(notice.contains("(Droit de lecture requis). Vérifiez vos droits."), notice);
+            assertFalse(notice.contains("3 commandes"), notice);
+            assertEquals("Commandes", browser.eval(tab));
+            screenshot(browser, screenshots, "console-ui-view-refused");
+
+            browser.eval("answers.status = [200, { ready: true }]; document.getElementById('retry-view').click()");
+            browser.await(shown, t -> t.contains("3 commandes") && !t.contains("indisponible"));
+
+            answer(browser, "views", 503, "Hôte occupé");
+            browser.await(shown, t -> t.contains("indisponible") && t.contains("3 commandes"));
+            assertEquals("Commandes", browser.eval(tab));
+
+            answer(browser, "views", 404, "Aucune vue");
+            browser.await("location.hash", "#events"::equals);
+            assertEquals("0", browser.eval("document.querySelectorAll('#tab-view-orders').length"));
+        }
+    }
+
+    /** A view installed in the page alone: its module, and the answers of its routes in the variable answers. */
+    private static final String INSTALLED_VIEW = """
+            window.answers = { views: [200, { version: 1, views: ["orders"] }], status: [200, { ready: true }] };
+            (() => {
+              const real = window.fetch;
+              window.fetch = (url, init) => {
+                const route = String(url).match(/^\\/api\\/observatory\\/(?:views\\/orders\\/)?(views|status)$/)?.[1];
+                if (!route) return real(url, init);
+                return Promise.resolve(new Response(JSON.stringify(answers[route][1]), { status: answers[route][0] }));
+              };
+              const module = `export function create({ h, page, request }) {
+                const shown = page(null, h("input", { id: "orders-filter", "aria-label": "Filtrer" }), h("p", {}, "3 commandes"));
+                return { section: "events", title: "Commandes", view: () => shown,
+                  async available() { return (await request("status")).ready; } };
+              }`;
+              const map = document.createElement("script");
+              map.type = "importmap";
+              map.textContent = JSON.stringify({ imports: {
+                "/api/observatory/views/orders/view.js": "data:text/javascript," + encodeURIComponent(module) } });
+              document.head.append(map);
+            })()""";
+
+    /** The next answers of a route of the view, then a check of the views, as every 30 seconds. */
+    private static void answer(HeadlessBrowser browser, String route, int status, String error) {
+        browser.eval("answers." + route + " = [" + status + ", { error: '" + error + "' }]; installedViews.discover(api)");
+    }
+
+    @Test
     void everyFormOfThePageKeepsWhatIsTyped(@TempDir Path dir) throws Exception {
         Optional<Path> executable = HeadlessBrowser.find();
         Assumptions.assumeTrue(

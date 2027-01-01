@@ -58,5 +58,15 @@ Le fragment est `#view-example`. La fonction `request` lit le JSON d’une route
 Les fonctions `h`, `page` et `num` construisent un élément, une page et un nombre formaté. Conservez l’élément
 entre les appels à `view()` pour préserver les saisies lors des rafraîchissements.
 Le contrôle facultatif `available()` s’exécute au chargement et toutes les 30 secondes sur la page visible.
-Si le contrôle échoue, l’hôte retire l’onglet et appelle `dispose()` si fournie. Utilisez cette fonction
-pour annuler les requêtes et effacer les résultats. Le contrôle d’affichage ne remplace jamais l’autorisation côté serveur.
+Renvoyez `false` quand la vue ne doit pas être proposée. Laissez remonter l’erreur d’une requête : la vue est installée, mais son service ne répond pas.
+
+| Résultat | Ce que fait la page |
+| --- | --- |
+| `true` | Affiche l’onglet et l’élément de `view()`. |
+| Une erreur, ou aucune réponse en 10 secondes | Garde l’onglet. Nomme l’erreur au-dessus de l’élément de `view()` et réessaie toutes les 30 secondes, ou aussitôt avec le bouton « Réessayer ». |
+| Une erreur de statut 401 ou 403 | Même message, mais l’élément de `view()` quitte la page. |
+| `false`, ou une vue que l’hôte ne liste plus | Retire l’onglet et appelle `dispose()` si fournie. |
+
+Une erreur de `request` porte le statut HTTP dans `status`. Son message est le champ `error` de la réponse JSON : écrivez-y la cause.
+Utilisez `dispose()` pour annuler les requêtes et effacer les résultats.
+Le contrôle d’affichage ne remplace jamais l’autorisation côté serveur.

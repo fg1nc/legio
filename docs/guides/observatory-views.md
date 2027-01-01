@@ -58,5 +58,15 @@ The fragment is `#view-example`. The `request` function reads the JSON of a rout
 The functions `h`, `page` and `num` build an element, a page and a formatted number. Keep the element
 between the calls to `view()` to preserve the input during the refreshes.
 The optional check `available()` runs at load time and every 30 seconds on the visible page.
-If the check fails, the host removes the tab and calls `dispose()` if it is provided. Use this function
-to cancel the requests and clear the results. The display check never replaces the authorization on the server side.
+Return `false` when the view must not be offered. Let a failed request throw: the view is installed, but its service does not answer.
+
+| Result | What the page does |
+| --- | --- |
+| `true` | Shows the tab and the element of `view()`. |
+| An error, or no answer in 10 seconds | Keeps the tab. Names the error above the element of `view()` and tries again every 30 seconds, or at once with the button « Réessayer ». |
+| An error with the status 401 or 403 | Same message, but the element of `view()` leaves the page. |
+| `false`, or a view that the host no longer lists | Removes the tab and calls `dispose()` if it is provided. |
+
+An error of `request` carries the HTTP status in `status`. Its message is the `error` field of the JSON response: write the cause there.
+Use `dispose()` to cancel the requests and clear the results.
+The display check never replaces the authorization on the server side.

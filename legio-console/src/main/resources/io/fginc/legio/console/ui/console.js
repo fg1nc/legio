@@ -29,13 +29,13 @@ const state = {
 /** The console that gave this page its token has stopped. Another one may answer at the same address. */
 const EXPIRED = "Session expirée : ouvrez l’adresse affichée par legio-console à son dernier démarrage.";
 
-/** fetch with the token; JSON answers parsed, errors thrown with the server's message, and expired: true on a 401. */
+/** fetch with the token; JSON answers parsed, errors thrown with the server's message and status, and expired: true on a 401. */
 async function api(url, init) {
   const res = await fetch(url, { ...init, headers: { "X-Legio-Token": TOKEN, ...(init && init.headers) } });
   let body = null;
   try { body = await res.json(); } catch (e) { /* not JSON */ }
-  if (res.status === 401) throw Object.assign(new Error(EXPIRED), { expired: true });
-  if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
+  if (res.status === 401) throw Object.assign(new Error(EXPIRED), { status: 401, expired: true });
+  if (!res.ok) throw Object.assign(new Error((body && body.error) || `${res.status} ${res.statusText}`), { status: res.status });
   return body;
 }
 
