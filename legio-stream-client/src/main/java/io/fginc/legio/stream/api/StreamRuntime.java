@@ -1,6 +1,8 @@
 package io.fginc.legio.stream.api;
 
 import io.fginc.legio.spi.ServiceDirectory.Capability;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -54,10 +56,10 @@ public interface StreamRuntime {
      * @param splits      for a subtask of operator 0, the splits it reads, as {@link Split#bytes()};
      *                    empty otherwise
      * @param checkpoint  the checkpoint {@code state} comes from; {@link StreamRuntime#NO_CHECKPOINT} for a fresh start
-     * @param state       the subtask's snapshot in that checkpoint, or {@code null}
+     * @param state       the subtask's snapshot in that checkpoint, read before this method returns, or {@code null}
      * @throws Exception thrown by the application's code: fails the subtask
      */
-    Logic open(SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, byte[] state)
+    Logic open(SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, InputStream state)
             throws Exception;
 
     /**
@@ -95,8 +97,8 @@ public interface StreamRuntime {
         /** When the next processing-time timer is due, in clock millis; {@link Long#MAX_VALUE} for none. */
         long nextTimer();
 
-        /** The subtask's state at checkpoint {@code checkpoint}: sinks prepare what they wrote. */
-        byte[] snapshot(long checkpoint) throws Exception;
+        /** Writes the subtask's state at checkpoint {@code checkpoint} to {@code out}: sinks prepare what they wrote. */
+        void snapshot(long checkpoint, OutputStream out) throws Exception;
 
         /** Checkpoint {@code checkpoint} is complete in the cluster: sinks commit, readers acknowledge. */
         void complete(long checkpoint) throws Exception;

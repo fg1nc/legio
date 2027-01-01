@@ -1,10 +1,8 @@
 package io.fginc.legio.stream.api;
 
-import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.Serializer;
 import io.fginc.legio.stream.api.StreamSubtask.ByteKey;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -99,47 +97,38 @@ final class ProcessOperator {
 
     // --- snapshots ----------------------------------------------------------------------------
 
-    byte[] snapshot() throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.writeInt(entries.size());
-            for (Entry entry : entries.values()) {
-                StreamSubtask.writeNullable(out, entry.k.bytes());
-                out.writeInt(entry.values.size());
-                for (Map.Entry<String, Object> v : entry.values.entrySet()) {
-                    out.writeUTF(v.getKey());
-                    StreamSubtask.writeNullable(out, serializer.toBytes(v.getValue()));
-                }
-            }
-            out.writeInt(timers.size());
-            for (Timer timer : timers) {
-                out.writeLong(timer.time());
-                StreamSubtask.writeNullable(out, timer.key().bytes());
+    void snapshot(DataOutputStream out) throws IOException {
+        out.writeInt(entries.size());
+        for (Entry entry : entries.values()) {
+            StreamSubtask.writeNullable(out, entry.k.bytes());
+            out.writeInt(entry.values.size());
+            for (Map.Entry<String, Object> v : entry.values.entrySet()) {
+                out.writeUTF(v.getKey());
+                StreamSubtask.writeNullable(out, serializer.toBytes(v.getValue()));
             }
         }
-        return bytes.toByteArray();
+        out.writeInt(timers.size());
+        for (Timer timer : timers) {
+            out.writeLong(timer.time());
+            StreamSubtask.writeNullable(out, timer.key().bytes());
+        }
     }
 
-    void restore(byte[] state) throws IOException {
-        if (state == null) {
-            return;
-        }
-        try (DataInputStream in = new BoundedInput(state)) {
-            int n = in.readInt();
-            for (int i = 0; i < n; i++) {
-                Entry entry = entry(new ByteKey(StreamSubtask.readNullable(in)));
-                int values = in.readInt();
-                for (int j = 0; j < values; j++) {
-                    entry.values.put(in.readUTF(), serializer.fromBytes(StreamSubtask.readNullable(in)));
-                }
+    void restore(DataInputStream in) throws IOException {
+        int n = in.readInt();
+        for (int i = 0; i < n; i++) {
+            Entry entry = entry(new ByteKey(StreamSubtask.readNullable(in)));
+            int values = in.readInt();
+            for (int j = 0; j < values; j++) {
+                entry.values.put(in.readUTF(), serializer.fromBytes(StreamSubtask.readNullable(in)));
             }
-            int t = in.readInt();
-            for (int i = 0; i < t; i++) {
-                long time = in.readLong();
-                ByteKey k = new ByteKey(StreamSubtask.readNullable(in));
-                if (timers.add(new Timer(time, k))) {
-                    entry(k).timers++;
-                }
+        }
+        int t = in.readInt();
+        for (int i = 0; i < t; i++) {
+            long time = in.readLong();
+            ByteKey k = new ByteKey(StreamSubtask.readNullable(in));
+            if (timers.add(new Timer(time, k))) {
+                entry(k).timers++;
             }
         }
     }

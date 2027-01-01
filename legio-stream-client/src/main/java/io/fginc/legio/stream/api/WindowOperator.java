@@ -1,9 +1,7 @@
 package io.fginc.legio.stream.api;
 
-import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.spi.Serializer;
 import io.fginc.legio.stream.api.StreamSubtask.ByteKey;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -201,54 +199,45 @@ final class WindowOperator {
     // --- snapshots ----------------------------------------------------------------------------
 
     /** The open windows and the time reached: a restored operator drops what this one dropped. */
-    byte[] snapshot() throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.writeLong(time);
-            out.writeInt(keys.size());
-            for (Map.Entry<ByteKey, KeyWindows> e : keys.entrySet()) {
-                StreamSubtask.writeNullable(out, e.getKey().bytes());
-                out.writeInt(e.getValue().windows.size());
-                for (Window w : e.getValue().windows.values()) {
-                    out.writeLong(w.start);
-                    out.writeLong(w.end);
-                    out.writeBoolean(w.fired);
-                    StreamSubtask.writeNullable(out, w.acc == null ? null : serializer.toBytes(w.acc));
-                }
+    void snapshot(DataOutputStream out) throws IOException {
+        out.writeLong(time);
+        out.writeInt(keys.size());
+        for (Map.Entry<ByteKey, KeyWindows> e : keys.entrySet()) {
+            StreamSubtask.writeNullable(out, e.getKey().bytes());
+            out.writeInt(e.getValue().windows.size());
+            for (Window w : e.getValue().windows.values()) {
+                out.writeLong(w.start);
+                out.writeLong(w.end);
+                out.writeBoolean(w.fired);
+                StreamSubtask.writeNullable(out, w.acc == null ? null : serializer.toBytes(w.acc));
             }
         }
-        return bytes.toByteArray();
     }
 
-    void restore(byte[] state) throws IOException {
-        if (state == null) {
-            return;
+    void restore(DataInputStream in) throws IOException {
+        // Every window due by then had fired or gone before the snapshot. The clock of
+        // processing time is the member's own: it starts again from there.
+        long reached = in.readLong();
+        if (!windows.isProcessingTime()) {
+            time = reached;
         }
-        try (DataInputStream in = new BoundedInput(state)) {
-            // Every window due by then had fired or gone before the snapshot. The clock of
-            // processing time is the member's own: it starts again from there.
-            long reached = in.readLong();
-            if (!windows.isProcessingTime()) {
-                time = reached;
+        int n = in.readInt();
+        for (int i = 0; i < n; i++) {
+            byte[] key = StreamSubtask.readNullable(in);
+            ByteKey k = new ByteKey(key);
+            KeyWindows kw = new KeyWindows(serializer.fromBytes(key));
+            int count = in.readInt();
+            long nextDue = Long.MAX_VALUE;
+            for (int j = 0; j < count; j++) {
+                Window w = new Window(in.readLong(), in.readLong(), null);
+                w.fired = in.readBoolean();
+                byte[] acc = StreamSubtask.readNullable(in);
+                w.acc = acc == null ? null : serializer.fromBytes(acc);
+                kw.windows.put(w.start, w);
+                nextDue = Math.min(nextDue, w.fired ? w.end - 1 + lateness : w.end - 1);
             }
-            int n = in.readInt();
-            for (int i = 0; i < n; i++) {
-                byte[] key = StreamSubtask.readNullable(in);
-                ByteKey k = new ByteKey(key);
-                KeyWindows kw = new KeyWindows(serializer.fromBytes(key));
-                int count = in.readInt();
-                long nextDue = Long.MAX_VALUE;
-                for (int j = 0; j < count; j++) {
-                    Window w = new Window(in.readLong(), in.readLong(), null);
-                    w.fired = in.readBoolean();
-                    byte[] acc = StreamSubtask.readNullable(in);
-                    w.acc = acc == null ? null : serializer.fromBytes(acc);
-                    kw.windows.put(w.start, w);
-                    nextDue = Math.min(nextDue, w.fired ? w.end - 1 + lateness : w.end - 1);
-                }
-                keys.put(k, kw);
-                register(k, nextDue);
-            }
+            keys.put(k, kw);
+            register(k, nextDue);
         }
     }
 

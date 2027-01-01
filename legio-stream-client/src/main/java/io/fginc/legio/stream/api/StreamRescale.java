@@ -2,7 +2,6 @@ package io.fginc.legio.stream.api;
 
 import static io.fginc.legio.spi.BoundedInput.count;
 import static io.fginc.legio.stream.api.StreamSubtask.readNullable;
-import static io.fginc.legio.stream.api.StreamSubtask.writeNullable;
 
 import io.fginc.legio.spi.BoundedInput;
 import io.fginc.legio.stream.api.StreamSubtask.ByteKey;
@@ -14,14 +13,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Redistributes a complete operator's version 2 checkpoints to one new subtask.
+ * Redistributes a complete operator's snapshots, as {@link StreamSubtask} writes them, to one new subtask.
  * Keys and values stay in the serializer's wire format. Decode only the framing and
  * the keys used by the shuffle. A savepoint starts a new job after the old sink
  * transactions have settled; their handles must never be committed by this job.
  */
 final class StreamRescale {
-    private static final int VERSION = 2;
-
     private enum Type {
         SOURCE,
         WINDOW,
@@ -88,7 +85,7 @@ final class StreamRescale {
     private void read(byte[] snapshot, int old, int previous) throws IOException {
         if (snapshot == null) throw new IOException("Missing subtask snapshot");
         try (var in = new BoundedInput(snapshot)) {
-            if (in.readInt() != VERSION) throw new IOException("Unknown stream snapshot version");
+            if (in.readInt() != StreamSubtask.VERSION) throw new IOException("Unknown stream snapshot version");
             int readers = count(in, 15);
             if (type != Type.SOURCE && readers != 0) throw new IOException("Readers on a keyed operator");
             // Assignment is determined at deployment. StreamSubtask opens only its assigned ids.
@@ -108,44 +105,39 @@ final class StreamRescale {
                     skipBytes(in, true);
                 }
             }
-            byte[] state = readNullable(in);
-            if ((state == null) != (type == Type.SOURCE) || in.remaining() != 0) {
-                throw new IOException("Invalid operator snapshot");
-            }
-            if (state != null) readKeys(state, old, previous);
+            if (flag(in) == (type == Type.SOURCE)) throw new IOException("Invalid operator snapshot");
+            if (type != Type.SOURCE) readKeys(in, snapshot, old, previous);
+            if (in.remaining() != 0) throw new IOException("Trailing state");
         }
     }
 
-    private void readKeys(byte[] state, int old, int previous) throws IOException {
-        try (var in = new BoundedInput(state)) {
-            if (type == Type.WINDOW) {
-                // A faster previous subtask must not expire a slower one's open sessions.
-                long reached = in.readLong();
-                if (previous != parallelism || old == index) watermark = Math.min(watermark, reached);
+    private void readKeys(BoundedInput in, byte[] snapshot, int old, int previous) throws IOException {
+        if (type == Type.WINDOW) {
+            // A faster previous subtask must not expire a slower one's open sessions.
+            long reached = in.readLong();
+            if (previous != parallelism || old == index) watermark = Math.min(watermark, reached);
+        }
+        int n = count(in, 8);
+        Set<ByteKey> seen = new HashSet<>();
+        for (int i = 0; i < n; i++) {
+            int start = in.remaining();
+            ByteKey key = key(in);
+            if (route(key.bytes(), previous) != old || !seen.add(key)) {
+                throw new IOException("Misplaced or duplicate key in savepoint");
             }
-            int n = count(in, 8);
-            Set<ByteKey> seen = new HashSet<>();
-            for (int i = 0; i < n; i++) {
+            if (type == Type.WINDOW) windows(in);
+            else values(in);
+            if (route(key.bytes(), parallelism) == index) keys.copy(snapshot, start, in.remaining());
+        }
+        if (type == Type.PROCESS) {
+            int size = count(in, 12);
+            for (int i = 0; i < size; i++) {
                 int start = in.remaining();
-                ByteKey key = key(in);
-                if (route(key.bytes(), previous) != old || !seen.add(key)) {
-                    throw new IOException("Misplaced or duplicate key in savepoint");
-                }
-                if (type == Type.WINDOW) windows(in);
-                else values(in);
-                if (route(key.bytes(), parallelism) == index) keys.copy(state, start, in.remaining());
+                in.readLong();
+                var key = key(in);
+                if (!seen.contains(key)) throw new IOException("Timer without key in savepoint");
+                if (route(key.bytes(), parallelism) == index) timers.copy(snapshot, start, in.remaining());
             }
-            if (type == Type.PROCESS) {
-                int size = count(in, 12);
-                for (int i = 0; i < size; i++) {
-                    int start = in.remaining();
-                    in.readLong();
-                    var key = key(in);
-                    if (!seen.contains(key)) throw new IOException("Timer without key in savepoint");
-                    if (route(key.bytes(), parallelism) == index) timers.copy(state, start, in.remaining());
-                }
-            }
-            if (in.remaining() != 0) throw new IOException("Trailing keyed state");
         }
     }
 
@@ -172,8 +164,10 @@ final class StreamRescale {
         }
     }
 
-    private static void flag(BoundedInput in) throws IOException {
-        if (in.readUnsignedByte() > 1) throw new IOException("Invalid snapshot flag");
+    private static boolean flag(BoundedInput in) throws IOException {
+        int flag = in.readUnsignedByte();
+        if (flag > 1) throw new IOException("Invalid snapshot flag");
+        return flag == 1;
     }
 
     private static ByteKey key(BoundedInput in) throws IOException {
@@ -196,21 +190,15 @@ final class StreamRescale {
     private byte[] encode() throws IOException {
         var snapshot = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(snapshot)) {
-            out.writeInt(VERSION);
+            out.writeInt(StreamSubtask.VERSION);
             positions.write(out);
             out.writeInt(sinks);
             for (int i = 0; i < sinks; i++) out.writeInt(0);
-            if (type == Type.SOURCE) {
-                writeNullable(out, null);
-            } else {
-                var state = new ByteArrayOutputStream();
-                try (var keyed = new DataOutputStream(state)) {
-                    if (type == Type.WINDOW) keyed.writeLong(watermark);
-                    keys.write(keyed);
-                    if (type == Type.PROCESS) timers.write(keyed);
-                }
-                out.writeInt(state.size());
-                state.writeTo(out);
+            out.writeBoolean(type != Type.SOURCE);
+            if (type != Type.SOURCE) {
+                if (type == Type.WINDOW) out.writeLong(watermark);
+                keys.write(out);
+                if (type == Type.PROCESS) timers.write(out);
             }
         }
         return snapshot.toByteArray();

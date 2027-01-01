@@ -23,13 +23,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 
 /**
@@ -45,8 +44,8 @@ import java.util.function.LongConsumer;
  *
  * <p><b>A checkpoint.</b> The coordinator tells participating workers, in a {@link Status} sent at each
  * change and again every second, which checkpoint the sources inject; {@link #barrier} answers from
- * that, without network. A subtask's {@link #acknowledge} writes its snapshot in the map
- * {@link #STATES}, cut in pieces of {@value #CHUNK} bytes, then tells the triggering member
+ * that, without network. A subtask's {@link #snapshot} goes in the map {@link #STATES} while it is
+ * serialized, cut in pieces by a {@link SnapshotWriter}, which then tells the triggering member
  * ({@link Acknowledged}). Once every subtask given to {@code begin} acknowledged it, the checkpoint is
  * complete: the record says so, then the members learn it from the next status and call their
  * {@link #onComplete} listeners. A checkpoint still incomplete after {@code timeout}, or in progress
@@ -80,13 +79,7 @@ public final class CheckpointService implements Checkpoints {
     /** The map that holds the snapshots of the subtasks, in pieces. */
     public static final String STATES = io.fginc.legio.stream.api.Streams.SERVICE.controlPrefix() + "snapshots";
 
-    /** Bytes of a snapshot per map entry. */
-    static final int CHUNK = 256 * 1024;
-
     static final int SWEEP_SECONDS = 10;
-
-    /** Pieces of one snapshot written at the same time. */
-    static final int WRITERS = 8;
 
     /** How often a triggering member tells where the checkpoints stand, even when nothing changed. */
     private static final Duration RESEND = Duration.ofSeconds(1);
@@ -223,16 +216,37 @@ public final class CheckpointService implements Checkpoints {
     }
 
     @Override
-    public void acknowledge(SubtaskId subtask, long checkpoint, byte[] state) {
+    public SnapshotWriter snapshot(SubtaskId subtask, long checkpoint, BooleanSupplier open) {
         if (!running) {
-            return;
+            return SnapshotWriter.dropped();
         }
         JobView view = views.get(subtask.job());
         if (view != null && view.stale(subtask.generation())) {
             fenced.incrementAndGet();
-            return;
+            return SnapshotWriter.dropped();
         }
-        scheduler.execute("stream-checkpoint-ack", () -> store(subtask, checkpoint, state));
+        SnapshotWriter writer = new SnapshotWriter(
+                scheduler,
+                (index, piece) ->
+                        maps.set(STATES, stateKey(subtask, checkpoint, index), format.toBytes(piece), registry != null),
+                () -> running && open.getAsBoolean() && !over(subtask, checkpoint));
+        writer.written().whenComplete((chunks, failure) -> {
+            if (failure == null) {
+                acknowledged(subtask, checkpoint, chunks);
+            } else if (running) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        () -> "Snapshot of " + subtask + " in checkpoint " + checkpoint + " not written: "
+                                + failure.getClass().getSimpleName());
+            }
+        });
+        return writer;
+    }
+
+    /** Whether checkpoint {@code checkpoint} can no longer count {@code subtask}, as this member knows. */
+    private boolean over(SubtaskId subtask, long checkpoint) {
+        JobView view = views.get(subtask.job());
+        return view != null && view.over(subtask.generation(), checkpoint);
     }
 
     @Override
@@ -244,9 +258,9 @@ public final class CheckpointService implements Checkpoints {
         CheckpointRecord record = CheckpointRecord.decode(bytes);
         long start = clock.nanos();
         while (record.lastComplete() != NONE) {
-            Restored restored = readSnapshot(subtask, record);
-            if (restored != null) {
-                return restored;
+            List<byte[]> pieces = readPieces(subtask, record);
+            if (pieces != null) {
+                return new Restored(record.lastComplete(), new SnapshotReader(pieces::get));
             }
             // Completion publishes the new record before reclaiming the previous snapshot.
             // If cleanup overtook any read, discard every piece and read the newer checkpoint from scratch.
@@ -270,11 +284,16 @@ public final class CheckpointService implements Checkpoints {
         if (from.checkpoint() == NONE) {
             return null;
         }
-        Restored restored = readSnapshot(subtask, from.checkpoint(), from.generation());
-        if (restored == null) {
-            throw new LegioException("Missing snapshot data for " + subtask + " in checkpoint " + from.checkpoint());
-        }
-        return restored;
+        // No newer checkpoint replaces this one before every subtask of the deployment has restored.
+        SubtaskId writer = subtask.inGeneration(from.generation());
+        return new Restored(from.checkpoint(), new SnapshotReader(index -> {
+            byte[] piece = readState(stateKey(writer, from.checkpoint(), index));
+            if (piece == null) {
+                throw new LegioException(
+                        "Missing snapshot data for " + subtask + " in checkpoint " + from.checkpoint());
+            }
+            return piece;
+        }));
     }
 
     // Each attempt reads one complete checkpoint. If cleanup wins, discard all the
@@ -308,9 +327,10 @@ public final class CheckpointService implements Checkpoints {
         for (int op = 0; op < parallelism.length; op++) {
             var group = new ArrayList<byte[]>();
             for (int i = 0; i < parallelism[op]; i++) {
-                var restored = readSnapshot(new SubtaskId(job, op, i), record);
-                if (restored == null) return null;
-                group.add(restored.state());
+                var subtask = new SubtaskId(job, op, i);
+                var pieces = readPieces(subtask, record);
+                if (pieces == null) return null;
+                group.add(join(subtask, pieces));
             }
             operators.add(List.copyOf(group));
         }
@@ -318,34 +338,17 @@ public final class CheckpointService implements Checkpoints {
     }
 
     /** Reads one checkpoint only. A missing piece may mean that a newer checkpoint superseded it. */
-    private Restored readSnapshot(SubtaskId subtask, CheckpointRecord record) {
-        return readSnapshot(subtask, record.lastComplete(), record.completeGeneration());
-    }
-
-    private Restored readSnapshot(SubtaskId subtask, long checkpoint, long generation) {
-        SubtaskId writer = subtask.inGeneration(generation);
-        byte[] first = readState(stateKey(writer, checkpoint, 0));
-        if (first == null) {
-            return null;
-        }
-        ByteBuffer head = ByteBuffer.wrap(first);
-        int chunks = head.getInt();
-        byte[] state;
-        if (chunks == 1) {
-            state = Arrays.copyOfRange(first, Integer.BYTES, first.length);
-        } else {
-            List<byte[]> pieces = new ArrayList<>(chunks);
-            pieces.add(Arrays.copyOfRange(first, Integer.BYTES, first.length));
-            for (int c = 1; c < chunks; c++) {
-                byte[] piece = readState(stateKey(writer, checkpoint, c));
-                if (piece == null) {
-                    return null;
-                }
-                pieces.add(piece);
+    private List<byte[]> readPieces(SubtaskId subtask, CheckpointRecord record) {
+        SubtaskId writer = subtask.inGeneration(record.completeGeneration());
+        List<byte[]> pieces = new ArrayList<>();
+        do {
+            byte[] piece = readState(stateKey(writer, record.lastComplete(), pieces.size()));
+            if (piece == null) {
+                return null;
             }
-            state = join(pieces);
-        }
-        return new Restored(checkpoint, state);
+            pieces.add(piece);
+        } while (!SnapshotReader.last(pieces.getLast()));
+        return pieces;
     }
 
     @Override
@@ -511,66 +514,6 @@ public final class CheckpointService implements Checkpoints {
     private void forget(String job) {
         views.remove(job);
         injected.keySet().removeIf(s -> s.job().equals(job));
-    }
-
-    /** Writes the snapshot of {@code subtask}, then tells the triggering member. */
-    private void store(SubtaskId subtask, long checkpoint, byte[] state) {
-        write(subtask, checkpoint, state).whenComplete((chunks, failure) -> {
-            if (failure != null) {
-                if (running) {
-                    LOG.log(
-                            System.Logger.Level.DEBUG,
-                            () -> "Snapshot of " + subtask + " in checkpoint " + checkpoint + " not written: "
-                                    + (failure == null
-                                            ? "unknown"
-                                            : failure.getClass().getSimpleName()));
-                }
-                return;
-            }
-            acknowledged(subtask, checkpoint, chunks);
-        });
-    }
-
-    /**
-     * Writes the snapshot of {@code subtask} in pieces of {@value #CHUNK} bytes, {@value #WRITERS} at a
-     * time on tasks of the scheduler: a large state goes in about {@code pieces / WRITERS} round trips
-     * instead of one per piece. Completes with the number of pieces once all are written, or with the
-     * first failure.
-     */
-    public CompletableFuture<Integer> write(SubtaskId subtask, long checkpoint, byte[] state) {
-        int chunks = Math.max(1, (state.length + CHUNK - 1) / CHUNK);
-        CompletableFuture<Integer> done = new CompletableFuture<>();
-        AtomicInteger nextChunk = new AtomicInteger();
-        AtomicInteger left = new AtomicInteger(chunks);
-        Runnable writer = () -> {
-            int c;
-            while (!done.isDone() && (c = nextChunk.getAndIncrement()) < chunks) {
-                int from = c * CHUNK;
-                int to = Math.min(state.length, from + CHUNK);
-                byte[] piece;
-                if (c == 0) {
-                    piece = ByteBuffer.allocate(Integer.BYTES + to - from)
-                            .putInt(chunks)
-                            .put(state, from, to - from)
-                            .array();
-                } else {
-                    piece = Arrays.copyOfRange(state, from, to);
-                }
-                try {
-                    maps.set(STATES, stateKey(subtask, checkpoint, c), format.toBytes(piece), registry != null);
-                } catch (RuntimeException e) {
-                    done.completeExceptionally(e);
-                    return;
-                }
-                if (left.decrementAndGet() == 0) {
-                    done.complete(chunks);
-                }
-            }
-        };
-        for (int w = 0; w < Math.min(WRITERS, chunks); w++) {
-            scheduler.execute("stream-checkpoint-write", writer);
-        }
-        return done;
     }
 
     /** The snapshot of {@code subtask} is written: the triggering member hears of it. */
@@ -765,10 +708,14 @@ public final class CheckpointService implements Checkpoints {
         }
     }
 
-    private static byte[] join(List<byte[]> pieces) {
-        int size = pieces.stream().mapToInt(p -> p.length).sum();
-        ByteBuffer all = ByteBuffer.allocate(size);
-        pieces.forEach(all::put);
+    /** The snapshot in one array, as a savepoint holds it. */
+    private static byte[] join(SubtaskId subtask, List<byte[]> pieces) {
+        long size = pieces.stream().mapToLong(p -> p.length - 1).sum();
+        if (size > Integer.MAX_VALUE - 8) {
+            throw new LegioException("The state of " + subtask + " is too large for a savepoint: " + size + " bytes");
+        }
+        ByteBuffer all = ByteBuffer.allocate((int) size);
+        pieces.forEach(p -> all.put(p, 1, p.length - 1));
         return all.array();
     }
 
@@ -818,6 +765,11 @@ public final class CheckpointService implements Checkpoints {
         /** Whether subtasks of {@code generation} are known to be replaced by those of a later one. */
         synchronized boolean stale(long generation) {
             return owner != null && generation < this.generation;
+        }
+
+        /** Whether checkpoint {@code checkpoint} of subtasks of {@code generation} can no longer complete. */
+        synchronized boolean over(long generation, long checkpoint) {
+            return stale(generation) || pending > checkpoint || lastComplete > checkpoint;
         }
 
         synchronized long lastComplete() {

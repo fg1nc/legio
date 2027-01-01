@@ -1,8 +1,10 @@
 package io.fginc.legio.stream;
 
 import io.fginc.legio.stream.api.SubtaskId;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 
 /**
@@ -35,11 +37,15 @@ public interface Checkpoints {
 
     /**
      * Subtask {@code subtask} has passed checkpoint {@code checkpoint}: its barrier came on every
-     * input, and {@code state} is its snapshot at that point. Counts only when {@code subtask} is of
+     * input, and it writes its snapshot at that point here. The subtask has acknowledged the
+     * checkpoint once {@link SnapshotWriter#acknowledge} was called and everything is stored; a
+     * snapshot left before never counts. Counts only when {@code subtask} is of
      * the generation last {@linkplain #begin begun} for its job: a subtask of an earlier generation,
      * still running where its stop was lost, cannot complete a checkpoint.
+     *
+     * @param open whether the subtask still runs; once false, what it writes may be dropped
      */
-    void acknowledge(SubtaskId subtask, long checkpoint, byte[] state);
+    SnapshotWriter snapshot(SubtaskId subtask, long checkpoint, BooleanSupplier open);
 
     /**
      * What subtask {@code subtask} starts from after a start or a restart: the snapshot it took in
@@ -66,8 +72,11 @@ public interface Checkpoints {
      */
     AutoCloseable onComplete(String job, LongConsumer listener);
 
-    /** The snapshot a subtask took in checkpoint {@code checkpoint}. */
-    record Restored(long checkpoint, byte[] state) {}
+    /**
+     * The snapshot a subtask took in checkpoint {@code checkpoint}. Reading {@code state} may access
+     * cluster storage, and throws a {@link io.fginc.legio.api.LegioException} when a part is missing.
+     */
+    record Restored(long checkpoint, InputStream state) {}
 
     /**
      * Where the subtasks of a deployment start: the last complete checkpoint of the job, and the
@@ -82,7 +91,7 @@ public interface Checkpoints {
 
     /**
      * Job {@code job} starts with {@code subtasks}, all of them and all of one generation: a
-     * checkpoint is complete once each has {@linkplain #acknowledge acknowledged} it, and subtasks of
+     * checkpoint is complete once each has {@linkplain SnapshotWriter#acknowledge acknowledged} it, and subtasks of
      * any other generation are not heard from then on. The job's coordinator calls it before its
      * subtasks {@linkplain #restore restore}: when the job starts, when it starts again after a
      * failure, and when a member takes the coordination over. A checkpoint not complete by then never

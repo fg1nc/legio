@@ -3,10 +3,12 @@ package io.fginc.legio.stream.api;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.spi.BoundedInput;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,7 +32,8 @@ final class StreamSubtask implements StreamRuntime.Logic {
 
     private static final System.Logger LOG = System.getLogger(StreamSubtask.class.getName());
 
-    private static final int VERSION = 2;
+    /** Version of the snapshots, which starts each of them. */
+    static final int VERSION = 3;
 
     private final JavaStreamRuntime runtime;
     private final SubtaskId id;
@@ -58,7 +61,7 @@ final class StreamSubtask implements StreamRuntime.Logic {
             int[] parallelism,
             List<byte[]> splits,
             long checkpoint,
-            byte[] state)
+            InputStream state)
             throws Exception {
         this.runtime = runtime;
         this.id = id;
@@ -111,11 +114,16 @@ final class StreamSubtask implements StreamRuntime.Logic {
                     }
                 }
             }
-            if (window != null) {
-                window.restore(restored.keyed);
+            if (restored.keyed) {
+                if (window != null) {
+                    window.restore(restored.in);
+                }
+                if (process != null) {
+                    process.restore(restored.in);
+                }
             }
-            if (process != null) {
-                process.restore(restored.keyed);
+            if (restored.in.read() != -1) {
+                throw new IOException("More in the snapshot of " + id + " than its state");
             }
         }
         // What the restored checkpoint prepared is committed: anything else prepared before is not kept.
@@ -362,35 +370,39 @@ final class StreamSubtask implements StreamRuntime.Logic {
     }
 
     @Override
-    public byte[] snapshot(long checkpoint) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream data = new DataOutputStream(bytes)) {
-            data.writeInt(VERSION);
-            Map<String, byte[]> kept = new LinkedHashMap<>();
-            data.writeInt(readers.size());
-            for (SplitReader reader : readers) {
-                byte[] position = reader.ended ? reader.position : reader.reader.position();
-                kept.put(reader.id, position);
-                data.writeUTF(reader.id);
-                data.writeBoolean(reader.ended);
-                writeNullable(data, position);
-                data.writeLong(reader.maxTime);
-            }
-            if (!readers.isEmpty()) {
-                positions.put(checkpoint, kept);
-            }
-            data.writeInt(sinks.size());
-            for (SinkHandle sink : sinks) {
-                sink.pending.put(checkpoint, sink.writer.prepare(checkpoint));
-                data.writeInt(sink.pending.size());
-                for (Map.Entry<Long, byte[]> e : sink.pending.entrySet()) {
-                    data.writeLong(e.getKey());
-                    writeNullable(data, e.getValue());
-                }
-            }
-            writeNullable(data, window != null ? window.snapshot() : process != null ? process.snapshot() : null);
+    public void snapshot(long checkpoint, OutputStream out) throws Exception {
+        DataOutputStream data = new DataOutputStream(out);
+        data.writeInt(VERSION);
+        Map<String, byte[]> kept = new LinkedHashMap<>();
+        data.writeInt(readers.size());
+        for (SplitReader reader : readers) {
+            byte[] position = reader.ended ? reader.position : reader.reader.position();
+            kept.put(reader.id, position);
+            data.writeUTF(reader.id);
+            data.writeBoolean(reader.ended);
+            writeNullable(data, position);
+            data.writeLong(reader.maxTime);
         }
-        return bytes.toByteArray();
+        if (!readers.isEmpty()) {
+            positions.put(checkpoint, kept);
+        }
+        data.writeInt(sinks.size());
+        for (SinkHandle sink : sinks) {
+            sink.pending.put(checkpoint, sink.writer.prepare(checkpoint));
+            data.writeInt(sink.pending.size());
+            for (Map.Entry<Long, byte[]> e : sink.pending.entrySet()) {
+                data.writeLong(e.getKey());
+                writeNullable(data, e.getValue());
+            }
+        }
+        // The keys last and without a length, unknown before they are written.
+        data.writeBoolean(window != null || process != null);
+        if (window != null) {
+            window.snapshot(data);
+        } else if (process != null) {
+            process.snapshot(data);
+        }
+        data.flush();
     }
 
     @Override
@@ -534,38 +546,42 @@ final class StreamSubtask implements StreamRuntime.Logic {
 
     private record SplitState(boolean ended, byte[] position, long maxTime) {}
 
-    /** A snapshot read back. */
-    private record Restored(Map<String, SplitState> splits, List<TreeMap<Long, byte[]>> prepared, byte[] keyed) {
+    /**
+     * A snapshot read back, up to the state of the keys.
+     *
+     * @param keyed whether that state follows in {@code in}
+     */
+    private record Restored(
+            Map<String, SplitState> splits, List<TreeMap<Long, byte[]>> prepared, boolean keyed, DataInputStream in) {
 
-        static Restored read(byte[] state, int sinks) throws IOException {
-            try (DataInputStream in = new BoundedInput(state)) {
-                int version = in.readInt();
-                if (version != VERSION) {
-                    throw new IOException("Unknown stream snapshot version " + version);
-                }
-                Map<String, SplitState> splits = new HashMap<>();
-                int n = in.readInt();
-                for (int i = 0; i < n; i++) {
-                    String split = in.readUTF();
-                    boolean ended = in.readBoolean();
-                    byte[] position = readNullable(in);
-                    splits.put(split, new SplitState(ended, position, in.readLong()));
-                }
-                int count = BoundedInput.count(in, 1);
-                if (count != sinks) {
-                    throw new IOException("The snapshot has " + count + " sinks, the stream " + sinks);
-                }
-                List<TreeMap<Long, byte[]>> prepared = new ArrayList<>(count);
-                for (int i = 0; i < count; i++) {
-                    TreeMap<Long, byte[]> pending = new TreeMap<>();
-                    int p = in.readInt();
-                    for (int j = 0; j < p; j++) {
-                        pending.put(in.readLong(), readNullable(in));
-                    }
-                    prepared.add(pending);
-                }
-                return new Restored(splits, prepared, readNullable(in));
+        static Restored read(InputStream state, int sinks) throws IOException {
+            DataInputStream in = new DataInputStream(state);
+            int version = in.readInt();
+            if (version != VERSION) {
+                throw new IOException("Unknown stream snapshot version " + version);
             }
+            Map<String, SplitState> splits = new HashMap<>();
+            int n = in.readInt();
+            for (int i = 0; i < n; i++) {
+                String split = in.readUTF();
+                boolean ended = in.readBoolean();
+                byte[] position = readNullable(in);
+                splits.put(split, new SplitState(ended, position, in.readLong()));
+            }
+            int count = BoundedInput.count(in, 1);
+            if (count != sinks) {
+                throw new IOException("The snapshot has " + count + " sinks, the stream " + sinks);
+            }
+            List<TreeMap<Long, byte[]>> prepared = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                TreeMap<Long, byte[]> pending = new TreeMap<>();
+                int p = in.readInt();
+                for (int j = 0; j < p; j++) {
+                    pending.put(in.readLong(), readNullable(in));
+                }
+                prepared.add(pending);
+            }
+            return new Restored(splits, prepared, in.readBoolean(), in);
         }
     }
 
@@ -583,8 +599,11 @@ final class StreamSubtask implements StreamRuntime.Logic {
         if (n == -1) {
             return null;
         }
-        byte[] b = new byte[BoundedInput.checked(in, n, 1)];
-        in.readFully(b);
+        // Of a stream, nothing is known to follow: the array grows with what is read.
+        byte[] b = in.readNBytes(BoundedInput.checked(in, n, 1));
+        if (b.length < n) {
+            throw new EOFException();
+        }
         return b;
     }
 

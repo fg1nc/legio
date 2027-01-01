@@ -10,7 +10,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.Serializer;
 import io.fginc.legio.stream.api.SubtaskId;
-import java.nio.ByteBuffer;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -46,16 +46,16 @@ class CheckpointRestoreTest {
             null);
 
     @Test
-    void retriesWhenCleanupOvertakesTheFirstRead() {
+    void retriesWhenCleanupOvertakesTheFirstRead() throws IOException {
         restoreDuringCleanup(0);
     }
 
     @Test
-    void discardsTheOldPrefixWhenCleanupOvertakesALaterRead() {
+    void discardsTheOldPrefixWhenCleanupOvertakesALaterRead() throws IOException {
         restoreDuringCleanup(1);
     }
 
-    private void restoreDuringCleanup(int missing) {
+    private void restoreDuringCleanup(int missing) throws IOException {
         publish(FIRST);
         piece(FIRST, 0, 42);
         piece(FIRST, 1, 43);
@@ -72,7 +72,7 @@ class CheckpointRestoreTest {
         Checkpoints.Restored restored = service.restore(TASK.inGeneration(3));
         assertNotNull(restored);
         assertEquals(2, restored.checkpoint());
-        assertArrayEquals(new byte[] {11, 12}, restored.state());
+        assertArrayEquals(new byte[] {11, 12}, restored.state().readAllBytes());
     }
 
     @Test
@@ -82,6 +82,23 @@ class CheckpointRestoreTest {
         assertThrows(LegioException.class, () -> service.restore(TASK));
         piece(FIRST, 0, 42);
         assertThrows(LegioException.class, () -> service.restore(TASK));
+    }
+
+    /** A subtask reads its snapshot as it goes: the gap shows when it comes to it, never as an end. */
+    @Test
+    void aSubtaskNeverStartsFromAnIncompleteSnapshot() throws IOException {
+        publish(FIRST);
+        var from = new Checkpoints.Start(FIRST.lastComplete(), FIRST.completeGeneration());
+        assertThrows(LegioException.class, () -> service.restore(TASK.inGeneration(2), from));
+        piece(FIRST, 0, 42);
+        var incomplete = assertThrows(
+                LegioException.class,
+                () -> service.restore(TASK.inGeneration(2), from).state().readAllBytes());
+        assertEquals("Missing snapshot data for " + TASK.inGeneration(2) + " in checkpoint 1", incomplete.getMessage());
+        piece(FIRST, 1, 43);
+        assertArrayEquals(
+                new byte[] {42, 43},
+                service.restore(TASK.inGeneration(2), from).state().readAllBytes());
     }
 
     @Test
@@ -100,7 +117,7 @@ class CheckpointRestoreTest {
         piece(second, 1, 12);
         var key =
                 new CheckpointService.StateKey(TASK.job(), second.lastComplete(), 1, 0, 0, second.completeGeneration());
-        byte[] data = ByteBuffer.allocate(5).putInt(1).put((byte) 13).array();
+        byte[] data = {SnapshotWriter.LAST, 13};
         maps.set(CheckpointService.STATES, format.toBytes(key.toString()), format.toBytes(data), false);
         var reads = new AtomicInteger();
         maps.beforeRead = map -> {
@@ -144,8 +161,7 @@ class CheckpointRestoreTest {
     }
 
     private void piece(CheckpointRecord record, int chunk, int value) {
-        byte[] piece =
-                chunk == 0 ? ByteBuffer.allocate(5).putInt(2).put((byte) value).array() : new byte[] {(byte) value};
+        byte[] piece = {chunk == 0 ? SnapshotWriter.MORE : SnapshotWriter.LAST, (byte) value};
         maps.set(CheckpointService.STATES, key(record, chunk), format.toBytes(piece), false);
     }
 }

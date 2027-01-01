@@ -13,8 +13,12 @@ import io.fginc.legio.internal.data.DataMessages.Backup;
 import io.fginc.legio.internal.data.DataMessages.MapRequest;
 import io.fginc.legio.stream.CheckpointService;
 import io.fginc.legio.stream.Checkpoints;
+import io.fginc.legio.stream.SnapshotWriter;
 import io.fginc.legio.stream.api.StreamOptions;
 import io.fginc.legio.stream.api.SubtaskId;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -23,6 +27,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
@@ -237,7 +242,7 @@ class SimulatedCheckpointsTest {
                     while (injected[0] == Checkpoints.NONE) {
                         long cp = checkpoints(b).barrier(only);
                         if (cp != Checkpoints.NONE) {
-                            checkpoints(b).acknowledge(only, cp, big);
+                            acknowledge(checkpoints(b), only, cp, big);
                             injected[0] = cp;
                         }
                         b.node().scheduler().sleep(Duration.ofMillis(10));
@@ -253,8 +258,111 @@ class SimulatedCheckpointsTest {
             Checkpoints.Restored restored = call(sim, a, () -> checkpoints(a).restore(only));
             assertNotNull(restored);
             assertEquals(injected[0], restored.checkpoint());
-            assertArrayEquals(big, restored.state());
+            assertArrayEquals(big, bytesOf(restored));
         });
+    }
+
+    /**
+     * The member of a subtask dies in the middle of its snapshot, with pieces already stored: the
+     * checkpoint never completes, and the job goes on from the whole snapshot of the one before.
+     */
+    @Test
+    void aSnapshotCutByACrashLeavesThePreviousOneUsable() {
+        Seeds.check(CHECKPOINTS, sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            SimNode c = sim.start();
+            sim.awaitStreamWorkers(3, a, b, c);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            String id = "cut-" + sim.seed();
+            SubtaskId first = new SubtaskId(id, 0, 0);
+            Listened onA = listen(a, id);
+            call(sim, a, () -> checkpoints(a).begin(id, List.of(first)));
+            byte[] whole = new byte[CheckpointServiceSizes.CHUNK * 3 + 17];
+            new java.util.Random(sim.seed()).nextBytes(whole);
+            byte[] cut = new byte[CheckpointServiceSizes.CHUNK * 3 + 99];
+            AtomicLong cutAt = new AtomicLong(Checkpoints.NONE);
+            b.run("source", () -> {
+                try {
+                    acknowledge(checkpoints(b), first, awaitBarrier(b, first), whole);
+                    long second = awaitBarrier(b, first);
+                    checkpoints(b).snapshot(first, second, () -> true).write(cut);
+                    cutAt.set(second);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+            sim.await("the second snapshot under way", () -> cutAt.get() != Checkpoints.NONE, Duration.ofMinutes(1));
+            sim.runFor(Duration.ofMillis(Math.floorMod(sim.seed(), 20)));
+            long complete = onA.last();
+            assertTrue(complete != Checkpoints.NONE && complete < cutAt.get());
+            b.crash();
+
+            SubtaskId next = first.inGeneration(2);
+            Checkpoints.Start from = call(sim, a, () -> checkpoints(a).begin(id, List.of(next)));
+            assertEquals(complete, from.checkpoint());
+            byte[] read = call(sim, c, () -> bytesOf(checkpoints(c).restore(next, from)));
+            assertArrayEquals(whole, read);
+            c.run("source", () -> {
+                try {
+                    acknowledge(checkpoints(c), next, awaitBarrier(c, next), cut);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            sim.await("a checkpoint after the crash", () -> onA.last() > cutAt.get(), Duration.ofMinutes(1));
+            assertArrayEquals(cut, call(sim, c, () -> bytesOf(checkpoints(c).restore(next))));
+        });
+    }
+
+    /** A subtask slower than the checkpoint timeout stops writing once the next checkpoint has begun. */
+    @Test
+    void aSnapshotOfAnAbortedCheckpointIsDropped() {
+        Seeds.check(CHECKPOINTS, sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            sim.awaitStreamWorkers(2, a, b);
+            String id = "slow-" + sim.seed();
+            SubtaskId only = new SubtaskId(id, 0, 0);
+            Listened onA = listen(a, id);
+            call(sim, a, () -> checkpoints(a).begin(id, List.of(only)));
+            AtomicLong next = new AtomicLong(Checkpoints.NONE);
+            CompletableFuture<Integer> late = new CompletableFuture<>();
+            b.run("slow source", () -> {
+                try {
+                    SnapshotWriter slow = checkpoints(b).snapshot(only, awaitBarrier(b, only), () -> true);
+                    slow.write(new byte[CheckpointServiceSizes.CHUNK + 1]);
+                    next.set(awaitBarrier(b, only));
+                    slow.acknowledge().whenComplete((pieces, failure) -> {
+                        if (failure == null) {
+                            late.complete(pieces);
+                        } else {
+                            late.complete(null);
+                        }
+                    });
+                    acknowledge(checkpoints(b), only, next.get(), new byte[] {1});
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+            assertNull(sim.result(late, Duration.ofMinutes(1)), "the aborted snapshot was stored whole");
+            sim.await("the next checkpoint", () -> onA.last() != Checkpoints.NONE, Duration.ofMinutes(1));
+            assertEquals(next.get(), onA.numbers().getFirst());
+        });
+    }
+
+    private static long awaitBarrier(SimNode node, SubtaskId source) throws InterruptedException {
+        while (true) {
+            long checkpoint = checkpoints(node).barrier(source);
+            if (checkpoint != Checkpoints.NONE) {
+                return checkpoint;
+            }
+            node.node().scheduler().sleep(Duration.ofMillis(10));
+        }
     }
 
     /**
@@ -304,16 +412,35 @@ class SimulatedCheckpointsTest {
         });
     }
 
-    /** Simulated milliseconds {@link CheckpointService#write} takes for {@code state}. */
+    /** Simulated milliseconds until {@code state} is written and stored. */
     private static long timed(SimNode node, SubtaskId subtask, long checkpoint, byte[] state) {
         long start = node.node().clock().millis();
         try {
-            int chunks = node.node().scheduler().await(checkpoints(node).write(subtask, checkpoint, state));
+            int chunks = node.node().scheduler().await(acknowledge(checkpoints(node), subtask, checkpoint, state));
             assertEquals(Math.ceilDiv(state.length, CheckpointServiceSizes.CHUNK), chunks);
         } catch (Exception e) {
             throw new AssertionError(e);
         }
         return node.node().clock().millis() - start;
+    }
+
+    private static CompletableFuture<Integer> acknowledge(
+            CheckpointService checkpoints, SubtaskId subtask, long checkpoint, byte[] state) {
+        try {
+            SnapshotWriter snapshot = checkpoints.snapshot(subtask, checkpoint, () -> true);
+            snapshot.write(state);
+            return snapshot.acknowledge();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static byte[] bytesOf(Checkpoints.Restored restored) {
+        try (InputStream state = restored.state()) {
+            return state.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     // --- fakes --------------------------------------------------------------------------------
@@ -433,10 +560,10 @@ class SimulatedCheckpointsTest {
                         long cp = checkpoints.barrier(source.inGeneration(barriersOf));
                         if (cp != Checkpoints.NONE) {
                             acked.put(0 + "/" + i + "@" + cp, count);
-                            checkpoints.acknowledge(source, cp, bytes(count));
+                            acknowledge(checkpoints, source, cp, bytes(count));
                             // the sink got every element sent before the barrier
                             acked.put(1 + "/" + i + "@" + cp, count);
-                            checkpoints.acknowledge(sink, cp, bytes(count));
+                            acknowledge(checkpoints, sink, cp, bytes(count));
                         }
                         count++;
                         node.node().scheduler().sleep(Duration.ofMillis(7));
@@ -511,7 +638,7 @@ class SimulatedCheckpointsTest {
                         return null;
                     }
                     assertEquals(checkpoint, r.checkpoint(), "subtasks restore different checkpoints");
-                    long value = ByteBuffer.wrap(r.state()).getLong();
+                    long value = ByteBuffer.wrap(bytesOf(r)).getLong();
                     assertEquals(acked.get(op + "/" + i + "@" + r.checkpoint()), value, "state of " + s);
                     (op == 0 ? sources : sinks)[i] = value;
                 }

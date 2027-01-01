@@ -1,6 +1,7 @@
 package io.fginc.legio.stream;
 
 import io.fginc.legio.stream.api.SubtaskId;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 
 /**
@@ -22,7 +23,9 @@ public final class NoCheckpoints implements Checkpoints {
     }
 
     @Override
-    public void acknowledge(SubtaskId subtask, long checkpoint, byte[] state) {}
+    public SnapshotWriter snapshot(SubtaskId subtask, long checkpoint, BooleanSupplier open) {
+        return SnapshotWriter.dropped();
+    }
 
     @Override
     public Restored restore(SubtaskId subtask) {

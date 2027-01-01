@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.fginc.legio.internal.serial.DefaultSerializer;
 import io.fginc.legio.spi.Serializer;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -139,10 +143,11 @@ class StreamWindowOperatorTest {
         WindowOperator op = operator(Windows.tumbling(Duration.ofMillis(10)), 0);
         add(op, "a", 1, 3);
         add(op, "b", 2, 13);
-        byte[] snapshot = op.snapshot();
+        ByteArrayOutputStream snapshot = new ByteArrayOutputStream();
+        op.snapshot(new DataOutputStream(snapshot));
 
         WindowOperator restored = operator(Windows.tumbling(Duration.ofMillis(10)), 0);
-        restored.restore(snapshot);
+        restored.restore(new DataInputStream(new ByteArrayInputStream(snapshot.toByteArray())));
         add(restored, "a", 4, 5);
         restored.advance(100);
         assertEquals(List.of("a[0,10)=5@9", "b[10,20)=2@19"), fired);
@@ -172,7 +177,8 @@ class StreamWindowOperatorTest {
         add(op, "a", 2, 25);
         op.advance(15); // [0, 10) fires and is dropped
         assertEquals(List.of("a[0,10)=1@9"), fired);
-        byte[] snapshot = op.snapshot();
+        ByteArrayOutputStream snapshot = new ByteArrayOutputStream();
+        op.snapshot(new DataOutputStream(snapshot));
         add(op, "a", 4, 4); // late: dropped and counted
         assertEquals(1, late.get());
         op.advance(16);
@@ -181,7 +187,7 @@ class StreamWindowOperatorTest {
         fired.clear();
         late.set(0);
         WindowOperator restored = operator(Windows.tumbling(Duration.ofMillis(10)), 0);
-        restored.restore(snapshot);
+        restored.restore(new DataInputStream(new ByteArrayInputStream(snapshot.toByteArray())));
         add(restored, "a", 4, 4); // the same element read again after the restore, before the first watermark
         restored.advance(16); // the watermark the source sends again
         assertEquals(List.of(), fired, "[0, 10) fired before the checkpoint: it must not fire again");

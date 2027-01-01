@@ -141,8 +141,12 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // attend le premier
   cluster, huit morceaux écrits à la fois) : au plus deux checkpoints gardés (le dernier complet,
   celui en cours), soit environ `2 × (1 + backups) ×` l'état total du job. Un intervalle court rend
   les écritures des sinks visibles plus tôt, au prix d'une écriture de tout l'état à chaque fois.
-  L'état d'une sous-tâche est sérialisé sur son propre fil au passage de la barrière : elle s'arrête
-  le temps de le copier (de l'ordre de la seconde par Go).
+  L'état d'une sous-tâche est sérialisé sur son propre fil au passage de la barrière, et ses
+  morceaux sont écrits pendant ce temps : l'état ne passe jamais par un seul tableau et n'a pas de
+  taille maximale. La sous-tâche s'arrête le temps de le sérialiser (de l'ordre de la seconde par Go).
+  Les morceaux que la map n'a pas encore pris attendent en mémoire, jusqu’à un huitième du tas par
+  sous-tâche (64 Mio au moins) ; au-delà, la sous-tâche attend aussi la map. Un morceau impossible à écrire, ou un membre qui meurt
+  entre-temps, laisse servir le dernier checkpoint complet.
 - **Annulation.** Un job annulé, fini ou en échec committe d'abord, sur chaque sous-tâche, ce que
   son dernier checkpoint complet avait préparé (même si la sous-tâche n'avait pas encore appris sa
   fin), puis abandonne le reste : une sortie n'est jamais à moitié publiée.
