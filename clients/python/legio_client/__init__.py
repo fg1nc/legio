@@ -9,6 +9,7 @@ from ._v1 import Legio
 from .compute import (
     CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
+    DURABLE_TASKS,
     SCHEDULE,
     SCHEDULE_RUNS,
     BatchRow,
@@ -29,6 +30,7 @@ from .compute import (
     SessionMap,
     SubmissionUnknown,
     Task,
+    TaskUnknown,
     Update,
 )
 from .nuntius import (
@@ -76,6 +78,7 @@ __all__ = [
     "COUNT_DOWN_LATCH",
     "CP_MAP_WRITES",
     "CP_SEMAPHORE_PERMITS",
+    "DURABLE_TASKS",
     "INTEGER",
     "LIST",
     "LONG",
@@ -145,6 +148,7 @@ __all__ = [
     "SubmissionUnknown",
     "Target",
     "Task",
+    "TaskUnknown",
     "TopicMessage",
     "UnsupportedCapability",
     "Update",

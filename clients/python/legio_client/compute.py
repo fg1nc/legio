@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from dataclasses import field as field_factory
 from http.client import HTTPException
 from pathlib import Path
-from typing import TYPE_CHECKING, Generic, Literal, cast
+from typing import TYPE_CHECKING, Generic, Literal, TypeVar, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -23,9 +23,12 @@ if TYPE_CHECKING:
 
 CP_MAP_WRITES = "cp-map-writes/1"
 CP_SEMAPHORE_PERMITS = "cp-semaphore-permits/1"
+DURABLE_TASKS = "durable-tasks/1"
 SCHEDULE = "schedule/1"
 SCHEDULE_RUNS = "schedule-runs/1"
 _LONGEST_DELAY = 3650 * 86_400_000
+
+T = TypeVar("T")
 
 
 def _record(*values: object) -> str:
@@ -33,6 +36,10 @@ def _record(*values: object) -> str:
         "~" if v is None else "+" + base64.urlsafe_b64encode(str(v).encode()).decode().rstrip("=")
         for v in values
     )
+
+
+def _flag(line: str) -> bool:
+    return _boolean(_required(_read(line, 1)[0]))
 
 
 def _not_negative(permits: int) -> int:
@@ -205,6 +212,10 @@ class SubmissionUnknown(RuntimeError):
     """Retry the same job ID, task and grants to recover the original receipt."""
 
 
+class TaskUnknown(RuntimeError):
+    """A task may have been cancelled, released or taken. Check its status before retrying."""
+
+
 @dataclass(frozen=True)
 class Receipt:
     id: str
@@ -370,6 +381,11 @@ class JobResult:
     value: str | None
     output_map: str | None
     entries: int
+
+    @staticmethod
+    def _read(line: str) -> JobResult:
+        value, output_map, entries = _read(line, 3)
+        return JobResult(value, output_map, int(_required(entries)))
 
 
 @dataclass(frozen=True)
@@ -633,14 +649,24 @@ class Compute:
         retention_millis: int = 86_400_000,
     ) -> Receipt:
         """Submit a deployed task. The grants name cluster members, not HTTP credentials."""
-        body = _record(
+        body = self._detached(id, task, readers, controllers, retention_millis)
+        return self._receipt(id, lambda: self._call("submit-detached", body))
+
+    @staticmethod
+    def _detached(
+        id: str,
+        task: Task,
+        readers: list[str] | None,
+        controllers: list[str] | None,
+        retention_millis: int,
+    ) -> str:
+        return _record(
             id,
             task._wire(),
             _record(*(readers or [])),
             _record(*(controllers or [])),
             retention_millis,
         )
-        return self._receipt(id, lambda: self._call("submit-detached", body))
 
     @staticmethod
     def _receipt(id: str, submit: Callable[[], str]) -> Receipt:
@@ -659,6 +685,64 @@ class Compute:
             raise
         except (OSError, HTTPException, ValueError) as error:
             raise SubmissionUnknown(message) from error
+
+    def submit_task(
+        self,
+        id: str,
+        task: Task,
+        readers: list[str] | None = None,
+        controllers: list[str] | None = None,
+        retention_millis: int = 86_400_000,
+    ) -> Receipt:
+        """Submit a deployed task and keep its result, 24 hours by default.
+
+        Pick a fresh ID and never recycle it. The grants name cluster members, not HTTP credentials.
+        The task calls raise UnsupportedCapability if the server lacks DURABLE_TASKS.
+        """
+        body = self._detached(id, task, readers, controllers, retention_millis)
+        return self._receipt(id, lambda: self._task("submit", body))
+
+    def _task(self, operation: str, body: str) -> str:
+        path = "/portable/task/" + operation
+        return self._client._request("POST", path, body, timeout=3600, capability=DURABLE_TASKS)
+
+    def _task_change(self, operation: str, id: str, decode: Callable[[str], T]) -> T:
+        """A lost answer does not say whether the task changed."""
+        message = f"Task {operation} may have succeeded. Check task status before retrying."
+        try:
+            return decode(self._task(operation, _record(id)))
+        except LegioError as error:
+            if error.status != 504:
+                raise
+            raise TaskUnknown(message) from error
+        except _Unavailable:
+            raise
+        except (OSError, HTTPException, ValueError) as error:
+            raise TaskUnknown(message) from error
+
+    def task_status(self, id: str) -> Job | None:
+        """State and attempts of a task, None for an unknown or released ID."""
+        value = _read(self._task("status", _record(id)), 1)[0]
+        return Job._read(value) if value is not None else None
+
+    def read_result(self, id: str) -> JobResult:
+        """The result of a successful task, left in place. Does not wait for its completion."""
+        return JobResult._read(self._task("read", _record(id)))
+
+    def take_result(self, id: str) -> JobResult:
+        """The result of a successful task, if this call removed it: no other call gets it too.
+
+        After TaskUnknown it may be gone for good. Prefer read_result, then release_result.
+        """
+        return self._task_change("take", id, JobResult._read)
+
+    def cancel_task(self, id: str) -> bool:
+        """Ask a task to stop, and keep its ID. False if it is unknown or finished."""
+        return self._task_change("cancel", id, _flag)
+
+    def release_result(self, id: str) -> bool:
+        """Forget a finished task and its result, and free its ID. False if it is unknown."""
+        return self._task_change("release", id, _flag)
 
     def freeze_code(self, jars: list[str | Path]) -> str:
         """Keep the JAR of an application and its dependencies, 64 MiB in all once expanded."""
@@ -733,8 +817,7 @@ class Compute:
         return Job._read(value) if value is not None else None
 
     def result(self, id: str) -> JobResult:
-        value, output_map, count = _read(self._call("result", _record(id)), 3)
-        return JobResult(value, output_map, int(_required(count)))
+        return JobResult._read(self._call("result", _record(id)))
 
     def cancel(self, id: str) -> bool:
         raw = self._call("cancel", _record(id))

@@ -307,7 +307,7 @@ public final class HttpApi implements AutoCloseable {
                 DurableBatchesApi.DEFAULT_OBJECTS);
     }
 
-    private static HttpApi start(
+    static HttpApi start(
             LegioNode legio,
             HttpServer server,
             boolean webUi,

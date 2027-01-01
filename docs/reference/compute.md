@@ -379,6 +379,8 @@ if (status != null && status.state().equals("SUCCEEDED")) {
 - `takeResult` reads an available result and conditionally removes that execution. In a connected
   cluster only one consumer can take it. **Losing the response may lose the value permanently.**
   Check the state before trying again. For valuable results, read, save and release as shown above.
+- The Python client has the same six operations on `compute()`, from `submit_task` to `release_result`. A lost
+  response raises `SubmissionUnknown` or `TaskUnknown`.
 - With Nuntius all six operations require `durable-tasks/1` and an operator token. The server applies
   the rights of the responding member. Readers can track and read. The submitter and controllers can
   also cancel, release and take the result. Older servers reject calls with
