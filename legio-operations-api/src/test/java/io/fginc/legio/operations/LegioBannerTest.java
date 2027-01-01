@@ -12,6 +12,20 @@ class LegioBannerTest {
     private static final String IMAGE_CODE = "org.graalvm.nativeimage.imagecode";
 
     @Test
+    void longStartupValuesKeepTheFrameAndCannotInjectTerminalCodes() {
+        var fields = Map.of(
+                "binary",
+                "/long path/".repeat(12) + "launcher\n\033[31m",
+                "options",
+                "--port=5701 ".repeat(9) + "--ui=false");
+        String plain = LegioBanner.render(fields, false);
+        assertTrue(plain.lines().allMatch(line -> line.length() == 76), plain);
+        assertTrue(plain.contains("launcher??[31m"));
+        assertTrue(plain.contains("--ui=false"));
+        assertEquals(plain, LegioBanner.render(fields, true).replaceAll("\033\\[[0-9;]*m", ""));
+    }
+
+    @Test
     void theLegionaryKeepsItsSpacingAndColors() {
         String plain = LegioBanner.render(Map.of(), false);
         String colored = LegioBanner.render(Map.of(), true);

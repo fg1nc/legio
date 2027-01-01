@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * The ASCII banner logged when a node starts. Plain ASCII so every console shows it; ANSI colors
@@ -16,7 +17,26 @@ import java.util.Optional;
  * {@code LEGIO_LOG_COLOR=auto|always|never} (default {@code auto}) and {@code NO_COLOR}.
  */
 public final class Banner implements ClusterInfo.Renderer {
+    private static final ScopedValue<Supplier<Map<String, String>>> STARTUP = ScopedValue.newInstance();
+
     public Banner() {}
+
+    /** Additional fields for the launcher starting this member, isolated from other members in this JVM. */
+    public static ScopedValue.Carrier startup(Supplier<Map<String, String>> fields) {
+        return ScopedValue.where(STARTUP, fields);
+    }
+
+    static Map<String, String> startupFields() {
+        if (!STARTUP.isBound()) return Map.of();
+        var fields = new LinkedHashMap<>(STARTUP.get().get());
+        Runtime heap = Runtime.getRuntime();
+        fields.put(
+                "memory",
+                ClusterInfoText.bytes(heap.freeMemory()) + " free / "
+                        + ClusterInfoText.bytes(heap.totalMemory()) + " total / "
+                        + ClusterInfoText.bytes(heap.maxMemory()) + " max");
+        return fields;
+    }
 
     @Override
     public int priority() {
@@ -49,6 +69,7 @@ public final class Banner implements ClusterInfo.Renderer {
         fields.put("edition", LegioBanner.EDITION);
         fields.put("version", version);
         built.ifPresent(time -> fields.put("built", LegioBanner.builtAt(time)));
+        fields.putAll(startupFields());
         fields.put("cluster", clusterName);
         fields.put("member", self.toString());
         fields.put("role", role(self));

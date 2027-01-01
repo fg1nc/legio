@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,12 +61,18 @@ public final class LegioBanner {
     /// @param color whether to add ANSI colors to the banner
     /// @return the lines, without a final line break
     public static String version(String program, String version, boolean color) {
+        return version(program, version, color, Map.of());
+    }
+
+    /** The version with additional, safe-to-print details supplied by the launcher. */
+    public static String version(String program, String version, boolean color, Map<String, String> startup) {
         var fields = new LinkedHashMap<String, String>();
         fields.put("edition", EDITION);
         fields.put("version", version);
         fields.put("built", buildTime().map(LegioBanner::builtAt).orElse("unknown"));
         fields.put("runtime", runtime());
         fields.put("system", System.getProperty("os.name") + " " + System.getProperty("os.arch"));
+        fields.putAll(startup);
         return program + " " + version + "\n" + render(fields, color);
     }
 
@@ -75,10 +82,10 @@ public final class LegioBanner {
     /// @param color whether to add ANSI colors
     /// @return the lines, without a final line break
     public static String render(Map<String, String> fields, boolean color) {
+        var rows = rows(fields);
         int inner = MIN_INNER_WIDTH;
         for (String line : LOGO) inner = Math.max(inner, line.length() + 2);
-        for (var field : fields.entrySet())
-            inner = Math.max(inner, field(field, false).length() + 2);
+        for (var field : rows) inner = Math.max(inner, field(field, false).length() + 2);
 
         StringBuilder text = new StringBuilder();
         border(text, color, '.', '=', inner);
@@ -86,8 +93,7 @@ public final class LegioBanner {
         for (String line : LOGO) framed(text, color, inner, line.length(), logoLine(color, line));
         framed(text, color, inner, 0, "");
         border(text, color, '+', '-', inner);
-        for (var field : fields.entrySet())
-            framed(text, color, inner, field(field, false).length(), field(field, color));
+        for (var field : rows) framed(text, color, inner, field(field, false).length(), field(field, color));
         border(text, color, '\'', '=', inner);
         return text.toString().stripTrailing();
     }
@@ -117,6 +123,30 @@ public final class LegioBanner {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** Keep paths and option lists inside the standard frame, with an empty label on subsequent lines. */
+    private static List<Map.Entry<String, String>> rows(Map<String, String> fields) {
+        var rows = new ArrayList<Map.Entry<String, String>>();
+        fields.forEach((key, raw) -> {
+            boolean path = key.equals("binary") || key.equals("server");
+            String value = raw;
+            if (path || key.equals("options") || key.equals("jvm")) {
+                value = raw.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "?");
+                while (value.length() > 60) {
+                    int split = path
+                            ? Math.max(value.lastIndexOf('/', 59), value.lastIndexOf('\\', 59))
+                            : value.lastIndexOf(' ', 60);
+                    int end = split > 0 ? split + (path ? 1 : 0) : 60;
+                    if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+                    rows.add(Map.entry(key, value.substring(0, end)));
+                    key = "";
+                    value = value.substring(path || split <= 0 ? end : end + 1);
+                }
+            }
+            rows.add(Map.entry(key, value));
+        });
+        return rows;
     }
 
     /// Whether this process is a GraalVM native executable.
