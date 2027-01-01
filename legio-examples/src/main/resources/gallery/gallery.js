@@ -3,11 +3,6 @@
 const $ = selector => document.querySelector(selector);
 const panels = document.querySelectorAll('[data-panel]');
 const phases = document.querySelectorAll('.scenario button');
-const topics = {
-  cluster: 'Cluster', map: 'Maps', structures: 'Structures de données', dataset: 'Datasets',
-  compute: 'Calcul distribué', stream: 'Flux', cp: 'Consensus', files: 'Fichiers', crypto: 'Chiffrement',
-  security: 'Sécurité', serial: 'Sérialisation', client: 'Clients', metrics: 'Métriques', rostra: 'Discussion', web: 'Console'
-};
 // Short display titles. IDs, tutorials, classes and durations come from the packaged catalog.
 const titles = {
   redundancy: 'Perte d’un nœud', restart: 'Redémarrage d’un nœud', persistence: 'Persistance des données',
@@ -52,7 +47,7 @@ const preview = [
   'Le troisième nœud s’arrête brutalement. Des copies manquent.',
   'Les deux survivants recréent les copies et relisent les données.'
 ];
-let catalog, selected, last, timer, replay, busy = false;
+let catalog, themes, selected, last, timer, replay, busy = false;
 
 function node(tag, value) {
   const element = document.createElement(tag);
@@ -90,12 +85,12 @@ function filter() {
   const list = $('#list');
   list.replaceChildren();
   let count = 0;
-  for (const [group, label] of Object.entries(topics)) {
+  for (const group of themes) {
     if (theme && theme !== group) continue;
-    const entries = catalog.filter(d => d.group === group &&
-      normalize([label, d.title, d.id, d.type, d.summary].join(' ')).includes(search));
+    const entries = catalog.filter(d => d.theme === group &&
+      normalize([group, d.title, d.id, d.type, d.summary].join(' ')).includes(search));
     if (!entries.length) continue;
-    const heading = node('h3', label);
+    const heading = node('h3', group);
     heading.append(node('span', entries.length));
     list.append(heading);
     count += entries.length;
@@ -122,12 +117,12 @@ function filter() {
 
 function choose() {
   const name = location.hash.slice(1) || last.id || 'redundancy';
-  selected = catalog.find(d => d.id === name) || catalog[0];
-  const { id, title, type, group, summary, duration } = selected;
+  selected = catalog.find(d => d.id === name) || catalog.find(d => d.id === 'redundancy');
+  const { id, title, type, theme, summary, duration } = selected;
   document.title = title + ' · Legio';
   $('article').hidden = false;
   $('h1').textContent = title;
-  $('#domain').textContent = topics[group];
+  $('#domain').textContent = theme;
   $('#name').textContent = id;
   $('#cluster').hidden = id !== 'redundancy';
   $('#summary').textContent = id === 'redundancy'
@@ -319,13 +314,10 @@ async function copy(button, selector) {
 
 async function init() {
   [catalog, last] = await Promise.all([api('catalog'), api('run')]);
-  for (const entry of catalog) {
-    entry.group = entry.type.split('.')[0];
-    entry.title = titles[entry.id] || entry.id;
-    topics[entry.group] ??= entry.group;
-  }
-  catalog.sort((a, b) => Number(b.id === 'redundancy') - Number(a.id === 'redundancy'));
-  for (const [group, label] of Object.entries(topics)) $('#theme').add(new Option(label, group));
+  for (const entry of catalog) entry.title = titles[entry.id] || entry.id;
+  // The catalog comes theme by theme, in the order to show.
+  themes = [...new Set(catalog.map(d => d.theme))];
+  for (const theme of themes) $('#theme').add(new Option(theme));
   $('#query').oninput = $('#theme').onchange = filter;
   $('#open').onclick = () => drawer(true);
   $('#dismiss').onclick = $('#overlay').onclick = () => drawer(false);

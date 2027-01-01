@@ -10,7 +10,7 @@ démarre elle-même ses nœuds, montre une fonction, vérifie ce qu'elle affiche
 | appeler un serveur sans JVM côté client | [Clients HTTP](../docs/examples/http-clients.fr.md) ([English](../docs/examples/http-clients.md)) |
 
 ```bash
-./gradlew demo                      # liste les démos (ou ./gradlew :legio-examples:run)
+./gradlew demo                      # liste les démos par thème (ou ./gradlew :legio-examples:run)
 ./gradlew demo -Pdemo=redundancy    # lance une démo
 ```
 
@@ -28,10 +28,11 @@ Chaque fonction clé arrive avec sa démo, dans la même pull request :
 1. une classe dans `io.fginc.legio.examples.<domaine>` (un paquet par domaine : `map`, `serial`,
    `cluster`, `files`, `crypto`, `security`, `compute`, `workflow`, `structures`, ou un nouveau), sur le modèle des autres : Javadoc de tutoriel,
    `public static void run(DemoOutput out)`, et `main` qui appelle `Demos.main("<nom>")` ;
-2. une ligne dans `Demos.ALL` (nom, description d'une ligne, `MaClasse::run`) ;
-3. une ligne dans le tableau de [`docs/examples/demos.fr.md`](../docs/examples/demos.fr.md#catalogue), au format
+2. une ligne dans `Demos.ALL`, à côté des démos du même thème (`DemoTheme`, nom, description d'une ligne, `MaClasse::run`) ;
+3. une ligne dans le tableau de ce thème de [`docs/examples/demos.fr.md`](../docs/examples/demos.fr.md#catalogue), au format
    `` | `nom` | `paquet.Classe` | ce qu'elle montre | durée | ``, et sa traduction dans [`demos.md`](../docs/examples/demos.md#catalogue).
    La galerie lit le tableau français : une démo sans ligne, ou une ligne sans démo, l'empêche de démarrer.
+   Gardez l'ordre de `Demos.ALL` : `DemosTest` compare les deux.
 
 Le test `DemosTest` exécute chaque démo de `Demos.ALL` : rien d'autre à écrire.
 
