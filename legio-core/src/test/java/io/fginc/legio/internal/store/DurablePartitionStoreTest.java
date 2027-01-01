@@ -544,6 +544,47 @@ class DurablePartitionStoreTest {
         }
     }
 
+    /** The append that fails closes the journal: the end of the batch must still cover the writes before it. */
+    @Test
+    void aFailedAppendInABatchKeepsTheEarlierWritesOfTheBatch() throws IOException {
+        SlowSyncDisk disk = new SlowSyncDisk();
+        try (MapJournal store = open(disk, DIR, Sync.ALWAYS, 1 << 20, new ArrayDeque<>())) {
+            store.recover();
+            store.inBatch(0, () -> {
+                store.put(0, KEPT, key("a"), value("1", 1));
+                disk.tearNextAppend = true;
+                assertThrows(UncheckedIOException.class, () -> store.put(0, KEPT, key("b"), value("2", 2)));
+                store.put(0, KEPT, key("c"), value("3", 3));
+            });
+            assertNull(store.failure());
+        }
+        disk.disk.powerLoss(() -> 0L); // discard every unsynced byte
+        try (MapJournal store = open(disk, DIR, Sync.ALWAYS, 1 << 20, new ArrayDeque<>())) {
+            assertEquals(List.of(), store.recover().damaged());
+            assertTrue(store.get(0, KEPT, key("a")) != null, "lost a write of a batch that ended");
+            assertNull(store.get(0, KEPT, key("b")));
+            assertArrayEquals(key("3"), store.get(0, KEPT, key("c")).value());
+        }
+    }
+
+    @Test
+    void aSyncThatFailsInsideABatchFailsTheBatch() throws IOException {
+        SlowSyncDisk disk = new SlowSyncDisk();
+        try (MapJournal store = open(disk, DIR, Sync.ALWAYS, 1 << 20, new ArrayDeque<>())) {
+            store.recover();
+            store.put(0, KEPT, key("z"), value("0", 1)); // opens the journal
+            assertThrows(
+                    UncheckedIOException.class,
+                    () -> store.inBatch(0, () -> {
+                        store.put(0, KEPT, key("a"), value("1", 2));
+                        disk.tearNextAppend = true;
+                        disk.disk.failNextForce();
+                        assertThrows(UncheckedIOException.class, () -> store.put(0, KEPT, key("b"), value("2", 3)));
+                    }));
+            assertTrue(store.failure() != null);
+        }
+    }
+
     @Test
     void rotatingAJournalCannotForgetHeldWritesAfterAFailedAppend() throws Exception {
         SlowSyncDisk disk = new SlowSyncDisk();

@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import io.fginc.legio.internal.data.DataMessages.Backup;
+import io.fginc.legio.internal.data.DataMessages.Backups;
 import io.fginc.legio.internal.data.DataMessages.Discard;
 import io.fginc.legio.internal.data.DataMessages.Dropped;
 import io.fginc.legio.internal.data.DataMessages.MapResponse;
+import io.fginc.legio.internal.data.DataMessages.WriteReceipt;
+import io.fginc.legio.internal.data.DataMessages.Writer;
 import io.fginc.legio.internal.data.EventStamp;
 import io.fginc.legio.internal.net.Wire;
 import io.fginc.legio.internal.partition.EventMark;
@@ -84,6 +87,25 @@ class MessageFormatsTest {
         assertEquals(
                 new EventStamp(mark, List.of()),
                 ((Discard) cut(discard, places)).entries().getFirst().event());
+    }
+
+    @Test
+    void theWritesOfAGroupKeepTheirEventAndReceipt() throws IOException {
+        EventStamp event = new EventStamp(new EventMark(3, 8), List.of(new EventStamp.Place("s", new EventMark(3, 2))));
+        var receipt = new WriteReceipt(new Writer("node", 4), 77, true, true);
+        var first = new Backups.Write(new byte[] {1}, new Versioned(new byte[] {9}, 5, "w"), event, receipt);
+        var second = new Backups.Write(new byte[] {2}, new Versioned(null, 6, "w"), EventStamp.NONE, null);
+        byte[] bytes = MessageSamples.encode(new Backups("m", 4, 3, List.of(first, second)));
+        Backups read = Backups.TYPE.reader().read(new DataInputStream(new ByteArrayInputStream(bytes)));
+        assertEquals(List.of("m", 4, 3L), List.of(read.map(), read.partition(), read.epoch()));
+        assertEquals(2, read.writes().size());
+        assertArrayEquals(new byte[] {1}, read.writes().getFirst().key());
+        assertArrayEquals(new byte[] {9}, read.writes().getFirst().value().value());
+        assertEquals(event, read.writes().getFirst().event());
+        assertEquals(receipt, read.writes().getFirst().receipt());
+        assertArrayEquals(new byte[] {2}, read.writes().getLast().key());
+        assertEquals(EventStamp.NONE, read.writes().getLast().event());
+        assertEquals(null, read.writes().getLast().receipt());
     }
 
     private static Message cut(Message message, int missing) throws IOException {
