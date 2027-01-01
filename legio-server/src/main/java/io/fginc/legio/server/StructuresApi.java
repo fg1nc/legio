@@ -22,6 +22,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ConcurrentModificationException;
+import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,14 +79,12 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
             }
             boolean queue = parts[2].equals("queue");
             int capacity = number(ex, "capacity", queue ? Integer.MAX_VALUE : 128, 1, Integer.MAX_VALUE);
-            int wait = number(ex, "wait", 0, 0, 300) * 1000;
-            if (Http.queryParameter(ex, "waitMillis") != null) {
-                if (!operation.equals("POST queue/poll") || Http.queryParameter(ex, "wait") != null)
-                    throw new IllegalArgumentException();
-                wait = number(ex, "waitMillis", 0, 0, 300000);
-            }
+            if (operation.equals("POST queue/offerWait"))
+                Http.onlyParameters(ex, "capacity", "format", "timeoutMillis");
             if ((!queue && !parts[2].equals("topic") && Http.queryParameter(ex, "capacity") != null)
-                    || (!operation.equals("POST queue/poll") && Http.queryParameter(ex, "wait") != null))
+                    || (!operation.equals("POST queue/poll")
+                            && (Http.queryParameter(ex, "wait") != null
+                                    || Http.queryParameter(ex, "waitMillis") != null)))
                 throw new IllegalArgumentException("Unsupported option");
             String value = null;
             if (operation.equals("POST topic/publishAll")) {
@@ -112,7 +111,10 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
                 case "GET set/size" -> scalar(ex, node.crdtSet(name).size(), json);
                 case "GET queue/size" -> scalar(ex, node.queue(name, capacity).size(), json);
                 case "GET queue/peek" -> string(ex, node.queue(name, capacity).peek(), json);
-                case "POST queue/poll" -> string(ex, node.queue(name, capacity).poll(Duration.ofMillis(wait)), json);
+                case "POST queue/poll" -> {
+                    var timeout = pollTimeout(ex);
+                    string(ex, node.queue(name, capacity).poll(timeout), json);
+                }
                 case "POST queue/offer" -> scalar(ex, node.queue(name, capacity).offer(value), json);
                 case "POST queue/offerWait" -> {
                     var timeout = Duration.ofMillis(number(ex, "timeoutMillis", 0, 0, 300000));
@@ -137,6 +139,19 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
             log.warn("Structure operation failed", e);
             Http.sendError(ex, 500, "Structure operation failed");
         }
+    }
+
+    private static Duration pollTimeout(HttpExchange ex) {
+        Http.onlyParameters(ex, "capacity", "format", "timeoutMillis", "waitMillis", "wait");
+        String selected = null;
+        for (String option : List.of("timeoutMillis", "waitMillis", "wait")) {
+            if (Http.queryParameter(ex, option) == null) continue;
+            if (selected != null) throw new IllegalArgumentException("Specify just one queue timeout");
+            selected = option;
+        }
+        if (selected == null) return Duration.ZERO;
+        if (selected.equals("wait")) return Duration.ofSeconds(number(ex, selected, 0, 0, 300));
+        return Duration.ofMillis(number(ex, selected, 0, 0, 300000));
     }
 
     /** Runs one operation on a key whose map access is already checked. A full key answers 409. */
@@ -201,6 +216,8 @@ record StructuresApi(LegioNode node, HttpKeyLimit keys) {
      */
     private void ringBuffer(HttpExchange ex, String name, String operation, boolean json)
             throws IOException, InterruptedException {
+        if (operation.equals("GET read"))
+            Http.onlyParameters(ex, "ringCapacity", "format", "from", "max", "timeoutMillis");
         int capacity = number(ex, "ringCapacity", 0, 0, LegioRingBuffer.MAX_CAPACITY);
         var buffer = node.ringBuffer(name, capacity);
         try {

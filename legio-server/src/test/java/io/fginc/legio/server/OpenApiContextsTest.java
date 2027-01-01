@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Timeout;
 class OpenApiContextsTest {
     /**
      * Served for the web console, the command line, a browser or a probe: no promise to the clients. {@code /v1/}
-     * is the described way to what {@code /maps/} does.
+     * remains the recommended map API. The legacy PUT is documented to guide migration from {@code ttl}.
      */
     private static final Set<String> NOT_DESCRIBED = Set.of(
             "/",
@@ -52,7 +52,6 @@ class OpenApiContextsTest {
             "/cluster/tls",
             "/health/live",
             "/health/safe/",
-            "/maps/",
             "/members",
             "/stats/");
 

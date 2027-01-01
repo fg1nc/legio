@@ -365,6 +365,57 @@ class ClientApiTest {
     }
 
     @Test
+    void pollHonoursMillisecondsAndAcceptsOnlyOneTimeout() throws Exception {
+        String base = "/structures/queue/durations/";
+        String poll = base + "poll?capacity=2&format=json&";
+        for (String option : List.of("timeoutMillis=100", "waitMillis=100")) {
+            long start = System.nanoTime();
+            assertEquals(204, request("POST", poll + option, "").statusCode());
+            assertTrue(System.nanoTime() - start >= Duration.ofMillis(100).toNanos(), option);
+        }
+        assertEquals(
+                200,
+                request("POST", base + "offerWait?capacity=2&timeoutMillis=0", "kept")
+                        .statusCode());
+        for (String invalid : List.of(
+                "timeout=1",
+                "timeoutMillis=300001",
+                "timeoutMillis=-1",
+                "timeoutMillis=",
+                "waitMillis=0&wait=0",
+                "timeoutMillis=0&wait=0",
+                "waitMillis=0&timeoutMillis=0",
+                "timeoutMillis=0&%74imeoutMillis=1")) {
+            assertEquals(400, request("POST", poll + invalid, "").statusCode(), invalid);
+        }
+        assertEquals("\"kept\"\n", request("POST", poll + "wait=0", "").body());
+    }
+
+    @Test
+    void invalidDurationsFailBeforeAnyWriteOrWait() throws Exception {
+        for (String invalid : List.of("ttlMs=1", "ttl=1&ttl=2", "timeoutMillis=1")) {
+            assertEquals(400, request("PUT", "/maps/timed/k?" + invalid, "bad").statusCode(), invalid);
+        }
+        assertEquals(
+                400,
+                request("PUT", "/map-ops/timed/putTransient/k?ttl=1", "bad").statusCode());
+        assertNull(node.memberMap("timed").get("k"));
+        for (String invalid : List.of("timeout=1", "waitMillis=1", "timeoutMillis=1&timeoutMillis=2")) {
+            assertEquals(
+                    400,
+                    request("POST", "/structures/queue/invalid/offerWait?" + invalid, "bad")
+                            .statusCode(),
+                    invalid);
+            assertEquals(
+                    400,
+                    request("GET", "/structures/ringbuffer/invalid/read?ringCapacity=2&" + invalid, "")
+                            .statusCode(),
+                    invalid);
+        }
+        assertEquals(204, request("POST", "/structures/queue/invalid/poll", "").statusCode());
+    }
+
+    @Test
     void consoleMutationsReturnThePreviousStringAndPreserveCreationAndMissingStatuses() throws Exception {
         String path = "/maps/text/sample";
         assertEquals(201, request("PUT", path, "before").statusCode());

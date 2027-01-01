@@ -189,7 +189,7 @@ after a restart until you explicitly bring the node back.
 | [`/cluster/audit`](../docs/guides/audit.md) | GET of the last 256 requests to change the cluster on this server | operator token mandatory |
 | `/cluster/maintenance` | GET for status tracking, PUT with `key=uuid@generation` and `value=start`, `resume`, `stop` or `restart`, with `heap=8g` to [change the Java heap](../docs/guides/maintenance.md#change-the-java-heap) at the restart | [local account, administrator Trusted Nodes profile or operator token](../docs/guides/maintenance.md) |
 | `/health/safe/<1–300>` | waits up to this number of seconds for the cluster to be `SAFE`: `SAFE` or 503 `NOT_SAFE` (before a shutdown or a restart); a wait of at most 5 s is never refused (readiness probe), a longer one is limited to 2 at a time per caller address, 429 beyond that | always open |
-| `/maps/<map>[/<key>]` | `GET`, `PUT` (`?ttl=<s>`, body up to 1 MiB, 413 beyond that), `DELETE` on strings; without a key (`<key>` in these routes), a page of `key=value` entries (`?limit=`, 1,000 by default, at most 10,000; `?cursor=`), the next one named by the `Legio-Next-Cursor` header, absent after the last one. `X-Legio-Consistency` header | per-map rights |
+| `/maps/<map>[/<key>]` | `GET`, `PUT` (`?ttl=<s>` deprecated, body up to 1 MiB, 413 beyond that), `DELETE` on strings; without a key (`<key>` in these routes), a page of `key=value` entries (`?limit=`, 1,000 by default, at most 10,000; `?cursor=`), the next one named by the `Legio-Next-Cursor` header, absent after the last one. `X-Legio-Consistency` header | per-map rights |
 | `/stats/<map>` | statistics of the map (`?local`: this node only) | per-map rights |
 | `/v1/maps/<map>/entries/<key>` | [client protocol v1](../clients/README.md) | per-map rights |
 | `GET /api/observatory` | [Local measurements](../docs/reference/observability.md#web-console) of the JVM and p99 of the HTTP map reads, if the console is enabled | operator |
@@ -227,6 +227,11 @@ after a restart until you explicitly bring the node back.
 | `/map-ops/<map>/loadKeys?replace=true\|false` | `POST` with at most 64 keys, one per line in URL-safe Base64 followed by `:`, loads them from the external storage and returns how many of them the map holds. `replace` (mandatory): also rereads those it already has | write |
 | `/replicated/<map>/entries/<key>` | `GET`, `PUT`, `DELETE` on the local replicated copy, with asynchronous propagation | read or write per name |
 | `/replicated/<map>/…` | same routes `keys`, `list`, `size`, `contains/<key>`, `clear` as under `/map-ops` | same rights |
+
+To set a time to live, prefer `PUT /v1/maps/<map>/entries/<key>` with
+the `X-Legio-Ttl-Millis` header in milliseconds. Only the historical
+`PUT /maps/<map>/<key>` route accepts `ttl` in seconds. An unknown or repeated
+query parameter on that write gives HTTP 400.
 
 On `/maps`, `/v1/maps`, `/map-ops` and `/replicated`, the server counts the UTF-8 bytes of the
 key **after** decoding the path. So `%C3%A9` represents two bytes. The inclusive limit
@@ -364,7 +369,7 @@ requests require `rw`, except `contains` and `sessionGet`. Only `id` works with 
 | `POST /structures/queue/<name>/offer` | Boolean that tells whether the text in the body was added |
 | `POST /structures/queue/<name>/offerWait?timeoutMillis=500` | Like `offer`, waiting for room from 0 to 300000 ms |
 | `GET /structures/queue/<name>/size`, `…/peek` | Size, or first element without removal |
-| `POST /structures/queue/<name>/poll?wait=5` | Removal of the first element, with an optional wait in seconds from 0 to 300 or `waitMillis` from 0 to 300000 |
+| `POST /structures/queue/<name>/poll?timeoutMillis=5000` | Removal of the first element, with an optional wait from 0 to 300000 ms. `waitMillis` remains compatible with older servers, and `wait` in seconds (0 to 300) is deprecated |
 | `POST /structures/topic/<name>/publish` | Sequence number of the message in the body |
 | `POST /structures/topic/<name>/publishAll` | Sequence number of the first message. Body in the `fields` format: a `+` then the message in base64url without padding, separated by dots |
 | `POST /structures/multimap/<name>/add/<key>`, `…/remove/<key>` | Boolean that tells whether the value in the body changed the key. HTTP 409 if the key is full |
@@ -386,6 +391,10 @@ the response is a JSON scalar, or an array for the set and the multimap. The `se
 HTTP 204, even with `format=json`. An empty value gives HTTP 200.
 If the head of the queue contains a Java object other than a string, `peek` and `poll` answer HTTP 409.
 The element stays at the head and must be consumed with a compatible type.
+
+On `poll`, `offerWait` and ring-buffer reads, an unknown or repeated parameter gives HTTP 400.
+For `poll`, use only one of `timeoutMillis`, `waitMillis` or `wait`. Without a wait parameter,
+the removal is immediate.
 
 For queues and topics, the `capacity` parameter sets the capacity on first access.
 The default values are 2147483647 and 128 respectively. Repeat the same value on each call.

@@ -189,7 +189,7 @@ après redémarrage jusqu’à la réintégration explicite.
 | [`/cluster/audit`](../docs/guides/audit.fr.md) | GET des 256 dernières demandes de modification du cluster sur ce serveur | jeton opérateur obligatoire |
 | `/cluster/maintenance` | GET pour le suivi, PUT avec `key=uuid@génération` et `value=start`, `resume`, `stop` ou `restart`, avec `heap=8g` pour [changer la mémoire Java](../docs/guides/maintenance.fr.md#changer-la-mémoire-java) au redémarrage | [compte local, profil Trusted Nodes administrateur ou jeton opérateur](../docs/guides/maintenance.fr.md) |
 | `/health/safe/<1–300>` | attend jusqu'à ce nombre de secondes que le cluster soit `SAFE` : `SAFE` ou 503 `NOT_SAFE` (avant un arrêt ou un redémarrage) ; une attente de 5 s au plus n'est jamais refusée (sonde readiness), une plus longue est limitée à 2 à la fois par adresse appelante, 429 au-delà | toujours ouvert |
-| `/maps/<map>[/<clé>]` | `GET`, `PUT` (`?ttl=<s>`, corps jusqu'à 1 Mio, 413 au-delà), `DELETE` sur des chaînes ; sans clé, une page d'entrées `clé=valeur` (`?limit=`, 1 000 par défaut, 10 000 au plus ; `?cursor=`), la suivante nommée par l'en-tête `Legio-Next-Cursor`, absent après la dernière. En-tête `X-Legio-Consistency` | droits par map |
+| `/maps/<map>[/<clé>]` | `GET`, `PUT` (`?ttl=<s>` déprécié, corps jusqu'à 1 Mio, 413 au-delà), `DELETE` sur des chaînes ; sans clé, une page d'entrées `clé=valeur` (`?limit=`, 1 000 par défaut, 10 000 au plus ; `?cursor=`), la suivante nommée par l'en-tête `Legio-Next-Cursor`, absent après la dernière. En-tête `X-Legio-Consistency` | droits par map |
 | `/stats/<map>` | statistiques de la map (`?local` : ce nœud seulement) | droits par map |
 | `/v1/maps/<map>/entries/<clé>` | [protocole client v1](../clients/README.fr.md) | droits par map |
 | `GET /api/observatory` | [Mesures locales](../docs/reference/observability.fr.md#console-web) de la JVM et p99 des lectures HTTP de maps, si la console est activée | opérateur |
@@ -227,6 +227,11 @@ après redémarrage jusqu’à la réintégration explicite.
 | `/map-ops/<map>/loadKeys?replace=true\|false` | `POST` avec 64 clés au plus, une par ligne en Base64 URL suivie de `:`, les charge depuis le stockage externe et renvoie combien la map en détient. `replace` (obligatoire) : relire aussi celles qu'elle a déjà | écriture |
 | `/replicated/<map>/entries/<clé>` | `GET`, `PUT`, `DELETE` sur la copie locale répliquée, avec propagation asynchrone | lecture ou écriture par nom |
 | `/replicated/<map>/…` | mêmes routes `keys`, `list`, `size`, `contains/<clé>`, `clear` que sous `/map-ops` | mêmes droits |
+
+Pour fixer une durée de vie, préférez `PUT /v1/maps/<map>/entries/<clé>` avec
+l’en-tête `X-Legio-Ttl-Millis` en millisecondes. Seule la route historique
+`PUT /maps/<map>/<clé>` accepte `ttl` en secondes. Un paramètre de requête inconnu
+ou répété sur cette écriture entraîne une réponse HTTP 400.
 
 Sur `/maps`, `/v1/maps`, `/map-ops` et `/replicated`, le serveur compte les octets UTF-8 de la
 clé **après** décodage du chemin. Ainsi `%C3%A9` représente deux octets. La limite inclusive
@@ -364,7 +369,7 @@ noms distincts si les droits diffèrent. Les lectures demandent `read` ou `rw`, 
 | `POST /structures/queue/<nom>/offer` | Booléen indiquant si le texte en corps a été ajouté |
 | `POST /structures/queue/<nom>/offerWait?timeoutMillis=500` | Comme `offer`, en attendant une place de 0 à 300000 ms |
 | `GET /structures/queue/<nom>/size`, `…/peek` | Taille ou premier élément sans retrait |
-| `POST /structures/queue/<nom>/poll?wait=5` | Retrait du premier élément, avec attente optionnelle en secondes de 0 à 300 ou `waitMillis` de 0 à 300000 |
+| `POST /structures/queue/<nom>/poll?timeoutMillis=5000` | Retrait du premier élément, avec attente facultative de 0 à 300000 ms. `waitMillis` reste compatible avec les anciens serveurs et `wait` en secondes (0 à 300) est déprécié |
 | `POST /structures/topic/<nom>/publish` | Numéro de séquence du message en corps |
 | `POST /structures/topic/<nom>/publishAll` | Numéro de séquence du premier message. Corps au format `fields` : un `+` puis le message en base64url sans remplissage, séparés par des points |
 | `POST /structures/multimap/<nom>/add/<clé>`, `…/remove/<clé>` | Booléen indiquant si la valeur en corps a modifié la clé. HTTP 409 si la clé est pleine |
@@ -386,6 +391,10 @@ la réponse est un scalaire JSON ou un tableau pour l'ensemble et la multimap. L
 HTTP 204, même avec `format=json`. Une valeur vide donne HTTP 200.
 Si la tête de file contient un objet Java autre qu’une chaîne, `peek` et `poll` répondent HTTP 409.
 L’élément reste en tête et doit être consommé avec un type compatible.
+
+Sur `poll`, `offerWait` et la lecture d’un journal circulaire, un paramètre inconnu
+ou répété donne HTTP 400. Pour `poll`, utilisez une seule des trois options
+`timeoutMillis`, `waitMillis` ou `wait`. Sans option, le retrait est immédiat.
 
 Pour les files et les topics, le paramètre `capacity` fixe la capacité au premier accès.
 Valeurs par défaut respectives de 2147483647 et 128. Répétez la même valeur à chaque appel.
