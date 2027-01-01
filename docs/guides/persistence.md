@@ -60,6 +60,26 @@ quit
 
 Check one restored entry and `Paris`. To validate a real backup, also compare the numbers of entries and reference business values. On a target that is not empty, the restore **merges** the versions. Recent values can therefore remain, and old deletions whose tombstones have expired can be undone.
 
+## Recover copies set aside
+
+A member that comes back after the others have run without it may [set its copies aside](../reference/maps.md#copies-set-aside). Its `ERROR` log gives the directory. These copies can hold confirmed writes that no other member has. They can also hold entries removed since.
+
+Work on a copy of the directory. Start a member alone on it, with a cluster name of its own. Give it the same persistent maps and the same number of partitions as the cluster, and no `MapStore`.
+
+```bash
+cp -a "<data dir>/maps/set-aside/<UTC time>" "$atelier/relecture"
+LEGIO_CLUSTER_NAME=relecture LEGIO_DATA_DIR="$atelier/lecteur" \
+  LEGIO_PERSISTENCE_DIR="$atelier/relecture" "$console" --data
+```
+
+```text
+get commandes A
+backup mises-de-cote
+quit
+```
+
+Compare the values with those of the cluster. Copy the backup to the backup folder of a member, then run `restore mises-de-cote` on it. The newest version of each entry wins. An entry removed for longer than `tombstoneTtl` comes back: remove it again. If several members set copies aside, repeat for each.
+
 ## Choose what must survive
 
 - `always` waits for the disk sync. `interval`, the default, syncs periodically with an interval of 100 ms. A power cut can then lose recent writes. `none` lets the system decide when to sync.

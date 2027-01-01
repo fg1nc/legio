@@ -137,6 +137,82 @@ class DurablePartitionStoreTest {
         }
     }
 
+    /** Whatever the operation at which the disk fails and the power goes, each entry is in one place or the other. */
+    @Test
+    void entriesSetAsideSurviveACrashAtAnyPoint() throws IOException {
+        for (Sync sync : Sync.values()) {
+            for (long seed = 1; seed <= 10; seed++) {
+                boolean failed = true;
+                for (int crash = 0; failed; crash++) {
+                    SimDisk disk = new SimDisk();
+                    try (MapJournal store = open(disk, DIR, Sync.ALWAYS, 1 << 20, new ArrayDeque<>())) {
+                        store.recover();
+                        store.markAlive(77);
+                        for (int p = 0; p < PARTITIONS; p++) {
+                            store.put(p, KEPT, key("k"), value("v" + p, 10 + p));
+                        }
+                    }
+                    MapJournal store = open(disk, DIR, sync, 1 << 20, new ArrayDeque<>());
+                    store.recover();
+                    disk.failAfter(crash);
+                    Path aside = null;
+                    try {
+                        aside = store.setAside();
+                        for (int p = 0; p < PARTITIONS; p++) {
+                            assertTrue(store.isEmpty(p));
+                        }
+                    } catch (UncheckedIOException expected) {
+                        // the disk failed
+                    }
+                    failed = aside == null;
+                    store.close();
+                    disk.powerLoss(new SplittableRandom(seed));
+
+                    List<String> found = new ArrayList<>(values(disk, DIR));
+                    for (Path dir : disk.list(DIR.resolve("set-aside"))) {
+                        List<String> kept = values(disk, dir);
+                        assertTrue(aside == null || dir.equals(aside));
+                        assertTrue(aside == null || kept.size() == PARTITIONS);
+                        found.addAll(kept);
+                    }
+                    found.sort(null);
+                    assertEquals(List.of("v0", "v1", "v2"), found, sync + ", seed " + seed + ", crash " + crash);
+                }
+            }
+        }
+    }
+
+    private static List<String> values(SimDisk disk, Path dir) throws IOException {
+        List<String> found = new ArrayList<>();
+        try (MapJournal store = open(disk, dir, Sync.ALWAYS, 1 << 20, new ArrayDeque<>())) {
+            store.recover();
+            for (int p = 0; p < PARTITIONS; p++) {
+                store.forEach(p, e -> found.add(new String(e.value().value(), StandardCharsets.UTF_8)));
+            }
+            if (!found.isEmpty()) {
+                assertEquals(77, store.lastAlive());
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void entriesSetAsideTwiceInTheSameSecondAreKeptApart() throws IOException {
+        SimDisk disk = new SimDisk();
+        try (MapJournal store = open(disk, DIR, Sync.ALWAYS, 1 << 20, new ArrayDeque<>())) {
+            store.recover();
+            store.markAlive(77);
+            store.put(0, KEPT, key("a"), value("1", 1));
+            Path first = store.setAside();
+            store.put(0, KEPT, key("a"), value("2", 2));
+            Path second = store.setAside();
+            store.put(0, KEPT, key("a"), value("3", 3));
+            assertEquals(List.of("1"), values(disk, first));
+            assertEquals(List.of("2"), values(disk, second));
+        }
+        assertEquals(List.of("3"), values(disk, DIR));
+    }
+
     @Test
     void aDamagedRecordStopsTheReplayOfItsPartitionOnly() throws IOException {
         SimDisk disk = new SimDisk();

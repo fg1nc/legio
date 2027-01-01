@@ -11,6 +11,7 @@ import io.fginc.legio.internal.cluster.PersistenceAttribute.Recovering;
 import io.fginc.legio.internal.cluster.PersistenceAttribute.Running;
 import io.fginc.legio.internal.cluster.PersistenceAttribute.State;
 import io.fginc.legio.spi.MapJournal;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -44,12 +45,17 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>a serving member answers a sync from this process: it joins a running cluster. It keeps its copies
  *       only when that cluster has not run without it longer than {@code tombstoneTtl}, during
- *       which the others may have forgotten deletions; otherwise it discards them and catches up;</li>
- *   <li>every member of its baseline is in the view: the cluster restarts whole. Each discards its
+ *       which the others may have forgotten deletions; otherwise it rejects them and catches up;</li>
+ *   <li>every member of its baseline is in the view: the cluster restarts whole. Each rejects its
  *       copies if it was last alive more than {@code tombstoneTtl} before the most recent of them;</li>
  *   <li>{@code persistenceRecoveryTimeout} passed since it started: some members of its baseline did
  *       not come back.</li>
  * </ul>
+ *
+ * <p><b>Rejected copies.</b> The member deletes the copies it rejects only when members it ran with went on
+ * without interruption and hold every partition ({@link #heldByOthers}). Otherwise it may be the last
+ * that was alive, and have confirmed writes alone: it does not serve its copies, which could undo removals, but
+ * sets them aside ({@link MapJournal#setAside}) for an operator and says where.
  *
  * <p><b>Blank members.</b> A member without baseline nor data serves at once: nothing tells it that
  * others hold data. It publishes since when ({@code founded}). A member with data does not take it
@@ -488,17 +494,53 @@ public final class Restart {
 
     private void start(long now, boolean keep, String why) {
         if (!keep && hasData) {
-            journal.discard();
-            LOG.log(
-                    System.Logger.Level.WARNING,
-                    "Discarded the persistent maps of this member: "
-                            + (lastAlive == 0 ? "it never recorded itself alive" : why));
+            String reason = lastAlive == 0 ? "it never recorded itself alive" : why;
+            if (heldByOthers()) {
+                journal.discard();
+                LOG.log(System.Logger.Level.WARNING, "Discarded the persistent maps of this member: " + reason);
+            } else {
+                Path aside = journal.setAside();
+                LOG.log(
+                        System.Logger.Level.ERROR,
+                        "Persistent maps of this member not served, set aside in " + aside + ": " + reason
+                                + ". They may hold confirmed writes that no other member has, and entries removed"
+                                + " since. To check them before you delete this directory, see \"Copies set aside\""
+                                + " in docs/reference/maps.md");
+            }
         }
         // A crash can precede both the first periodic mark and graceful shutdown. Record liveness
         // after deciding the fate of the old copies and before acknowledging any new write.
         journal.markAlive(now);
         runningSince = now;
         running = true;
+    }
+
+    /**
+     * Whether the others hold what this member confirmed before its start: each partition had a replica, in the
+     * table of the restored baseline, on a member that serves since before this one was last alive. The dates that
+     * a member publishes after a restart prove nothing: it may have stopped first, and served alone since. Nor does
+     * a member out of the baseline, which this one ran without. One case stays unseen: this member was cut off
+     * from the others less than {@link #DEAD_GRACE} before it died, so its baseline still names them.
+     */
+    private boolean heldByOthers() {
+        Set<String> stayed = new HashSet<>();
+        for (Entry e : restored) {
+            String uuid = e.member().uuid();
+            if (!uuid.equals(self.uuid())
+                    && memberStates.get(uuid) == MemberState.ALIVE
+                    && states.get(uuid) instanceof Running r
+                    && r.serving()
+                    && r.since() + DEAD_GRACE.toMillis() <= lastAlive) { // whatever the skew of the clocks
+                stayed.add(uuid);
+            }
+        }
+        PartitionTable table = restoredTable();
+        for (int p = 0; p < partitionCount; p++) {
+            if (table.replicas(p).stream().noneMatch(m -> stayed.contains(m.uuid()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether a member holds data older than the maps this one started empty, and does not serve it yet. */
@@ -587,14 +629,7 @@ public final class Restart {
      * or came back without data, grouped by replicas.
      */
     private List<Loss> findLosses(ClusterView view, long now) {
-        Map<String, Topology> topologies = new HashMap<>();
-        for (Entry e : restored) {
-            if (e.topology() != null) {
-                topologies.put(e.member().uuid(), e.topology());
-            }
-        }
-        PartitionTable table = PartitionTable.of(
-                restored.stream().map(Entry::member).toList(), partitionCount, backupCount, List.of(), topologies);
+        PartitionTable table = restoredTable();
         String detection =
                 Long.toString(now, 36) + "-" + Integer.toHexString(self.uuid().hashCode());
         Map<List<Member>, Set<Integer>> missing = new LinkedHashMap<>();
@@ -610,6 +645,18 @@ public final class Restart {
         return missing.entrySet().stream()
                 .map(e -> new Loss(detection, held, e.getKey(), e.getValue()))
                 .toList();
+    }
+
+    /** Where the copies were before this start, from the restored baseline. */
+    private PartitionTable restoredTable() {
+        Map<String, Topology> topologies = new HashMap<>();
+        for (Entry e : restored) {
+            if (e.topology() != null) {
+                topologies.put(e.member().uuid(), e.topology());
+            }
+        }
+        return PartitionTable.of(
+                restored.stream().map(Entry::member).toList(), partitionCount, backupCount, List.of(), topologies);
     }
 
     /** Whether the maps of {@code member} started empty after this member was last alive. */

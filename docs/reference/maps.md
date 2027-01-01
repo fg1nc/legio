@@ -688,9 +688,10 @@ startup, the node reads snapshots and logs back before it joins the cluster.
   it serves writes, even if the process stops before the first periodic update.
   At restart, it finds its copies again and catches up with the other members (the last
   write wins). If the cluster ran without it for longer than `tombstoneTtl` (10 min by
-  default), it discards its data as for [blocks on disk](files.md#blocks-on-disk): the
+  default), it does not serve its copies again: the
   removals made during its absence could have been forgotten by the others, and its entries
-  would come back. Until it has decided, it neither gives nor receives any copy. `clear()` of a
+  would come back. It deletes them if the other members hold them for sure, otherwise it
+  [sets them aside](#copies-set-aside). Until it has decided, it neither gives nor receives any copy. `clear()` of a
   persistent map leaves one tombstone per entry, like `remove`: a member that was absent
   during the `clear()` and came back within the delay does not bring the entries back.
 - **Shutdown of the whole cluster.** Each member notes on disk the data members it
@@ -698,10 +699,11 @@ startup, the node reads snapshots and logs back before it joins the cluster.
   once). At restart, however long the shutdown lasted, it waits for these members without
   owning any partition: as long as none has come back, no map is served, and the persistent
   maps are served only once all have come back. Each copy then pulls those of all the
-  members, owners or not, before the first read: a read never returns a version
+  members, owners or not, before the first read: when all come back within
+  `persistenceRecoveryTimeout`, a read never returns a version
   older than a confirmed write, even if the first member to come back is the one that
   stopped first. A member whose data is more than `tombstoneTtl` behind the most
-  recent of the others discards it, whether those are still waiting or already ready to serve. For `tombstoneTtl` after the recovery, the tombstones
+  recent of the others [sets it aside](#copies-set-aside), whether those are still waiting or already ready to serve. For `tombstoneTtl` after the recovery, the tombstones
   of the persistent maps are not purged, to give all the copies time to converge.
 - **Replaced machine.** After a shutdown of the whole cluster, a member with an empty data directory
   can start with the others. Give it the same `nodeId` as the old one, otherwise the others wait for
@@ -720,6 +722,10 @@ startup, the node reads snapshots and logs back before it joins the cluster.
   maps: `legio.acceptDataLoss()` or `POST /cluster/persistence/accept-loss`; they
   start again empty. A backup is refused as long as lost partitions remain. `legio.persistence()` and `GET /cluster/persistence` give the stage (`RECOVERING`,
   `WAITING`, `SERVING`), the expected members, the lost partitions and the deadline.
+- **Last member to stop.** Start it first, or within `persistenceRecoveryTimeout` after the others. It may
+  have confirmed writes alone. Without it, the others serve older values and do not know that writes
+  are missing: no partition is lost, since each has a copy. If it comes back after they have served for less
+  than `tombstoneTtl`, its writes are merged again. Beyond that, its copies are [set aside](#copies-set-aside).
 - **Backup and restore.** In embedded mode, add [`legio-backup`](../../legio-backup/README.md)
   to the member that starts the operation. The server and the console already include it.
   `legio.backupMaps(dir)` writes a consistent copy of all the
@@ -778,6 +784,30 @@ startup, the node reads snapshots and logs back before it joins the cluster.
   disk never sees clear text.
 - **Internal maps.** Patterns never designate the `__legio.*` maps; the metadata of
   files therefore stays in memory.
+
+### Copies set aside
+
+A member that comes back too late does not serve the copies of its disk again. Two rules decide what becomes of them.
+
+- **Nothing removed comes back on its own.** The member starts again from the copies of the others.
+- **A confirmed write is not destroyed for lack of proof.** The member deletes its copies only if, for each
+  partition, a member it still ran with holds a copy and has served without interruption since. This is the
+  case of a single machine that is down for a while in a cluster that goes on.
+
+In every other case, the member moves its copies to `<data dir>/maps/set-aside/<UTC time>/`. Examples: it was the
+last one alive before a full shutdown, the members that serve have restarted since, every holder of a partition
+was down, `backupCount` is 0, or a network cut isolated it more than a minute before it died. It logs an `ERROR` that gives
+the directory, then a warning at each start as long as the directory exists.
+
+Legio never deletes this directory, and never reads it back. It takes as much space as the copies did: plan for it
+on the volume. If the disk refuses to create it, the member does not start and deletes nothing. To check
+the writes and merge them into the cluster, follow the
+[recovery guide](../guides/persistence.md#recover-copies-set-aside). Then delete the directory.
+
+One case is not covered: a member isolated by the network for less than a minute before it dies. Its copies are
+deleted if it comes back after `tombstoneTtl`, with the writes that it confirmed alone during this minute.
+
+### Write rates
 
 Measurements on an Apple M4 Pro (3 nodes in one JVM, one backup copy, 100-byte values):
 

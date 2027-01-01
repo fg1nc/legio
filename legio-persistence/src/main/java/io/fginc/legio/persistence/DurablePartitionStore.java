@@ -26,8 +26,12 @@ import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -81,6 +85,10 @@ import java.util.random.RandomGenerator;
  * reported damaged. A partition whose history cannot be read from a snapshot onwards is not
  * loaded at all: no damaged or partial value is ever served, the other copies give it back.
  *
+ * <p><b>Copies set aside.</b> {@link #setAside} moves the partitions, as they are, to a new directory under
+ * {@code <dir>/set-aside/}, which only an operator deletes. It is laid out as {@code <dir>}, without a
+ * baseline: a member started alone on it serves these copies.
+ *
  * <p>Thread-safety follows the {@link PartitionStore} contract: one call per partition at a time.
  * The background snapshots and {@link #syncDirty} run beside them.
  */
@@ -93,6 +101,11 @@ final class DurablePartitionStore implements MapJournal {
     private static final String ALIVE_FILE = "alive";
     private static final String BASELINE_FILE = "baseline";
     private static final String CORRUPT_DIR = "corrupt";
+    private static final String ASIDE_DIR = "set-aside";
+    /** Names a directory of {@link #ASIDE_DIR} after the time it was made. */
+    private static final DateTimeFormatter ASIDE_NAME =
+            DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT).withZone(ZoneOffset.UTC);
+
     private static final String LOG_PREFIX = "log-";
     private static final String SNAPSHOT_PREFIX = "snapshot-";
     private static final String TEMP_SUFFIX = ".tmp";
@@ -299,6 +312,12 @@ final class DurablePartitionStore implements MapJournal {
             if (name.endsWith(DROPPED_SUFFIX)) {
                 disk.deleteTree(child);
             }
+        }
+        for (Path aside : disk.list(root.resolve(ASIDE_DIR))) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "Persistent maps set aside by an earlier start are still in " + aside
+                            + ": delete this directory once you no longer need them");
         }
         int loaded = 0;
         long[] count = {0};
@@ -1134,6 +1153,38 @@ final class DurablePartitionStore implements MapJournal {
         }
     }
 
+    /**
+     * Drops every partition's entries, and moves its files to a new directory of {@value #ASIDE_DIR}. A failure
+     * or a crash in between leaves each partition whole in one place or the other.
+     */
+    public Path setAside() {
+        String name = ASIDE_NAME.format(Instant.ofEpochMilli(millis.getAsLong()));
+        Path parent = root.resolve(ASIDE_DIR);
+        Path aside = parent.resolve(name);
+        for (int i = 2; disk.exists(aside); i++) {
+            aside = parent.resolve(name + "-" + i);
+        }
+        try {
+            disk.createDirectories(aside);
+            disk.syncDirectory(root);
+            disk.syncDirectory(parent);
+            // A member without this file trusts none of its copies.
+            long alive = lastAlive();
+            writeDurably(aside.resolve(ALIVE_FILE), Long.toString(alive > 0 ? alive : millis.getAsLong()));
+            for (Part part : parts) {
+                synchronized (part) {
+                    detach(part, aside.resolve(Integer.toString(part.id)));
+                }
+                entries.clear(part.id);
+            }
+            disk.syncDirectory(aside);
+            disk.syncDirectory(root);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot set the persistent maps in " + root + " aside in " + aside, e);
+        }
+        return aside;
+    }
+
     public Stats stats() {
         long logBytes = 0;
         long snapshotBytes = 0;
@@ -1260,25 +1311,12 @@ final class DurablePartitionStore implements MapJournal {
             try {
                 if (disk.isDirectory(part.dir)) {
                     disk.deleteTree(dropped);
-                    disk.move(part.dir, dropped);
                 }
+                detach(part, dropped);
             } catch (IOException e) {
                 // Nothing dropped: the files, the entries and this state still agree.
                 throw new UncheckedIOException("Cannot drop the files of partition " + partition + " in " + root, e);
             }
-            if (part.log != null) {
-                closeQuietly(part.log);
-                part.log = null;
-            }
-            part.incarnation++;
-            part.generation = 0;
-            part.logBytes = 0;
-            part.snapshotBytes = 0;
-            part.snapshotRetryAt = 0;
-            part.snapshotRetryMillis = 0;
-            part.dirty = false;
-            part.pendingLength = 0;
-            part.forcing = false;
         }
         entries.clear(partition); // the files are gone from the partition's directory: so are its entries
         synchronized (part) {
@@ -1292,6 +1330,29 @@ final class DurablePartitionStore implements MapJournal {
                 throw new UncheckedIOException("Cannot drop the files of partition " + partition + " in " + root, e);
             }
         }
+    }
+
+    /**
+     * Caller holds the part. Renames its directory, if any, to {@code target}, and starts its journal again from
+     * nothing; changes nothing when the rename fails.
+     */
+    private void detach(Part part, Path target) throws IOException {
+        if (disk.isDirectory(part.dir)) {
+            disk.move(part.dir, target);
+        }
+        if (part.log != null) {
+            closeQuietly(part.log);
+            part.log = null;
+        }
+        part.incarnation++;
+        part.generation = 0;
+        part.logBytes = 0;
+        part.snapshotBytes = 0;
+        part.snapshotRetryAt = 0;
+        part.snapshotRetryMillis = 0;
+        part.dirty = false;
+        part.pendingLength = 0;
+        part.forcing = false;
     }
 
     /** The writes of a batch are synced once, when the outermost batch ends. */

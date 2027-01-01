@@ -691,9 +691,10 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   de servir des écritures, même si le processus s'arrête avant la première mise à jour périodique.
   Au redémarrage, il retrouve ses copies et rattrape les autres membres (la dernière
   écriture gagne). Si le cluster a tourné sans lui plus longtemps que `tombstoneTtl` (10 min par
-  défaut), il jette ses données comme pour les [blocs sur disque](files.fr.md#blocs-sur-disque) : les
+  défaut), il ne sert plus ses copies : les
   suppressions faites pendant son absence pourraient être oubliées des autres, et ses entrées
-  reviendraient. Tant qu'il n'a pas décidé, il ne donne ni ne reçoit aucune copie. `clear()` d'une
+  reviendraient. Il les supprime si les autres membres les détiennent à coup sûr, sinon il les
+  [met de côté](#copies-mises-de-côté). Tant qu'il n'a pas décidé, il ne donne ni ne reçoit aucune copie. `clear()` d'une
   map persistante laisse une marque de suppression par entrée, comme `remove` : un membre absent
   pendant le `clear()` et revenu dans le délai ne fait pas revenir les entrées.
 - **Arrêt de tout le cluster.** Chaque membre note sur disque les membres de données avec qui il
@@ -701,10 +702,11 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   de suite). Au redémarrage, quelle que soit la durée de l'arrêt, il attend ces membres sans
   occuper de partition : tant qu'aucun n'est revenu, aucune map n'est servie, et les maps
   persistantes ne le sont qu'une fois tous revenus. Chaque copie tire alors celles de tous les
-  membres, propriétaires ou non, avant la première lecture : une lecture ne rend jamais une version
+  membres, propriétaires ou non, avant la première lecture : quand tous reviennent dans le délai
+  `persistenceRecoveryTimeout`, une lecture ne rend jamais une version
   plus ancienne qu'une écriture confirmée, même si le premier membre revenu est celui qui s'était
   arrêté le premier. Un membre dont les données ont plus de `tombstoneTtl` de retard sur le plus
-  récent des autres les jette, que ceux-ci attendent encore ou soient déjà prêts à servir. Pendant `tombstoneTtl` après la reprise, les marques de suppression
+  récent des autres les [met de côté](#copies-mises-de-côté), que ceux-ci attendent encore ou soient déjà prêts à servir. Pendant `tombstoneTtl` après la reprise, les marques de suppression
   des maps persistantes ne sont pas purgées, le temps que toutes les copies se rejoignent.
 - **Machine remplacée.** Après un arrêt de tout le cluster, un membre au répertoire de données vide
   peut démarrer avec les autres. Donnez-lui le même `nodeId` que l'ancien, sinon les autres attendent
@@ -723,6 +725,10 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   persistantes : `legio.acceptDataLoss()` ou `POST /cluster/persistence/accept-loss` ; elles
   repartent vides. Une sauvegarde est refusée tant qu'il reste des partitions perdues. `legio.persistence()` et `GET /cluster/persistence` donnent l'étape (`RECOVERING`,
   `WAITING`, `SERVING`), les membres attendus, les partitions perdues et l'échéance.
+- **Dernier membre arrêté.** Démarrez-le en premier, ou dans le délai `persistenceRecoveryTimeout` après les autres. Il a
+  pu confirmer seul des écritures. Sans lui, les autres servent des valeurs plus anciennes et ne savent pas que
+  des écritures manquent : aucune partition n'est perdue, puisque chacune a une copie. S'il revient alors qu'ils
+  servent depuis moins de `tombstoneTtl`, ses écritures sont fusionnées. Au-delà, ses copies sont [mises de côté](#copies-mises-de-côté).
 - **Sauvegarde et restauration.** En mode embarqué, ajoutez [`legio-backup`](../../legio-backup/README.md)
   au membre qui lance l’opération. Le serveur et la console l’incluent déjà.
   `legio.backupMaps(dir)` écrit une copie cohérente de toutes les
@@ -781,6 +787,30 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   disque ne voit jamais de clair.
 - **Maps internes.** Les motifs ne désignent jamais les maps `__legio.*` ; les métadonnées des
   fichiers restent donc en mémoire.
+
+### Copies mises de côté
+
+Un membre qui revient trop tard ne sert plus les copies de son disque. Deux règles décident de leur sort.
+
+- **Rien de supprimé ne revient tout seul.** Le membre repart des copies des autres.
+- **Une écriture confirmée n'est pas détruite faute de preuve.** Le membre ne supprime ses copies que si, pour
+  chaque partition, un membre avec lequel il tournait encore en détient une et sert sans interruption depuis. C'est
+  le cas d'une seule machine arrêtée un moment dans un cluster qui continue.
+
+Dans tous les autres cas, le membre déplace ses copies dans `<data dir>/maps/set-aside/<heure UTC>/`. Exemples : il était le
+dernier vivant avant un arrêt complet, les membres qui servent ont redémarré depuis, tous les détenteurs d'une partition
+étaient arrêtés, `backupCount` vaut 0, ou une coupure réseau l'a isolé plus d'une minute avant sa mort. Il écrit dans son journal une `ERROR` qui donne
+le répertoire, puis un avertissement à chaque démarrage tant que le répertoire existe.
+
+Legio ne supprime jamais ce répertoire et ne le relit jamais. Il occupe autant de place que les copies : prévoyez-la
+sur le volume. Si le disque refuse de le créer, le membre ne démarre pas et ne supprime rien. Pour vérifier
+les écritures et les fusionner dans le cluster, suivez le
+[guide de reprise](../guides/persistence.fr.md#récupérer-des-copies-mises-de-côté). Supprimez ensuite le répertoire.
+
+Un cas n'est pas couvert : un membre isolé par le réseau depuis moins d'une minute quand il meurt. Ses copies sont
+supprimées s'il revient après `tombstoneTtl`, avec les écritures qu'il a confirmées seul pendant cette minute.
+
+### Débits d'écriture
 
 Mesures sur un Apple M4 Pro (3 nœuds dans une JVM, une copie de secours, valeurs de 100 octets) :
 
