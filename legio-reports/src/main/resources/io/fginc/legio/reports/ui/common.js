@@ -551,7 +551,6 @@ function partitionGrid(info, members, member, params) {
   return { visible, scope, moving, risk, event };
 }
 
-/** The partition grid, colored by primary; onSelect(id) when a cell is clicked. */
 /** The index that an arrow, Home or End reaches from a cell of a grid of count cells; undefined for another key. */
 function gridMove(key, index, count, columns) {
   const to = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - columns, ArrowDown: index + columns,
@@ -582,6 +581,7 @@ function stopInGrid(e) {
   partitionStop.id = Number(e.target.id.slice("partition-".length));
 }
 
+/** The partition grid, colored by primary; onSelect(id) when a cell is clicked. */
 function partitionsView(info, selected, onSelect, member) {
   const members = memberIndex(info);
   const params = new URLSearchParams(route().args[1]);
