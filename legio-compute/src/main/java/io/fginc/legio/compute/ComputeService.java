@@ -134,6 +134,11 @@ public final class ComputeService
         return config.operationTimeout();
     }
 
+    /** How long finished jobs stay registered; zero until their removal. */
+    Duration jobRetention() {
+        return config.options().get(io.fginc.legio.compute.api.ComputeOptions.JOB_RETENTION);
+    }
+
     /** Whether this member is the primary of {@code partition}, perhaps not serving it yet. */
     boolean isPrimary(int partition) {
         return partitions.isPrimary(partition);

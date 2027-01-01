@@ -2,6 +2,7 @@ package io.fginc.legio.compute;
 
 import io.fginc.legio.*;
 import io.fginc.legio.engine.Compute;
+import java.util.List;
 import java.util.Set;
 
 /// White-box probes for the member tests. Never packaged with the engine.
@@ -16,6 +17,12 @@ public final class ComputeAccess {
 
     public static long entriesRead(ClusterJobs jobs) {
         return ((Jobs) jobs).entriesRead();
+    }
+
+    /** Registrations the last scan found here, then those that are over. */
+    public static List<Integer> size(ClusterJobs jobs) {
+        var size = ((Jobs) jobs).size();
+        return List.of(size.registered(), size.finished());
     }
 
     public static void stopListening(ClusterJobs jobs) {

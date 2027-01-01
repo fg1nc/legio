@@ -53,6 +53,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_SYNC_INTERVAL_MS` | `5000` | Échange complet des listes de membres ; délai pour se retrouver après une coupure |
 | `LEGIO_COMPUTE_POLICY` | aucune | Sur `legio-server`, [répartir les créneaux de calcul](../guides/compute.fr.md#partager-les-créneaux-entre-applications) avec `admissions;application:priorité:créneaux:membre[,membre]...` |
 | `LEGIO_TASK_CONCURRENCY` | nombre de processeurs | Tâches du `ClusterExecutor` exécutées en même temps sur ce nœud |
+| `LEGIO_JOB_RETENTION_MS` | `0` | Durée pendant laquelle un job terminé reste inscrit, d'une minute à 3 650 jours, en millisecondes : `604800000` pour 7 jours. `0` : jusqu'à `remove`. Même valeur sur tous les membres de données (voir [Retirer les jobs terminés](compute.fr.md#retirer-les-jobs-terminés)) |
 | `LEGIO_BANNER` | `true` | Bannière ASCII au démarrage (édition, version, date de build, cluster, membre ; dans le log du nœud ; `legio-console` l'affiche aussi à l'écran) |
 | `LEGIO_LOG_COLOR` | `auto` | `never` : logs de `legio-server` et des démos sans couleurs (l'image Docker le fixe). Bannière et écran de la console : `auto` (terminal seulement, sans `NO_COLOR`), `always`, `never` |
 | `LEGIO_JAVA_SERIALIZATION` | `true` | `false` : refuse la sérialisation Java des valeurs (voir [Sérialiseurs](serialization.fr.md#sérialiseurs)) |

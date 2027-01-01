@@ -134,6 +134,11 @@ public record Setting(
             text("PARTITION_COUNT", "<n>", PARTITIONS, "Partitions, the same on every member (default: 271)"),
             text("BASELINE_DELAY_MS", "<ms>", PARTITIONS, "Time a departed member's place is kept (default: 0)"),
             text("TASK_CONCURRENCY", "<n>", PARTITIONS, "Tasks run at once here (default: number of processors)"),
+            text(
+                    "JOB_RETENTION_MS",
+                    "<ms>",
+                    PARTITIONS,
+                    "Time a finished job stays registered, 0 until it is removed (default: 0)"),
             text("PERSISTENT_MAPS", "<name,...>", STORAGE, "Maps kept on disk across restarts, * allowed in names")
                     .shown(),
             text("PERSISTENCE_DIR", "<path>", STORAGE, "Their journals and snapshots (default: <data dir>/maps)"),

@@ -158,7 +158,7 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 | `CANCELLED` | État conservé | `CancellationException` | Reçu du même job, sans nouvelle tentative |
 | `EXPIRED` | Calcul réussi, valeur expirée | `JobResultExpiredException` | Reçu du même job, sans prolongation |
 | `SUSPENDED` | Ce côté d’une coupure réseau ne peut pas l’exécuter, `error` nomme les membres manquants | `IllegalStateException` | `JobRefusedException`, `UNAVAILABLE` |
-| Retiré par `remove(id)` | `null` | `IllegalArgumentException` | Un nouveau job |
+| Retiré par `remove(id)` ou par la conservation des jobs terminés | `null` | `IllegalArgumentException` | Un nouveau job |
 
 - **Droits.** Le soumetteur et les contrôleurs peuvent tout faire. Les lecteurs suivent et lisent. Un autre membre reçoit `SecurityException` et ne voit pas le job dans `registrations()`. Rejouer la demande depuis un nouveau membre rend un reçu, sans lui donner de droit : nommez d’avance dans `readableBy` le `nodeId` du membre qui relira le résultat. Ces contrôles s’adressent à des membres de confiance.
 - **Annulation et fin concurrentes.** Une seule des deux transitions est retenue. `cancel` renvoie `true` si le job est annulé, `false` s’il s’est terminé avant. Une étape interrompue peut avoir déjà produit des effets externes.
@@ -251,7 +251,8 @@ entre la consultation de `status` et celle de `result`. Traitez alors `JobResult
 24 h. Le délai commence à la publication du succès. Gardez les horloges des membres
 synchronisées. Dès l’échéance, les lecteurs refusent la valeur et le primaire la retire
 de l’inscription lors de son prochain passage. L’identifiant, les droits et l’état final
-restent en mémoire jusqu’à `remove(id)`. Prévoyez ce retrait une fois le rejeu inutile.
+restent en mémoire jusqu’à `remove(id)`. Prévoyez ce retrait une fois le rejeu inutile, ou laissez le cluster le faire
+après une [durée réglée](../reference/compute.fr.md#retirer-les-jobs-terminés).
 Changer le délai dans une nouvelle demande sur le même identifiant donne `CONFLICT`.
 
 ### Publier une sortie volumineuse

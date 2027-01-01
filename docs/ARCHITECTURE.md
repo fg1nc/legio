@@ -1947,6 +1947,10 @@ writes by default, reads, or both). `internal.data.Quorums` enforces it:
   each pass. The listener (`ServiceMaps.listenPrimary`) also reports the partitions whose content changed without an
   event: the member becomes their primary, merges another copy into them or clears them; their keys are then read
   again. As a safety net, a full reread takes place every 30 s.
+  With `ComputeOptions.JOB_RETENTION`, the same pass removes the jobs that finished long enough ago. The registration
+  carries the time of its end, and each job waits for its removal as a delayed task waits for its time: there is no extra
+  scan. A pass removes 50 of them at most, with the same conditional write as `remove`, and spreads the others over the
+  next passes. A durable batch is never removed this way: without its job, it would start again or pass for cancelled.
   One conditional replacement claims the work. Another commits its result and the next
   step together. The change of generation discards late answers after a removal.
   When the owner disappears, the step can run again. The registration also carries the
@@ -1959,9 +1963,7 @@ writes by default, reads, or both). `internal.data.Quorums` enforces it:
   periodic task is a `CRON` whose `cron` field keeps the text of the `Schedule` (`@rate PT30S PT0S` for example), and
   whose `result` field keeps the last ten runs (`Runs`). `Timing` computes the next due time: from
   the previous due time for cron and fixed rate, which catches up on late runs in order, and from the end of
-  the run for fixed delay. The structure of the registration has not changed since 0.9.0, because a claim compares
-  the stored bytes with the rewritten registration: one more field would make every claim of an earlier
-  registration fail. When two copies of the same periodic registration are reconciled, a cancellation wins.
+  the run for fixed delay. When two copies of the same periodic registration are reconciled, a cancellation wins.
 - **Detached computation.** `submitDetached` writes the same registration, plus the submitter, the permissions and
   the SHA-256 digest of the definition (`JobDefinition.Encoded`). The write asks for `QUORUM` from a
   data member (at least two copies as soon as there is one backup copy) and `AVAILABLE` from a
