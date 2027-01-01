@@ -266,7 +266,7 @@ function createFlow(identity, request) {
   }
 
   function draw() {
-    const { all, focus, peers, shown } = selection();
+    const { all, focus, peers, shown } = selection(), refocus = heldFocus(root);
     follow.disabled = !live();
     layout.disconnect();
     result.replaceChildren(...[placement()].flat().filter(Boolean));
@@ -305,6 +305,7 @@ function createFlow(identity, request) {
     if (target) log.append(h("h2", {}, "Activité de la clé"),
       ...(events.length ? events.map(e => h("div", {}, h("time", { class: "mono muted" }, e.time), e.text))
         : [h("p", { class: "muted" }, "Aucune opération observée depuis le début du suivi.")]));
+    refocus();
   }
 
   function view(snapshot) {

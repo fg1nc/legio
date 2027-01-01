@@ -601,10 +601,10 @@ const workflowMonitor = (() => {
     replay.body ??= h("div", { class: "wf-page" });
     replay.root ??= page(leave(), crumbs(w), replay.controls.bar, replay.body);
     replay.controls.update();
-    const focused = replay.body.contains(document.activeElement) && document.activeElement.id, scroll = replay.body.querySelector(".wf-graph")?.scrollLeft ?? 0;
+    const refocus = heldFocus(replay.body), scroll = replay.body.querySelector(".wf-graph")?.scrollLeft ?? 0;
     replay.body.replaceChildren(...detail(w, selected).filter(Boolean));
     replay.body.querySelector(".wf-graph").scrollLeft = scroll;
-    if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    refocus();
     return replay.root;
   }
   const leave = () => h("button", { type: "button", id: "wf-replay", onclick: () => { stop(); render(); } }, "Quitter le rejeu");
