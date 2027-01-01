@@ -5,6 +5,7 @@ import java.net.URI;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.StringJoiner;
 
 /// The directory of the members where the files of the workflows are. A path in a file starts there and cannot
 /// leave it.
@@ -52,6 +53,16 @@ public final class Folder {
         while (!Files.exists(existing)) existing = existing.getParent();
         if (!existing.toRealPath().startsWith(root.toRealPath())) throw leaves(path);
         return file;
+    }
+
+    /// {@return the path that names a file on every member, whatever their systems: see [#resolve]}
+    ///
+    /// @param root as [#root] gives it
+    /// @param file under `root`
+    static String name(Path root, Path file) {
+        var name = new StringJoiner("/");
+        for (var part : root.relativize(file)) name.add(part.toString());
+        return name.toString();
     }
 
     private static IllegalArgumentException leaves(String path) {

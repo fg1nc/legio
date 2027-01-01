@@ -49,8 +49,7 @@ public record ParquetFiles(String path, List<Column> columns) implements DataSou
         var groups = new ArrayList<Group>();
         var files = ParquetSource.of(Folder.resolve(path).toUri().toString());
         for (var file : files.splits()) {
-            var found = Path.of(URI.create(file.path()));
-            String name = root.relativize(found).toString();
+            String name = Folder.name(root, Path.of(URI.create(file.path())));
             // Every file, even without a row, so that a wrong column is always seen.
             try (var parquet = open(name)) {
                 requireColumns(name, parquet);

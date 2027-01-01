@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -24,6 +26,20 @@ class PartFilesTest {
 
     @TempDir
     Path dir;
+
+    /// In an archive, which takes these names whatever the locale.
+    @Test
+    void listsFilesInAnOrderThatNoSystemChanges() throws IOException {
+        var names = List.of("B.txt", "a.txt", "\uD83D\uDE00.txt", "\uFF21.txt");
+        try (var archive = FileSystems.newFileSystem(dir.resolve("files.zip"), Map.of("create", "true"))) {
+            var root = archive.getPath("/");
+            for (String name : names.reversed()) Files.writeString(root.resolve(name), name);
+            var found = PartFiles.files(root, EXTENSION);
+            assertEquals(
+                    names,
+                    found.stream().map(file -> file.getFileName().toString()).toList());
+        }
+    }
 
     @Test
     void theFirstAttemptWinsAndTheCommitShowsOnlyItsWrite() throws IOException {

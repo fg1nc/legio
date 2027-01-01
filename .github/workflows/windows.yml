@@ -43,6 +43,7 @@ jobs:
           :legio-console:test
           --tests io.fginc.legio.console.CapturedTest
           --tests io.fginc.legio.console.PersistenceCommandsTest
+          :legio-workflow-yaml:test --tests io.fginc.legio.workflow.yaml.internal.FolderTest
       - name: Report test results and check TCP duration
         if: always() && !cancelled()
         shell: pwsh

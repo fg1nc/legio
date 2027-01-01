@@ -56,7 +56,7 @@ public record CsvFiles(String path, char delimiter, boolean header, boolean mult
         var root = Folder.root();
         var parts = new ArrayList<Part>();
         for (var split : source(path).splits()) {
-            String file = root.relativize(Path.of(URI.create(split.path()))).toString();
+            String file = Folder.name(root, Path.of(URI.create(split.path())));
             parts.add(new Part(file, split.from(), split.to()));
         }
         if (parts.isEmpty()) throw new IOException("No .csv file in " + path);

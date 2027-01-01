@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -77,7 +78,8 @@ public final class PartFiles {
 
     /**
      * The data files of {@code location}: itself when a file, else its visible regular files ending
-     * with {@code extension}, by name. A symbolic link in the directory is not followed.
+     * with {@code extension}, by name. A symbolic link in the directory is not followed. The order is the same
+     * on every system, upper case before lower case: a partition is the same file wherever a write runs again.
      */
     public static List<Path> files(Path location, String extension) throws IOException {
         if (!Files.isDirectory(location)) {
@@ -89,7 +91,7 @@ public final class PartFiles {
         try (Stream<Path> listed = Files.list(location)) {
             return listed.filter(p -> visible(p) && p.getFileName().toString().endsWith(extension))
                     .filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
-                    .sorted()
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .toList();
         }
     }
