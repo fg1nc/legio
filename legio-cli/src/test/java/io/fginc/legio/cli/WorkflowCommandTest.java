@@ -116,6 +116,39 @@ class WorkflowCommandTest {
         assertEquals(ExitCode.SERVER, changed.code(), changed.out());
         assertTrue(changed.err().contains("HTTP 409") && changed.err().contains("another definition"), changed.err());
 
+        // The right opens the maps too. One that cannot be copied is refused at once, like a fault of the file.
+        String reading = write("map.yaml", """
+                format: 1
+                workflow: read-${map}
+                parameters:
+                  map: string
+                steps:
+                  stocks: { type: MapReader, map: "${map}", columns: { produit: string, prix: decimal } }
+                  sortie: { type: CsvWriter, from: stocks, folder: "from-${map}" }
+                """);
+        legio(0, "workflow", "check", reading, "map=stocks");
+        var unknown = run(0, PLANNER, "workflow", "submit", reading, "map=stocks");
+        assertEquals(ExitCode.INVALID, unknown.code(), unknown.err());
+        assertTrue(unknown.err().startsWith("legio: line 6, step 'stocks': "), unknown.err());
+        String filling = write("fill.yaml", """
+                format: 1
+                workflow: fill
+                steps:
+                  stock:
+                    type: CsvReader
+                    path: stock.csv
+                    delimiter: ;
+                    columns: { produit: string, quantite: int, prix: decimal }
+                  rangement: { type: MapWriter, from: stock, map: stocks, key: produit }
+                """);
+        legio(0, "workflow", "submit", filling);
+        await("filled map", () -> legio(0, "workflow", "status", "fill").startsWith("fill SUCCEEDED"));
+        legio(1, "workflow", "submit", reading, "map=stocks");
+        await("read map", () -> legio(0, "workflow", "status", "read-stocks").startsWith("read-stocks SUCCEEDED"));
+        assertEquals(
+                5,
+                Files.readAllLines(files.resolve("from-stocks/part-00000.csv")).size());
+
         // A folder already written is refused while the file runs, and the status says why.
         String same = write("same.yaml", FILE.replace("workflow: stock-", "workflow: other-"));
         legio(0, "workflow", "submit", same, "version=v1");
