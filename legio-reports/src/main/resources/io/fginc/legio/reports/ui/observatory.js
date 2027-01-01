@@ -648,6 +648,7 @@ const observatory = (() => {
 
   function extra(view, network) {
     if (installedViews.has(view)) return installedViews.view(view);
+    if (view === "about") return aboutPage.view(server ? getJson : api);
     const info = state.info;
     if (!info) return loading(state.infoError);
     if (view === "members") return membersView(info, selected, choose);
@@ -697,7 +698,8 @@ const observatory = (() => {
 
   function header() {
     if (!state.live || state.infoError) alerts.update(null, null, Date.now(), events);
-    document.getElementById("release").textContent = state.info ? "v" + state.info.version : "";
+    const version = installedViews.edition()?.version ?? state.info?.version;
+    document.querySelector("#release span").textContent = version ? "v" + version : "";
     const shown = document.getElementById("alerts"), next = alerts.button();
     if (shown.textContent !== next.textContent || shown.disabled !== next.disabled) shown.replaceWith(next);
   }
@@ -714,6 +716,7 @@ const observatory = (() => {
     for (const [title, tabs] of SECTIONS) for (const [view, label] of tabs) {
       if (VIEWS.includes(view)) add(title === label ? title : title + " › " + label, "#" + view);
     }
+    add("À propos", "#about");
     if (state.info && q) {
       for (const m of state.info.members) add("Membre " + m.uuid + " · " + memberLabel(m), "#members", () => { selected = m.uuid; selectedOn = "members"; });
       for (const m of state.info.maps) if (!m.name.startsWith("__legio")) add("Map " + m.name, "#maps/" + encodeURIComponent(m.name));

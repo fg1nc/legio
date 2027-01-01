@@ -6,7 +6,7 @@
 
 const POLL_MS = 2000;
 const VIEWS = ["cluster", "members", "network", "flux", "cp", "partitions", "balance", "transfers",
-  "maps", "files", "datasets", "tasks", "batches", "workflows", "streams", "events"];
+  "maps", "files", "datasets", "tasks", "batches", "workflows", "streams", "events", "about"];
 
 const state = {
   live: true,

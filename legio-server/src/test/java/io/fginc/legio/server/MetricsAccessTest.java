@@ -145,6 +145,7 @@ class MetricsAccessTest {
                 "/api/observatory",
                 "/api/observatory/history",
                 "/api/observatory/cp",
+                "/api/observatory/about",
                 "/api/observatory/compute",
                 "/api/observatory/streams",
                 "/api/observatory/traffic",

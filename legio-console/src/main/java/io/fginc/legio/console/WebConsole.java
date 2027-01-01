@@ -6,6 +6,7 @@ import io.fginc.legio.LegioNode;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.cli.TrustObserver;
 import io.fginc.legio.files.api.LegioFiles;
+import io.fginc.legio.reports.AboutReport;
 import io.fginc.legio.reports.ComputeReport;
 import io.fginc.legio.reports.DurableReport;
 import io.fginc.legio.reports.FileDownload;
@@ -131,6 +132,7 @@ final class WebConsole implements AutoCloseable {
     private final TrustObserver trust;
     private final AtomicBoolean readingTrust = new AtomicBoolean();
     private final Map<String, byte[]> files;
+    private final AboutReport about;
     private final ComputeReport computeReport;
     private final DurableReport durableReport;
     private final WorkflowReport workflowReport;
@@ -167,6 +169,7 @@ final class WebConsole implements AutoCloseable {
         Map<String, byte[]> content = new HashMap<>(WebAssets.shared(theme));
         content.putAll(WebAssets.read(OWN_FILES, name -> WebConsole.class.getResourceAsStream(RESOURCES + name)));
         this.files = Map.copyOf(content);
+        this.about = new AboutReport(legio);
         this.computeReport = new ComputeReport(legio);
         this.durableReport = new DurableReport(legio);
         this.workflowReport = new WorkflowReport(legio);
@@ -421,6 +424,7 @@ final class WebConsole implements AutoCloseable {
                 case Observatory.PATH -> {
                     if (allow(ex, "GET")) sendJson(ex, 200, observatory.snapshot());
                 }
+                case AboutReport.PATH -> about.handle(ex);
                 case ComputeReport.PATH -> computeReport.handle(ex);
                 case DurableReport.PATH -> durableReport.handle(ex);
                 case WorkflowReport.PATH -> workflowReport.handle(ex);

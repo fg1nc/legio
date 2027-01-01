@@ -202,6 +202,9 @@ In **Membres**, click a member to open its panel: **Résumé** (Summary), **Ress
 Close the panel with the cross or Esc. **Ctrl K** or **⌘ K** lets you search for a page,
 a member, an application map or a partition, for example `#270`.
 
+The version at the foot of the menu opens **À propos** (About): the edition, the build date, the Java version, the system
+and the cluster, with a button that copies them, for example for a support request. On a phone, open it from the search.
+
 The **En direct** (Live) button pauses or resumes the refresh every two seconds.
 The light or dark mode follows that of the system until the first choice at the bottom of the menu.
 The chart shows up to 10 minutes, 1 hour or 24 hours of measurements collected

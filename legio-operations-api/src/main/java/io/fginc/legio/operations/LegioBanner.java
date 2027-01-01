@@ -104,8 +104,11 @@ public final class LegioBanner {
         return BUILT.format(time.atZone(zone));
     }
 
-    /** From {@code build.properties}, which only the jar and the native executable hold; empty from classes. */
-    private static Optional<Instant> buildTime() {
+    /// When these modules were built, from `build.properties`, which only the jar and the native executable
+    /// hold.
+    ///
+    /// @return the build time; empty when running from classes
+    public static Optional<Instant> buildTime() {
         try (InputStream in = LegioBanner.class.getResourceAsStream("build.properties")) {
             if (in == null) return Optional.empty();
             Properties build = new Properties();
@@ -116,11 +119,16 @@ public final class LegioBanner {
         }
     }
 
+    /// Whether this process is a GraalVM native executable.
+    ///
+    /// @return false on a JVM
+    public static boolean nativeExecutable() {
+        return System.getProperty("org.graalvm.nativeimage.imagecode") != null;
+    }
+
     private static String runtime() {
-        // Set in a GraalVM native executable only.
-        boolean compiled = System.getProperty("org.graalvm.nativeimage.imagecode") != null;
         String vendor = System.getProperty("java.vendor", "");
-        return (compiled ? "native executable, Java " : "JVM, Java ")
+        return (nativeExecutable() ? "native executable, Java " : "JVM, Java ")
                 + Runtime.version()
                 + (vendor.isBlank() ? "" : " (" + vendor + ")");
     }

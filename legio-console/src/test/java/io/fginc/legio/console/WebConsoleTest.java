@@ -135,6 +135,7 @@ class WebConsoleTest {
                 "/ui/app.css",
                 "/ui/common.js",
                 "/api/observatory",
+                "/api/observatory/about",
                 "/api/observatory/compute",
                 "/api/observatory/workflows",
                 "/api/observatory/jvm",
@@ -199,6 +200,7 @@ class WebConsoleTest {
         for (String file : List.of(
                 "doctor.html",
                 "map-explorer.js",
+                "about.js",
                 "app.css",
                 "common.js",
                 "compute-monitor.js",
@@ -222,6 +224,11 @@ class WebConsoleTest {
             assertEquals(200, res.statusCode(), file);
             assertFalse(res.body().contains("https://"), file);
         }
+        var picture = withCookie(base + "/ui/legionnaire.png", cookie);
+        assertEquals(200, picture.statusCode());
+        assertEquals("image/png", picture.headers().firstValue("Content-Type").orElseThrow());
+        assertTrue(withCookie(base + "/api/observatory/about", cookie).body().contains("\"java\":\""));
+        assertEquals(405, post(page, "/api/observatory/about", "").statusCode());
         assertTrue(withCookie(base + "/api/observatory", cookie).body().contains("\"heapUsed\":"));
         assertTrue(withCookie(base + "/api/observatory/diagnostic.zip", cookie)
                 .body()

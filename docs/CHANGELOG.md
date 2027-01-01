@@ -57,6 +57,9 @@
 - The console [reports a new version](reference/configuration.md#new-version-available) of Legio in an
   interactive terminal, with one request per day at most. `LEGIO_UPDATE_CHECK=false` turns this check off. On a
   server, it is off by default.
+- The version at the foot of the web console's menu opens the page
+  [À propos](reference/observability.md#web-console) (About): edition, build date, Java, system and cluster, to copy
+  with one click.
 
 ### Durable workflows
 
