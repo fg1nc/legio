@@ -671,6 +671,7 @@ io.fginc.legio.engine.EngineHost$KeyValue.toString(): java.lang.String
 io.fginc.legio.engine.EngineHost$KeyValue.value(): [B
 io.fginc.legio.engine.EngineHost$LocalPartitions
 io.fginc.legio.engine.EngineHost$LocalPartitions.entries(java.lang.String, int): java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>
+io.fginc.legio.engine.EngineHost$LocalPartitions.entries(java.lang.String, int, java.util.List<byte[]>): java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>
 io.fginc.legio.engine.EngineHost$LocalPartitions.scan(java.lang.String, int, java.util.function.Consumer<java.util.List<io.fginc.legio.engine.EngineHost$KeyValue>>): boolean
 io.fginc.legio.engine.EngineHost$LocalPartitions.versions(java.lang.String, int, java.util.function.Consumer<io.fginc.legio.spi.EntryVersion>): boolean
 io.fginc.legio.engine.EngineHost$Maps
