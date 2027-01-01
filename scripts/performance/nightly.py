@@ -176,7 +176,7 @@ def measure(options, builds, output, clock):
     java = builds["candidate"][0]  # the same for both sides
     arguments = [f"Nightly\\.({'|'.join(options.cases)})$", "-foe", "false", "-rf", "json"]
     if options.quick:
-        arguments += ["-wi", "1", "-w", "200ms", "-r", "200ms", "-p", "entries=20000", "-p", "life=3"]
+        arguments += ["-w", "200ms", "-r", "200ms", "-p", "entries=20000", "-p", "life=3"]
     for number, side in enumerate(order(options.rounds), 1):
         name = output / f"{number:02}-{side}"
         print(f"{datetime.datetime.now():%H:%M:%S} run {number} of {2 * options.rounds}: {side}", flush=True)
