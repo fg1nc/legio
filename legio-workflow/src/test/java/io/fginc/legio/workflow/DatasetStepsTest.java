@@ -128,7 +128,13 @@ class DatasetStepsTest extends WorkflowCluster {
         var status = awaitState(nodes.get(1), "close", State.SUCCEEDED);
 
         var step = status.step("converted");
-        assertEquals(1, step.attempts());
+        var ran = calls("converted");
+        // More than one attempt: an event says why, unless only the number of the first one was lost.
+        assertEquals(
+                1,
+                step.attempts(),
+                () -> "calls " + ran + ", events "
+                        + workflows(node).history(status.id()).events());
         assertNull(step.child());
         assertNull(step.error());
         // Keys and values have the bytes of the types the members register.
@@ -137,7 +143,7 @@ class DatasetStepsTest extends WorkflowCluster {
             assertEquals(new Position("book", 2.5 * 55_000), output.get(new Desk("book")));
             assertEquals(1, output.size());
         }
-        assertEquals(1, calls("converted").size());
+        assertEquals(1, ran.size());
     }
 
     @Test
