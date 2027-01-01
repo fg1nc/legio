@@ -10,6 +10,7 @@ import app.flow.Position;
 import app.flow.Sum;
 import app.flow.Tens;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.MemberContext;
 import io.fginc.legio.TestCrash;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.DurableBatches;
@@ -23,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -191,6 +194,42 @@ class WorkflowHistoryTest extends WorkflowCluster {
         assertNull(history.step("join").startedAt());
         assertEquals(StepState.CANCELLED, history.step("join").state());
         assertFalse(history.step("held").endedAt().isBefore(event.from()));
+    }
+
+    /// Each member looks all the time for workflows nobody conducts, even while it submits or cancels one.
+    @Test
+    void aMemberDoesNotTakeOverWhatItIsAboutToConduct() throws Exception {
+        var node = startAll();
+        load(node);
+        var code = code(node, "1");
+        var frozen = DurableBatches.on(node, "objects").freeze("today", "positions");
+        var other = nodes.get(1);
+        var over = new AtomicBoolean();
+        var scans = Stream.of(node, other)
+                .map(member -> Thread.ofVirtual().start(() -> {
+                    var conducting = MemberContext.of(member)
+                            .engine(WorkflowProvider.class)
+                            .conducting();
+                    while (!over.get()) conducting.scan();
+                }))
+                .toList();
+        try {
+            for (int i = 0; i < 10; i++) {
+                String id = "close-" + i;
+                var workflow = Workflow.named(id, code);
+                var input = workflow.input("positions", frozen, String.class, Position.class);
+                workflow.batch("held", 0, 1, new Amount(calls, "held", 0, 0, input), CREDITS);
+                workflows(node).submit(workflow.build());
+                assertTrue(workflows(other).cancel(id));
+                awaitState(node, id, State.CANCELLED);
+                var history = workflows(node).history(id);
+                assertEquals(List.of(), takeovers(history), id);
+                assertEquals("B", history.conductor());
+            }
+        } finally {
+            over.set(true);
+            for (var scan : scans) scan.join();
+        }
     }
 
     @Test

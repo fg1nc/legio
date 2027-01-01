@@ -137,9 +137,9 @@ public final class Workflows {
         String registration = register(definition, bytes, batches);
         long now = local.clock().millis();
         var acceptance = new Acceptance(digest, now, ParentBatches.environment(), registration, objects);
-        Entry entry;
+        conductors.launching(id);
         try {
-            entry = registry.create(
+            var entry = registry.create(
                     id,
                     acceptance.encode(),
                     Progress.first(definition, self(), now).encode());
@@ -153,14 +153,17 @@ public final class Workflows {
                 withdraw(entry);
                 throw forgotten(id);
             }
+            conductors.launch(
+                    entry, new Conductors.Loaded(definition, acceptance, batches.under(registration), classes));
+            return acceptance.receipt(id, true);
         } catch (JobRefusedException refused) {
             throw refused;
         } catch (LegioException lost) {
             throw new UnknownOutcomeException(
                     "Workflow " + id + " may have been accepted; send it again (" + lost.getMessage() + ")", lost);
+        } finally {
+            conductors.launched(id);
         }
-        conductors.launch(entry, new Conductors.Loaded(definition, acceptance, batches.under(registration), classes));
-        return acceptance.receipt(id, true);
     }
 
     /// Keeps the definition, the code and the inputs. A call to forget may delete them meanwhile.
@@ -358,23 +361,29 @@ public final class Workflows {
             var progress = Progress.decode(entry.checkpoint());
             if (progress.cancelled()) return true;
             if (!entry.active()) return false;
-            Entry claimed;
+            conductors.launching(id);
             try {
-                // A new mandate, so that the former conductor starts nothing more.
-                var history = progress.history().cancelled(self(), local.clock().millis());
-                claimed = registry.claim(
-                        entry, progress.asCancelled().with(history).encode());
-            } catch (LegioException lost) {
-                throw new UnknownOutcomeException(
-                        "Workflow " + id + " may be cancelled; ask again (" + lost.getMessage() + ")", lost);
+                Entry claimed;
+                try {
+                    // A new mandate, so that the former conductor starts nothing more.
+                    var history =
+                            progress.history().cancelled(self(), local.clock().millis());
+                    claimed = registry.claim(
+                            entry, progress.asCancelled().with(history).encode());
+                } catch (LegioException lost) {
+                    throw new UnknownOutcomeException(
+                            "Workflow " + id + " may be cancelled; ask again (" + lost.getMessage() + ")", lost);
+                }
+                if (claimed == null) continue; // the conductor decided something meanwhile
+                try {
+                    conductors.launch(claimed, conductors.load(id, Acceptance.of(claimed), true));
+                } catch (LegioException unavailable) {
+                    // The next scan tries again. The cancellation is recorded.
+                }
+                return true;
+            } finally {
+                conductors.launched(id);
             }
-            if (claimed == null) continue; // the conductor decided something meanwhile
-            try {
-                conductors.launch(claimed, conductors.load(id, Acceptance.of(claimed), true));
-            } catch (LegioException unavailable) {
-                // The next scan tries again. The cancellation is recorded.
-            }
-            return true;
         }
     }
 

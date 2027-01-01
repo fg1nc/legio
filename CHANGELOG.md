@@ -81,6 +81,9 @@
   chaque entrée. Il les attend maintenant une fois par partition et par envoi. Avec un niveau de cohérence, un `putAll`
   de plus de 5 secondes ne ralentit plus en cours de route. Un workflow dont deux étapes lisent la même sortie n’est
   plus ralenti par son enregistrement. (#276)
+- **Reprise d’un workflow par erreur.** Le membre qui venait d’accepter ou d’annuler un workflow pouvait le reprendre
+  aussitôt, comme après un redémarrage. La première étape comptait alors un essai de trop, et l’historique montrait une
+  reprise qui n’avait pas eu lieu. Le résultat restait juste. (#50)
 - **Remplacer un résultat sans le perdre.** Avec `overwrite`, CSV et Parquet gardent les anciens fichiers jusqu’à ce que
   les nouveaux soient tous écrits. Un job qui échoue avant ne change plus rien au répertoire.
 - **Source en très nombreuses parts.** Un job échouait quand une source, ou un mélange, comptait plus de parts que le
