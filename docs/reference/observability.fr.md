@@ -203,6 +203,9 @@ Dans **Membres**, cliquez sur un membre pour ouvrir son volet : **Résumé**, **
 Fermez le volet avec la croix ou Échap. **Ctrl K** ou **⌘ K** permet de chercher une page,
 un membre, une map applicative ou une partition, par exemple `#270`.
 
+La version au pied du menu ouvre **À propos** : l’édition, la date de construction, la version de Java, le système
+et le cluster, avec un bouton qui les copie, par exemple pour une demande d’aide. Sur un téléphone, ouvrez-la par la recherche.
+
 Le bouton **En direct** suspend ou reprend le rafraîchissement toutes les deux secondes.
 Le mode clair ou sombre suit celui du système jusqu’au premier choix en bas du menu.
 Le graphique affiche jusqu’à 10 minutes, 1 heure ou 24 heures de mesures recueillies

@@ -21,6 +21,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.MapPage;
 import io.fginc.legio.api.protocol.ObservationWire;
 import io.fginc.legio.metrics.NodeMetrics;
+import io.fginc.legio.reports.AboutReport;
 import io.fginc.legio.reports.ComputeReport;
 import io.fginc.legio.reports.DurableReport;
 import io.fginc.legio.reports.HttpLimits;
@@ -475,6 +476,7 @@ public final class HttpApi implements AutoCloseable {
                 if (ex.getPrincipal() == null) Http.sendError(ex, 403, "Operator authentication required");
                 else views.handle(ex);
             });
+            guarded(server, security, guard, AboutReport.PATH, new AboutReport(legio));
             guarded(server, security, guard, ComputeReport.PATH, new ComputeReport(legio));
             guarded(server, security, guard, DurableReport.PATH, new DurableReport(legio));
             guarded(server, security, guard, WorkflowReport.PATH, new WorkflowReport(legio));

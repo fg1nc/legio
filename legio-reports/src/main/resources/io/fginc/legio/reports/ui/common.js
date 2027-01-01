@@ -40,8 +40,10 @@ const page = (actions, ...content) => h("div", { class: "page" }, pageHead(actio
 
 /** Marks the section of the current view in the menu. */
 function markSection() {
-  const [, tabs] = sectionOf(route().view);
-  for (const a of document.querySelectorAll("#tabs a")) {
+  const { view } = route();
+  // "À propos" belongs to no section.
+  const [, tabs] = sectionOf(view) ?? [null, [[view]]];
+  for (const a of document.querySelectorAll("#tabs a, #release")) {
     if (tabs.some(([v]) => a.hash === "#" + v)) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
@@ -1007,12 +1009,12 @@ function stageTable(job, members) {
 // module: the page says why and asks again every 30 seconds. Only a view that is no longer installed, or whose available()
 // answers no, loses its tab.
 const installedViews = (() => {
-  const base = "/api/observatory/views";
+  const base = "/api/observatory/views", NAME = /^[a-z][a-z0-9-]{0,47}$/;
   const LIMIT = 10000, SILENT = "Aucune réponse en 10 s.";
   // active: route to { item, ready: it answered once, failure: why it does not answer now, denied: refused, not only silent,
   // shell: the element shown, shown: the failure written there, blank: the empty page }.
   const loaded = new Map(), active = new Map();
-  let checking = false, revision = 0, ask;
+  let checking = false, settled = false, revision = 0, ask;
 
   /** The answer, or an error after ten seconds: a silent service does not hold back the other views. */
   function inTime(answer) {
@@ -1024,7 +1026,7 @@ const installedViews = (() => {
 
   /** The module of a view and why its service does not answer; null when there is nothing to show. */
   async function load(id, request) {
-    if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) return null;
+    if (!NAME.test(id)) return null;
     const prefix = base + "/" + id + "/";
     if (!loaded.has(id)) {
       const module = await inTime(import(prefix + "view.js"));
@@ -1085,7 +1087,9 @@ const installedViews = (() => {
         entry.denied = [401, 403].includes(error?.status);
         if (!error) entry.ready = true;
       }
-      if (revision !== previous) render();
+      const first = !settled;
+      settled = true;
+      if (revision !== previous || first && route().view === "about") render();
     } finally { checking = false; }
   }
 
@@ -1129,5 +1133,22 @@ const installedViews = (() => {
     return entry.shell;
   }
 
-  return { discover, view, has: key => active.has(key), revision: () => String(revision) };
+  /**
+   * What the first view that names an edition says of it, for the page "À propos" and the foot of the menu; null without
+   * one. The picture stays on this host, under the path of its view.
+   */
+  function edition() {
+    for (const [key, { item }] of active) {
+      let about;
+      try { about = item.about?.(); } catch { /* This view names nothing. */ }
+      if (typeof about?.name !== "string" || typeof about.version !== "string") continue;
+      const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArray(p) && p.every(v => typeof v === "string"));
+      return { name: about.name, version: about.version, built: about.built, facts: pairs(about.facts),
+        links: pairs(about.links).filter(([, href]) => /^(https:\/\/|#)/.test(href)),
+        image: NAME.test(about.image) ? base + "/" + key.replace("view-", "") + "/" + about.image : undefined };
+    }
+    return null;
+  }
+
+  return { discover, view, edition, settled: () => settled, has: key => active.has(key), revision: () => String(revision) };
 })();

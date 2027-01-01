@@ -193,6 +193,7 @@ après redémarrage jusqu’à la réintégration explicite.
 | `/stats/<map>` | statistiques de la map (`?local` : ce nœud seulement) | droits par map |
 | `/v1/maps/<map>/entries/<clé>` | [protocole client v1](../clients/README.fr.md) | droits par map |
 | `GET /api/observatory` | [Mesures locales](../docs/reference/observability.fr.md#console-web) de la JVM et p99 des lectures HTTP de maps, si la console est activée | opérateur |
+| `GET /api/observatory/about` | Version, date de construction, Java et système de ce serveur, si la console est activée | opérateur |
 | `GET /api/observatory/traffic` | [Trafic des maps Java et HTTP](../docs/guides/observatory-http.fr.md) par membre et pour le cluster, sur 30 secondes, si la console est activée | opérateur |
 | `GET /api/observatory/jvm?member=<uuid>&generation=<génération>` | [Ressources de la JVM sélectionnée](../docs/guides/observatory-jvm.fr.md), si la console est activée | opérateur |
 | `GET /api/observatory/cp` | [Vue CP locale](../docs/guides/observatory-cp.fr.md), si la console est activée | opérateur |

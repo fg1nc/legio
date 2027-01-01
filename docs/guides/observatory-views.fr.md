@@ -70,3 +70,22 @@ Renvoyez `false` quand la vue ne doit pas être proposée. Laissez remonter l’
 Une erreur de `request` porte le statut HTTP dans `status`. Son message est le champ `error` de la réponse JSON : écrivez-y la cause.
 Utilisez `dispose()` pour annuler les requêtes et effacer les résultats.
 Le contrôle d’affichage ne remplace jamais l’autorisation côté serveur.
+
+### Nommer une édition
+
+Un module qui distribue une édition de Legio peut la présenter dans la page **À propos** et au pied du menu.
+Ajoutez une fonction facultative `about()` à l’objet de la vue.
+
+```js
+about() {
+  return {
+    name: "Legio Example", version: "1.2.0", built: "2027-01-01T09:20:41Z", image: "banner",
+    facts: [["Licence", "Active"]], links: [["Documentation", "https://docs.example.org/"]]
+  };
+}
+```
+
+`name` et `version` sont obligatoires. `built` est une date ISO 8601. `image` est le nom d’une route du module, qui répond
+avec l’image, de 1856 × 736 pixels. `facts` et `links` sont des paires de chaînes. Un lien commence par `https://` ou `#`.
+La page appelle `about()` à chaque rafraîchissement : répondez de mémoire, avec `null` tant que rien n’est connu. La
+première vue qui répond est affichée.

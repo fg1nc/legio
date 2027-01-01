@@ -166,6 +166,7 @@ class HttpApiSecurityTest {
                 "/api/datasets/result?id=test",
                 "/",
                 "/api/observatory",
+                "/api/observatory/about",
                 "/api/observatory/traffic",
                 "/api/observatory/key",
                 "/ui/app.js",
@@ -359,6 +360,7 @@ class HttpApiSecurityTest {
                 "/api/observatory/cp",
                 "/",
                 "/api/observatory",
+                "/api/observatory/about",
                 "/api/observatory/traffic",
                 "/ui/app.js")) {
             HttpResponse<String> anonymous = get(path, null);

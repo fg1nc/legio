@@ -181,6 +181,16 @@ class WebConsoleTest {
         assertEquals(200, get("/ui/app.css").statusCode());
         assertEquals(200, get("/ui/favicon.svg").statusCode());
         assertEquals(200, get("/ui/common.js").statusCode());
+        assertEquals(200, get("/ui/about.js").statusCode());
+        var picture = get("/ui/legionnaire.png");
+        assertEquals(200, picture.statusCode());
+        assertEquals("image/png", picture.headers().firstValue("Content-Type").orElseThrow());
+        var about = get("/api/observatory/about");
+        assertEquals(200, about.statusCode());
+        assertEquals("no-store", about.headers().firstValue("Cache-Control").orElseThrow());
+        assertTrue(about.body().contains("\"java\":\"" + Runtime.version()), about.body());
+        assertEquals(405, send("POST", "/api/observatory/about").statusCode());
+        assertEquals(404, get("/api/observatory/about/more").statusCode());
         assertEquals(200, get("/ui/network.js").statusCode());
         assertEquals(200, get("/ui/flow.js").statusCode());
         assertEquals(200, get("/ui/observatory.js").statusCode());

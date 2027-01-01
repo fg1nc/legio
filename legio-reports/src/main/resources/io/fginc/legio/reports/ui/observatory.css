@@ -27,7 +27,6 @@
 .tools button[aria-pressed=true] { background: var(--panel); color: var(--accent); }
 .tools #find { flex: 1 0 100%; justify-content: start; padding: 4px 9px; border: 1px solid var(--line); background: var(--panel); }
 #find kbd { margin-left: auto; font: 500 11.5px var(--mono); }
-#release { margin-left: auto; padding-right: 4px; color: var(--side-ink); font-size: 12.5px; }
 .session {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap;
   margin-top: 6px; padding: 8px 0 2px; border-top: 1px solid var(--line); font-size: 12.5px;
@@ -38,6 +37,13 @@
 .live.off { background: var(--bad-bg); color: var(--bad); }
 .session .oi { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
 #quit { padding: 1px 8px; }
+#release {
+  display: flex; flex: none; justify-content: space-between; gap: 6px; margin-top: 6px; padding: 5px 10px;
+  border-radius: var(--radius); color: var(--side-ink); font-size: 12.5px; white-space: nowrap;
+}
+#release span { overflow: hidden; font-family: var(--mono); text-overflow: ellipsis; }
+#release:hover { background: var(--panel); color: var(--ink); text-decoration: none; }
+#release[aria-current] { background: var(--nav); color: var(--nav-ink); }
 
 /* The view, and its detail on the right. Each scrolls on its own. */
 .column { display: flex; flex: 1; flex-direction: column; min-width: 0; }
@@ -93,6 +99,17 @@
 .roster .who > * { vertical-align: middle; }
 .roster .who > :is(small, a, span) { margin-left: 10px; }
 .roster .who small { color: var(--muted); }
+
+/* À propos */
+.about > img { display: block; width: 100%; height: auto; border-radius: 8px; }
+.about header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.about h1 { font-size: 24px; }
+.about header .mono { color: var(--muted); font-size: 18px; }
+.about em { color: var(--muted); }
+.about dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 0 28px; }
+.about dl > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.about dd { font-weight: 550; text-align: left; }
+.about footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
 
 /* Dialogs */
 dialog {

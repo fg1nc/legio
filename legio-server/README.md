@@ -193,6 +193,7 @@ after a restart until you explicitly bring the node back.
 | `/stats/<map>` | statistics of the map (`?local`: this node only) | per-map rights |
 | `/v1/maps/<map>/entries/<key>` | [client protocol v1](../clients/README.md) | per-map rights |
 | `GET /api/observatory` | [Local measurements](../docs/reference/observability.md#web-console) of the JVM and p99 of the HTTP map reads, if the console is enabled | operator |
+| `GET /api/observatory/about` | Version, build date, Java and system of this server, if the console is enabled | operator |
 | `GET /api/observatory/traffic` | [Traffic of the Java and HTTP maps](../docs/guides/observatory-http.md) per member and for the cluster, over 30 seconds, if the console is enabled | operator |
 | `GET /api/observatory/jvm?member=<uuid>&generation=<generation>` | [Resources of the selected JVM](../docs/guides/observatory-jvm.md), if the console is enabled | operator |
 | `GET /api/observatory/cp` | [Local CP view](../docs/guides/observatory-cp.md), if the console is enabled | operator |

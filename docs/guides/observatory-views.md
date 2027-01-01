@@ -70,3 +70,22 @@ Return `false` when the view must not be offered. Let a failed request throw: th
 An error of `request` carries the HTTP status in `status`. Its message is the `error` field of the JSON response: write the cause there.
 Use `dispose()` to cancel the requests and clear the results.
 The display check never replaces the authorization on the server side.
+
+### Name an edition
+
+A module that distributes an edition of Legio can present it on the page **À propos** and at the foot of the menu.
+Add an optional function `about()` to the object of the view.
+
+```js
+about() {
+  return {
+    name: "Legio Example", version: "1.2.0", built: "2027-01-01T09:20:41Z", image: "banner",
+    facts: [["Licence", "Active"]], links: [["Documentation", "https://docs.example.org/"]]
+  };
+}
+```
+
+`name` and `version` are required. `built` is an ISO 8601 date. `image` is the name of a route of the module, which answers
+with the image, 1856 × 736 pixels. `facts` and `links` are pairs of strings. A link starts with `https://` or `#`.
+The page calls `about()` at each refresh: answer from memory, with `null` as long as nothing is known. The first view that
+answers is shown.

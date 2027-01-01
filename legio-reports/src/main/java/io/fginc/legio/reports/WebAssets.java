@@ -13,7 +13,7 @@ import java.util.function.Function;
  * {@code legio-console --ui}, embedded under {@code io/fginc/legio/reports/ui/}: the style sheet
  * ({@code app.css}), network diagram ({@code network.js}) and
  * shared views and helpers ({@code common.js}, {@code cp.js}, {@code event-log.js}, {@code observatory.js}, {@code observatory.css}
- * and {@code icons.css}). The colors, fonts and icon come from a {@link WebTheme}. Each page serves them under
+ * and {@code icons.css}), and the page "À propos" ({@code about.js}, {@code legionnaire.png}). The colors, fonts and icon come from a {@link WebTheme}. Each page serves them under
  * {@code /ui/}, next to its own files, so that both look the same and render the same
  * {@code info --json} document the same way.
  */
@@ -21,6 +21,7 @@ public final class WebAssets {
 
     /** The shared files, served by name. */
     public static final List<String> SHARED = List.of(
+            "about.js",
             "map-explorer.js",
             "app.css",
             "doctor.html",
@@ -34,6 +35,7 @@ public final class WebAssets {
             "cp.js",
             "event-log.js",
             "icons.css",
+            "legionnaire.png",
             "observatory.css",
             "observatory.js");
 
@@ -83,6 +85,7 @@ public final class WebAssets {
             case "html" -> "text/html; charset=utf-8";
             case "css" -> "text/css; charset=utf-8";
             case "js" -> "text/javascript; charset=utf-8";
+            case "png" -> "image/png";
             case "svg" -> "image/svg+xml";
             case "woff2" -> "font/woff2";
             default -> "application/octet-stream";

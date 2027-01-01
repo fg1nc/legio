@@ -129,7 +129,7 @@ async function destroy(button, question, words, show) {
 // ---------------------------------------------------------------- routing
 
 const VIEWS = ["cluster", "members", "network", "flux", "cp", "maintenance", "trust", "partitions", "balance", "transfers",
-  "maps", "files", "structures", "datasets", "tasks", "batches", "workflows", "compute", "apps", "events", "logs", "sql", "jobs"];
+  "maps", "files", "structures", "datasets", "tasks", "batches", "workflows", "compute", "apps", "events", "logs", "sql", "jobs", "about"];
 
 const selectPartition = id => { state.selectedPartition = id; render(); };
 
@@ -171,7 +171,7 @@ function renderHeader() {
 
 /** Views that show the live cluster state re-render when it changes; the others keep their forms. */
 function liveUpdate() {
-  if (["cluster", "members", "network", "flux", "cp", "maintenance", "trust", "partitions", "balance", "transfers", "events"]
+  if (["cluster", "members", "network", "flux", "cp", "maintenance", "trust", "partitions", "balance", "transfers", "events", "about"]
     .includes(route().view)) render();
   else renderHeader();
 }
