@@ -167,6 +167,39 @@ public final class ServiceMaps {
         node.settleWith(checked(name), order::compare);
     }
 
+    /// Told what changes in the entries of a control map that this member is primary for, in order, one call at
+    /// a time. Keep the calls short.
+    public interface PrimaryListener {
+        /// This member wrote or removed the entry, as its primary.
+        void changed(byte[] key);
+
+        /// The entries of the partition may have changed without a call to [#changed]: this member just became
+        /// its primary, merged another copy into its own, cleared it, or this listener fell behind. Read them
+        /// again. Nothing says that the member stops being the primary.
+        void unsure(int partition);
+    }
+
+    /// Follows the entries of a control map that this member is primary for, without the network.
+    public ListenerRegistration listenPrimary(String name, PrimaryListener listener) {
+        var subscription = maps.subscribe(checked(name), true, false, new Maps.EventSink() {
+            @Override
+            public void event(Maps.Event event) {
+                listener.changed(event.key());
+            }
+
+            @Override
+            public void lost(int partition, long count) {
+                listener.unsure(partition);
+            }
+
+            @Override
+            public void reset(int partition, long epoch) {
+                listener.unsure(partition);
+            }
+        });
+        return subscription::close;
+    }
+
     public int partitionOf(String name, byte[] key) {
         return maps.partitionOf(checked(name), key);
     }

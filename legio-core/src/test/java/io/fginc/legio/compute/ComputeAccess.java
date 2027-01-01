@@ -18,6 +18,14 @@ public final class ComputeAccess {
         return ((Jobs) jobs).entriesRead();
     }
 
+    public static void stopListening(ClusterJobs jobs) {
+        ((Jobs) jobs).stopListening();
+    }
+
+    public static void stopRefreshing(ClusterJobs jobs) {
+        ((Jobs) jobs).stopRefreshing();
+    }
+
     public static String digest(JobDefinition definition) {
         return JobEncoding.encode(definition).digest();
     }

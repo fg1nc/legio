@@ -134,6 +134,20 @@ public final class ComputeService
         return config.operationTimeout();
     }
 
+    /** Whether this member is the primary of {@code partition}, perhaps not serving it yet. */
+    boolean isPrimary(int partition) {
+        return partitions.isPrimary(partition);
+    }
+
+    /** The keys of a partition of {@code map}, or {@code null} when this member does not serve it now. */
+    java.util.List<byte[]> primaryKeys(String map, int partition) {
+        var keys = new java.util.ArrayList<byte[]>();
+        boolean served = data.versions(map, partition, entry -> {
+            if (!entry.removed()) keys.add(entry.key());
+        });
+        return served ? keys : null;
+    }
+
     private Jobs jobs;
     private volatile Journal journal;
 

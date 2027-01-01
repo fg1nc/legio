@@ -45,10 +45,10 @@ class ClusterJobsScanTest {
             long before = ComputeAccess.entriesRead(jobs);
             Thread.sleep(2_000);
             long read = ComputeAccess.entriesRead(jobs) - before;
-            // Some ten scans used to read every entry each: 10 × 500. At most one full read every 30 s now.
+            // Ten scans: at most one of them is the full pass, which lists and reads every entry.
             assertTrue(
-                    read <= FINISHED + 10,
-                    read + " entries read by the scans of 2 s, with " + FINISHED + " finished jobs");
+                    read <= 2 * FINISHED + 10,
+                    read + " entries listed or read by the scans of 2 s, with " + FINISHED + " finished jobs");
 
             // A job registered now, or again under the name of a removed one, still runs.
             assertTrue(jobs.submit("late", ctx -> "late"));

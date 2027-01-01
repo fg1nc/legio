@@ -1341,7 +1341,8 @@ each copy. File blocks, for their part, keep their digest in their reference (`B
   queried primary answers with a place earlier than that of the stream (all the copies lost, or a network partition), the stream
   starts again from this place and the partition is requested again.
 - **Local listeners.** A local listener is called by its node when the node is the primary, without network or
-  numbering.
+  numbering. `EventSink.reset` tells it of a partition whose entries changed without an event: the node becomes
+  its primary, merges another copy into it, or the map is cleared.
 - **Resets.** What the subscriber knows of a partition can become wrong without a visible gap: it
   then calls `EventSink.reset(partition, epoch)`, which the listeners ignore and which the near
   cache uses. Cases: the start of the stream, the entry into a new epoch, an item from an epoch already
@@ -1902,10 +1903,12 @@ writes by default, reads, or both). `internal.data.Quorums` enforces it:
   and the results. In maintenance, the service refuses new submissions and can still
   publish the result of work it has admitted. The core applies this rule
   to the control writes of all services and blocks every write in passive mode.
-  Each data member that has the compute module examines its primary keys every 200 ms through the scheduler. It
-  rereads only the entries that can be placed: a registration that is finished, or waiting for a
-  future due time, is set aside until a local listener sees it change, until it is
-  due, or until the full reread done every 30 s.
+  Each data member that has the compute module keeps an up-to-date list of its registrations to place and goes through
+  it every 200 ms through the scheduler. A registration that is finished, or waiting for a future due time, is not in it:
+  it comes back when a local listener sees it change, or when it is due. The registry is therefore not read again at
+  each pass. The listener (`ServiceMaps.listenPrimary`) also reports the partitions whose content changed without an
+  event: the member becomes their primary, merges another copy into them or clears them; their keys are then read
+  again. As a safety net, a full reread takes place every 30 s.
   One conditional replacement claims the work. Another commits its result and the next
   step together. The change of generation discards late answers after a removal.
   When the owner disappears, the step can run again. The registration also carries the

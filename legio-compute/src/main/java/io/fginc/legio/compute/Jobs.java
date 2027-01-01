@@ -19,9 +19,11 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -345,19 +347,30 @@ final class Jobs implements ClusterJobs {
     private final AtomicBoolean scanning = new AtomicBoolean();
     /** How often a submission looks again whether its copies are placed. */
     private static final Duration COPIES_POLL = Duration.ofMillis(50);
-    /** How often a scan reads every local entry again, parked or not. */
+    /** How often a scan lists and reads every local entry, in case a change went unnoticed. */
     private static final Duration REFRESH = Duration.ofSeconds(30);
-    /** Entries the scans read, for tests. */
+    /** Entries the scans listed or read, for tests. */
     private final AtomicLong entriesRead = new AtomicLong();
+    /** Local entries every scan reads. An entry whose partition left stays until a scan meets it. */
+    private final Set<String> open = new LinkedHashSet<>();
     /**
-     * Local entries the scans need not read again before their deadline or result expiry.
-     * A change to one of them, seen by a local listener, takes it out.
+     * The other local entries: the scans need not read them before this deadline or result expiry.
+     * A change to one of them, seen by the local listener, opens it again.
      */
     private final Map<String, Long> parked = new HashMap<>();
+
+    private record Wake(long at, String id) {}
+
+    /** When to open the parked entries again, the earliest first. An entry no longer parked until then is ignored. */
+    private final PriorityQueue<Wake> wakes = new PriorityQueue<>(Comparator.comparingLong(Wake::at));
     /** Local entries changed since the last scan. */
     private final Set<String> changed = ConcurrentHashMap.newKeySet();
-    /** When the scan reads every local entry again, whatever it parked. */
-    private long refreshAt;
+    /** Partitions whose entries may have changed without an event since the last scan. */
+    private final Set<Integer> unsure = ConcurrentHashMap.newKeySet();
+    /** When the scan lists every local entry again. */
+    private volatile long refreshAt;
+
+    private volatile ListenerRegistration listening;
     /** How long a claim held by another member goes unchecked: longer than recording it takes. */
     private static final Duration DOUBT = Duration.ofSeconds(5);
     /** When to ask the owner of a claim whether it still works on it, by claim. Only the scan uses it. */
@@ -1021,7 +1034,17 @@ final class Jobs implements ClusterJobs {
     void start() {
         if (node.self().lite()) return;
         compute.answerClaimsWith(this::holds);
-        queue.addLocalEntryListener(event -> changed.add(event.key()), false);
+        listening = maps.listenPrimary(MAP, new ServiceMaps.PrimaryListener() {
+            @Override
+            public void changed(byte[] key) {
+                changed.add((String) format.fromBytes(key));
+            }
+
+            @Override
+            public void unsure(int partition) {
+                unsure.add(partition);
+            }
+        });
         node.scheduler().repeat(Duration.ofMillis(200), () -> {
             node.watchSide();
             if (member.inMaintenance() && active.isEmpty()) return;
@@ -1046,7 +1069,6 @@ final class Jobs implements ClusterJobs {
 
     private void scan() {
         if (member.inMaintenance() && active.isEmpty()) return;
-        Set<String> local = queue.localKeySet();
         MemberContext.Side side = node.side();
         starved = false;
         boolean heldBack = false;
@@ -1063,7 +1085,7 @@ final class Jobs implements ClusterJobs {
                         if (run.claim().detachment() != null) active.put(id, run.drop());
                         continue;
                     }
-                } else if (entry.kind() == Kind.SERVICE && !local.contains(id)) {
+                } else if (entry.kind() == Kind.SERVICE && !local(id)) {
                     run.interrupt().run();
                     if (!run.future().isDone()) continue;
                     queue.replace(
@@ -1083,24 +1105,14 @@ final class Jobs implements ClusterJobs {
                 log(e);
             }
         }
-        for (Iterator<String> it = changed.iterator(); it.hasNext(); ) {
-            parked.remove(it.next());
-            it.remove();
-        }
-        // A partition that moved away takes its entries' events with it: read them again if it comes back.
-        parked.keySet().retainAll(local);
-        long now = node.clock().millis();
-        if (now >= refreshAt) {
-            // A partition can also go and come back between two scans: once in a while, read everything.
-            parked.clear();
-            refreshAt = now + REFRESH.toMillis();
-        }
+        gather();
         Set<String> checked = new HashSet<>();
-        for (String id : local) {
+        for (String id : List.copyOf(open)) {
             if (member.inMaintenance()) return;
-            if (active.containsKey(id) || parked.getOrDefault(id, Long.MIN_VALUE) > now) continue;
+            if (active.containsKey(id)) continue;
             try {
-                heldBack |= place(id, side, checked);
+                if (local(id)) heldBack |= place(id, side, checked);
+                else open.remove(id); // the listener tells when the partition comes back
             } catch (RuntimeException e) {
                 log(e);
             } finally {
@@ -1116,6 +1128,57 @@ final class Jobs implements ClusterJobs {
                             heldBack ? System.Logger.Level.WARNING : System.Logger.Level.INFO,
                             heldBack ? "Detached jobs " + side.suspended() : "Detached jobs resumed");
         }
+    }
+
+    /** Opens the entries that changed or whose time has come, and from time to time every local one. */
+    private void gather() {
+        for (Iterator<String> it = changed.iterator(); it.hasNext(); ) {
+            reopen(it.next());
+            it.remove();
+        }
+        long now = node.clock().millis();
+        if (now >= refreshAt) {
+            unsure.clear();
+            Set<String> local = queue.localKeySet();
+            entriesRead.addAndGet(local.size());
+            open.clear();
+            parked.clear();
+            wakes.clear();
+            open.addAll(local);
+            refreshAt = now + REFRESH.toMillis();
+            return;
+        }
+        for (int partition : List.copyOf(unsure)) {
+            unsure.remove(partition);
+            List<byte[]> keys = compute.isPrimary(partition) ? compute.primaryKeys(MAP, partition) : null;
+            if (keys == null) {
+                unsure.add(partition); // not served, or not any more: read it once it is
+                continue;
+            }
+            entriesRead.addAndGet(keys.size());
+            for (byte[] key : keys) reopen((String) format.fromBytes(key));
+        }
+        while (!wakes.isEmpty() && wakes.peek().at() <= now) {
+            Wake due = wakes.poll();
+            if (parked.remove(due.id(), due.at())) open.add(due.id());
+        }
+    }
+
+    private void reopen(String id) {
+        parked.remove(id);
+        open.add(id);
+    }
+
+    /** Leaves the entry alone until it changes, or until {@code at}. */
+    private void park(String id, long at) {
+        open.remove(id);
+        parked.put(id, at);
+        if (at != Long.MAX_VALUE) wakes.add(new Wake(at, id));
+    }
+
+    /** Whether this member is the primary of {@code id}. */
+    private boolean local(String id) {
+        return compute.isPrimary(maps.partitionOf(MAP, format.toBytes(id)));
     }
 
     /** Whether the outcome is recorded, or no longer wanted; else the next scan tries again. */
@@ -1168,7 +1231,10 @@ final class Jobs implements ClusterJobs {
      */
     private boolean place(String id, MemberContext.Side side, Set<String> checked) {
         Entry entry = read(id);
-        if (entry == null) return false;
+        if (entry == null) {
+            open.remove(id);
+            return false;
+        }
         if (entry.detachment() != null && !entry.status().state().terminal() && !side.allowed())
             return side.suspended() != null;
         // A stored suspension is an explicit pause. A partition only changes visible().
@@ -1178,14 +1244,14 @@ final class Jobs implements ClusterJobs {
             // resubmission (new generation) wins over this scan.
             if (entry.detachment() != null && entry.status().state() == State.SUCCEEDED) {
                 Entry visible = entry.at(node.clock().millis());
-                if (visible == entry) parked.put(id, entry.detachment().expiresAt());
+                if (visible == entry) park(id, entry.detachment().expiresAt());
                 else queue.replace(id, entry, visible);
-            } else parked.put(id, Long.MAX_VALUE);
+            } else park(id, Long.MAX_VALUE);
             return false;
         }
         if (entry.status().state() == State.WAITING
                 && entry.status().dueMillis() > node.clock().millis()) {
-            parked.put(id, entry.status().dueMillis());
+            park(id, entry.status().dueMillis());
             return false;
         }
         if (entry.status().dueMillis() > node.clock().millis()) return false;
@@ -1328,9 +1394,19 @@ final class Jobs implements ClusterJobs {
         return raw == null ? null : (Entry) format.fromBytes(raw);
     }
 
-    /** {@return how many entries the scans read so far} For tests. */
+    /** {@return how many entries the scans listed or read so far} For tests. */
     long entriesRead() {
         return entriesRead.get();
+    }
+
+    /** From now on, only the full passes find what changed. For tests. */
+    void stopListening() {
+        listening.close();
+    }
+
+    /** From now on, no full pass: only the listener tells what changed. For tests. */
+    void stopRefreshing() {
+        refreshAt = Long.MAX_VALUE;
     }
 
     /** Records a claim of this member on {@code id} without working on it. For tests. */

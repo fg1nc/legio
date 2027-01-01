@@ -60,6 +60,17 @@ class SimulatedNearCacheTest {
         sim.await(what, condition::get, Duration.ofSeconds(10));
     }
 
+    /**
+     * Reads {@code key} until the near cache answers: it forgets what it read while its subscription, opened by
+     * the first read, is still learning where the stream of each partition stands.
+     */
+    private static <K, V> void awaitHit(Simulation sim, LegioMap<K, V> map, K key, V value) {
+        await(sim, "near cache hit", () -> {
+            assertEquals(value, map.get(key));
+            return map.nearCacheStats().hits() > 0;
+        });
+    }
+
     @Test
     void everyKindOfChangeElsewhereInvalidatesTheReadersCopy() {
         try (var sim = Simulation.builder(11).nodes(nearCached("m")).build()) {
@@ -230,18 +241,14 @@ class SimulatedNearCacheTest {
             sim.awaitMembers(2, a, b);
             LegioMap<String, String> secrets = a.map("secrets");
             b.<String, String>map("secrets").put("alice", "s3cret");
-            assertEquals("s3cret", secrets.get("alice"));
-            assertEquals("s3cret", secrets.get("alice"));
-            assertEquals(1, secrets.nearCacheStats().hits());
+            awaitHit(sim, secrets, "alice", "s3cret");
             b.<String, String>map("secrets").put("alice", "changed");
             await(sim, "encrypted invalidation", () -> "changed".equals(secrets.get("alice")));
 
             LegioMap<OrderLine, Integer> lines = a.map("lines");
             OrderLine line = new OrderLine("o-1", 1);
             b.<OrderLine, Integer>map("lines").put(line, 10);
-            assertEquals(10, lines.get(line));
-            assertEquals(10, lines.get(line));
-            assertEquals(1, lines.nearCacheStats().hits());
+            awaitHit(sim, lines, line, 10);
             b.<OrderLine, Integer>map("lines").put(line, 11);
             await(sim, "affinity key invalidation", () -> Integer.valueOf(11).equals(lines.get(line)));
         }
