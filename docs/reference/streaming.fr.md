@@ -79,7 +79,9 @@ Avec [`MapChangeSource`](../../legio-stream-client/README.md#suivre-les-mutation
 partition fournit une image initiale et ses changements. Pour assurer la relève, inscrivez
 des candidats avec `autoCapture` sur les membres de données. Après un `RESET`, écartez l’ancienne
 image de cette partition et attendez `READY` avant de présenter la nouvelle comme complète.
-Une interruption peut faire perdre des états intermédiaires.
+Une interruption peut faire perdre des états intermédiaires. Après la perte de toutes les copies du
+journal d’une partition, les abonnés nommés, les jobs en cours et les positions restaurées d’un point
+de sauvegarde reprennent tous avec le `RESET` de l’image suivante.
 
 La [console](../../legio-server/README.md#flux-continus-et-retard-cdc) mesure le retard des abonnés nommés.
 Un job de flux conserve ses propres positions dans ses checkpoints. Pour modifier son parallélisme,
