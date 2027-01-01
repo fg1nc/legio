@@ -241,9 +241,7 @@ async function tick() {
     if (view === "batches") await durableBatches.refresh();
     if (view === "workflows") await workflowMonitor.refresh();
     if (view === "streams" && route().view === view) await streamMonitor.refresh();
-    // Keep focus and text of an input being typed in: re-render the polled views only.
-    const typing = document.activeElement?.matches("#body input:not([type=checkbox], #log-search), #body select:not(#measure, #log-source)");
-    if (!typing || route().view === "flux") render(); else renderHeader();
+    render();
   } finally {
     ticking = false;
   }
@@ -271,9 +269,7 @@ window.addEventListener("hashchange", () => {
   if (view === "batches") durableBatches.refresh().then(render);
   if (view === "workflows") workflowMonitor.refresh().then(render);
   if (view === "streams") {
-    streamMonitor.refresh().then(() => {
-      if (route().view === view && !document.activeElement?.matches("#body input")) render();
-    });
+    streamMonitor.refresh().then(() => { if (route().view === view) render(); });
   } else streamMonitor.close();
   if (view === "tasks" || view === "datasets" && !state.datasets) refreshDatasets().then(render);
   render();

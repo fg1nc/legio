@@ -68,6 +68,50 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
+/**
+ * The element to show in place of shown: next, a new version of the same page or panel. When the field in use, found by its
+ * id, is at the same place in both, shown stays and takes everything around the field from next. The field never leaves the
+ * document: it keeps its focus, its caret, an accent being composed and its open list. Its listeners stay too: they must read
+ * the state of the page when they run, not the values it was drawn with.
+ */
+function graft(shown, next) {
+  const field = document.activeElement;
+  if (!shown || !next || shown === next || !shown.contains(field) || !field.id
+    || !field.matches("input:not([type=checkbox]), select, textarea")) return next;
+  const twin = next.querySelector("#" + CSS.escape(field.id));
+  const path = [];
+  for (let a = field, b = twin; ; a = a.parentNode, b = b.parentNode) {
+    if (!b || a.localName !== b.localName || (a === shown) !== (b === next)) return next;
+    path.push([a, b]);
+    if (a === shown) break;
+  }
+  const value = twin.value;
+  path.forEach(([a, b], i) => {
+    for (const name of a.getAttributeNames()) if (!b.hasAttribute(name)) a.removeAttribute(name);
+    for (const name of b.getAttributeNames()) {
+      if (a.getAttribute(name) !== b.getAttribute(name)) a.setAttribute(name, b.getAttribute(name));
+    }
+    if (!i) return;
+    const [kept, replaced] = path[i - 1];
+    for (const child of [...a.childNodes]) if (child !== kept) child.remove();
+    const children = [...b.childNodes], at = children.indexOf(replaced);
+    kept.before(...children.slice(0, at));
+    kept.after(...children.slice(at + 1));
+  });
+  if (field.localName === "select") {
+    // An open list is left alone while its choices are the same.
+    if (field.innerHTML !== twin.innerHTML) {
+      field.replaceChildren(...twin.childNodes);
+      field.value = value;
+    }
+  } else if (field.value !== value) {
+    const caret = field.selectionStart;
+    field.value = value;
+    if (typeof caret === "number") field.setSelectionRange(caret, caret);
+  }
+  return shown;
+}
+
 async function getJson(url, init) {
   const res = await fetch(url, { ...init, headers: { Accept: "application/json" } });
   let body = null;
@@ -520,6 +564,8 @@ function partitionsView(info, selected, onSelect, member) {
       h("input", { id: "partition-id", inputmode: "numeric", placeholder: "Nº de partition",
         "aria-label": "Numéro de partition", value: params.get("id") || "",
         oninput: e => {
+          // This field stays while the filters around it change (see graft): read them now.
+          const [member, query] = route().args, params = new URLSearchParams(query);
           const value = e.target.value.replace(/\D/g, "");
           if (value) params.set("id", value);
           else params.delete("id");
@@ -621,13 +667,14 @@ function mapOverview(request, opener) {
   return view;
 }
 
-/** One map: its totals, its entries, and the detail on the right when side is open. */
+/**
+ * One map: its totals, its entries, and the detail on the right when side is open. The page is built once per explorer and
+ * stays in place, with the filter being typed: only the totals change.
+ */
 function mapPage(name, stats, actions, explorer, aside, options) {
   const s = stats;
   const reads = s && s.hits + s.misses;
-  const view = page(actions,
-    h("div", { class: "crumbs" }, h("a", { href: "#maps" }, "Maps"), h("span", { class: "sep" }, "/"), h("h2", { class: "mono" }, name), options),
-    s && facts([
+  const totals = !s ? h("div", { hidden: true }) : facts([
       ["Entrées", num(s.entries), num(s.backupEntries) + " en copies"],
       ["Mémoire", bytes(s.memoryBytes)],
       ["Lectures", num(reads) + (reads ? `, ${Math.round(s.hitRatio * 100)} % trouvées` : "")],
@@ -635,10 +682,16 @@ function mapPage(name, stats, actions, explorer, aside, options) {
       s.expirations > 0 && ["Expirations", num(s.expirations), "Durée de vie ou inactivité"],
       s.evictions > 0 && ["Évictions", num(s.evictions), "Taille maximale atteinte"],
       s.processorRuns > 0 && ["Traitements", num(s.processorRuns), "Entry processors"],
-      s.listeners > 0 && ["Écouteurs", num(s.listeners), num(s.events) + " événements envoyés"]]),
-    explorer.panel);
-  view.classList.add("map-panel");
-  return [view, aside];
+      s.listeners > 0 && ["Écouteurs", num(s.listeners), num(s.events) + " événements envoyés"]]);
+  explorer.totals?.replaceWith(totals);
+  explorer.totals = totals;
+  if (!explorer.page) {
+    explorer.page = page(actions,
+      h("div", { class: "crumbs" }, h("a", { href: "#maps" }, "Maps"), h("span", { class: "sep" }, "/"), h("h2", { class: "mono" }, name), options),
+      totals, explorer.panel);
+    explorer.page.classList.add("map-panel");
+  }
+  return [explorer.page, aside];
 }
 
 // ---------------------------------------------------------------- datasets
@@ -671,7 +724,7 @@ function clearJobLookup() {
 }
 
 function jobSearch(id) {
-  const input = h("input", { type: "search", placeholder: "Identifiant du calcul", maxlength: 256,
+  const input = h("input", { type: "search", id: "job-id", placeholder: "Identifiant du calcul", maxlength: 256,
     "aria-label": "Identifiant du calcul", value: state.jobSearch ?? id,
     oninput: e => { state.jobSearch = e.target.value; } });
   return h("form", { class: "toolbar job-search", onsubmit: e => {

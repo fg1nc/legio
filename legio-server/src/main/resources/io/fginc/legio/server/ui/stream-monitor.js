@@ -50,7 +50,7 @@ const streamMonitor = (() => {
 
   function choose() {
     const inputs = ["Map", "Abonné", "Capacité par partition", "Partition"].map((label, i) =>
-      h("label", {}, label, " ", h("input", { type: i < 2 ? "text" : "number", min: [null, null, 2, 0][i],
+      h("label", {}, label, " ", h("input", { id: "stream-" + i, type: i < 2 ? "text" : "number", min: [null, null, 2, 0][i],
         required: true, value: draft[i], oninput: event => { draft[i] = event.target.value; } })));
     return h("form", { class: "toolbar", autocomplete: "off", onsubmit: event => {
       event.preventDefault();
