@@ -115,10 +115,9 @@ class CpCallsOnStopTest {
                     tx.put("k", tx.get("k") + "+");
                     return 1;
                 }));
-        // what they take or give back goes with the session
+        // what they take goes with the session
         reads.put("tryLock", () -> leaving.cp().lock("other").tryLock(Duration.ZERO));
         reads.put("drainPermits", semaphore::drainPermits);
-        reads.put("release", done(semaphore::release));
 
         var changes = new LinkedHashMap<String, Callable<Object>>();
         changes.put("counter incrementAndGet", counter::incrementAndGet);
@@ -127,6 +126,7 @@ class CpCallsOnStopTest {
                 "counter incrementAndGetAsync",
                 () -> counter.incrementAndGetAsync().get());
         changes.put("semaphore init", () -> leaving.cp().semaphore("t").init(1));
+        changes.put("release", done(semaphore::release));
         changes.put("increasePermits", done(() -> semaphore.increasePermits(1)));
         changes.put("latch trySetCount", () -> latch.trySetCount(2));
         changes.put("reference set", done(() -> reference.set("v")));
