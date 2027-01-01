@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,7 @@ class UpdateCheckTest {
     private final List<String> agents = new CopyOnWriteArrayList<>();
     private volatile String index = index("0.9.0", "0.10.0");
     private volatile int status = 200;
+    private volatile CountDownLatch answer = new CountDownLatch(0);
     private HttpServer repository;
     private Path state;
     private UpdateCheck check;
@@ -43,6 +45,11 @@ class UpdateCheckTest {
         repository = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         repository.createContext("/", exchange -> {
             agents.add(exchange.getRequestHeaders().getFirst("User-Agent"));
+            try {
+                answer.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
             byte[] body = index.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status, body.length);
             exchange.getResponseBody().write(body);
@@ -110,10 +117,12 @@ class UpdateCheckTest {
     }
 
     @Test
-    void aRepositoryThatNeverAnswersIsGivenUp() throws Exception {
-        try (var silent = new java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            var stuck = new UpdateCheck(uri(silent.getLocalPort()), state);
-            assertThrows(TimeoutException.class, () -> stuck.newerThan("0.9.0"));
+    void aRepositoryThatNeverAnswersIsGivenUp() {
+        answer = new CountDownLatch(1);
+        try {
+            assertThrows(TimeoutException.class, () -> check.newerThan("0.9.0"));
+        } finally {
+            answer.countDown();
         }
     }
 
