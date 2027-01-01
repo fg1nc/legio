@@ -586,7 +586,9 @@ d'arrivée des nouvelles (`MemberTable`). Deux règles le complètent :
   environ 1,05 s après, au lieu de 0,5 s quand il venait de parler. Un processus qui a parlé au nœud
   après lui avoir refusé une connexion (même `generation`) n'est plus jamais déclaré mort sur des
   refus : seuls `suspicionTimeout` et sa réfutation décident, jusqu'à ce qu'il réponde de nouveau à un
-  ping direct. Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
+  ping direct. Un message reçu moins de `probeTimeout`/10 (50 ms) après le premier refus ne compte pas : le
+  processus a pu l'envoyer avant de mourir. Il fait seulement attendre de nouveau 1,05 s de silence.
+  Chaque nœud fait sa propre vérification : une mort se constate toujours soi-même.
   Un membre en pause GC ou coupé du réseau ne refuse rien : il garde tout son délai. Une machine éteinte
   ou un conteneur dont l'adresse disparaît ne refuse rien non plus, et prend le délai entier. Un
   pare-feu qui rejette les connexions vers un membre dans les deux sens ressemble à une mort si aucun
