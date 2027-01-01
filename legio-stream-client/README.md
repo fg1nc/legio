@@ -43,6 +43,12 @@ of the coordinator that records it. The requester takes part in no barrier
 and can leave the cluster. From another member, find the job with
 `StreamClient.connect(node).job(id)` to track it or cancel it.
 
+Without fixed CP voters, the cluster keeps the state of a finished stream for
+about five minutes. After that state is forgotten, `streams.job(id)` returns `null`.
+On an already obtained `StreamJob`, `status()` and `awaitTermination(...)` return
+`UNKNOWN` and `error()` returns `null`. Only a recorded cancellation gives
+`CANCELLED`.
+
 The tracking calls look for an available Streaming member at each read.
 The plan and the responses must fit in the budget of one message. Each call
 is bounded by `callTimeout`. After a response lost at startup, check

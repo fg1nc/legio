@@ -1,6 +1,7 @@
 package io.fginc.legio.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.StreamFixtures;
@@ -11,6 +12,7 @@ import io.fginc.legio.stream.api.StreamJob;
 import io.fginc.legio.stream.api.WatermarkStrategy;
 import io.fginc.legio.stream.api.WindowResult;
 import io.fginc.legio.stream.api.Windows;
+import io.fginc.legio.stream.client.StreamClient;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,6 +32,32 @@ class SimulatedStreamTest {
     private static final int PER_SPLIT = 400;
     private static final int KEYS = 5;
     private static final AtomicInteger CRASHED_MID_RUN = new AtomicInteger();
+
+    @Test
+    void forgottenJobIsNotCancelled() {
+        Seeds.runOne(1, Simulation.Builder::streamWorkers, sim -> {
+            SimNode worker = sim.start();
+            SimNode observer = sim.start();
+            sim.awaitStreamWorkers(2, worker, observer);
+            String sink = "sim-forgotten";
+            var job = worker.streams()
+                    .from(ListSource.numbers(1, 1, 1, 1, false), WatermarkStrategy.<Long>none())
+                    .to(new CollectSink<>(sink))
+                    .start("finite");
+            var client = StreamClient.connect(observer.memberApi());
+            var remote = client.job(job.id());
+            assertEquals(StreamJob.Status.FINISHED, job.awaitTermination(Duration.ofSeconds(30)));
+            assertEquals(StreamJob.Status.FINISHED, remote.status());
+
+            sim.runFor(Duration.ofMinutes(6));
+            assertNull(worker.streams().job(job.id()));
+            assertNull(client.job(job.id()));
+            assertEquals(StreamJob.Status.UNKNOWN, job.status());
+            assertEquals(StreamJob.Status.UNKNOWN, remote.awaitTermination(Duration.ofSeconds(30)));
+            assertNull(remote.error());
+            StreamFixtures.forget(sink);
+        });
+    }
 
     /**
      * A member running subtasks crashes at an instant drawn from the seed: the coordinator deploys
