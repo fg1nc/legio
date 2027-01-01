@@ -147,6 +147,12 @@ to collide do not slow down the operations. A message between members is limited
 without being read, and a value, a task, a result or a CP command that is too large is refused with a
 clear message.
 
+A connection to the cluster port has 15 seconds in all to finish its handshake (three times the call timeout, which also
+bounds each wait for the other side). A member handles up to 1,024 handshakes at once, of which 512 from one address. Past either limit, it
+closes the oldest one to make room for the new one and logs a warning, at most once a minute. A handshake
+takes a few milliseconds: a whole cluster, or hundreds of members behind one address, can start together.
+Connections that have finished their handshake are not counted.
+
 ```bash
 export LEGIO_TLS_KEYSTORE=/etc/legio/tls/node.p12 LEGIO_TLS_KEYSTORE_PASSWORD=…
 export LEGIO_TLS_TRUSTSTORE=/etc/legio/tls/truststore.p12 LEGIO_TLS_TRUSTSTORE_PASSWORD=…

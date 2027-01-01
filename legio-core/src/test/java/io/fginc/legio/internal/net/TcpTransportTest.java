@@ -24,10 +24,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -539,6 +541,79 @@ class TcpTransportTest {
                     var failure = assertThrows(ExecutionException.class, () -> request.get(5, TimeUnit.SECONDS));
                     assertTrue(failure.getCause() instanceof java.io.IOException, failure::toString);
                 }
+            }
+        }
+    }
+
+    @Test
+    void aHandshakeHasOneDeadlineHoweverItsBytesArrive() throws Exception {
+        TcpTransport server = open();
+        server.start(request -> request);
+        // The hello up to its nonce, one byte per 200 ms: each read is on time, the whole is not.
+        byte[] hello = ByteBuffer.allocate(38)
+                .putInt(PeerHandshake.MAGIC)
+                .put(ClusterProtocol.NUMBER)
+                .array();
+        int sent = 0;
+        boolean closed = false;
+        try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(200);
+            while (!closed && sent < hello.length) {
+                try {
+                    socket.getOutputStream().write(hello[sent++]);
+                    closed = socket.getInputStream().read() < 0;
+                } catch (SocketTimeoutException stillOpen) {
+                    // the next byte
+                } catch (SocketException reset) {
+                    closed = true;
+                }
+            }
+        }
+        assertTrue(closed && sent < hello.length, sent + " bytes sent, closed " + closed);
+    }
+
+    @Test
+    void everyClientBehindOneAddressConnectsWhenTheyAllStartTogether() throws Exception {
+        // More than twice the 110 pods that a Kubernetes node runs by default.
+        int clients = 250;
+        TransportSecurity security =
+                new TransportSecurity(TestCertificates.get().tls().sslContext(), false, null);
+        Duration patience = Duration.ofSeconds(30);
+        TcpTransport server = new TcpTransport("127.0.0.1", 0, false, patience, security);
+        transports.add(server);
+        server.start(request -> request);
+        Address to = new Address("127.0.0.1", server.port());
+        PeerHandshake handshake = new PeerHandshake(security, patience, PeerHandshake.VERSION);
+        List<CompletableFuture<PeerHandshake.Session>> sessions = new ArrayList<>();
+        for (int i = 0; i < clients; i++) {
+            sessions.add(CompletableFuture.supplyAsync(
+                    () -> {
+                        try {
+                            return handshake.dial(connected(to, patience), to);
+                        } catch (Exception e) {
+                            throw new CompletionException(e);
+                        }
+                    },
+                    Thread.ofVirtual()::start));
+        }
+        for (var session : sessions) {
+            session.get(60, TimeUnit.SECONDS);
+        }
+        awaitThat(() -> server.openConnections() == clients);
+        for (var session : sessions) {
+            session.join().close();
+        }
+    }
+
+    /** Tries again while the system's queue of the listening socket is full, as the nodes do. */
+    private static Socket connected(Address to, Duration patience) throws Exception {
+        long start = System.nanoTime();
+        while (true) {
+            try {
+                return new Socket(to.host(), to.port());
+            } catch (SocketException queueFull) {
+                if (System.nanoTime() - start > patience.toNanos()) throw queueFull;
+                Thread.sleep(5);
             }
         }
     }

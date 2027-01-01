@@ -147,6 +147,12 @@ pour entrer en collision ne ralentissent pas les opérations. Un message entre m
 sans être lue, et une valeur, une tâche, un résultat ou une commande CP trop gros est refusé avec un
 message clair.
 
+Une connexion au port de cluster a 15 secondes en tout pour finir sa poignée de main (trois fois le délai d’appel, qui
+borne aussi chaque attente de l’autre côté). Un membre en traite jusqu’à 1 024 à la fois, dont 512 depuis une même adresse. Au-delà de l’une des deux
+limites, il ferme la plus ancienne pour faire place à la nouvelle et le signale par un avertissement, une fois par minute
+au plus. Une poignée de main prend quelques millisecondes : un cluster entier, ou des centaines de membres derrière une
+même adresse, peuvent démarrer ensemble. Les connexions qui ont fini leur poignée de main ne sont pas comptées.
+
 ```bash
 export LEGIO_TLS_KEYSTORE=/etc/legio/tls/node.p12 LEGIO_TLS_KEYSTORE_PASSWORD=…
 export LEGIO_TLS_TRUSTSTORE=/etc/legio/tls/truststore.p12 LEGIO_TLS_TRUSTSTORE_PASSWORD=…
