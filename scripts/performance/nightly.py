@@ -9,7 +9,6 @@ to tell. Any other code is a failure of this script. Needs git and a JDK 25; Pyt
 """
 
 import argparse
-import contextlib
 import datetime
 import fcntl
 import json
@@ -147,10 +146,11 @@ def run(command, log, seconds, cwd=None):
                 process.wait()
 
 
-def git(*args, cwd=ROOT):
+def git(*args, cwd=None):
     try:
-        return subprocess.run(["git", *map(str, args)], cwd=cwd, check=True, capture_output=True, text=True, timeout=300,
-                              stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout.strip()
+        return subprocess.run(["git", *map(str, args)], cwd=cwd or ROOT, check=True, capture_output=True, text=True,
+                              timeout=300, stdin=subprocess.DEVNULL,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout.strip()
     except subprocess.CalledProcessError as failure:
         raise NotMeasured(f"git {args[0]}: {failure.stderr.strip()}") from None
     except subprocess.TimeoutExpired:
@@ -213,7 +213,7 @@ def nightly(options):
 
     started = datetime.datetime.now()
     output = options.results / f"{started:%Y-%m-%d-%H%M%S}"
-    output.mkdir()
+    output.mkdir(exist_ok=True)
     builds, runs, stopped = {}, [], None
     with tempfile.TemporaryDirectory(prefix=".work-", dir=options.results) as work:
         try:
@@ -261,14 +261,18 @@ def main(arguments=None):
     parser.add_argument("--cases", type=cases, default=CASES, help="some of " + ",".join(CASES) + " (all)")
     parser.add_argument("--rounds", type=int, default=6, help="runs of each side (%(default)s)")
     parser.add_argument("--least", type=int, default=5, help="calm runs of each side needed to decide (%(default)s)")
-    parser.add_argument("--tolerance", type=float, default=10, help="smallest difference that counts, in %% (%(default)s)")
+    parser.add_argument("--tolerance", type=float, default=10,
+                        help="smallest difference that counts, in %% (%(default)s)")
     parser.add_argument("--quiet", type=float, default=2, help="processors other programs may use (%(default)s)")
-    parser.add_argument("--wait", type=float, default=15, help="wait for a quiet machine before a run, in minutes (%(default)s)")
+    parser.add_argument("--wait", type=float, default=15,
+                        help="wait for a quiet machine before a run, in minutes (%(default)s)")
     parser.add_argument("--limit", type=float, default=85, help="limit of the whole command, in minutes (%(default)s)")
     parser.add_argument("--quick", action="store_true",
                         help="small data and short runs under any load: checks the command, the figures mean nothing")
     parser.add_argument("--force", action="store_true", help="measure even when both revisions already were")
     options = parser.parse_args(arguments)
+    if options.rounds < options.least:
+        parser.error("--rounds must be at least --least")
     if options.quick:
         options.quiet = float(os.cpu_count())
     options.results = options.results.expanduser().resolve()
