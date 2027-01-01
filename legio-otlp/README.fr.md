@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-otlp
+
+[English](README.md)
 
 Envoie les logs, les métriques et les traces de [`legio-server`](../legio-server/README.fr.md) par OTLP, le protocole
 d'OpenTelemetry : vers Loki, Prometheus et Tempo (pour les lire dans Grafana), un collecteur OpenTelemetry ou Grafana Alloy.

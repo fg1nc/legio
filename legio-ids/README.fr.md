@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Identifiants numériques 64 bits
+
+[English](README.md)
 
 `LongIds` donne des `long` positifs pour une clé numérique, par exemple une colonne
 SQL `BIGINT`. Pour un identifiant texte triable par date approximative sans groupe

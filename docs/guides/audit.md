@@ -46,7 +46,7 @@ that the cluster does not declare.
   Free-form arguments and secrets are excluded. Protect the logs that contain
   the addresses and identifiers.
 - An extension can also receive the reads and the writes, over HTTP and JDBC. See the
-  [actions and their limits](../../legio-server/README.md#jdbc-et-extensions).
+  [actions and their limits](../../legio-server/README.md#jdbc-and-extensions).
 - The embedded console writes its local state and attribute changes, backups
   and restores to `LEGIO_CONSOLE_LOG` (`legio-console.log` by default), under
   `io.fginc.legio.console.AdminAudit` with the identity `local-console`. Maintenance

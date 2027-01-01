@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-core
+
+[English](README.md)
 
 Le cœur démarre un membre et réplique les maps entre JVM. Avec la configuration
 par défaut, la dépendance `io.fginc.legio:legio` suffit. Pour utiliser Dataset, Streaming
@@ -32,7 +36,7 @@ Chaque nœud qui démarre avec le même nom de cluster le rejoint (multicast sur
 | Méthode | Donne | Voir |
 |---|---|---|
 | `map(nom)`, `map(nom, clés, valeurs)` | Map de chaînes ou map typée avec codecs, commune avec Nuntius | [Contrat Java 17](../legio-api/README.fr.md) |
-| `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../docs/REFERENCE.fr.md#fonctionnalités) |
+| `memberMap(name)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../docs/REFERENCE.fr.md#fonctionnalités) |
 | `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../docs/REFERENCE.fr.md#structures-distribuées) |
 | `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../docs/REFERENCE.fr.md#structures-distribuées) |
 | `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.fr.md) sur appelants et membres de données | [Requêtes](../docs/reference/maps.fr.md#requêtes) |
@@ -180,6 +184,6 @@ du tas, le journal des maps persistantes et `legio-offheap` le passent.
 
 ## Voir aussi
 
-[README racine](../README.md) · [ARCHITECTURE.md](../docs/ARCHITECTURE.fr.md) · démos de
+[README racine](../README.fr.md) · [ARCHITECTURE.md](../docs/ARCHITECTURE.fr.md) · démos de
 [`legio-examples`](../legio-examples/README.fr.md) : `map`, `entry-processor`, `files`, `compute`, `queue`,
 `redundancy`, `split-heal`… (une par fonction).

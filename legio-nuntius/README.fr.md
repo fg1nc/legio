@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Nuntius · Client HTTP Java 17
+
+[English](README.md)
 
 Le client autonome fonctionne dès Java 17. Le même JAR utilise les threads virtuels à partir de Java 21.
 Sous Java 17, chaque abonnement actif utilise deux threads classiques en arrière-plan pour la lecture et la

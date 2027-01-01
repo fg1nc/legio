@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-backup
+
+[English](README.md)
 
 Ajoutez ce module au membre embarqué qui lance une sauvegarde ou une restauration.
 Le serveur et la console l’incluent déjà.

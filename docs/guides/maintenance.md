@@ -113,7 +113,7 @@ manager may also restart a process that was stopped on purpose.
 The direct `legio` commands of this section use the explicit access by token.
 
 Before any intervention, you can [simulate the removal](maintenance-simulation.md)
-with **Simuler le retrait** (Simulate the removal) or `legio maintenance preview <uuid> <génération>`.
+with **Simuler le retrait** (Simulate the removal) or `legio maintenance preview <uuid> <generation>`.
 Writes stay open during this estimate.
 
 ```bash
@@ -180,7 +180,7 @@ may be needed. The server checks the copies and the quorums again
 before it exits.
 
 The console shell also accepts `maintenance status <uuid>` and the commands
-`maintenance start|resume|stop|restart <uuid> <génération>`. The web page served
+`maintenance start|resume|stop|restart <uuid> <generation>`. The web page served
 by `legio-server` stays read-only.
 
 ### Console configured for an explicit token

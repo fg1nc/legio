@@ -40,7 +40,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Set: `addItemListener` | yes | yes | capability `set-item-listener/1` |
 | Topic: `publish`, `publishAsync`, `subscribe` and `addMessageListener` at a cursor | yes | yes | yes |
 | Topic: `publishAll`, `publishAllAsync` | yes | yes | capability `topic-publish-all/1` |
-| [LiveTopic without history](../../legio-collections/README.md#topic-sans-historique) | with `LiveTopic.SERVICE` | with `LiveTopic.SERVICE` | no |
+| [LiveTopic without history](../../legio-collections/README.md#topic-without-history) | with `LiveTopic.SERVICE` | with `LiveTopic.SERVICE` | no |
 | [Ring buffer](ring-buffer.md): `add`, `read`, `readOne`, `bounds` | yes | yes | capability `ringbuffer/1` |
 | [List](list.md): `add`, `get`, `set`, `remove`, `size`, `page` | yes | yes | capability `list/1` |
 | `watch`, `nextId` | yes | yes | yes |
@@ -78,7 +78,7 @@ try (LegioFeed<UUID> feed = orders.subscribe()) {
 }
 ```
 
-- The codecs are those of the [typed maps](../../legio-api/README.md#maps-typées). They run in the caller’s JVM.
+- The codecs are those of the [typed maps](../../legio-api/README.md#typed-maps). They run in the caller’s JVM.
 - In a set, equal elements must always give the same text. `values()` throws an `IllegalArgumentException`
   if the set holds a text that the codec would have written in another way.
 - `poll` takes the element before the codec reads it. If the codec fails, its exception reaches the caller and the
@@ -92,7 +92,7 @@ Each member holds a copy of every counter. A change applies to one copy, then re
 **Every value returned is the total of one copy at that moment, never the total of the cluster.**
 `getAndAdd` changes and reads its copy in one step, but two members can return the same number at the same time.
 Do not use it to give out identifiers or to enforce a limit: `nextId()` and the CP counters of a
-[session](../../legio-api/README.md#sessions-cp) do that. The total is a signed 64-bit integer and wraps around.
+[session](../../legio-api/README.md#cp-sessions) do that. The total is a signed 64-bit integer and wraps around.
 
 A client that changes server can read a copy that is late: the total goes back, and its own changes seem lost.
 A counter session prevents that.

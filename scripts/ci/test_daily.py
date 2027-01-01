@@ -29,8 +29,7 @@ class DailyTest(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def test_only_editorial_markdown(self):
-        for name in ("README.md", "README.fr.md", "CONTRIBUTING.md", "CONTRIBUTING.fr.md", "ARCHITECTURE.md",
-                     "CHANGELOG.md", "ROADMAP.md", "SECURITY.md", "SECURITY.fr.md"):
+        for name in ("README.md", "README.fr.md", "docs/CONTRIBUTING.md", "docs/CHANGELOG.fr.md"):
             Path(name).write_text("doc")
         Path("docs/a b.md").write_text("guide")
         Path("docs/examples").mkdir()

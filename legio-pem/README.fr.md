@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-pem
+
+[English](README.md)
 
 Ce module décode les certificats, les clés privées et les autorités au format PEM.
 Le serveur et la console l’incluent déjà. Pour une application embarquée, ajoutez

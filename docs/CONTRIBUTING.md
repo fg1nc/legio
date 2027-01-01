@@ -130,7 +130,7 @@ Judge Legio on what you can run again:
 
 - `./gradlew build` compiles everything, tests real clusters and plays simulated failures on fixed seeds;
 - every night, [more simulations](#replay-a-simulation) run on `main`, and a failure gives the seed that replays it;
-- the [changelog](CHANGELOG.md) (in French) names the defects found, data losses included.
+- the [changelog](CHANGELOG.md) names the defects found, data losses included.
 
 ## Propose a change
 
@@ -162,8 +162,12 @@ of `main`. If it leaves the queue, its history gives the reason.
 
 ### Documentation
 
-A page written in two languages is two files side by side: `name.md` in English and `name.fr.md`
-in French. Change both in the same PR. `build` fails when a relative link or an anchor leads
+The pages live in `docs/`: the project pages at its root, then `guides/`, `reference/`, `examples/` and
+`guidelines/`. Only the README stays at the root of the repository. The README of a module, a client or a
+set of scripts stays beside its code.
+
+A page is two files side by side: `name.md` in English and `name.fr.md` in French. Change both in the
+same PR. `build` fails when a relative link or an anchor leads
 nowhere, or when the two files of a page no longer have the same headings, code blocks, table rows
 and links.
 
@@ -255,10 +259,10 @@ cat legio-core/build/reports/modularity/surface.txt legio-api/build/reports/modu
 ```
 
 Remove the deleted entries so that they cannot come back. Before any addition, prefer a separate
-module and justify each exception following the [modularity guide](guidelines/modularity.md) (in French).
+module and justify each exception following the [modularity guide](guidelines/modularity.md).
 The check never changes the reference. The architecture tests of the core complete this check:
 they verify the layers, the cycles and the internal types in signatures, generics included.
-See [section 2 of the architecture](ARCHITECTURE.md#2-couches-et-paquets).
+See [section 2 of the architecture](ARCHITECTURE.md#2-layers-and-packages).
 
 The [modularity-review](../.github/workflows/modularity-review.yml) check verifies that the five
 answers of the [PR template](../.github/pull_request_template.md) are present for changes to

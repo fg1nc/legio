@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec rejected-events.md. -->
+
 # Versionner les événements et rejouer les rejets
+
+[English](rejected-events.md)
 
 Un producteur envoie un `EventSchema.Event<T>` portant un identifiant stable, une version de schéma
 positive, le temps de l’événement en millisecondes depuis l’époque Unix et une charge utile.

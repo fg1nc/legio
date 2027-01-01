@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-collections
+
+[English](README.md)
 
 Pour utiliser les collections distribuées, ajoutez ce module à **tous les membres**
 d’un cluster neuf, y compris les membres légers. Utilisez la même version que

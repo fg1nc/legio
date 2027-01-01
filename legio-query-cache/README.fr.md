@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-query-cache
+
+[English](README.md)
 
 Vue locale, en lecture seule, des entrées d’une map qui vérifient un prédicat. Le cluster la tient à jour. Une
 lecture ne fait aucune requête. Java 17, avec `legio-api` pour seule dépendance : la vue marche sur un membre et avec le

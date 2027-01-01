@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-raft
+
+[English](README.md)
 
 Ce module réplique des décisions entre les votants d’un cluster. Il gère la
 formation des groupes, les élections, les lectures linéarisables, le journal et

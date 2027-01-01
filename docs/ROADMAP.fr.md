@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec ROADMAP.md. -->
+
 # Feuille de route de Legio
+
+[English](ROADMAP.md)
 
 La [version 0.10.0](CHANGELOG.fr.md#0100) est la deuxième bêta publique.
 Le [journal des versions](CHANGELOG.fr.md) décrit les fonctions livrées.

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-otel
+
+[English](README.md)
 
 Un adaptateur OpenTelemetry pour le `MapTracer` du cœur : un span par opération de map, côté appelant,
 rattaché au contexte courant. L'application garde la main sur le SDK, l'échantillonnage, l'exporteur

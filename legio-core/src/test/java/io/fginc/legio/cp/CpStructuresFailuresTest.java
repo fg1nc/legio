@@ -240,7 +240,7 @@ class CpStructuresFailuresTest {
      * cpSessionTtl < operationTimeout. A lock command is applied, its answer is lost, the session
      * expires and another member takes the lock; the retried command then gets the kept answer:
      * lock() returns the old token as a success while the other member holds the lock.
-     * ARCHITECTURE.md: "Si la session a expiré pendant qu'une commande était rejouée, une prise de
+     * docs/ARCHITECTURE.fr.md: "Si la session a expiré pendant qu'une commande était rejouée, une prise de
      * verrou ou de permis recommence dans une nouvelle session".
      */
     @Test

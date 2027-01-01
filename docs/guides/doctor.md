@@ -39,4 +39,4 @@ the collection again. The other results can still be read. No check starts
 a repair or maintenance.
 
 The links of the window open the embedded guide, available offline.
-See also [the command and its exit codes](../../legio-cli/README.md#diagnostic-avec-doctor).
+See also [the command and its exit codes](../../legio-cli/README.md#diagnostics-with-doctor).

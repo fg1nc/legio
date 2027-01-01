@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-dataset-jdbc
+
+[English](README.md)
 
 Source et destination JDBC des datasets de Legio (module JPMS `io.fginc.legio.dataset.jdbc`).
 
@@ -32,20 +36,21 @@ orders.write(JdbcSink.into(db, "big_orders"));
 - **Filtres.** La base reçoit un `WHERE` avec paramètres et des noms entre guillemets. `explain()` montre ce qui est
   poussé. Les lignes sont celles que garde `Filter`, même si la base compare autrement :
 
-  | Comparaison | Ce que reçoit la base |
-  |---|---|
-  | Entier, décimal | la même |
-  | `DOUBLE` | une condition qui garde aussi `NaN` et les deux zéros |
-  | Texte `=` | la même, puis le membre écarte les textes que la collation confond |
-  | Texte `<>`, `<`, `<=`, `>`, `>=` | rien : l’ordre dépend de la collation |
-  | Date | des jours entiers, entre 1583 et 9999 |
-  | Booléen | la même |
-  | `IS NULL`, `IS NOT NULL` | la même, sauf `IS NULL` sur une date MySQL ou MariaDB |
-  | `REAL`, type énuméré de PostgreSQL | rien |
-  | Heure, horodatage, valeur d’un autre genre que la colonne | la même, et la base décide seule |
+    | Comparaison | Ce que reçoit la base |
+    |---|---|
+    | Entier, décimal | la même |
+    | `DOUBLE` | une condition qui garde aussi `NaN` et les deux zéros |
+    | Texte `=` | la même, puis le membre écarte les textes que la collation confond |
+    | Texte `<>`, `<`, `<=`, `>`, `>=` | rien : l’ordre dépend de la collation |
+    | Date | des jours entiers, entre 1583 et 9999 |
+    | Booléen | la même |
+    | `IS NULL`, `IS NOT NULL` | la même, sauf `IS NULL` sur une date MySQL ou MariaDB |
+    | `REAL`, type énuméré de PostgreSQL | rien |
+    | Heure, horodatage, valeur d’un autre genre que la colonne | la même, et la base décide seule |
 
-  Dès qu’une colonne ou un filtre est demandé, chaque partition commence par une requête sans ligne
-  (`SELECT * … WHERE 1 = 0`) qui donne les types.
+    Dès qu’une colonne ou un filtre est demandé, chaque partition commence par une requête sans ligne
+    (`SELECT * … WHERE 1 = 0`) qui donne les types.
+
 - **Écriture.** Une transaction par partition : une ligne marqueur `(write_id, part)` dans la table de
   suivi (`legio_commits` par défaut, créée si besoin) puis les lignes, par lots de 1 000. Une seconde
   tentative de la même partition annule sa transaction en cas de violation de contrainte.

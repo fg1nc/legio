@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-workflow-yaml
+
+[English](README.md)
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
 lire du CSV, du Parquet, une base ou une map, préparer les colonnes, contrôler, filtrer, croiser, totaliser, écrire. Le

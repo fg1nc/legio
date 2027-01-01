@@ -56,9 +56,10 @@ def outline(text):
         if line.startswith("|"):
             rows += 1
             # A first cell made of one code word names something: a demo, a setting, a command.
+            # Each language has its own words between angle brackets: <clé> and <key>.
             key = re.match(r"\|\s*(`[^`\s]+`)\s*\|", line)
             if key:
-                keys.append(key[1])
+                keys.append(re.sub(r"<[^<>]+>", "<>", key[1]))
         links += LINK.findall(re.sub(r"`[^`\n]*`", "", line))
     return headings, fences, links, rows, keys
 

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-dataset-parquet
+
+[English](README.md)
 
 Source et destination Parquet des datasets de Legio (module JPMS `io.fginc.legio.dataset.parquet`), avec
 un lecteur et un écrivain maison : aucune bibliothèque Parquet, Thrift, Hadoop ni Snappy.

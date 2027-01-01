@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-nearcache
+
+[English](README.md)
 
 Moteur du [cache local des maps](../docs/reference/maps.fr.md#near-cache). Ajoutez à la JVM qui
 active `NearCacheConfig` le JAR de la même version que `io.fginc.legio:legio`.

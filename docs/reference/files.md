@@ -45,8 +45,8 @@ Files.size(pdf); Files.list(pdf.getParent()); Files.move(pdf, pdf.resolveSibling
 Files.move(pdf.getParent(), pdf.getParent().resolveSibling("archives-2026"), StandardCopyOption.ATOMIC_MOVE);
 ```
 
-`legio:/<arbre>/<chemin>` designates the only cluster that has a file system open in the JVM; with several
-clusters, name it: `legio://<cluster>/<arbre>/<chemin>`. `docs.path("q4.pdf")` and
+`legio:/<tree>/<path>` designates the only cluster that has a file system open in the JVM; with several
+clusters, name it: `legio://<cluster>/<tree>/<path>`. `docs.path("q4.pdf")` and
 `LegioFiles.fileSystem(legio)` give the same `Path` objects without going through the URI.
 
 - **Atomic write**: a file appears, or replaces its content, all at once, when the stream

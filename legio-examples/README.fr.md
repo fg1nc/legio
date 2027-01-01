@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-examples
+
+[English](README.md)
 
 Une démo courte et lisible par fonction clé de Legio, pour montrer comment s'en servir. Chaque démo
 démarre elle-même ses nœuds, montre une fonction, vérifie ce qu'elle affiche, puis arrête ses nœuds.

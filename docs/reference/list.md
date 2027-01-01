@@ -153,6 +153,6 @@ time costs in total the square of its size, and adding at the end costs as much 
 ## Over HTTP
 
 Nuntius uses the capability `list/1`, which the server [announces](maps.md#capabilities-of-a-server). A server
-that lacks it does not know the routes and changes nothing. The [routes](../../legio-server/README.md#structures-distribuées)
+that lacks it does not know the routes and changes nothing. The [routes](../../legio-server/README.md#distributed-structures)
 follow the rights given to the exact name: `read=steps` for `get`, `size` and `page`, `rw=steps` for the
 changes. The Python client offers the same operations with `list("steps")`.

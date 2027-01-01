@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Legio HTTP v1
+
+[English](README.md)
 
 Une application peut lire et modifier une entrée d’une map de chaînes depuis
 n’importe quel membre qui expose `legio-server`. Le client a seulement besoin

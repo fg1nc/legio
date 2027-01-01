@@ -44,11 +44,11 @@ class TagTest(unittest.TestCase):
         self.git("config", "core.autocrlf", "false")
         self.git("remote", "add", "origin", str(self.remote))
         (self.root / "gradle.properties").write_bytes(b"version=1.11.0\r\nother=42\r\n")
-        (self.root / "CHANGELOG.md").write_text("# Journal\n\n## 1.11.0\n\nNotes.\n\n## 1.10.3\n\nAnciennes.\n")
-        for path in ("charts/legio", "clients", "scripts/release"):
+        for path in ("charts/legio", "clients", "docs", "scripts/release"):
             (self.root / path).mkdir(parents=True)
+        self.changelog("# Journal\n\n## 1.11.0\n\nNotes.\n\n## 1.10.3\n\nAnciennes.\n")
         self.published("1.11.0")
-        for name in ("release", "scripts/release/tag.py", "scripts/release/versions.py"):
+        for name in ("release", "scripts/release/tag.py", "scripts/release/notes.py", "scripts/release/versions.py"):
             (self.root / name).write_bytes((ROOT / name).read_bytes())
         self.git("add", ".")
         self.git("commit", "-m", "Initial")
@@ -58,6 +58,10 @@ class TagTest(unittest.TestCase):
         self.git("tag", "v9.0.0")  # Local tags are not releases.
         # GitHub refuses any direct push to main.
         self.hook('test "$1" != refs/heads/main')
+
+    def changelog(self, text, *languages):
+        for language in languages or (".md", ".fr.md"):
+            (self.root / f"docs/CHANGELOG{language}").write_text(text)
 
     def published(self, version, chart=None):
         (self.root / "charts/legio/Chart.yaml").write_text(
@@ -70,7 +74,7 @@ class TagTest(unittest.TestCase):
         """Merge the preparation of version to main, as its pull request would."""
         self.hook("true")
         (self.root / "gradle.properties").write_bytes(f"version={version}\r\nother=42\r\n".encode())
-        (self.root / "CHANGELOG.md").write_text("# Journal\n\n" + "".join(notes) + "## 1.10.3\n\nAnciennes.\n")
+        self.changelog("# Journal\n\n" + "".join(notes) + "## 1.10.3\n\nAnciennes.\n")
         self.published(version)
         self.git("commit", "-am", "Prepare " + version)
         self.git("push", "origin", "main")
@@ -178,11 +182,18 @@ class TagTest(unittest.TestCase):
     def test_main_must_hold_the_notes(self):
         self.hook("true")
         for notes in ("## 1.10.3\n\nAnciennes.\n", "## 1.11.0\n\n## 1.10.3\n\nAnciennes.\n", "## 1.11.0-rc1\n\nNotes.\n"):
-            (self.root / "CHANGELOG.md").write_text(notes)
+            self.changelog(notes)
             self.git("commit", "-am", "Notes")
             self.git("push", "origin", "main")
             with self.subTest(notes=notes):
                 self.refused("no notes under '## 1.11.0'", "minor")
+        for missing in (".md", ".fr.md"):
+            self.changelog("## 1.11.0\n\nNotes.\n")
+            self.changelog("## 1.10.3\n\nAnciennes.\n", missing)
+            self.git("commit", "-am", "Notes")
+            self.git("push", "origin", "main")
+            with self.subTest(missing=missing):
+                self.refused(f"docs/CHANGELOG{missing} has no notes under '## 1.11.0'", "minor")
 
     def test_the_required_checks_must_be_green(self):
         for conclusions in ([], [None], ["cancelled"], ["success", "failure"], ["timed_out"]):

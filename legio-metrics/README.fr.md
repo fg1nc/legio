@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-metrics
+
+[English](README.md)
 
 Les mesures locales d'un nœud sont disponibles par JMX et au format texte Prometheus, avec le JDK
 seul. Chaque lecture reste locale et n'expose ni nom de map ni clé. Les mesures TCP supplémentaires

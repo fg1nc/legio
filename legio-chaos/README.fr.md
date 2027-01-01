@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-chaos
+
+[English](README.md)
 
 Un banc de pannes réelles : cinq conteneurs `legio-server` sous Docker Compose, des clients qui
 écrivent et lisent pendant qu'on casse le cluster, puis un vérificateur d'historique. Il sert à

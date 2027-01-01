@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-batch
+
+[English](README.md)
 
 Ajoutez `io.fginc.legio:legio-batch` à la même version que Legio sur l’appelant et les
 exécuteurs. Activez le [service de calcul](../legio-compute/README.fr.md) sur les membres

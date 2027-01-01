@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-sql
+
+[English](README.md)
 
 Requêtes SQL sur les datasets de Legio (module JPMS `io.fginc.legio.sql`). [Apache Calcite](https://calcite.apache.org/)
 analyse la requête, vérifie les noms et les types, puis en tire un plan relationnel. Legio traduit ce plan en
@@ -231,12 +235,13 @@ Chaque membre agrège ses lignes avant de les envoyer : le réseau transporte un
   signé, binaire, liste, map, structure, décimal de plus de 38 chiffres) et deux noms qui ne diffèrent que par la casse. Le
   message nomme les colonnes ; choisissez les autres avec `ParquetSource.columns` :
 
-  ```java
-  sql.withTable("events", ParquetSource.of("legio:/data/events").columns("id", "city"))
-  ```
+    ```java
+    sql.withTable("events", ParquetSource.of("legio:/data/events").columns("id", "city"))
+    ```
 
-  Seules les colonnes choisies forment alors le schéma, dans cet ordre. Il ne change plus ensuite : une colonne ajoutée aux
-  fichiers est ignorée tant que la table n’est pas déclarée à nouveau.
+    Seules les colonnes choisies forment alors le schéma, dans cet ordre. Il ne change plus ensuite : une colonne ajoutée aux
+    fichiers est ignorée tant que la table n’est pas déclarée à nouveau.
+
 - **Parquet, schéma déclaré.** `withTable(nom, schéma, source)` évite cette lecture et ignore les colonnes non déclarées.
   Un décimal peut être déclaré avec plus de chiffres que le fichier, jamais avec moins, avant ou après la virgule.
 - **Parquet, à chaque requête.** `query` lit d’abord le pied de chaque fichier et refuse une colonne déclarée absente ou d’un autre

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-crypto
+
+[English](README.md)
 
 Moteur du [chiffrement de bout en bout](../docs/reference/security.fr.md#chiffrement) des maps et des fichiers.
 Ajoutez le JAR de la même version que `io.fginc.legio:legio` dans chaque JVM configurée avec

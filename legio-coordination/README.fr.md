@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-coordination
+
+[English](README.md)
 
 Un moteur utilise `Mandates` pour décider quel membre peut valider l’avancement
 d’un job. Le module dépend des contrats publics du cœur. Il ne connaît ni le

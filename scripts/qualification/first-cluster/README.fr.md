@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Premier cluster Legio en trois JVM
+
+[English](README.md)
 
 Ce parcours exécute la [qualification du premier déploiement](../../../docs/reference/member-capabilities.fr.md#tester-le-placement-des-calculs).
 Il nécessite un JDK 25, le wrapper du dépôt, un accès à Maven Central et des

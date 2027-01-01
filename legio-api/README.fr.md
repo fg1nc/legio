@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Legio API · Java 17
+
+[English](README.md)
 
 `io.fginc.legio:legio-api` contient le contrat applicatif. Il ne dépend que du JDK.
 Pour les maps, le module métier peut se limiter à cette dépendance.

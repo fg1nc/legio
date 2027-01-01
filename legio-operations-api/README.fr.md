@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Vues portables des services · Java 17
+
+[English](README.md)
 
 Ajoutez `io.fginc.legio:legio-operations-api` à la version du cluster et, en JPMS,
 `requires io.fginc.legio.operations;`. Le module dépend uniquement de [legio-api](../legio-api/README.fr.md)

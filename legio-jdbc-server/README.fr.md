@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Publier des tables JDBC sur un membre Legio
+
+[English](README.md)
 
 Avec [legio-server](../legio-server/README.fr.md#jdbc), activez directement le service avec `--jdbc --jdbc-tables=orders`.
 

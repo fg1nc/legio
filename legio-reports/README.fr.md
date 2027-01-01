@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-reports
+
+[English](README.md)
 
 Pour un membre embarqué, ajoutez `runtimeOnly("io.fginc.legio:legio-reports:$legioVersion")`.
 Le module fournit la bannière, le tableau aligné de `ClusterInfo.toString()` et les descriptions

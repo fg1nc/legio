@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Soumettre un Dataset depuis un membre sans moteur
+
+[English](README.md)
 
 Ajoutez `io.fginc.legio:legio-dataset-client` à la version du cluster. En JPMS, déclarez
 `requires io.fginc.legio.dataset.client;`. Ce client apporte le cœur et son API.

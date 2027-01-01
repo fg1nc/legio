@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Soumettre un flux depuis un membre sans moteur
+
+[English](README.md)
 
 Ajoutez `io.fginc.legio:legio-stream-client` à la version du cluster. En JPMS, déclarez
 `requires io.fginc.legio.stream.client;`. L’application rejoint le cluster comme

@@ -183,7 +183,7 @@ In Java: `TlsConfig.builder().pem(certificat, clé, autorités)`. `tls.crt` cont
 intermediate authorities; `ca.crt` can contain several authorities. The key is in PKCS#8, PKCS#1 (RSA) or SEC 1 (EC).
 An encrypted PEM key is refused: use a PKCS12 store in that case. These variables are paths, with no `_FILE` form.
 Giving a store and PEM files at the same time prevents startup. Members in PEM and in PKCS12 can form the same
-cluster. For Kubernetes, see [the cert-manager example](../../charts/legio/README.md#certificats-de-cert-manager).
+cluster. For Kubernetes, see [the cert-manager example](../../charts/legio/README.md#cert-manager-certificates).
 
 **Peer verification.** By default (`ca`), a certificate is accepted if it is signed by an
 authority of the truststore, whatever names it carries: cluster
@@ -193,7 +193,7 @@ nor the authority of the whole company, and add the cluster secret (a stolen cer
 `hostname` also requires that the certificate of a called node names the address it announces
 (`LEGIO_PUBLIC_ADDRESS`, as a DNS name or an IP); the node that accepts a connection checks only the
 chain, since the caller’s address proves nothing. In Kubernetes, the chart then announces each pod
-by its DNS name `<pod>.<service headless>.<namespace>.svc.<domaine>`, which a wildcard certificate
+by its DNS name `<pod>.<service headless>.<namespace>.svc.<domain>`, which a wildcard certificate
 covers.
 
 > **Secret without TLS: authenticated, not encrypted.** Without TLS, the secret prevents a foreign node from
@@ -227,7 +227,7 @@ without a secret or TLS, this identity is only declared: only the secret proves 
 **HTTP API of `legio-server`.** It switches to HTTPS (TLS 1.3) as soon as the nodes are in TLS, with the
 same certificate, or another one (`LEGIO_HTTP_TLS_KEYSTORE`, or `LEGIO_HTTP_TLS_CERTIFICATE` and `LEGIO_HTTP_TLS_PRIVATE_KEY` in PEM) signed by an authority that its clients
 know; `LEGIO_HTTP_TLS=false` leaves it in HTTP. The presence of `LEGIO_HTTP_TOKEN` or of `LEGIO_HTTP_CLIENTS` requires
-`Authorization: Bearer <jeton>` (compared in constant time, otherwise 401) on all routes except
+`Authorization: Bearer <token>` (compared in constant time, otherwise 401) on all routes except
 `/health/live`, `/health/ready` and `/health/safe/…`, left open for the probes. A token
 has at least 16 characters (the server refuses to start otherwise). Draw it at random (`openssl rand -hex 32`). A token
 variable or its file that is present but empty also stops the server, instead of serving the API without a
@@ -256,7 +256,7 @@ could relay for another site: a `Host` that does not name the server (IP address
 `localhost`, its names, or `LEGIO_HTTP_ALLOWED_HOSTS`), a write whose `Origin` is another
 site, and the administration writes that come from another machine (state, attributes, persistence,
 application removal) or are relayed by a reverse proxy (`Forwarded`, `X-Forwarded-For`,
-`X-Real-IP`). A relay without a header, such as `kubectl port-forward`, passes for a local call. See [legio-server](../../legio-server/README.md#sans-jeton).
+`X-Real-IP`). A relay without a header, such as `kubectl port-forward`, passes for a local call. See [legio-server](../../legio-server/README.md#without-a-token).
 
 ```bash
 curl --cacert ca.pem -H "Authorization: Bearer $LEGIO_HTTP_TOKEN" https://node-1:8080/members
@@ -281,7 +281,7 @@ vendeur:$vendeur:rw=prix,read=produits"
   the entries and statistics; a read never creates a queue or a topic. `rw` adds modifications and deletions, which can
   return the previous value. Any other access is refused with HTTP 403.
 - `batch-read` and `batch-control` apply to the exact identifier of a
-  [detached batch](../../legio-batch/README.md#piloter-depuis-une-autre-jvm). Control includes reading.
+  [detached batch](../../legio-batch/README.md#control-from-another-jvm). Control includes reading.
   These rights open no map.
 - `workflow` lets a client check, submit and follow the [workflows described in a file](../guides/workflow-files.md),
   and opens no other route. **It still gives wide access to the data**: a file can read and write everything the servers
@@ -298,7 +298,7 @@ vendeur:$vendeur:rw=prix,read=produits"
 checks the caller of each request.
 
 - It recognizes its `LEGIO_JDBC_READERS` accounts first, then the users that an
-  [extension](../../legio-server/README.md#jdbc-et-extensions) signs in, with the same rights on maps as over HTTP. The HTTP
+  [extension](../../legio-server/README.md#jdbc-and-extensions) signs in, with the same rights on maps as over HTTP. The HTTP
   tokens do not open JDBC.
 - With such an extension, anonymous local access is refused. If it is left out at startup, only the JDBC accounts
   still get in.
@@ -331,7 +331,7 @@ export LEGIO_HTTP_CLIENTS="prometheus:$prometheus:metrics"
 [Prometheus configuration](../guides/metrics-grafana.md#allow-prometheus-to-read-the-metrics).
 
 The Helm chart mounts the stores and the secrets from existing Kubernetes Secrets (values
-`security.*`, see [its README](../../charts/legio/README.md#sécurité)). Demo:
+`security.*`, see [its README](../../charts/legio/README.md#security)). Demo:
 `./gradlew demo -Pdemo=secure-cluster`.
 
 Measured cost (2 nodes on the loopback, `put` of 100 bytes with a synchronous copy, median of
@@ -379,7 +379,7 @@ The password is read at startup: keep the same one. In `hostname` mode, the addr
 not checked here; the other members are the ones that refuse it.
 
 **Expiry.** `legio_tls_certificate_expiry_timestamp_seconds` gives the date of the certificate in service
-([metrics](../../legio-metrics/README.md#suivre-les-certificats)). The log warns in the last fifth of the
+([metrics](../../legio-metrics/README.md#monitor-the-certificates)). The log warns in the last fifth of the
 validity period (30 days at most), in the last twentieth (7 days at most), then at expiry.
 
 **Changing the authority.** Finish each step on **all** the members before the next one. A member can

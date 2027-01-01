@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-console
+
+[English](README.md)
 
 `legio-console` démarre un nœud (membre lite par défaut) et exécute les commandes de
 [`legio`](../legio-cli/README.fr.md) directement sur ce membre. Deux consoles d’une même machine se

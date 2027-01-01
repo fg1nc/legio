@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-workflow
+
+[English](README.md)
 
 Ce module enchaîne des étapes Batch et Dataset en un workflow que le cluster mène jusqu’au bout, même si des membres
 s’arrêtent. Les branches indépendantes avancent en même temps, et une étape terminée n’est jamais refaite. Des étapes

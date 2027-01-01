@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Mesures Legio
+
+[English](README.md)
 
 Le [banc JDBC et CDC](../docs/guides/jdbc-cdc-bench.fr.md) mesure les écritures et vérifie la reprise sur trois JVM.
 

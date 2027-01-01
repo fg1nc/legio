@@ -19,7 +19,7 @@ import java.util.Set;
  * Encoding of the field types messages share. Nullable fields carry a presence flag.
  *
  * <p>Until Legio is first released, message formats may change freely: a cluster runs a single
- * version (see "Formats et versions" in ARCHITECTURE.md).
+ * version (see "Formats and versions" in docs/ARCHITECTURE.md).
  */
 public abstract class Fields {
     @FunctionalInterface

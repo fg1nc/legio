@@ -20,7 +20,7 @@ The stages can be viewed for about ten minutes after the end of the job. The act
 | Ce membre ne peut pas lire le résultat (This member cannot read the result) | Only the issuing member or an explicitly authorized reader or controller can read the publication. The lite console has its own UUID. |
 | Action réussie sans valeur (Action succeeded with no value) | The action can return a named output or produce no value. |
 
-On the server, the lookup requires the operator rights and the member’s rights on the publication. `GET /api/datasets/jobs` loads no result. `GET /api/datasets/result?id=<id-initial>` gives a text preview of at most 4,096 characters, followed by `…` when it is truncated. Some types allow only a description. Use `Datasets.on(legio).outcome(id)` with the application classes to read the full value.
+On the server, the lookup requires the operator rights and the member’s rights on the publication. `GET /api/datasets/jobs` loads no result. `GET /api/datasets/result?id=<initial-id>` gives a text preview of at most 4,096 characters, followed by `…` when it is truncated. Some types allow only a description. Use `Datasets.on(legio).outcome(id)` with the application classes to read the full value.
 
 ## Follow the tasks and measure their resources
 

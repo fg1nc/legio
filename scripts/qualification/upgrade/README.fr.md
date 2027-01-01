@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Passer d’une version publiée à celle du dépôt
+
+[English](README.md)
 
 Ce parcours lance de vrais processus dans deux versions de Legio, sur les mêmes disques, et compare ce qu’ils
 rendent avec ce que promet la [page de mise à jour](../../../docs/guides/upgrade.fr.md). Il reste hors de `./gradlew build` :

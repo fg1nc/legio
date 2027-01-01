@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec osv.md. -->
+
 # Vérifier les dépendances Maven avec OSV
+
+[English](osv.md)
 
 Depuis la racine du dépôt, avec JDK 25, Bash, `curl`, `jq` et
 [OSV-Scanner 2.8.1](https://github.com/google/osv-scanner/releases/tag/v2.8.1),

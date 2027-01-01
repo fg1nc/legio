@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-stress
+
+[English](README.md)
 
 Le banc d'essai en charge des versions candidates : un vrai cluster de machines virtuelles, une charge
 HTTP croissante, des pannes, puis un rapport comparé à celui de la version précédente. Ni bibliothèque

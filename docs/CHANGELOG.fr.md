@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec CHANGELOG.md. -->
+
 # Journal des versions
+
+[English](CHANGELOG.md)
 
 ## 0.11.0-RC1
 

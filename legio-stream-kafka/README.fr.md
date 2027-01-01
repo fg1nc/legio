@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-stream-kafka
+
+[English](README.md)
 
 Le connecteur Kafka (module JPMS `io.fginc.legio.stream.kafka`) apporte le cœur,
 slf4j et `kafka-clients` avec ses bibliothèques de compression zstd, lz4 et

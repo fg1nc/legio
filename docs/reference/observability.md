@@ -45,8 +45,8 @@ nodes of the same cluster. Backup copies are counted separately.
 The `legio_batch_…` and `legio_voters_absent` lines exist only on the nodes that have the batch service: a
 `legio-server` with `LEGIO_CP_VOTERS`, or a member with `Batch.COORDINATION`. [Alerts ready to copy](../guides/metrics-grafana.md#monitor-durable-batches).
 
-Added to these are the `legio_tcp_…` series of the [TCP exchanges](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
-and, with TLS, the `legio_tls_…` series of the [certificates](../../legio-metrics/README.md#suivre-les-certificats).
+Added to these are the `legio_tcp_…` series of the [TCP exchanges](../../legio-metrics/README.md#diagnose-the-tcp-exchanges)
+and, with TLS, the `legio_tls_…` series of the [certificates](../../legio-metrics/README.md#monitor-the-certificates).
 The `legio_jvm_…` series describe the [resources of the JVM](#jvm-resources).
 
 With `LEGIO_JMX=true`, `legio-server` also registers a local MXBean, readable in JConsole, without opening
@@ -177,7 +177,7 @@ from the address nor claim that there was no restart. Here, `rate` returns `None
 
 ## Web console
 
-**Legio Observatory** opens at `http://<nœud>:8080/` for each server. The page is
+**Legio Observatory** opens at `http://<node>:8080/` for each server. The page is
 read-only. The jar also contains the styles, the scripts and the icons. With
 `LEGIO_UI=false` (`legio.ui: false` in the Helm chart), the page and its local measurements are
 disabled; `/metrics` remains available.
@@ -236,7 +236,7 @@ The current node carries the mention “ce nœud” (this node). Dead or departe
   It uses its announced address (`LEGIO_PUBLIC_ADDRESS` or detected) and the port actually taken,
   or `LEGIO_HTTP_ADVERTISE` behind a proxy, a NAT or in Kubernetes.
   A server whose API listens on the loopback interface gives no address to the members of other machines: its name has no link.
-- [`legio-console --ui`](../../legio-console/README.md#interface-web) publishes the address of its page
+- [`legio-console --ui`](../../legio-console/README.md#web-interface) publishes the address of its page
   in `legio.console.url`, without a token, even in lite mode. First open the session in the
   same browser with the launch link. Without `--ui`, the member has no web page.
 
@@ -256,7 +256,7 @@ The current node carries the mention “ce nœud” (this node). Dead or departe
 - **Fichiers**: trees of `LegioFiles.on(legio, nom)`, directories, download.
 - **Calculs**: the running jobs and those finished less than 10 minutes ago. Select
   a stage in the graph to see the retries and reach the slow partitions.
-  The **Lots** tab shows, for each durable batch, [what is saved and what a stop would cost](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
+  The **Lots** tab shows, for each durable batch, [what is saved and what a stop would cost](../../legio-batch/README.md#follow-a-batch-and-measure-the-risk).
 - **Workflows**: [the graph, the timeline and the waits of each workflow](../guides/workflows.md#see-the-run),
   and [the file](../guides/workflow-files.md#see-the-file-in-the-web-page) of those that have one.
 
@@ -273,7 +273,7 @@ hosts the backup and “chez ce pair” (on this peer) those for which it is the
 planned placement. The **Partitions** tab indicates whether a copy is still being synchronized.
 
 The gray dotted lines indicate that the node knows the peer. **Tester les liaisons** (Test the links) starts a
-[direct ping per displayed peer](../../legio-server/README.md#diagnostic-réseau) in the `ALIVE` or
+[direct ping per displayed peer](../../legio-server/README.md#network-diagnosis) in the `ALIVE` or
 `SUSPECT` state. A green line indicates a response, a broken red line a failure of the test.
 The duration measures the round trip from the node, processing included. The start time and the
 results stay visible for one minute. The refresh restarts no test. To test
@@ -293,7 +293,7 @@ on the loopback interface, without authentication.
 On `legio-server`, use `https://` when TLS is active. If the HTTP rights are active
 (`LEGIO_HTTP_TOKEN` or `LEGIO_HTTP_CLIENTS`), the console (`/` and `/ui/`) and the global routes
 (`/info`, `/members`, `/metrics`, `/cluster/state`, `/cluster/persistence`, `/api/files`, `/api/network`, `/api/observatory`, `/api/datasets`, `/applications`) require the operator
-token in the `Authorization: Bearer <jeton>` header (for `/metrics`, the `metrics` right is enough); the `/health/…` probes stay open.
+token in the `Authorization: Bearer <token>` header (for `/metrics`, the `metrics` right is enough); the `/health/…` probes stay open.
 `/api/maps`, which the console calls for the **Données** page, follows the per-map rights of the identity: a
 client of `LEGIO_HTTP_CLIENTS` sees its maps there, but the console itself answers it with 403.
 The console offers no login form. So you must supply this header with each
@@ -311,9 +311,9 @@ JSON API (read-only, usable by tools; errors as `{"error":"..."}`):
 | `GET /api/maps/<map>/entry?key=A-42&type=string` | One entry, read on its primary (counts as a read), or 404; `type`: `string`, `long`, `int`, `uuid` |
 | `GET /api/files` | `{"trees":["docs"]}` |
 | `GET /api/datasets/jobs` | `{"jobs":[{"id":"…","submitter":"<uuid>","coordinator":"<uuid>","status":"RUNNING","submitted":"2026-12-21T10:15:30.123Z","updated":"…","done":6,"tasks":10,"error":null,"stages":[{"id":0,"description":"6 slices → shuffle 0 (hash, 4 partitions)","partitions":6,"tasks":6,"done":6,"doneBy":[{"uuid":"…","host":"10.0.0.11","port":5701,"tasks":3}]}]}]}`; `datasets.jobs()`, the most recent first |
-| `GET /api/files/<arbre>?path=rapports/2026` | `{"tree":"docs","path":"rapports/2026","entries":[{"name":"q4.pdf","path":"rapports/2026/q4.pdf","directory":false,"size":18342,"modified":"2026-12-20T10:15:30Z"}]}` |
-| `GET /api/files/<arbre>/download?path=rapports/2026/q4.pdf` | The file, as a stream |
-| `GET /api/files/<arbre>/stats` | `{"tree":"docs","stats":{"fileBlocks":9,"storedBlocks":4,"sharedBlocks":3,"pendingGenerations":0,"deduplicationRatio":2.25}}` ([block statistics](files.md#block-statistics)) |
+| `GET /api/files/<tree>?path=rapports/2026` | `{"tree":"docs","path":"rapports/2026","entries":[{"name":"q4.pdf","path":"rapports/2026/q4.pdf","directory":false,"size":18342,"modified":"2026-12-20T10:15:30Z"}]}` |
+| `GET /api/files/<tree>/download?path=rapports/2026/q4.pdf` | The file, as a stream |
+| `GET /api/files/<tree>/stats` | `{"tree":"docs","stats":{"fileBlocks":9,"storedBlocks":4,"sharedBlocks":3,"pendingGenerations":0,"deduplicationRatio":2.25}}` ([block statistics](files.md#block-statistics)) |
 
 With `shared=true`, `/info` and `/api/maps` answer from one reading of the cluster that all these requests share:
 the one under way, or the last one if it started at most 1.5 seconds ago. Ten open pages then cost the cluster no more than

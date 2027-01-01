@@ -142,7 +142,7 @@ Run it with `-Pvalues=version=v3`. `shelves-v3/part-00000.csv` holds 14.40 for `
 
 `Lookup` completes rows from a small table. To combine two large tables, use `Join`. To put the rows of several files one after the other, use `Union`.
 
-To read or write Parquet instead of CSV, use `ParquetReader` and `ParquetWriter`. For a table of a database, use `JdbcReader` and `JdbcWriter`: the file only gives the name of the database, and [the members hold its address and its password](../../legio-workflow-yaml/README.md#donner-accès-à-une-base). For a map of the cluster, use `MapReader` and `MapWriter`: the map is copied when you submit the file, and the workflow reads that copy.
+To read or write Parquet instead of CSV, use `ParquetReader` and `ParquetWriter`. For a table of a database, use `JdbcReader` and `JdbcWriter`: the file only gives the name of the database, and [the members hold its address and its password](../../legio-workflow-yaml/README.md#give-access-to-a-database). For a map of the cluster, use `MapReader` and `MapWriter`: the map is copied when you submit the file, and the workflow reads that copy.
 
 ## 7. Run it on your cluster
 
@@ -181,4 +181,4 @@ Workflows.on(node, "objects").submit(workflow);
 
 Each member needs the `legio-workflow-yaml` module and the directory of the files, given by `LEGIO_WORKFLOW_FILES`. A `legio-server` already contains the module. Then follow the run as for [any workflow](workflows.md#4-submit-and-follow).
 
-All the steps, their settings and the formulas are described in the [module reference](../../legio-workflow-yaml/README.md) (in French).
+All the steps, their settings and the formulas are described in the [module reference](../../legio-workflow-yaml/README.md).

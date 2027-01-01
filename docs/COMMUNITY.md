@@ -109,7 +109,7 @@ Every module is in Community. `./gradlew check` fails if a new module is missing
 
 ## Limits
 
-These are the limits of Community today. The [roadmap](ROADMAP.md) (in French) says which ones are due to go, such as
+These are the limits of Community today. The [roadmap](ROADMAP.md) says which ones are due to go, such as
 the refused writes during a backup. The audit archive and the administration of several clusters belong to Enterprise.
 See also the [known limits](REFERENCE.md#known-limits).
 

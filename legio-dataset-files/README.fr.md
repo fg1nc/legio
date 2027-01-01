@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-dataset-files
+
+[English](README.md)
 
 Ce que partagent les connecteurs de fichiers des datasets, [CSV](../legio-dataset-csv/README.fr.md) et
 [Parquet](../legio-dataset-parquet/README.fr.md) : trouver les fichiers d’un emplacement, et écrire un fichier par

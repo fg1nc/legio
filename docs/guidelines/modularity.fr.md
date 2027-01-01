@@ -1,3 +1,7 @@
+[English](modularity.md)
+
+<!-- À garder synchronisé avec modularity.md. -->
+
 **Guideline — Simplicité des modules et découpage pour garder le cœur fort**  
 *(à appliquer sur Legio et tout futur module)*
 

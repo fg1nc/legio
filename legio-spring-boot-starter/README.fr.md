@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-spring-boot-starter
+
+[English](README.md)
 
 Une application Spring Boot peut injecter un nœud `LegioNode` dès le démarrage du contexte.
 Le starter démarre par défaut un seul nœud local, sans découverte automatique d’autres nœuds.

@@ -64,8 +64,8 @@ If this budget is used up, the next collection starts with the remaining members
 On a server’s page, **HTTP du service** (Service HTTP) keeps the local measurements
 used by the alerts and the history.
 
-The server measures the map calls on `/maps/<map>/<clé>` and
-`/v1/maps/<map>/entries/<clé>`. `read` groups the GETs. `write` groups the PUTs
+The server measures the map calls on `/maps/<map>/<key>` and
+`/v1/maps/<map>/entries/<key>`. `read` groups the GETs. `write` groups the PUTs
 and DELETEs. The source is the server that receives the HTTP request, even if the
 primary is remote. This series excludes direct Java calls, network pings and the other
 HTTP routes. It is reserved for the server.

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-offheap
+
+[English](README.md)
 
 Les entrées des maps hors du tas Java, en mémoire native, par l’API Foreign Function & Memory
 (`java.lang.foreign`) : le ramasse-miettes ne les parcourt ni ne les copie, si bien qu’un membre

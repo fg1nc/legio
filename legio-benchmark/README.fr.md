@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-benchmark
+
+[English](README.md)
 
 Ce module fait passer les mêmes opérations à Legio et à un autre produit, fonction par fonction,
 avec JMH : Hazelcast Community Edition pour un cluster, Caffeine pour un cache dans une seule JVM.

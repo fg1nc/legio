@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-cp
+
+[English](README.md)
 
 Ce module fournit les sessions de coordination, les verrous à jeton, les sémaphores,
 les compteurs et les références atomiques, les comptes à rebours, et les maps CP avec transactions sur plusieurs clés.

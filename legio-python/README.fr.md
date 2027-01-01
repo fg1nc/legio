@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-python
+
+[English](README.md)
 
 Pour **appeler Legio depuis une application Python**, utilisez le
 [client Python HTTP](../clients/python/README.fr.md). Le module Java décrit ici sert à

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Vérifier le contrat des services entre membres
+
+[English](README.md)
 
 Ce projet non publié fournit un écho de test à travers la SPI publique du membre.
 Il ne dépend à la compilation que de `legio-core` et de son API transitive. Les membres

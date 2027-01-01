@@ -423,7 +423,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" -q .sha)" == "$REVISION" ]] || exit 1
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
           [[ "$CONSOLE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-          awk -v v="## $VERSION" '$0 == v {f = 1; next} /^## / {f = 0} f' CHANGELOG.md > notes.md
+          python3 -B scripts/release/notes.py "$VERSION" > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
           fi
@@ -440,7 +440,7 @@ jobs:
           reste sur la dernière version stable.
 
           Les modules Java sont dans GitHub Packages, avec la même version. Déclarez le dépôt comme indiqué dans
-          [Dépendance Gradle et publication](https://github.com/fg1nc/legio/blob/@TAG@/README.md#dépendance-gradle-et-publication)
+          [Dépendance Gradle et publication](https://github.com/fg1nc/legio/blob/@TAG@/docs/REFERENCE.fr.md#dépendance-gradle-et-publication)
           (un jeton personnel avec le seul droit `read:packages` suffit), puis :
 
           ```kotlin

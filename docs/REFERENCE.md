@@ -60,7 +60,7 @@ on every machine and enable [TLS](reference/security.md#security).
 ## Features
 
 In the example above, `legio.map("greetings")` opens a map of strings. The same call
-works with Nuntius. For [typed keys and values](../legio-api/README.md#maps-typées),
+works with Nuntius. For [typed keys and values](../legio-api/README.md#typed-maps),
 pass their codecs to `map`.
 
 In the examples specific to the member, `legio` denotes a `LegioNode`.
@@ -127,7 +127,7 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-api`](../legio-api/README.md) | Java 17 API common to the member and Nuntius for maps, compute and cluster services |
 | [`legio-core`](../legio-core/README.md) | Java 25 engine (`io.fginc.legio:legio`), JPMS module `io.fginc.legio` |
 | [`legio-metrics`](../legio-metrics/README.md) | On-demand JVM probe, JMX and Prometheus measurements with the JDK alone |
-| [`legio-spring-boot-starter`](../legio-spring-boot-starter/README.md) | Embedded node configured by properties, injected and stopped by Spring Boot; [Spring cache](../legio-spring-boot-starter/README.md#cache-spring) (`@Cacheable`) shared by all the instances, with a near cache and a single `sync` computation for the cluster |
+| [`legio-spring-boot-starter`](../legio-spring-boot-starter/README.md) | Embedded node configured by properties, injected and stopped by Spring Boot; [Spring cache](../legio-spring-boot-starter/README.md#spring-cache) (`@Cacheable`) shared by all the instances, with a near cache and a single `sync` computation for the cluster |
 | [`legio-otel`](../legio-otel/README.md) | Optional traces of map operations through the OpenTelemetry API |
 | [`legio-otlp`](../legio-otlp/README.md) | Optional sending of the logs, metrics and traces of `legio-server` over OTLP, to Grafana |
 | [`legio-crypto`](../legio-crypto/README.md) | Application-level encryption of maps and files |
@@ -142,8 +142,8 @@ The READMEs of the modules detail their dependencies, their use and their config
 | [`legio-examples`](../legio-examples/README.md) | A short, runnable demo per key feature (see the [catalog](examples/demos.md#catalogue)) |
 | [`legio-python`](../legio-python/README.md) | GraalPy scripts and CPython processes with Arrow |
 | [`legio-nuntius`](../legio-nuntius/README.md) | Java 17 HTTP client, API and JDK only |
-| [`legio-nuntius-spring-boot-starter`](../legio-nuntius/README.md#injection-dans-une-application-java-21) | Java 21 remote client injected by Spring Boot |
-| [`legio-nuntius-quarkus`](../legio-nuntius/README.md#injection-dans-une-application-java-21) | Java 21 remote client injected by Quarkus ArC |
+| [`legio-nuntius-spring-boot-starter`](../legio-nuntius/README.md#injection-into-a-java-21-application) | Java 21 remote client injected by Spring Boot |
+| [`legio-nuntius-quarkus`](../legio-nuntius/README.md#injection-into-a-java-21-application) | Java 21 remote client injected by Quarkus ArC |
 | [`legio-render`](../legio-render/README.md) | Java 21 text and JSON renderings common to the CLI and the reports |
 | [`legio-reports`](../legio-reports/README.md) | Text and JSON renderings of the server and the embedded console |
 | [`legio-raft`](../legio-raft/README.md) | Consensus, log, snapshots and registry of the engines with fixed voters |
@@ -201,10 +201,10 @@ The table presents the methods of `LegioNode`. Each structure has its demo in
 also runs on an HTTP client.
 
 Try `legio queue offer jobs x`, then `legio queue poll jobs --wait 5`.
-The [console](../legio-cli/README.md#structures-distribuées) also offers `counter`, `set`,
+The [console](../legio-cli/README.md#distributed-structures) also offers `counter`, `set`,
 `topic publish` and `id` over HTTP and embedded. In a second terminal, run
 `legio watch cities FR` before you change this key, or `legio subscribe actu --json` to read
-the messages of the topic. Ctrl-C ends the [listening](../legio-cli/README.md#événements-en-direct).
+the messages of the topic. Ctrl-C ends the [listening](../legio-cli/README.md#live-events).
 
 The encryption of maps and files does not cover these structures.
 The local copies (map, counter and set) converge after a network cut. A member that has just
@@ -228,16 +228,16 @@ can leave its result unknown. Exactly-once processing is not guaranteed.
 ### Other console commands
 
 These commands are common to the [HTTP client](../legio-cli/README.md) and the
-[embedded console](../legio-console/README.md). Use `help <commande>` in the shell.
+[embedded console](../legio-console/README.md). Use `help <command>` in the shell.
 
 | Domain | Example |
 |---|---|
-| [Queries and indexes](../legio-cli/README.md#requêtes-et-index) | `legio query cities "this='Paris'" --select __key` |
-| [Files](../legio-cli/README.md#arborescences-et-transferts) | `legio ls --tree docs` |
-| [Administration](../legio-cli/README.md#administration-du-cluster) | `legio partitions --json` |
-| [Compute and applications](../legio-cli/README.md#jobs-et-applications) | `legio jobs` |
-| [Persistence](../legio-cli/README.md#état-sauvegarde-et-restauration) | `legio persistence --json` |
-| [Dataset](../legio-cli/README.md#jobs-dataset-et-suivi-des-étapes) | `legio dataset run cities distinct` |
+| [Queries and indexes](../legio-cli/README.md#queries-and-indexes) | `legio query cities "this='Paris'" --select __key` |
+| [Files](../legio-cli/README.md#trees-and-transfers) | `legio ls --tree docs` |
+| [Administration](../legio-cli/README.md#cluster-administration) | `legio partitions --json` |
+| [Compute and applications](../legio-cli/README.md#jobs-and-applications) | `legio jobs` |
+| [Persistence](../legio-cli/README.md#state-backup-and-restore) | `legio persistence --json` |
+| [Dataset](../legio-cli/README.md#dataset-jobs-and-stage-tracking) | `legio dataset run cities distinct` |
 
 ## Java modules
 
@@ -288,7 +288,7 @@ The two launchers share the same basic commands. Select a map with `use` or
 name it in each command, for example `get salutations bonjour`. By default, `get` prints the
 value and the commands `put` and `del` stay silent. The colors (keys and paths in
 cyan, errors in red) follow `LEGIO_LOG_COLOR` and `NO_COLOR`, like the logs. `help` lists the
-commands, `help <commande>` or `<commande> --help` gives their arguments and options. Words are
+commands, `help <command>` or `<command> --help` gives their arguments and options. Words are
 separated by spaces; inside quotes, spaces are kept (`put note "deux  espaces"`).
 
 **Launch modes**
@@ -303,7 +303,7 @@ for a trial without a server, add `--data` before the command, for example `legi
 | `legio-console` in a terminal | yes: arrows, history in `~/.legio_history`, Ctrl-R, Tab | the full console |
 | `./gradlew console` | no: Gradle passes the input through a pipe, lines read as they are | quick trial from a copy of the repository, without installation |
 | `legio-console < commandes.txt` | no | script: only the results on standard output |
-| `legio-console --ui` | yes, plus a local web page | the console in the browser, as a lite member ([details](../legio-console/README.md#interface-web)) |
+| `legio-console --ui` | yes, plus a local web page | the console in the browser, as a lite member ([details](../legio-console/README.md#web-interface)) |
 
 In a terminal: Tab completes the commands, the map names, the options and the local paths of `upload` and
 `download`; Ctrl-R searches the history; Ctrl-C clears the current line (and does nothing
@@ -338,8 +338,8 @@ legio> download films/video.mp4 /tmp/copie.mp4
 downloaded legio:/demo/films/video.mp4 -> /tmp/copie.mp4: 28.6 MiB in 34 ms, 869.7 MB/s
 ```
 
-Other commands: `cat <chemin>` (small text file, 64 KiB at most), `mkdir <dossier>`,
-`mv <de> <vers>`, `rm <chemin>`, `members`, `info` (see [Cluster state](reference/cluster.md#cluster-state)).
+Other commands: `cat <path>` (small text file, 64 KiB at most), `mkdir <directory>`,
+`mv <from> <to>`, `rm <path>`, `members`, `info` (see [Cluster state](reference/cluster.md#cluster-state)).
 
 If multicast is blocked (corporate Wi-Fi, macOS without “Local Network” access for Java), give
 the addresses: `LEGIO_SEEDS=192.168.0.10,192.168.0.11`.
@@ -372,7 +372,7 @@ legio:salutations> nodes
 
 `fill` replaces the content of the map `orders` with varied fictitious orders (customers, cities
 weighted by their population, amounts, dates of the year), the same ones for the same seed
-(`fill <n> --seed <graine>`, or `fill <n> <graine>`). `total` and `top` are map/reduce operations: each node computes its partitions and
+(`fill <n> --seed <seed>`, or `fill <n> <seed>`). `total` and `top` are map/reduce operations: each node computes its partitions and
 returns only one result per partition; the share of each member, summed on that member, shows
 that no order crossed the network. `where` runs a task on the primary of the key,
 `nodes` broadcasts a task to all the announced executors. By default, the lite
@@ -430,7 +430,7 @@ curl -X PUT --data monde localhost:8080/maps/demo/bonjour
 Maps stay in memory, except [persistent maps](reference/maps.md#persistent-maps): in that case, give the
 StatefulSet a volume for the data folder. The file blocks can
 go on one persistent volume per pod with `--set files.store=disk` (see
-[the README of the chart](../charts/legio/README.md#blocs-sur-disque)).
+[the README of the chart](../charts/legio/README.md#blocks-on-disk)).
 
 ### Packages with Java included
 
@@ -458,7 +458,7 @@ legio-server --cluster-name=maison --cluster-secret-file=cluster.secret
 ```
 
 - **Firewall**: open TCP 5701, and UDP 54327 for multicast discovery, between these machines. Without
-  multicast, add `--seeds=<adresse>,<adresse>`.
+  multicast, add `--seeds=<address>,<address>`.
 - **First launch.** The packages have no publisher signature recognized by macOS or Windows.
   These systems can ask for a confirmation or block a download. Check the origin
   and the checksum of the archive before you allow it.
@@ -622,7 +622,7 @@ add `mavenLocal()` first in `repositories`.
 
 ### Remote repositories
 
-For the versions also published on the [public Maven repository of Community](guidelines/maven-r2.md#vérifier-laccès-anonyme-après-publication),
+For the versions also published on the [public Maven repository of Community](guidelines/maven-r2.md#check-anonymous-access-after-publication),
 Gradle and Maven can download the modules without a GitHub account. Check that your version is present
 in the index of the module before you choose this repository.
 

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-persistence
+
+[English](README.md)
 
 Ajoutez ce module aux membres de données qui conservent des [maps persistantes](../docs/reference/maps.fr.md#maps-persistantes)
 ou des [blocs de fichiers sur disque](../docs/reference/files.fr.md#blocs-sur-disque). Le serveur, la console et les exemples

@@ -16,7 +16,7 @@ The `:legio-dataset:moduleSmoke` test reproduces the three-JVM count and a read
 with a transformation. The client module contains the planner and the Dataset contracts.
 
 **Dataset recovery.** [Coordination](../../legio-coordination/README.md)
-assigns mandates to executors. The [`countRecoverable` and `collectRecoverable`](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c) calls
+assigns mandates to executors. The [`countRecoverable` and `collectRecoverable`](../../legio-dataset/README.md#resume-a-job-after-the-loss-of-c) calls
 turn on this guarantee for replayable reads. Ordinary tracked actions
 keep their previous behavior. Raft consensus is provided by [`legio-raft`](../../legio-raft/README.md).
 
@@ -55,7 +55,7 @@ transport settings as the other members. Each client depends on the core and on 
 | Start, follow or stop a stream | [`legio-stream-client`](../../legio-stream-client/README.md) | `StreamClient.connect(node)` |
 
 The `Datasets.on(node)`, `Streams.on(node)` and `LegioFiles.on(node, ...)` calls still
-require the corresponding local service. The [two-JVM test](../../legio-service-test/README.md#soumission-sans-moteur-local)
+require the corresponding local service. The [two-JVM test](../../legio-service-test/README.md#submission-without-a-local-engine)
 checks submission with only the core, the API and the two clients on the requester’s side.
 A lost call may have produced effects. The client does not retry automatically.
 A Dataset action with recovery distinguishes acceptance by the majority from
@@ -114,9 +114,9 @@ are refused and passive mode blocks both.
 Preparing a SQL query on `legio:` locally requires Files to
 look up the metadata. The requester and the executors that read this file
 must have the required modules. A stage without file access can be
-given to another executor. The [five-JVM walkthrough](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm)
+given to another executor. The [five-JVM walkthrough](../../scripts/qualification/first-cluster/README.md#placement-with-five-jvms)
 checks this configuration with different sets of JARs.
-[A sixth JVM](../../scripts/qualification/first-cluster/README.md#soumission-sql-à-six-jvm)
+[A sixth JVM](../../scripts/qualification/first-cluster/README.md#sql-submission-with-six-jvms)
 can prepare the query and read its result without running any task.
 
 ## How an operation finds its executors

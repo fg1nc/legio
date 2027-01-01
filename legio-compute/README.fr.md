@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-compute
+
+[English](README.md)
 
 Ajoutez `io.fginc.legio:legio-compute` à la même version que `io.fginc.legio:legio` sur
 chaque membre qui doit exécuter des tâches. Le moteur reste inactif tant que

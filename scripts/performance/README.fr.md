@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Mesurer les performances
+
+[English](README.md)
 
 - [Mesures des maps, des fichiers et du calcul](../../legio-bench/README.fr.md)
 - [Comparaison avec Hazelcast et Caffeine](../../legio-benchmark/README.fr.md)

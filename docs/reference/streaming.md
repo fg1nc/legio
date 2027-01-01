@@ -75,16 +75,16 @@ job.cancel();
 
 ## Following a map or JDBC table
 
-With [`MapChangeSource`](../../legio-stream-client/README.md#suivre-les-mutations-dune-map), each partition
+With [`MapChangeSource`](../../legio-stream-client/README.md#follow-the-changes-of-a-map), each partition
 supplies a snapshot followed by changes. Register candidates with `autoCapture` on data members
 for automatic failover. On `RESET`, discard the previous image of that partition and wait for
 `READY` before exposing the new one as complete. Intermediate changes can be lost during an outage.
 After the loss of every copy of a partition's log, named subscribers, running jobs and positions
 restored from a savepoint all resume with the `RESET` of the next image.
 
-The [console](../../legio-server/README.md#flux-continus-et-retard-cdc) tracks named subscriber lag.
+The [console](../../legio-server/README.md#continuous-streams-and-cdc-lag) tracks named subscriber lag.
 Stream jobs keep separate positions in their checkpoints. To change parallelism, see the
-[savepoint guide](../../legio-stream/README.md#reprendre-un-flux-depuis-un-point-de-sauvegarde).
+[savepoint guide](../../legio-stream/README.md#resume-a-stream-from-a-savepoint).
 
 ## Exactly once: checkpoints
 
@@ -200,11 +200,11 @@ Streams.on(legio)
   `maxLineBytes` (1 MiB by default) makes the read fail; a file name read back from a checkpoint
   that would leave the directory (`..`, separator) is refused. `FileStreamSink.of(répertoire)` writes `String.valueOf(élément)` per line
   in two-phase rolling files: one hidden file per subtask, closed and set aside at the
-  checkpoint, renamed `part-<sous-tâche>-<checkpoint>-<n>-<id>.txt` when the checkpoint is complete
+  checkpoint, renamed `part-<subtask>-<checkpoint>-<n>-<id>.txt` when the checkpoint is complete
   (`named(préfixe, suffixe)`, `rollBytes(...)`, 128 MiB by default). Each element is written **once**
   with checkpoints, at least once without. The directory can serve as a drop folder:
   each subtask records its last committed checkpoint in an empty hidden file
-  (`.<n>-part-<sous-tâche>-committed-<checkpoint>`), and a recovery that commits again a
+  (`.<n>-part-<subtask>-committed-<checkpoint>`), and a recovery that commits again a
   file already taken by its reader no longer fails.
 - **Recreated topic.** If a topic is [destroyed](objects.md) then used again, it is another log: with a
   position kept from the former one, the new topic is read from its oldest

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-trust
+
+[English](README.md)
 
 Client d’autorisation des [membres administrés](../docs/guides/trusted-nodes.fr.md).
 Ajoutez aux applications embarquées utilisant `trustedNode` ou `LEGIO_TRUST_DIR`

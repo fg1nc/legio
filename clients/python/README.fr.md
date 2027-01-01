@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Legio Client
+
+[English](README.md)
 
 Deux clients synchrones pour un serveur Legio accessible en HTTP ou HTTPS.
 Python 3.10 ou plus récent suffit côté client. Aucune dépendance à l’exécution.

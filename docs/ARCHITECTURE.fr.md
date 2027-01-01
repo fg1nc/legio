@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec ARCHITECTURE.md. -->
+
 # Architecture de Legio
+
+[English](ARCHITECTURE.md)
 
 Ce document décrit l'architecture cible : un cluster **sans maître**, où tous les nœuds sont égaux.
 Le prototype interne 0.1 avait un maître (le plus ancien membre). SWIM l’a remplacé avant la bêta publique 0.9.0. La section
@@ -760,20 +764,20 @@ par `Scheduler.await`.
   lecture attend, elle ne répond pas « absent », et la copie ne compte pour `SAFE` qu'avec les entrées
   des deux côtés. Il en est de même au retour d'une coupure. Dans le doute (le membre d'entrée est mort
   depuis), la copie est tirée pour rien : seules les différences voyagent.
-  - **Dans une vue qui ne change pas.** Un membre tué puis relancé sous la même identité avant d'être
-    déclaré mort ne quitte jamais la vue des autres, et un membre dont la réponse d'admission s'est
-    perdue y est compté alors qu'il démarre seul. C'est l'attribut publié par ce nouveau processus qui
-    dit s'il a servi seul (`memberChanged`) ; un redémarrage ordinaire, entré par les autres, ne leur
-    fait rien tirer. Si l'attribut nomme un processus dont les nouvelles ne sont pas arrivées
-    (redémarrages en chaîne), la décision les attend.
-  - **Le temps de la rencontre**, soit deux fois `suspicionTimeout`. Un membre entré par un membre de
-    l'autre côté en vient aussi, et un nouveau propriétaire tire encore de tout ce côté. Un primaire venu
-    de l'autre côté a pu écrire sans ses secours d'ici tant qu'il ne les comptait pas : quand il réclame
-    l'époque (`Claim`), chaque secours tire sa copie une fois de plus.
-  - **Un membre déclaré mort qui n'en sait rien** (figé plus longtemps que `suspicionTimeout`, ou coupé
-    dans un seul sens) retrouve les autres sans que sa propre vue ait changé. Chaque réclamation ajoute 1 à
-    l'époque : une copie `ACTIVE` qui en découvre une plus loin a été laissée de côté, et se
-    resynchronise avant de servir (`PartitionService.catchUp`).
+    - **Dans une vue qui ne change pas.** Un membre tué puis relancé sous la même identité avant d'être
+      déclaré mort ne quitte jamais la vue des autres, et un membre dont la réponse d'admission s'est
+      perdue y est compté alors qu'il démarre seul. C'est l'attribut publié par ce nouveau processus qui
+      dit s'il a servi seul (`memberChanged`) ; un redémarrage ordinaire, entré par les autres, ne leur
+      fait rien tirer. Si l'attribut nomme un processus dont les nouvelles ne sont pas arrivées
+      (redémarrages en chaîne), la décision les attend.
+    - **Le temps de la rencontre**, soit deux fois `suspicionTimeout`. Un membre entré par un membre de
+      l'autre côté en vient aussi, et un nouveau propriétaire tire encore de tout ce côté. Un primaire venu
+      de l'autre côté a pu écrire sans ses secours d'ici tant qu'il ne les comptait pas : quand il réclame
+      l'époque (`Claim`), chaque secours tire sa copie une fois de plus.
+    - **Un membre déclaré mort qui n'en sait rien** (figé plus longtemps que `suspicionTimeout`, ou coupé
+      dans un seul sens) retrouve les autres sans que sa propre vue ait changé. Chaque réclamation ajoute 1 à
+      l'époque : une copie `ACTIVE` qui en découvre une plus loin a été laissée de côté, et se
+      resynchronise avant de servir (`PartitionService.catchUp`).
 - **Transferts découpés** (`Transfers`, `CopyTransfers`). Une copie voyage par morceaux d'au plus
   1 Mio (une entrée plus grosse part seule). Le `Pull` du morceau 0 ouvre un transfert : la source
   prend alors les **versions** de sa copie (`forEachVersion` : aucun bloc de fichier lu, longueur
@@ -1660,37 +1664,37 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   `DEAD_GRACE` = 1 min, un départ propre en sort). Chaque membre publie un attribut réservé
   `legio.persistence` (`PersistenceAttribute`) : `recovering:<alive>`, puis `waiting:<alive>:<depuis>`,
   puis `running:<alive>:<depuis>[:lost]`.
-  - Un membre `recovering` n'est placé nulle part tant qu'aucun membre n'est `running` (tous les
-    nœuds, lite compris, l'écartent de la table d'après l'attribut) ; lui-même ne touche pas à ses
-    copies (ni tirage, ni transfert, ni abandon), et refuse (`Failure`) les `Pull` et les `HandOff`
-    des autres : ses copies relues ne doivent atteindre aucune autre copie avant qu'il décide de les
-    garder, et une copie reçue serait jetée avec elles. Le tireur continue sans lui, l'expéditeur
-    d'un `HandOff` réessaie. `Restart.start` jette avant de passer `running`, et le refus lit
-    `recovering()` : une copie donnée ensuite est déjà triée. Dans un cluster qui tourne, il décide en
-    rejoignant (sur le premier enregistrement `running` reçu, avant sa première vue) : il est donc
-    placé d'emblée, comme avant.
-  - Décision : un membre `running` dans la vue → le temps pendant lequel le cluster a tourné sans
-    lui (`alive` et `depuis` publiés, borné par son propre `alive`) décide s'il garde ses copies
-    (≤ `tombstoneTtl`, ou des partitions perdues attendent). Tous les membres de la ligne de base
-    présents → il refuse ses copies si son `alive` a plus de `tombstoneTtl` de retard sur le plus
-    récent des `alive` publiés, `recovering` comme `waiting`, puis passe `waiting`. Délai écoulé → `waiting` sans attendre.
-  - Copies refusées (`Restart.heldByOthers`) : elles ne sont jamais servies. Le membre les supprime
-    (`MapJournal.discard`) seulement si, dans la table de la ligne de base relue, chaque partition a une réplique
-    sur un membre qui sert depuis au moins `DEAD_GRACE` avant le dernier `alive` de celui qui revient. Sinon
-    il les déplace (`MapJournal.setAside`) dans `set-aside/<heure UTC>/`, avec `alive` et sans `baseline` : un membre
-    démarré seul dessus les sert. Les dates publiées après un redémarrage ne prouvent rien, car
-    un membre arrêté le premier a pu servir seul puis redémarrer. Limite : un membre isolé moins de
-    `DEAD_GRACE` avant sa mort garde les autres dans sa ligne de base.
-  - Ouverture : `PartitionService.serves(p, map)` refuse les maps persistantes tant que tous les
-    membres de la ligne de base ne sont pas `waiting` ou `running` (ou le délai écoulé). À
-    l'ouverture, chaque copie détenue repasse `SYNCING` et tire celles de tous les membres de
-    données (`pullFromEveryMember`) : une copie gardée par un non-propriétaire n'attend pas son
-    transfert. Les partitions perdues (toutes leurs copies, dans la table de la ligne de base, sur
-    des absents) répondent `Refused` ; l'accord d'un opérateur est l'attribut
-    `legio.persistence.accept` = empreinte des absents, que chaque membre applique en retirant les
-    absents de sa ligne de base.
-  - Pendant `tombstoneTtl` après l'ouverture, `MapService` ne purge pas les marques de suppression
-    des maps persistantes.
+    - Un membre `recovering` n'est placé nulle part tant qu'aucun membre n'est `running` (tous les
+      nœuds, lite compris, l'écartent de la table d'après l'attribut) ; lui-même ne touche pas à ses
+      copies (ni tirage, ni transfert, ni abandon), et refuse (`Failure`) les `Pull` et les `HandOff`
+      des autres : ses copies relues ne doivent atteindre aucune autre copie avant qu'il décide de les
+      garder, et une copie reçue serait jetée avec elles. Le tireur continue sans lui, l'expéditeur
+      d'un `HandOff` réessaie. `Restart.start` jette avant de passer `running`, et le refus lit
+      `recovering()` : une copie donnée ensuite est déjà triée. Dans un cluster qui tourne, il décide en
+      rejoignant (sur le premier enregistrement `running` reçu, avant sa première vue) : il est donc
+      placé d'emblée, comme avant.
+    - Décision : un membre `running` dans la vue → le temps pendant lequel le cluster a tourné sans
+      lui (`alive` et `depuis` publiés, borné par son propre `alive`) décide s'il garde ses copies
+      (≤ `tombstoneTtl`, ou des partitions perdues attendent). Tous les membres de la ligne de base
+      présents → il refuse ses copies si son `alive` a plus de `tombstoneTtl` de retard sur le plus
+      récent des `alive` publiés, `recovering` comme `waiting`, puis passe `waiting`. Délai écoulé → `waiting` sans attendre.
+    - Copies refusées (`Restart.heldByOthers`) : elles ne sont jamais servies. Le membre les supprime
+      (`MapJournal.discard`) seulement si, dans la table de la ligne de base relue, chaque partition a une réplique
+      sur un membre qui sert depuis au moins `DEAD_GRACE` avant le dernier `alive` de celui qui revient. Sinon
+      il les déplace (`MapJournal.setAside`) dans `set-aside/<heure UTC>/`, avec `alive` et sans `baseline` : un membre
+      démarré seul dessus les sert. Les dates publiées après un redémarrage ne prouvent rien, car
+      un membre arrêté le premier a pu servir seul puis redémarrer. Limite : un membre isolé moins de
+      `DEAD_GRACE` avant sa mort garde les autres dans sa ligne de base.
+    - Ouverture : `PartitionService.serves(p, map)` refuse les maps persistantes tant que tous les
+      membres de la ligne de base ne sont pas `waiting` ou `running` (ou le délai écoulé). À
+      l'ouverture, chaque copie détenue repasse `SYNCING` et tire celles de tous les membres de
+      données (`pullFromEveryMember`) : une copie gardée par un non-propriétaire n'attend pas son
+      transfert. Les partitions perdues (toutes leurs copies, dans la table de la ligne de base, sur
+      des absents) répondent `Refused` ; l'accord d'un opérateur est l'attribut
+      `legio.persistence.accept` = empreinte des absents, que chaque membre applique en retirant les
+      absents de sa ligne de base.
+    - Pendant `tombstoneTtl` après l'ouverture, `MapService` ne purge pas les marques de suppression
+      des maps persistantes.
 - **Sauvegarde.** `internal.node.MapBackups` conserve l’exclusion mutuelle, les contrôles de
   reprise et la mise en pause. Le fournisseur `MapArchive` de [`legio-backup`](../legio-backup/README.fr.md)
   organise la copie et la restauration. `BackupFiles` et `ArchiveRecords` définissent le format
@@ -1919,39 +1923,39 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
 - **Un seul côté d'une coupure** (`internal/cluster/Majority`). Seul le côté qui voit **plus de la moitié
   des membres de référence** poursuit les calculs détachés. Rien d'autre ne dépend de cette règle : ni
   `submit` et `submitPlan`, ni tâches périodiques et services, ni datasets, streams et maps.
-  - *Référence.* La liste des processus de données (identité et génération) sur lesquels le cluster compte,
-    avec un numéro de version. Chaque membre de données publie la sienne dans l'attribut réservé
-    `legio.cluster.reference` ; la version la plus haute l'emporte. Un membre en maintenance compte, un
-    membre *lite* ne compte pas, mais il applique la règle à ce qu'il voit.
-  - *Départs certains.* Un processus parti proprement (`LEFT`), redémarré (génération plus haute) ou
-    remplacé à son adresse ne tourne plus : il sort du compte aussitôt. Un membre déclaré mort est peut-être
-    seulement injoignable : il reste compté.
-  - *Changement.* Sur le côté autorisé, le plus petit uuid propose comme référence les membres de données
-    qu'il voit : les nouveaux entrent, les morts sortent. Cinq membres peuvent ainsi tomber un à un jusqu'à
-    deux. Tant que plus de la moitié de l'ancienne référence n'a pas publié la proposition, un côté doit
-    réunir la majorité des **deux** listes. Un membre soutient une seule proposition par version. Deux
-    côtés ne peuvent donc pas s'appuyer l'un sur l'ancienne, l'autre sur la nouvelle. Si les voix se
-    partagent, tous retiennent la même proposition une fois réunis.
-  - *Premier démarrage.* Un processus qui ne connaît aucune référence se compte seul, puis adopte celle du
-    cluster qu'il rejoint. Un cluster d'un membre et un redémarrage complet repartent ainsi sans attendre.
-  - *États.* Majorité sans suspicion : autorisé. Majorité seulement avec des membres `SUSPECT`, ou
-    propositions concurrentes : rien ne démarre ni ne se publie, rien n'est interrompu. Sinon : suspendu.
-    L'étape en cours est interrompue, son résultat écarté, et `status` répond `SUSPENDED` avec les membres
-    manquants. L'inscription reste telle quelle. Au retour, le propriétaire libère sa réservation et
-    l'étape recommence.
-  - *Écritures.* Réservations, étapes validées, publications, annulations et retraits d'un calcul détaché
-    demandent `QUORUM` (`AVAILABLE` quand il reste trop peu de membres de données). Avec une copie de
-    secours, un coordinateur isolé ne peut donc rien publier, même avant de se savoir isolé.
-  - *Réconciliation.* La map des jobs a sa propre règle (`Maps.Precedence`), pour les seuls calculs
-    détachés : un succès l'emporte, puis une annulation, puis la tentative la plus récente, puis l'étape la
-    plus avancée, puis la dernière écriture. Entre deux soumissions du même identifiant, la plus récemment
-    acceptée l'emporte.
-  - *Hors garantie.* Pendant les premières secondes d'une coupure, avant les premières suspicions, les deux
-    côtés peuvent exécuter la même étape ; un côté qui détient assez de copies peut même publier. La
-    réconciliation n'en garde qu'un. La référence vit en mémoire : un membre redémarré pendant qu'il est
-    isolé fonde son propre cluster, et une majorité de membres redémarrés pendant la coupure puis passés de
-    l'autre côté peut laisser deux côtés actifs. Un job dont toutes les copies sont du côté suspendu est
-    inconnu de l'autre côté, qui accepterait un nouveau job sous le même identifiant.
+    - *Référence.* La liste des processus de données (identité et génération) sur lesquels le cluster compte,
+      avec un numéro de version. Chaque membre de données publie la sienne dans l'attribut réservé
+      `legio.cluster.reference` ; la version la plus haute l'emporte. Un membre en maintenance compte, un
+      membre *lite* ne compte pas, mais il applique la règle à ce qu'il voit.
+    - *Départs certains.* Un processus parti proprement (`LEFT`), redémarré (génération plus haute) ou
+      remplacé à son adresse ne tourne plus : il sort du compte aussitôt. Un membre déclaré mort est peut-être
+      seulement injoignable : il reste compté.
+    - *Changement.* Sur le côté autorisé, le plus petit uuid propose comme référence les membres de données
+      qu'il voit : les nouveaux entrent, les morts sortent. Cinq membres peuvent ainsi tomber un à un jusqu'à
+      deux. Tant que plus de la moitié de l'ancienne référence n'a pas publié la proposition, un côté doit
+      réunir la majorité des **deux** listes. Un membre soutient une seule proposition par version. Deux
+      côtés ne peuvent donc pas s'appuyer l'un sur l'ancienne, l'autre sur la nouvelle. Si les voix se
+      partagent, tous retiennent la même proposition une fois réunis.
+    - *Premier démarrage.* Un processus qui ne connaît aucune référence se compte seul, puis adopte celle du
+      cluster qu'il rejoint. Un cluster d'un membre et un redémarrage complet repartent ainsi sans attendre.
+    - *États.* Majorité sans suspicion : autorisé. Majorité seulement avec des membres `SUSPECT`, ou
+      propositions concurrentes : rien ne démarre ni ne se publie, rien n'est interrompu. Sinon : suspendu.
+      L'étape en cours est interrompue, son résultat écarté, et `status` répond `SUSPENDED` avec les membres
+      manquants. L'inscription reste telle quelle. Au retour, le propriétaire libère sa réservation et
+      l'étape recommence.
+    - *Écritures.* Réservations, étapes validées, publications, annulations et retraits d'un calcul détaché
+      demandent `QUORUM` (`AVAILABLE` quand il reste trop peu de membres de données). Avec une copie de
+      secours, un coordinateur isolé ne peut donc rien publier, même avant de se savoir isolé.
+    - *Réconciliation.* La map des jobs a sa propre règle (`Maps.Precedence`), pour les seuls calculs
+      détachés : un succès l'emporte, puis une annulation, puis la tentative la plus récente, puis l'étape la
+      plus avancée, puis la dernière écriture. Entre deux soumissions du même identifiant, la plus récemment
+      acceptée l'emporte.
+    - *Hors garantie.* Pendant les premières secondes d'une coupure, avant les premières suspicions, les deux
+      côtés peuvent exécuter la même étape ; un côté qui détient assez de copies peut même publier. La
+      réconciliation n'en garde qu'un. La référence vit en mémoire : un membre redémarré pendant qu'il est
+      isolé fonde son propre cluster, et une majorité de membres redémarrés pendant la coupure puis passés de
+      l'autre côté peut laisser deux côtés actifs. Un job dont toutes les copies sont du côté suspendu est
+      inconnu de l'autre côté, qui accepterait un nouveau job sous le même identifiant.
 - **Réservation orpheline.** Pour tous les calculs nommés : jobs attachés ou détachés, tâches périodiques et services
   lancés par `ClusterJobs.service` (et non les services de membre). Après une coupure, une ancienne
   copie peut réapparaître et désigner un membre vivant qui n'exécute plus rien. Le membre qui détient
@@ -2965,23 +2969,23 @@ et ignore la sécurité ; elle rejoue les mêmes scénarios qu'avant.
   rechargement remplace d'un bloc (clé, chaîne, autorités). Le nouveau contexte commence sans session TLS : rien de ce
   que l'ancien avait accepté n'est repris. La façade sert sans changement `PeerHandshake`, un `TransportFactory`
   personnalisé et `HttpsServer` (`LegioNode.followTls`).
-  - `TlsConfig.load` lit tous les fichiers deux fois de suite et n'accepte que deux lectures identiques : jamais un
-    mélange de deux versions, même derrière un lien symbolique échangé. Il exige aussi, démarrage compris, que chaque
-    certificat soit assorti à sa clé (signature d'essai). Au rechargement, `TlsMaterial.check` exige en plus des
-    certificats valides et acceptés par le magasin de confiance voisin. Un refus laisse tout en place et n'est journalisé que si sa raison change.
-  - **PEM.** Le membre donne à `spi.PemProvider` les octets de la lecture stable. Le fournisseur
-    de `legio-pem` les convertit en `KeyStore` en mémoire. La vérification et le renouvellement
-    sont communs avec PKCS12. Le JDK ne lit que PKCS#8 : une clé PKCS#1 ou SEC 1 est enveloppée avec l'algorithme et la courbe de la
-    clé publique du certificat. Les erreurs nomment le fichier et le problème, sans contenu ni exception d'origine.
-  - `NodeTls` planifie une tâche par jeu de magasins, aucune sans TLS. Le contenu est comparé, sans surveillance
-    du système de fichiers.
-  - **Liaisons ouvertes.** Seul le côté appelant peut remplacer une liaison sans perte, puisque les requêtes ne
-    partent que de lui. `TcpTransport.renewLinks` ouvre la nouvelle, la publie, puis retire l'ancienne, qui se
-    ferme quand sa table des requêtes en attente est vide. Une requête s'inscrit dans la table avant de lire
-    `retired`, le retrait fait l'inverse : soit le retrait la voit et attend sa réponse, soit elle voit le retrait et part
-    par la nouvelle liaison, sans avoir été écrite. L'appelant ne sait pas quand son pair a rechargé : toute liaison TLS de plus d'une heure (`LINK_AGE`) est
-    donc renouvelée, ce qui borne la durée d'un ancien certificat sans nouveau message entre membres. Une liaison que le
-    pair refuse de renouveler reste ouverte : couper une liaison saine sur une rotation mal ordonnée isolerait des membres.
+    - `TlsConfig.load` lit tous les fichiers deux fois de suite et n'accepte que deux lectures identiques : jamais un
+      mélange de deux versions, même derrière un lien symbolique échangé. Il exige aussi, démarrage compris, que chaque
+      certificat soit assorti à sa clé (signature d'essai). Au rechargement, `TlsMaterial.check` exige en plus des
+      certificats valides et acceptés par le magasin de confiance voisin. Un refus laisse tout en place et n'est journalisé que si sa raison change.
+    - **PEM.** Le membre donne à `spi.PemProvider` les octets de la lecture stable. Le fournisseur
+      de `legio-pem` les convertit en `KeyStore` en mémoire. La vérification et le renouvellement
+      sont communs avec PKCS12. Le JDK ne lit que PKCS#8 : une clé PKCS#1 ou SEC 1 est enveloppée avec l'algorithme et la courbe de la
+      clé publique du certificat. Les erreurs nomment le fichier et le problème, sans contenu ni exception d'origine.
+    - `NodeTls` planifie une tâche par jeu de magasins, aucune sans TLS. Le contenu est comparé, sans surveillance
+      du système de fichiers.
+    - **Liaisons ouvertes.** Seul le côté appelant peut remplacer une liaison sans perte, puisque les requêtes ne
+      partent que de lui. `TcpTransport.renewLinks` ouvre la nouvelle, la publie, puis retire l'ancienne, qui se
+      ferme quand sa table des requêtes en attente est vide. Une requête s'inscrit dans la table avant de lire
+      `retired`, le retrait fait l'inverse : soit le retrait la voit et attend sa réponse, soit elle voit le retrait et part
+      par la nouvelle liaison, sans avoir été écrite. L'appelant ne sait pas quand son pair a rechargé : toute liaison TLS de plus d'une heure (`LINK_AGE`) est
+      donc renouvelée, ce qui borne la durée d'un ancien certificat sans nouveau message entre membres. Une liaison que le
+      pair refuse de renouveler reste ouverte : couper une liaison saine sur une rotation mal ordonnée isolerait des membres.
 - **[Trusted Nodes](guides/trusted-nodes.fr.md)** est un mode optionnel du transport TCP intégré.
   La CLI et le processus `legio-console --trust-admin` partagent un registre local verrouillé,
   remplacé atomiquement. Le certificat HTTPS de l’autorité, transmis par l’invitation, est distinct
@@ -2997,18 +3001,19 @@ et ignore la sécurité ; elle rejoue les mêmes scénarios qu'avant.
   ferme aussi les connexions devenues interdites. Cette autorisation porte sur les liens TCP.
   La découverte, l’exécution locale et la sécurité de l’API HTTP restent distinctes.
 - **Poignée de main** (`internal.net.PeerHandshake`, une fois par connexion TCP, avant toute trame) :
-  1. avec TLS, TLS 1.3 seulement, certificat client exigé, vérification du nom côté appelant en mode
-     `hostname`. Le côté qui accepte lit le premier octet : un enregistrement TLS (`0x16`) passe à
-     `SSLSocket` (l'octet lu lui est rendu) ; un hello Legio en clair reçoit un refus en clair
-     (« TLS required ») que l'appelant sait expliquer ; un nœud sans TLS qui reçoit `0x16` refuse.
-  2. hello Legio : `int "LGIO" | protocole du cluster | drapeaux | nonce de 32 octets` ; la réponse donne un
-     statut (OK, TLS exigé, secret exigé, pas de secret ici, version), puis, avec un secret, le nonce
-     de l'accepteur et sa preuve ; l'appelant vérifie, envoie la sienne, l'accepteur rend un verdict.
-     Preuve = HMAC(secret, étiquette du côté, nonce appelant, nonce accepteur) : rien de rejouable sur
-     une autre connexion, rien de renvoyable à son auteur. Comparaisons en temps constant.
-  Chaque lecture de la poignée de main est bornée par le `connectTimeout` ; elle tourne sur son propre
-  thread virtuel, jamais sur la boucle d'acceptation. Les lectures ne sont pas tamponnées : aucun
-  octet de la première trame n'est consommé.
+    1. avec TLS, TLS 1.3 seulement, certificat client exigé, vérification du nom côté appelant en mode
+       `hostname`. Le côté qui accepte lit le premier octet : un enregistrement TLS (`0x16`) passe à
+       `SSLSocket` (l'octet lu lui est rendu) ; un hello Legio en clair reçoit un refus en clair
+       (« TLS required ») que l'appelant sait expliquer ; un nœud sans TLS qui reçoit `0x16` refuse.
+    2. hello Legio : `int "LGIO" | protocole du cluster | drapeaux | nonce de 32 octets` ; la réponse donne un
+       statut (OK, TLS exigé, secret exigé, pas de secret ici, version), puis, avec un secret, le nonce
+       de l'accepteur et sa preuve ; l'appelant vérifie, envoie la sienne, l'accepteur rend un verdict.
+       Preuve = HMAC(secret, étiquette du côté, nonce appelant, nonce accepteur) : rien de rejouable sur
+       une autre connexion, rien de renvoyable à son auteur. Comparaisons en temps constant.
+    Chaque lecture de la poignée de main est bornée par le `connectTimeout` ; elle tourne sur son propre
+    thread virtuel, jamais sur la boucle d'acceptation. Les lectures ne sont pas tamponnées : aucun
+    octet de la première trame n'est consommé.
+
 - **Acceptation** (`internal.net.Acceptor`). Une connexion acceptée a trois fois le `connectTimeout` pour toute
   sa poignée de main (TLS, hello, preuve). Au plus 1 024 sont en cours à la fois, dont 512 par adresse : au-delà, la plus
   ancienne est fermée, et la connexion qui arrive garde sa chance. Un `accept()` en échec est repris
@@ -3401,4 +3406,4 @@ d'acceptation à chaque étape.
 5. ✅ **Primaires à époque** et états de partition (`SYNCING`, `ACTIVE`, `LEAVING`), identité stable.
 6. ✅ **Cohérence réglable**, hinted handoff, read repair.
 7. **Anti-entropie** par arbres de Merkle.
-   - [x] Comparaison des racines et réparation des seules plages divergentes (démo `merkle`).
+    - [x] Comparaison des racines et réparation des seules plages divergentes (démo `merkle`).

@@ -163,8 +163,12 @@ de `main`. Si elle sort de la file, son historique en donne la raison.
 
 ### Documentation
 
-Une page écrite en deux langues, ce sont deux fichiers côte à côte : `nom.md` en anglais et
-`nom.fr.md` en français. Modifiez les deux dans la même PR. `build` échoue quand un lien relatif ou
+Les pages sont dans `docs/` : celles du projet à sa racine, puis `guides/`, `reference/`, `examples/` et
+`guidelines/`. Seul le README reste à la racine du dépôt. Le README d’un module, d’un client ou d’un
+ensemble de scripts reste à côté de son code.
+
+Une page, ce sont deux fichiers côte à côte : `nom.md` en anglais et `nom.fr.md` en français. Modifiez
+les deux dans la même PR. `build` échoue quand un lien relatif ou
 une ancre ne mène nulle part, ou quand les deux fichiers d’une page n’ont plus les mêmes titres,
 blocs de code, lignes de tableau et liens.
 

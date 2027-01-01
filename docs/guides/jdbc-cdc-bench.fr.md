@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec jdbc-cdc-bench.md. -->
+
 # Écritures JDBC et capture CDC sur trois JVM
+
+[English](jdbc-cdc-bench.md)
 
 Depuis la racine du dépôt, avec un JDK 25, lancez séparément les trois scénarios.
 Le [programme](../../legio-bench/src/jdbcCdc/java/io/fginc/legio/bench/JdbcCdc.java) crée un cluster éphémère

@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-jcache
+
+[English](README.md)
 
 Fournisseur JCache (JSR-107, `javax.cache`) de Legio (module JPMS `io.fginc.legio.jcache`) : l'API de
 cache standard de Java, comme chez Caffeine, Ehcache ou Hazelcast, avec des maps Legio derrière.
@@ -27,11 +31,11 @@ compteur atomique par `EntryProcessor`, nœud tué sans perte).
   (`LegioCachingProvider.LEGIO_INSTANCE`) donne au gestionnaire le `Legio` à utiliser ; il ne
   l'arrête jamais.
 
-  ```java
-  Properties properties = new Properties();
-  properties.put(LegioCachingProvider.LEGIO_INSTANCE, legio);
-  CacheManager manager = provider.getCacheManager(URI.create("legio:orders"), null, properties);
-  ```
+    ```java
+    Properties properties = new Properties();
+    properties.put(LegioCachingProvider.LEGIO_INSTANCE, legio);
+    CacheManager manager = provider.getCacheManager(URI.create("legio:orders"), null, properties);
+    ```
 
 - **Sur un nœud du gestionnaire.** Sans cette propriété, le gestionnaire démarre son nœud à la
   création du premier cache et l'arrête à `close()`. Réglages : les variables d'environnement

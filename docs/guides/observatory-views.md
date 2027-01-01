@@ -37,7 +37,7 @@ The parent of the class loader is the platform class loader. Use the JDK APIs. P
 
 - `GET /api/observatory/views` returns `{"version":1,"views":["example"]}`.
 - `GET /api/observatory/views/example/view.js` serves the ES module found at the root of the JAR (512 KiB maximum).
-- `GET /api/observatory/views/example/<nom>` is passed to the handler. The name follows the identifier rules.
+- `GET /api/observatory/views/example/<name>` is passed to the handler. The name follows the identifier rules.
   Validate every path and parameter, limit the responses and apply the required rights on every request.
 
 The file `view.js` exports a synchronous factory. Minimal example that uses the components of the page.

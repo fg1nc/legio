@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec maven-r2.md. -->
+
 # Dépôt Maven public de Legio Community sur Cloudflare R2
+
+[English](maven-r2.md)
 
 Le job `maven-r2` du [workflow Release](../../.github/workflows/release.yml) complète GitHub Packages.
 Il reste désactivé tant que la variable de dépôt `R2_MAVEN_BUCKET` est absente.

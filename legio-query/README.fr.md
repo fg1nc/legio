@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-query
+
+[English](README.md)
 
 Installez ce module sur **chaque membre de données** et sur les membres qui
 lancent des requêtes Java, dès le premier démarrage du cluster. Ce choix couvre

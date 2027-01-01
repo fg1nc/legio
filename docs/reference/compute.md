@@ -415,12 +415,12 @@ if (status != null && status.state().equals("SUCCEEDED")) {
   `retain("app-", 1)` also removes `app-tools-v3`. On the operator side: commands `apps` and
   `undeploy <id>` of the console and of `legio`, routes `GET /applications` and
   `DELETE /applications/<id>` of `legio-server` (operator token). The console keeps only its
-  current version (see [`legio-console`](../../legio-console/README.md#commandes)).
+  current version (see [`legio-console`](../../legio-console/README.md#commands)).
 - `Mandatum.script(runtime, source, input)` accepts an `io.fginc.legio.spi.TaskRuntime`.
   [`legio-python`](../../legio-python/README.md), added to the executing members, provides `GraalPython`
   and `ArrowPython`. Reserve these functions for trusted code.
 - `Nuntius.connect(URI.create("http://localhost:8080"))` opens a `legio-server` client
-  for [typed maps](../../legio-api/README.md#maps-typées), replication and [services](../../legio-api/README.md#services), without joining the cluster.
+  for [typed maps](../../legio-api/README.md#typed-maps), replication and [services](../../legio-api/README.md#services), without joining the cluster.
   Close the client with a try-with-resources block.
 
 The [Arrow demo](../examples/demos.md#cpython-and-arrow) requires a CPython environment.

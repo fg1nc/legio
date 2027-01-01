@@ -254,7 +254,7 @@ The demo [`sql-parquet`](https://github.com/fg1nc/legio/blob/main/legio-examples
    Each node aggregates the rows it holds, then the partial results are merged per city.
 3. **Compare.** The same query, run directly on the file, gives the same result.
 
-To choose between the two, see [load the file or query it](../../legio-sql/README.md#charger-un-fichier-parquet-ou-linterroger-directement) (in French).
+To choose between the two, see [load the file or query it](../../legio-sql/README.md#load-a-parquet-file-or-query-it-directly).
 
 ## CPython and Arrow
 

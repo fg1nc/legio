@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-server
+
+[English](README.md)
 
 Un nœud Legio autonome, pour Docker et Kubernetes : il démarre `LegioNode.start()`, puis sert sur un port
 HTTP une petite API (maps de chaînes, santé, métriques, état du cluster), le protocole client v1 et la

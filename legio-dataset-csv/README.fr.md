@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-dataset-csv
+
+[English](README.md)
 
 Source et destination CSV des datasets de Legio (module JPMS `io.fginc.legio.dataset.csv`). Dépendances
 à l'exécution : `legio-core`, slf4j et [FastCSV](https://fastcsv.org) (100 Ko, sans dépendance), qui lit et écrit le format.

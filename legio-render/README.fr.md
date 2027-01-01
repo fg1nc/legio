@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Rendus de commandes · Java 21
+
+[English](README.md)
 
 `io.fginc.legio:legio-render` transforme les résultats de l’API portable en texte ou en JSON.
 Il utilise [legio-operations-api](../legio-operations-api/README.fr.md), qui apporte [legio-api](../legio-api/README.fr.md).

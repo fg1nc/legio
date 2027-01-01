@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # Chart Helm `legio`
+
+[English](README.md)
 
 Déploie un cluster Legio dans Kubernetes : des pods `legio-server` (membres de données) qui se
 trouvent seuls, répliquent les données entre eux et exposent l'API HTTP de `legio-server`.

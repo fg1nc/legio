@@ -1,4 +1,8 @@
+<!-- À garder synchronisé avec README.md. -->
+
 # legio-cli
+
+[English](README.md)
 
 Pour créer une autorité, inviter un membre ou retirer son accès, voir
 [Trusted Nodes](../docs/guides/trusted-nodes.fr.md) et `legio cluster --help`.
@@ -476,11 +480,11 @@ résultats arrivent dans la map persistante `resultats-42`, vide et réservée �
 
 | Option | Défaut | Rôle |
 |---|---|---|
-| `jar=fichier` | obligatoire | Le JAR de l’application, puis un `jar=` par dépendance, sans Legio |
-| `param.nom=texte` | aucun | Valeur d’un composant de la classe |
-| `source=copie` | aucune | Une copie faite par `batch freeze`, lue sous le nom de sa map d’origine. Répétable |
+| `jar=<fichier>` | obligatoire | Le JAR de l’application, puis un `jar=` par dépendance, sans Legio |
+| `param.<nom>=<texte>` | aucun | Valeur d’un composant de la classe |
+| `source=<copie>` | aucune | Une copie faite par `batch freeze`, lue sous le nom de sa map d’origine. Répétable |
 | `read=B,C` et `control=A` | le serveur contacté | Membres autorisés à lire ou à piloter le lot |
-| `retain-ms=durée` | 24 heures | Conservation du résultat après la fin |
+| `retain-ms=<durée>` | 24 heures | Conservation du résultat après la fin |
 | `packets=n` | 4 | Paquets en cours à la fois |
 | `bytes=n` | 4 000 000 | Octets réservés à ces paquets |
 | `packet-bytes=n` | 500 000 | Taille maximale d’une réponse |

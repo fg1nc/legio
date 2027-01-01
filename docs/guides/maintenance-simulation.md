@@ -34,9 +34,9 @@ legio maintenance preview "$id" "$generation"
 legio maintenance preview "$id" "$generation" --json
 ```
 
-The console shell also accepts `maintenance preview <uuid> <génération>`.
+The console shell also accepts `maintenance preview <uuid> <generation>`.
 The Java API offers `LegioNode.previewMaintenance(uuid, generation)`. Over HTTP, send
-an authenticated GET request to `/cluster/maintenance?key=<uuid>%40<génération>&value=preview`.
+an authenticated GET request to `/cluster/maintenance?key=<uuid>%40<generation>&value=preview`.
 
 ## Read the result
 
