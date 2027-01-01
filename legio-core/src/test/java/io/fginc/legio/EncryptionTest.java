@@ -26,6 +26,8 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -128,6 +130,48 @@ class EncryptionTest {
             assertEquals(32, e.key().length, "keys are stored as their HMAC");
             assertNoPlainText(e, "ORD-", "Vincent", "Marchand", "EncryptionTest", "Order", "line-");
         }
+    }
+
+    @Test
+    void severalEntriesAreReadAtOnceUnderTheirPlainKeys() {
+        int[] ports = TestPorts.free(2);
+        LegioNode a = start(withKeys(local(ports[0]), "k1").map("orders", encrypted()), ports);
+        LegioNode b = start(local(ports[1]), ports);
+        awaitMembers(2, a, b);
+        LegioMap<String, Order> orders = a.memberMap("orders");
+        IntStream.range(0, 40).forEach(i -> orders.put("ORD-" + i, order(i)));
+
+        Map<String, Order> expected = new HashMap<>();
+        IntStream.range(0, 30).forEach(i -> expected.put("ORD-" + i, order(i)));
+        Set<String> asked = new HashSet<>(expected.keySet());
+        asked.add("ORD-999");
+        assertEquals(expected, orders.getAll(asked));
+        assertEquals(Map.of(), orders.getAll(Set.of("ORD-999")));
+        assertEquals(40, orders.size(), "nothing removed");
+
+        // b holds half of the primaries and no key: it finds nothing rather than sealed bytes
+        assertEquals(Map.of(), b.<String, Order>memberMap("orders").getAll(asked));
+    }
+
+    @Test
+    void severalEntriesAreRemovedAtOnceAndTheirValuesReturned() {
+        int[] ports = TestPorts.free(2);
+        LegioNode a = start(withKeys(local(ports[0]), "k1").map("orders", encrypted()), ports);
+        LegioNode b = start(local(ports[1]), ports);
+        awaitMembers(2, a, b);
+        LegioMap<String, Order> orders = a.memberMap("orders");
+        IntStream.range(0, 40).forEach(i -> orders.put("ORD-" + i, order(i)));
+
+        Map<String, Order> removed = new HashMap<>();
+        IntStream.range(0, 30).forEach(i -> removed.put("ORD-" + i, order(i)));
+        Set<String> asked = new HashSet<>(removed.keySet());
+        asked.add("ORD-999");
+        assertEquals(removed, orders.removeAll(asked));
+
+        assertEquals(Map.of(), orders.getAll(asked));
+        assertEquals(10, orders.size());
+        assertEquals(order(35), orders.get("ORD-35"));
+        assertEquals(Map.of(), orders.removeAll(asked), "already removed");
     }
 
     @Test
