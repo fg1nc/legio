@@ -8,6 +8,7 @@ import app.flow.Tens;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
 import io.fginc.legio.batch.DurableBatches;
+import io.fginc.legio.batch.MissingArtifactException;
 import io.fginc.legio.batch.protocol.ParentBatches;
 import io.fginc.legio.workflow.WorkflowStatus.State;
 import io.fginc.legio.workflow.internal.WorkflowProvider;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -248,6 +250,44 @@ class ForgottenWorkflowTest extends ExportCluster {
         var status = awaitState(node, "close", State.SUCCEEDED);
         assertEquals(49_501L, value(node, status, "sum", 1));
         assertEquals(3, inserted().size());
+    }
+
+    /// A submission can record the workflow after another call deleted its definition. It then withdraws it:
+    /// whoever reads it in between finds no workflow, and no error.
+    @Test
+    void aRecordAboutToBeWithdrawnIsNotAnError() throws Exception {
+        var node = startAll();
+        workflows(node).submit(mixed(node, "close", 3));
+        var accepted = registry(node).read("close");
+        awaitState(node, "close", State.SUCCEEDED);
+        assertTrue(workflows(node).forget("close"));
+
+        assertNotNull(registry(node).create("close", accepted.plan(), accepted.checkpoint()));
+        var status = CompletableFuture.supplyAsync(() -> workflows(node).status("close"));
+        var history = CompletableFuture.supplyAsync(() -> workflows(node).history("close"));
+        Thread.sleep(300);
+        for (var entry = registry(node).read("close");
+                entry != null;
+                entry = registry(node).read("close")) {
+            registry(node).forget(entry);
+        }
+        assertNull(status.get(30, TimeUnit.SECONDS));
+        assertNull(history.get(30, TimeUnit.SECONDS));
+        assertNothingLeft(node);
+    }
+
+    /// A definition lost while the workflow goes on is not taken for a forgotten workflow.
+    @Test
+    void aLostDefinitionIsReported() throws Exception {
+        var node = startAll();
+        var receipt = workflows(node).submit(mixed(node, "close", 3));
+        awaitState(node, "close", State.SUCCEEDED);
+        var objects = node.<String, byte[]>memberMap("objects");
+        for (String key : List.copyOf(objects.keySet())) {
+            if (key.startsWith("definition/") && key.contains(receipt.definition())) objects.remove(key);
+        }
+        assertThrows(MissingArtifactException.class, () -> workflows(node).status("close"));
+        assertThrows(MissingArtifactException.class, () -> workflows(node).history("close"));
     }
 
     /// The former conductor, believed dead, still computes a Dataset step when the workflow is forgotten, then

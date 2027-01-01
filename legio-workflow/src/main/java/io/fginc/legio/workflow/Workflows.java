@@ -280,9 +280,8 @@ public final class Workflows {
         try {
             definition = Definition.decode(batches.definition(acceptance.digest()));
         } catch (MissingArtifactException missing) {
-            var next = registry.read(id);
-            if (next != null && next.plan().equals(entry.plan())) throw missing;
-            return status(id); // forgotten meanwhile
+            if (conductors.forgottenSince(entry)) return status(id);
+            throw missing;
         }
         return new WorkflowStatus(
                 id,
