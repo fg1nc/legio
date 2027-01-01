@@ -291,7 +291,10 @@ final class MatchingEntries {
                 run.progress = true;
                 cursor = keys.get(read - 1);
             }
-            if (keys.size() < KEYS) return null;
+            if (keys.size() < KEYS) {
+                maps.keysRead(map, p);
+                return null;
+            }
         }
     }
 

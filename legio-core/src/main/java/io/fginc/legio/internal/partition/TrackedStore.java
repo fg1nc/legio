@@ -17,6 +17,8 @@ import java.util.random.RandomGenerator;
  * MerkleTree#range}), partition by partition: the comparison rehashes only the ranges whose count
  * moved since its last round. Every other call goes to the wrapped store unchanged.
  *
+ * <p>It also keeps the {@link KeyOrders} of the maps being read in key order.
+ *
  * <p>A count moves after the change it counts, so a reader that takes the counts and then reads the
  * entries never pairs a count with older entries.
  */
@@ -24,13 +26,20 @@ public final class TrackedStore implements PartitionStore {
 
     private final PartitionStore store;
     private final AtomicLongArray[] changes;
+    private final KeyOrders orders;
 
     public TrackedStore(PartitionStore store, int partitionCount) {
         this.store = store;
+        this.orders = new KeyOrders(store);
         this.changes = new AtomicLongArray[partitionCount];
         for (int p = 0; p < partitionCount; p++) {
             changes[p] = new AtomicLongArray(MerkleTree.FANOUT);
         }
+    }
+
+    /** The keys in order, for the maps being paged. */
+    public KeyOrders orders() {
+        return orders;
     }
 
     /** The change count of each range of the partition, by range. */
@@ -62,6 +71,10 @@ public final class TrackedStore implements PartitionStore {
     public void put(int partition, String map, byte[] key, Versioned value) {
         try {
             store.put(partition, map, key, value);
+            orders.changed(partition, map, key, !value.removed());
+        } catch (RuntimeException | Error e) {
+            orders.drop(partition, map); // what the store holds now is not known
+            throw e;
         } finally {
             changed(partition, map, key);
         }
@@ -71,6 +84,10 @@ public final class TrackedStore implements PartitionStore {
     public void putAfter(int partition, String map, byte[] key, Versioned value, Runnable beforePublish) {
         try {
             store.putAfter(partition, map, key, value, beforePublish);
+            orders.changed(partition, map, key, !value.removed());
+        } catch (RuntimeException | Error e) {
+            orders.drop(partition, map);
+            throw e;
         } finally {
             changed(partition, map, key);
         }
@@ -80,6 +97,10 @@ public final class TrackedStore implements PartitionStore {
     public void remove(int partition, String map, byte[] key) {
         try {
             store.remove(partition, map, key);
+            orders.changed(partition, map, key, false);
+        } catch (RuntimeException | Error e) {
+            orders.drop(partition, map);
+            throw e;
         } finally {
             changed(partition, map, key);
         }
@@ -98,6 +119,7 @@ public final class TrackedStore implements PartitionStore {
         } finally {
             // Counted again once removed: the first count may come before the removal.
             changedAll(partition);
+            orders.drop(partition);
         }
     }
 
@@ -106,6 +128,7 @@ public final class TrackedStore implements PartitionStore {
         try {
             store.removeMap(partition, map);
         } finally {
+            orders.drop(partition, map);
             changedAll(partition);
         }
     }
@@ -115,6 +138,7 @@ public final class TrackedStore implements PartitionStore {
         try {
             store.clear(partition);
         } finally {
+            orders.drop(partition);
             changedAll(partition);
         }
     }

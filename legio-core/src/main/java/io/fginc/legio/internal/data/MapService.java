@@ -60,6 +60,7 @@ import io.fginc.legio.internal.net.Undelivered;
 import io.fginc.legio.internal.partition.Conflicts;
 import io.fginc.legio.internal.partition.Floors;
 import io.fginc.legio.internal.partition.Handover;
+import io.fginc.legio.internal.partition.KeyOrders;
 import io.fginc.legio.internal.partition.PartitionService;
 import io.fginc.legio.internal.partition.PartitionService.BackupVerdict;
 import io.fginc.legio.internal.partition.PartitionTable;
@@ -86,6 +87,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -166,6 +168,7 @@ public final class MapService implements Maps, LocalPartitions {
     private final Membership membership;
     private final PartitionService partitions;
     private final PartitionStore store;
+    private final KeyOrders orders;
     /** The same store, seen for its indexes: attributes of a written value are read before the lock. */
     private final QueryStore<?> indexes;
 
@@ -263,6 +266,7 @@ public final class MapService implements Maps, LocalPartitions {
             Membership membership,
             PartitionService partitions,
             PartitionStore store,
+            KeyOrders orders,
             Messenger messenger,
             MapEvents events,
             Supplier<MemberInfo.OffHeap> offHeap,
@@ -280,6 +284,7 @@ public final class MapService implements Maps, LocalPartitions {
         this.membership = membership;
         this.partitions = partitions;
         this.store = store;
+        this.orders = orders;
         this.indexes = store instanceof QueryStore<?> indexed ? indexed : null;
         this.messenger = messenger;
         this.events = events;
@@ -1289,34 +1294,44 @@ public final class MapService implements Maps, LocalPartitions {
     /**
      * The first {@code limit} keys of {@code map} after {@code after} in a partition this member serves, in
      * the order of their bytes: among those {@code plan} finds in an index, else among all. {@code null} when
-     * this member does not serve the partition. Some may be gone when their turn comes.
+     * this member does not serve the partition. Some may be gone when their turn comes. Call {@link #keysRead}
+     * after the last one.
      */
     List<byte[]> keysAfter(String map, int partition, byte[] after, QueryStore.Plan plan, int limit) {
-        return partitions.withLock(partition, () -> {
-            if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) return null;
-            primarySince(partition, clock.millis());
-            // the limit smallest keys: a heap whose head is the largest kept
-            PriorityQueue<byte[]> kept = new PriorityQueue<>(KEY_ORDER.reversed());
-            java.util.function.Consumer<byte[]> keep = key -> {
-                if (after != null && KEY_ORDER.compare(key, after) <= 0) return;
-                if (kept.size() == limit) {
-                    if (KEY_ORDER.compare(key, kept.peek()) >= 0) return;
-                    kept.poll();
-                }
-                kept.add(key);
-            };
-            java.util.Collection<byte[]> found = plan == null ? null : plan.candidates(partition);
-            if (found != null) {
-                found.forEach(keep);
-            } else {
-                store.forEach(partition, map, e -> {
-                    if (!e.value().removed()) keep.accept(e.key());
-                });
+        boolean[] served = {false};
+        while (true) {
+            List<byte[]> keys = partitions.withLock(partition, () -> {
+                served[0] = partitions.serves(partition, map) && !partitions.lacks(partition, map);
+                if (!served[0]) return null;
+                primarySince(partition, clock.millis());
+                Collection<byte[]> found = plan == null ? null : plan.candidates(partition);
+                if (found != null) return smallest(found, after, limit);
+                return orders.keysAfter(partition, map, after, limit, clock.nanos());
+            });
+            if (keys != null || !served[0]) return keys;
+        }
+    }
+
+    /** Whoever read the keys of the partition with {@link #keysAfter} handled the last one. */
+    void keysRead(String map, int partition) {
+        partitions.withLock(partition, () -> orders.drop(partition, map));
+    }
+
+    /** The first {@code limit} of {@code keys} after {@code after}, in order. */
+    private static List<byte[]> smallest(Collection<byte[]> keys, byte[] after, int limit) {
+        // a heap whose head is the largest kept
+        PriorityQueue<byte[]> kept = new PriorityQueue<>(KEY_ORDER.reversed());
+        for (byte[] key : keys) {
+            if (after != null && KEY_ORDER.compare(key, after) <= 0) continue;
+            if (kept.size() == limit) {
+                if (KEY_ORDER.compare(key, kept.peek()) >= 0) continue;
+                kept.poll();
             }
-            List<byte[]> keys = new ArrayList<>(kept);
-            keys.sort(KEY_ORDER);
-            return keys;
-        });
+            kept.add(key);
+        }
+        List<byte[]> sorted = new ArrayList<>(kept);
+        sorted.sort(KEY_ORDER);
+        return sorted;
     }
 
     /** Live entries among some keys; {@code next}: where to read on in the list of keys. */
@@ -1661,8 +1676,7 @@ public final class MapService implements Maps, LocalPartitions {
 
     /**
      * Reads the next live entries of the partitions this member serves among the request's, in its
-     * order, until it holds {@code limit} entries or {@link #MAX_PAGE_BYTES}. Each partition is read
-     * under its lock, without copying the entries it does not send. A partition that lacks keys of
+     * order, until it holds {@code limit} entries or {@link #MAX_PAGE_BYTES}. A partition that lacks keys of
      * the map is not served: its page waits, as a read of these keys does.
      */
     private PageResponse handlePage(PageRequest request) {
@@ -1672,8 +1686,8 @@ public final class MapService implements Maps, LocalPartitions {
         }
         String map = request.map();
         int limit = Math.max(1, Math.min(request.limit(), MAX_PAGE));
-        int[] room = {limit};
-        long[] bytes = {MAX_PAGE_BYTES};
+        int room = limit;
+        long bytes = MAX_PAGE_BYTES;
         long now = clock.millis();
         for (PageStart start : request.starts()) {
             int p = start.partition();
@@ -1683,45 +1697,63 @@ public final class MapService implements Maps, LocalPartitions {
                 continue;
             }
             partitions.awaitReady(p);
+            PartitionPage page = readPage(map, start, room, bytes, now);
+            pages.add(page);
+            if (page.served()) {
+                room -= page.keys().size();
+                for (int i = 0; i < page.keys().size(); i++)
+                    bytes -= size(page.keys().get(i), page.values().get(i));
+                if (room <= 0 || bytes <= 0 || !page.complete()) break;
+            }
+        }
+        return new PageResponse(pages);
+    }
+
+    /**
+     * Up to {@code room} entries and {@code bytes}, one at least if there is one, of a partition after
+     * {@code start}. Lets go of the partition lock every {@link KeyOrders#STEP} entries, so an entry written
+     * meanwhile may be read or not; one that stays is read once, as between two pages.
+     */
+    private PartitionPage readPage(String map, PageStart start, int room, long bytes, long now) {
+        int p = start.partition();
+        List<byte[]> keys = new ArrayList<>();
+        List<byte[]> values = new ArrayList<>();
+        byte[][] after = {start.after()};
+        long[] left = {bytes};
+        while (true) {
             PartitionPage page = partitions.withLock(p, () -> {
                 if (!partitions.serves(p, map) || partitions.lacks(p, map)) {
                     return new PartitionPage(p, false, false, List.of(), List.of());
                 }
                 primarySince(p, now);
-                // the room smallest keys after the start: a heap whose head is the largest kept
-                PriorityQueue<StoredEntry> kept =
-                        new PriorityQueue<>(Comparator.comparing(StoredEntry::key, KEY_ORDER.reversed()));
-                int[] after = {0};
-                store.forEach(p, map, e -> {
-                    if (e.value().removed()
-                            || (start.after() != null && KEY_ORDER.compare(e.key(), start.after()) <= 0)
-                            || isExpired(p, map, e.key(), e.value(), now)) {
-                        return;
+                // one more than the room tells whether the page is the last; not fewer than 100, expired ones are
+                // passed over
+                int limit = Math.clamp(room - keys.size() + 1, 100, KeyOrders.STEP);
+                List<byte[]> next = orders.keysAfter(p, map, after[0], limit, clock.nanos());
+                if (next == null) return null;
+                for (byte[] key : next) {
+                    Versioned v = store.get(p, map, key);
+                    if (v != null && !v.removed() && !isExpired(p, map, key, v, now)) {
+                        long size = size(key, v.value());
+                        if (keys.size() == room || (!keys.isEmpty() && size > left[0])) {
+                            return new PartitionPage(p, true, false, keys, values);
+                        }
+                        keys.add(key);
+                        values.add(v.value());
+                        left[0] -= size;
                     }
-                    after[0]++;
-                    kept.add(e);
-                    if (kept.size() > room[0]) kept.poll();
-                });
-                List<StoredEntry> sorted = new ArrayList<>(kept);
-                sorted.sort(Comparator.comparing(StoredEntry::key, KEY_ORDER));
-                List<byte[]> keys = new ArrayList<>(sorted.size());
-                List<byte[]> values = new ArrayList<>(sorted.size());
-                for (StoredEntry e : sorted) {
-                    long size = (long) e.key().length + e.value().value().length;
-                    if (!keys.isEmpty() && size > bytes[0]) break;
-                    keys.add(e.key());
-                    values.add(e.value().value());
-                    bytes[0] -= size;
+                    after[0] = key;
                 }
-                return new PartitionPage(p, true, keys.size() == after[0], keys, values);
+                if (next.size() == limit) return null;
+                orders.drop(p, map);
+                return new PartitionPage(p, true, true, keys, values);
             });
-            pages.add(page);
-            if (page.served()) {
-                room[0] -= page.keys().size();
-                if (room[0] <= 0 || bytes[0] <= 0 || !page.complete()) break;
-            }
+            if (page != null) return page;
         }
-        return new PageResponse(pages);
+    }
+
+    private static long size(byte[] key, byte[] value) {
+        return (long) key.length + value.length;
     }
 
     /**
@@ -3670,6 +3702,7 @@ public final class MapService implements Maps, LocalPartitions {
      */
     public void expire() {
         keyMeter.expire();
+        orders.dropIdle(clock.nanos());
         long now = clock.millis();
         long tombstoneLimit = now - config.tombstoneTtl().toMillis();
         int count = partitions.partitionCount();

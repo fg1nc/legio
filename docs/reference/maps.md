@@ -276,7 +276,10 @@ orders.putAll(nouvelles);                                          // one reques
   (`next()`, `null` at the end), an opaque text to pass back as is, even to another member or over
   HTTP. A page can hold fewer entries than the limit and still have a next page (it stops before
   a partition that is not readable yet): only `next() == null` marks the end. Only the current page
-  is in memory in the JVM, and each member sends at most one.
+  is in memory in the JVM, and each member sends at most one. The member that serves a partition keeps
+  the partition’s keys in order while it is read, up to its end or for 10 s without a read: about 40
+  bytes of heap per entry, plus the key for an off-heap map. The first page sorts these keys; the next
+  ones read only their own entries.
   The order is that of the partitions, then of the bytes of the keys, not that of the keys. An entry
   present from the start to the end of the iteration is read exactly once, even if partitions
   move to another member between two pages; an entry written or removed during the iteration may
