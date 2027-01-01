@@ -263,6 +263,7 @@ of the keys and refuses a null key. Without `GROUP BY`, an empty state added to 
 For a join, `Joins` sorts the
 parts of the `ON` and the `WHERE`: equalities, which become the key, conditions on a single table, conditions on each
 pair. A condition moves before the join only if the result does not depend on it and if it cannot fail.
+For a map, `MapKeys` takes from the condition the only keys that can match, when it names them.
 `JoinKey` gives the rows that an outer join keeps without a match, `NULL` included, a key that is absent from
 the other table. `Pushdown` offers the source a part
 of the condition, which the members evaluate again in full: the source may keep too many rows, never lose any.
@@ -2393,10 +2394,14 @@ member. `Checkpoints.begin(job, subtasks, interval, timeout)` receives these val
   they had acknowledged up to that point before they abandon the rest.
 - **One checkpoint.** `Status(job, owner, version, in progress, last complete, generation)` goes to the
   Streaming executors at each change and every second; the version of the record orders the statuses, whoever
-  sends them. `acknowledge` writes the state (`CheckpointService.write`, eight chunks at a time on
-  tasks of the `Scheduler`) in chunks of 256 KiB under
-  `cp:operator:index:chunk:generation:job` in `__legio.service:stream/snapshots` (the first chunk
-  starts with their number), then sends `Acknowledged` to the trigger. When all the subtasks
+  sends them. The subtask writes its state into the `SnapshotWriter` that `Checkpoints.snapshot` returns:
+  it cuts the state into chunks of 256 KiB, stored as they come (eight at a time on tasks of the
+  `Scheduler`, with at most one eighth of the heap waiting, beyond which the subtask waits) under
+  `cp:operator:index:chunk:generation:job` in `__legio.service:stream/snapshots`. The first byte
+  of a chunk says whether it is the last one, and only `SnapshotWriter.acknowledge` writes the last one: a state
+  cut on the way is never acknowledged, and a chunk missing when it is read back (`SnapshotReader`, one
+  chunk in memory at a time) is an error, never an end. Once all the chunks are stored,
+  `Acknowledged` goes to the trigger. When all the subtasks
   of `begin` have acknowledged the checkpoint in progress: CAS `lastComplete`, `Status` broadcast, listeners
   called in order on a thread of the `Scheduler` (a skipped number = abandoned or overtaken: a sink
   commits everything it has prepared up to the announced number), states of the previous complete checkpoint deleted.

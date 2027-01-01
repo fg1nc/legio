@@ -90,15 +90,19 @@ or a malformed URI can produce a response without JSON.
 | 409 | `not_a_string` | GET, PUT or DELETE on a value of another type, or of a class unknown to the server |
 | 413 | `value_too_large` | PUT limit exceeded |
 | 414 | `key_too_large` | Decoded key too long, entry unchanged |
-| 503 | `unknown_outcome` | Outcome of the mutation unknown, do not replay automatically |
-| 503 | `unavailable` | Cluster operation unavailable |
+| 500 | `internal_error` | Unexpected failure of the server, outcome of a mutation unknown |
+| 503 | `unknown_outcome` | Mutation perhaps applied, do not replay automatically |
+| 503 | `unavailable` | Operation refused, nothing was written: it can be done again |
 
-After a lost connection, a timeout or a 503, a write may already
-have taken effect. Read the key again before you decide to send a mutation again,
+After a lost connection, a timeout, a 500 or a 503 `unknown_outcome`, a
+write may already have taken effect. Read the key again before you decide to send a mutation again,
 especially if several clients write. v1 keeps the guarantees of the
 distributed map and provides no deduplication identifier.
 
 Compatible additions stay under `/v1/`. Ignore unknown headers and JSON
 fields, and treat an unknown status as an unexpected response.
 A breaking change of the contract requires another version prefix. The historical
-routes of Nuntius and those of the console stay independent.
+routes of Nuntius and those of the console stay independent. However,
+`/map-ops/`, `/maps/` and `/replicated/` return these same error
+codes. A write of several entries, such as `/map-ops/<map>/putAll`, answers
+`unknown_outcome` as soon as it fails on the way, because a part may have been written.

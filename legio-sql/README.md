@@ -46,8 +46,13 @@ List<Row> rows = large.rows().collect();
   a job.
 - `rows()` is an ordinary `Dataset<Row>`. An action (`collect`, `count`, `write`…) starts its computation.
 
-`rows().explain()` shows the tasks of the cluster: the columns read from the Parquet files and what
-each source filters itself.
+`rows().explain()` shows the tasks of the cluster: the columns read from the Parquet files, what
+each source filters itself and the number of keys read when a map is not read whole.
+
+To show only the first rows, give their number: `large.rows(50).take(50)`. Each task then stops after
+50 rows, and these first 50 rows are those of `rows()`. A query that aggregates, or with a computation that can fail such as
+a division, computes all its rows: no error is hidden.
+
 A `LegioSql` catalog is immutable, so threads can share it.
 
 To compare a column with a value in `WHERE`, pass the positional parameters separately.
@@ -136,8 +141,8 @@ All columns accept `NULL`. The following rules prevent a wrong result:
 - **Text.** Compared by Unicode code point, without collation, whatever the collation of the database read.
 - **Different types.** Comparing a text and a number is refused.
 - **Wrong schema.** A row that is read and contradicts the schema makes the job fail, with the name of the column and
-  without the value. A row that the database or the file has already excluded is not checked: the schema must describe
-  the real types.
+  without the value. A row that the database or the file has already excluded, or that the [read by key](#read-a-map-by-key) of a
+  map leaves aside, is not checked: the schema must describe the real types.
 
 ### Joins
 
@@ -249,7 +254,8 @@ Each member aggregates its rows before sending them: the network carries one sta
   part of the condition as parameters. `query` does not connect to the database: a column declared with a type other than
   its own makes the query fail only if one of its values is read. Declare its real types.
 - **Map.** `withMap` reads the `Row` values of a distributed map. The key is not a column: copy it into the
-  row if the query needs it.
+  row if the query needs it, and [say which column holds it](#read-a-map-by-key).
+- **Map of simple values.** `withMapEntries` gives one row per entry: one column for the key, one for the value.
 - **Map, columns declared for the whole cluster.** `SqlMaps.of(legio).declare("clients", schema)` shares the columns of a map
   with all members. [SQL Studio](../legio-console/README.md#sql-studio) then offers it as a table, and
   `SqlMaps.of(legio).schema("clients")` returns the schema to give to `withMap`. By default, repeat the declaration at each startup.
@@ -306,6 +312,31 @@ statistics, and `>`, `>=` or `<>` on a `DOUBLE` skips no group, because a `NaN` 
 depends on how the files are sorted: a condition on a column without an order reads all the groups.
 
 `JdbcSource` can pass to the database a condition [wider](../legio-dataset-jdbc/README.md) than the one it received.
+
+### Read a map by key
+
+A query scans the whole map and tests the condition on each row. It reads only the requested entries when the
+condition gives their key:
+
+```java
+LegioSql orders = LegioSql.on(Datasets.on(node))
+        .withMap("orders", orderSchema, "orders", "id");            // id holds the key of the map
+orders.query("SELECT city FROM orders WHERE id IN (?, ?)", List.of(12L, 40L));
+```
+
+- **Conditions.** `key = value`, `key IN (…)`, or several of them joined by `OR`, alone or with other conditions through `AND`.
+  The chosen condition is in `pushed` of the `Read` step of the [plan](#plan-of-a-query). All of them are still tested on the
+  rows read.
+- **The column holds the exact key**, in the Java class of the [type](#types-and-values): `Long` for a `BIGINT`,
+  `Integer` for an `INTEGER`, a `BigDecimal` at the scale of the column for a `DECIMAL`. Nothing checks it: a row
+  stored under another key is missing from the result.
+- **Managed tables.** The primary key is recognized by the [JDBC service](../legio-jdbc-server/README.md) and by SQL Studio,
+  with nothing to declare.
+- **`withMapEntries`.** The key is known if its column is a text, a date or a `DOUBLE`. An exact number has several
+  possible forms as a key (`5`, `5L`, `5.00`): the map is then scanned.
+- **Otherwise, the whole map is read**: range of keys, `BOOLEAN` key, key compared with a `DOUBLE` when it is not one,
+  condition that contains a computation that can fail. The indexes of a map do not serve SQL: they do not cover the
+  columns of a `Row`.
 
 ## Dependencies and members
 

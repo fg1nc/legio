@@ -47,8 +47,9 @@ and stays intact. Use HTTPS outside the loopback interface.
 
 When a map operation gets an HTTP error, `LegioException` keeps
 `HttpStatusException` as its cause. Its `statusCode()` distinguishes, among others, the statuses 401 and 403.
-A response lost after a write was sent can cause an `UnknownOutcomeException`.
-Read the key again before any new attempt. Closing the client frees its resources.
+A write that may have been applied, for example when its response is lost, causes an `UnknownOutcomeException`:
+read the key again before any new attempt. Another `LegioException` reports a refused write, which you
+can do again. Closing the client frees its resources.
 
 The [typed maps](../legio-api/README.md#typed-maps) use the same codecs
 as the member. For an explicit threshold, pass a constant of

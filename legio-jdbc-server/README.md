@@ -154,6 +154,10 @@ interruption or SQLState `40003`, check the remaining rows and the catalog befor
 | Metadata | 20,000 rows per response |
 | Page and read queue | each at most 128 rows and about 1 MiB of values |
 
+A `SELECT` with `key = ?` or `key IN (…)` on the primary key of a managed table reads only those rows. The other
+conditions scan the table. Each partition stops at the number of rows requested by `Statement.setMaxRows`, or at the
+limit of the service, if the query does not aggregate and none of its computations can fail.
+
 The engine computes the partitions before it goes through the results. These limits bound the JDBC
 transfer and the read queue on the member, without limiting the total memory of the distributed computation.
 A row that is too large fails. An error can occur after the first pages have been delivered.

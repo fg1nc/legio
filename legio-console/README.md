@@ -385,8 +385,8 @@ In the **Fichiers** (Files) tab, **Interroger en SQL** (Query in SQL) prepares a
 - **URL.** The console downloads the file to `legio:/sql-studio/` so that the members can read it. It keeps it
   as long as the server says it is unchanged and deletes it when it stops. A killed console leaves its copies. The console opens the URL
   from its own network: so a session can read a Parquet file that only this machine reaches.
-- **Limits.** One query at a time, 30 seconds of computation, 200 rows and 1 MiB displayed. The preview does not reduce the
-  cost of an aggregation.
+- **Limits.** One query at a time, 30 seconds of computation, 200 rows and 1 MiB displayed. A query without an
+  aggregate stops as soon as each task has given enough rows. The preview does not reduce the cost of an aggregation.
 - **Distributed read.** One task reads one row group. A file with a single group is read by a single member.
 - **Columns.** A column of an [unsupported type](../legio-sql/README.md#sources), such as a timestamp or a list, is
   reported and absent from the queries, `SELECT *` included. The result names the columns ignored in this way. The result displays the type of each column, even without any row.

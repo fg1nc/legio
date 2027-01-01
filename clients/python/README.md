@@ -523,8 +523,8 @@ long processing, streams and queues. The network errors of Python, including `Ti
 are raised directly, except when a stream resumes. The clients follow no redirect
 and send no write again. Only a read (`GET`) is sent again, once, if the server has
 closed the connection that was kept open. After a lost connection, a
-timeout or a 503 error, read the key again before you decide to rewrite it. The change may already
-have taken effect.
+timeout or a 5xx error, read the key again before you decide to rewrite it. The change may already
+have taken effect. Only one 503 error of a map is an exception: with the code `unavailable`, nothing was written.
 
 ## Failover between servers
 
