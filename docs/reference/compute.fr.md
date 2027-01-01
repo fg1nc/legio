@@ -191,7 +191,8 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
 - `submit(id, task)` enregistre une tâche, `submitPlan(id, first, steps...)` enregistre aussi
   les étapes suivantes. Chaque transition réplique le résultat intermédiaire avec le reste du plan.
   Les identifiants sont communs aux jobs, services et tâches périodiques. Une nouvelle inscription
-  renvoie `false` tant que le nom est pris. Les résultats restent en mémoire jusqu'à `remove`.
+  renvoie `false` tant que le nom est pris. Les résultats restent en mémoire jusqu'à `remove`,
+  ou jusqu'à la fin de la [conservation des jobs terminés](#retirer-les-jobs-terminés) si vous en réglez une.
 - Une étape en cours peut être rejouée si son primaire tombe. Rendez ses effets idempotents.
   La reprise suppose une copie survivante. L'arrêt de tous les membres perd la file.
   Les appels ordinaires à `executor()` restent liés à leur appelant.
@@ -204,6 +205,31 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
   thread virtuel. Elle doit s'arrêter sur interruption. Une tâche qui revient est relancée.
   `remove` demande l'arrêt et libère le nom. L'unicité suppose une vue commune du cluster.
   Pendant une coupure réseau, chaque côté peut exécuter son propre service ou sa propre échéance.
+
+### Retirer les jobs terminés
+
+Par défaut, un job terminé reste inscrit avec son résultat jusqu'à un appel à `remove`. Les jobs que personne ne retire
+prennent donc de plus en plus de mémoire. Pour les borner, réglez la durée pendant laquelle le cluster garde un job après sa
+fin, par exemple 7 jours :
+
+```java
+LegioConfig.builder().option(ComputeOptions.JOB_RETENTION, Duration.ofDays(7));   // ou LEGIO_JOB_RETENTION_MS=604800000
+```
+
+- **Ce qui part.** Les jobs réussis, en échec ou annulés, y compris les tâches différées. Le retrait fait ce que fait
+  `remove` : le résultat disparaît, `status` renvoie `null` et l'identifiant est libre.
+- **Ce qui reste.** Tout ce qui attend, s'exécute ou est en pause, les services, et les tâches périodiques, même annulées.
+  Un [lot durable](../../legio-batch/README.md) aussi, jusqu'à ce que vous le retiriez ou l'oubliiez. Un job détaché dont
+  le `retainResultFor` est plus long reste jusqu'à l'expiration de son résultat.
+- **Quand.** La durée compte à partir de la fin du job, à l'horloge du membre qui l'a enregistrée. Cette heure fait partie
+  de l'inscription : la panne ou le redémarrage d'un membre n'y change rien. Gardez les horloges synchronisées. Chaque
+  membre retire au plus 50 jobs toutes les 0,2 s : la première fois, un gros retard se résorbe peu à peu.
+- **Demandes répétées.** Une fois le job retiré, la même demande en lance un nouveau. Choisissez une durée plus longue que
+  celle pendant laquelle un client peut répéter sa demande ou lire son résultat.
+- **Même valeur partout.** Chaque membre applique sa propre valeur aux jobs dont il est primaire. Avec des valeurs
+  différentes, un job ne part jamais avant la plus courte. Un membre sans ce réglage ne retire rien.
+
+Les [métriques](observability.fr.md) `legio_jobs_registered` et `legio_jobs_finished` montrent la taille du registre.
 
 ### Tâches différées et périodiques
 
@@ -308,6 +334,8 @@ if (jobs.status("cloture-2026-12-24").state() == ClusterJobs.State.SUCCEEDED) {
 - **Rejouer la même demande** est toujours sûr et retrouve le même job, en cours ou terminé.
 - **Annuler** (`cancel`) est une demande explicite du soumetteur ou d'un contrôleur. Quitter le
   cluster n'annule rien. L'état `CANCELLED` reste visible ; `remove` oublie le job et libère le nom.
+- **Avec une [conservation des jobs terminés](#retirer-les-jobs-terminés)**, le cluster fait lui-même ce retrait : une
+  demande rejouée ensuite lance un nouveau job.
 
 | Réponse à `submitDetached` | Ce qui est enregistré | Que faire |
 |---|---|---|

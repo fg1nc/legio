@@ -5,7 +5,9 @@ module io.fginc.legio.compute {
     requires transitive io.fginc.legio.operations;
     requires java.management;
     requires static jdk.management;
+    requires static io.fginc.legio.metrics;
 
+    exports io.fginc.legio.compute.api;
     exports io.fginc.legio.compute.protocol to
             io.fginc.legio.batch,
             io.fginc.legio.dataset,
@@ -17,6 +19,10 @@ module io.fginc.legio.compute {
     opens io.fginc.legio.compute to
             io.fginc.legio;
 
+    provides io.fginc.legio.LegioConfig.ServiceEnvironment with
+            io.fginc.legio.compute.api.ComputeOptions;
+    provides io.fginc.legio.metrics.MeasureSource with
+            io.fginc.legio.compute.JobMeasures;
     provides io.fginc.legio.spi.Connector with
             io.fginc.legio.compute.PayerCapability;
     provides io.fginc.legio.spi.MemberService with

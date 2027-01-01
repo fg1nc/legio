@@ -117,9 +117,9 @@ final class Jobs implements ClusterJobs {
     // a late result from overwriting a different submission reusing the same name. "process" is the
     // generation of the owner's process: a member restarted with the same uuid no longer runs the claim.
     //
-    // A claim compares the stored bytes with the entry it read, written again: adding a component here would
-    // make every claim on an entry of an earlier version fail. Recurring entries therefore keep the text of
-    // their Schedule in "cron", and their Runs in "result".
+    // A claim compares the stored bytes with the entry it read, written again. Recurring entries keep the text
+    // of their Schedule in "cron", and their Runs in "result". "ended" is when the entry reached its terminal
+    // state, by the clock of the member that recorded it, and zero before.
     private record Entry(
             String generation,
             Kind kind,
@@ -128,7 +128,20 @@ final class Jobs implements ClusterJobs {
             Status status,
             long process,
             byte[] result,
-            Detachment detachment) {
+            Detachment detachment,
+            long ended) {
+        Entry(
+                String generation,
+                Kind kind,
+                Work task,
+                String cron,
+                Status status,
+                long process,
+                byte[] result,
+                Detachment detachment) {
+            this(generation, kind, task, cron, status, process, result, detachment, 0);
+        }
+
         // A registration already carries a random v4 UUID, including in the 1.6 record format.
         // Claims, retries and replica transfers preserve it. Do not generate another one on reads.
         UUID executionId() {
@@ -162,7 +175,8 @@ final class Jobs implements ClusterJobs {
                             State.CANCELLED, null, status.attempts(), status.completedSteps(), status.steps(), 0, null),
                     0,
                     kind == Kind.CRON && status.state() != State.RUNNING ? result : ended(null, "Cancelled", now),
-                    detachment);
+                    detachment,
+                    now);
         }
 
         Entry claim(String owner, long process, long now) {
@@ -275,7 +289,19 @@ final class Jobs implements ClusterJobs {
             if (detachment == null || status.state() != State.SUCCEEDED || now < detachment.expiresAt()) return this;
             var expired = new Status(
                     State.EXPIRED, null, status.attempts(), status.completedSteps(), status.steps(), 0, null);
-            return new Entry(generation, kind, null, null, expired, 0, null, detachment);
+            return new Entry(generation, kind, null, null, expired, 0, null, detachment, ended);
+        }
+
+        /**
+         * When a job that is over may be removed, {@code retention} after its end but never before the expiry of
+         * its detached result; {@code Long.MAX_VALUE} for never. The decisions about a durable batch stay on disk
+         * until it is forgotten, and a batch without its job starts again or shows as cancelled: it keeps its job.
+         */
+        long removableAt(long retention) {
+            if (retention == 0 || kind != Kind.JOB || !status.state().terminal()) return Long.MAX_VALUE;
+            if (detachment == null) return ended + retention;
+            if (detachment.controls() != null && detachment.controls().store() != null) return Long.MAX_VALUE;
+            return Math.max(ended + retention, detachment.expiresAt());
         }
 
         Entry finish(byte[] value, String error, long now) {
@@ -301,7 +327,8 @@ final class Jobs implements ClusterJobs {
                         new Status(state, null, status.attempts(), completed, status.steps(), 0, error),
                         0,
                         value,
-                        error == null && detachment != null ? detachment.published(now) : detachment);
+                        error == null && detachment != null ? detachment.published(now) : detachment,
+                        now);
             }
             long next = kind == Kind.CRON ? Timing.next(cron, status.dueMillis(), now) : 0;
             return new Entry(
@@ -347,6 +374,10 @@ final class Jobs implements ClusterJobs {
     private final AtomicBoolean scanning = new AtomicBoolean();
     /** How often a submission looks again whether its copies are placed. */
     private static final Duration COPIES_POLL = Duration.ofMillis(50);
+    /** How often a member looks for work to place. */
+    private static final Duration SCAN = Duration.ofMillis(200);
+    /** How many finished jobs one scan removes at most, so that the work to place does not wait behind them. */
+    static final int REMOVALS_PER_SCAN = 50;
     /** How often a scan lists and reads every local entry, in case a change went unnoticed. */
     private static final Duration REFRESH = Duration.ofSeconds(30);
     /** Entries the scans listed or read, for tests. */
@@ -354,10 +385,22 @@ final class Jobs implements ClusterJobs {
     /** Local entries every scan reads. An entry whose partition left stays until a scan meets it. */
     private final Set<String> open = new LinkedHashSet<>();
     /**
-     * The other local entries: the scans need not read them before this deadline or result expiry.
+     * The other local entries: the scans need not read them before this deadline, result expiry or removal.
      * A change to one of them, seen by the local listener, opens it again.
      */
-    private final Map<String, Long> parked = new HashMap<>();
+    private final Map<String, Parked> parked = new HashMap<>();
+
+    private record Parked(long at, boolean finished) {}
+
+    /** How many parked entries are finished. */
+    private int finished;
+    /** Finished jobs this scan removed, or left to the next ones. */
+    private int removals;
+
+    /** What this member is the primary of: every registration, and those that are over. */
+    record Size(int registered, int finished) {}
+
+    private volatile Size size;
 
     private record Wake(long at, String id) {}
 
@@ -876,7 +919,8 @@ final class Jobs implements ClusterJobs {
                 status,
                 0,
                 null,
-                entry.detachment().changed(event));
+                entry.detachment().changed(event),
+                state == State.CANCELLED ? node.clock().millis() : 0);
         if (action != BatchAction.RESUME) {
             record(id, entry, action == BatchAction.PAUSE ? Decision.PAUSE : Decision.CANCEL);
         }
@@ -1045,7 +1089,7 @@ final class Jobs implements ClusterJobs {
                 unsure.add(partition);
             }
         });
-        node.scheduler().repeat(Duration.ofMillis(200), () -> {
+        node.scheduler().repeat(SCAN, () -> {
             node.watchSide();
             if (member.inMaintenance() && active.isEmpty()) return;
             if (scanning.compareAndSet(false, true))
@@ -1071,6 +1115,7 @@ final class Jobs implements ClusterJobs {
         if (member.inMaintenance() && active.isEmpty()) return;
         MemberContext.Side side = node.side();
         starved = false;
+        removals = 0;
         boolean heldBack = false;
         for (String id : List.copyOf(active.keySet())) {
             try {
@@ -1119,6 +1164,7 @@ final class Jobs implements ClusterJobs {
                 claiming = null;
             }
         }
+        size = new Size(open.size() + parked.size(), finished);
         doubts.keySet().retainAll(checked);
         orphans.retainAll(checked);
         if (suspended ? side.allowed() : heldBack) {
@@ -1143,6 +1189,7 @@ final class Jobs implements ClusterJobs {
             entriesRead.addAndGet(local.size());
             open.clear();
             parked.clear();
+            finished = 0;
             wakes.clear();
             open.addAll(local);
             refreshAt = now + REFRESH.toMillis();
@@ -1160,19 +1207,22 @@ final class Jobs implements ClusterJobs {
         }
         while (!wakes.isEmpty() && wakes.peek().at() <= now) {
             Wake due = wakes.poll();
-            if (parked.remove(due.id(), due.at())) open.add(due.id());
+            Parked entry = parked.get(due.id());
+            if (entry != null && entry.at() == due.at()) reopen(due.id());
         }
     }
 
     private void reopen(String id) {
-        parked.remove(id);
+        Parked entry = parked.remove(id);
+        if (entry != null && entry.finished()) finished--;
         open.add(id);
     }
 
-    /** Leaves the entry alone until it changes, or until {@code at}. */
-    private void park(String id, long at) {
+    /** Leaves an open entry alone until it changes, or until {@code at}. */
+    private void park(String id, long at, boolean over) {
         open.remove(id);
-        parked.put(id, at);
+        parked.put(id, new Parked(at, over));
+        if (over) finished++;
         if (at != Long.MAX_VALUE) wakes.add(new Wake(at, id));
     }
 
@@ -1210,11 +1260,15 @@ final class Jobs implements ClusterJobs {
         return applied != null;
     }
 
-    /** Records the next state of a detached job; {@code null} when it must try again: too few copies, or suspended since. */
+    /**
+     * Records the next state of a detached job, {@code null} to remove it. Returns {@code null} when it must try
+     * again: too few copies, or suspended since.
+     */
     private Boolean change(String id, Entry entry, Entry next) {
         if (starved || !node.side().allowed()) return null;
         try {
-            return maps.exchange(copies(), MAP, format.toBytes(id), format.toBytes(entry), format.toBytes(next))
+            byte[] update = next == null ? null : format.toBytes(next);
+            return maps.exchange(copies(), MAP, format.toBytes(id), format.toBytes(entry), update)
                     .applied();
         } catch (LegioException e) {
             var reason = ServiceMaps.classify(e);
@@ -1240,18 +1294,22 @@ final class Jobs implements ClusterJobs {
         // A stored suspension is an explicit pause. A partition only changes visible().
         if (entry.status().state() == State.SUSPENDED) return false;
         if (entry.task() == null) {
-            // Drop only the payload, never the rights or the identifier. A concurrent removal or
-            // resubmission (new generation) wins over this scan.
-            if (entry.detachment() != null && entry.status().state() == State.SUCCEEDED) {
-                Entry visible = entry.at(node.clock().millis());
-                if (visible == entry) park(id, entry.detachment().expiresAt());
+            long now = node.clock().millis();
+            long removable = entry.removableAt(compute.jobRetention().toMillis());
+            if (now >= removable) {
+                retire(id, entry, now);
+            } else if (entry.detachment() != null && entry.status().state() == State.SUCCEEDED) {
+                // Drop only the payload, never the rights or the identifier. A concurrent removal or
+                // resubmission (new generation) wins over this scan.
+                Entry visible = entry.at(now);
+                if (visible == entry) park(id, entry.detachment().expiresAt(), true);
                 else queue.replace(id, entry, visible);
-            } else park(id, Long.MAX_VALUE);
+            } else park(id, removable, true);
             return false;
         }
         if (entry.status().state() == State.WAITING
                 && entry.status().dueMillis() > node.clock().millis()) {
-            park(id, entry.status().dueMillis());
+            park(id, entry.status().dueMillis(), false);
             return false;
         }
         if (entry.status().dueMillis() > node.clock().millis()) return false;
@@ -1306,6 +1364,26 @@ final class Jobs implements ClusterJobs {
             }
         }
         return false;
+    }
+
+    /**
+     * Removes a job whose retention is over, as {@link #remove} does, unless it changed since. What one scan
+     * leaves is shared out between the next ones; a job that could not be removed waits for the next full pass.
+     */
+    private void retire(String id, Entry entry, long now) {
+        int rank = removals++;
+        if (rank >= REMOVALS_PER_SCAN) {
+            park(id, now + rank / REMOVALS_PER_SCAN * SCAN.toMillis(), true);
+            return;
+        }
+        park(id, now + REFRESH.toMillis(), true);
+        try {
+            if (entry.detachment() == null) queue.remove(id, entry);
+            else change(id, entry, null);
+        } catch (RuntimeException e) {
+            removals = Math.max(removals, REMOVALS_PER_SCAN); // the next one would probably fail too
+            throw e;
+        }
     }
 
     /** Releases the claim of a member that no longer works on it, asking that member from time to time. */
@@ -1392,6 +1470,11 @@ final class Jobs implements ClusterJobs {
     private Entry current(String id) {
         byte[] raw = maps.primary(MAP, format.toBytes(Objects.requireNonNull(id)));
         return raw == null ? null : (Entry) format.fromBytes(raw);
+    }
+
+    /** {@return what the last scan found, or null on a member that does none} A member in maintenance leaves its jobs. */
+    Size size() {
+        return size != null && member.inMaintenance() ? new Size(0, 0) : size;
     }
 
     /** {@return how many entries the scans listed or read so far} For tests. */

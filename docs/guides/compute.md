@@ -158,7 +158,7 @@ submitDetached ──► WAITING ──► RUNNING ──► SUCCEEDED
 | `CANCELLED` | State kept | `CancellationException` | Receipt of the same job, with no new attempt |
 | `EXPIRED` | Computation succeeded, value expired | `JobResultExpiredException` | Receipt of the same job, with no extension |
 | `SUSPENDED` | This side of a network partition cannot run it, `error` names the missing members | `IllegalStateException` | `JobRefusedException`, `UNAVAILABLE` |
-| Removed by `remove(id)` | `null` | `IllegalArgumentException` | A new job |
+| Removed by `remove(id)` or by the retention of finished jobs | `null` | `IllegalArgumentException` | A new job |
 
 - **Rights.** The submitter and the controllers can do everything. The readers follow and read. Another member receives `SecurityException` and does not see the job in `registrations()`. Replaying the request from a new member returns a receipt, without giving it any right: name in `readableBy`, in advance, the `nodeId` of the member that will read the result. These checks are meant for trusted members.
 - **Concurrent cancellation and completion.** Only one of the two transitions is kept. `cancel` returns `true` if the job is cancelled, `false` if it finished before. An interrupted step may already have produced external effects.
@@ -251,7 +251,8 @@ between the call to `status` and the call to `result`. In that case, handle `Job
 24 h. The period starts when the success is published. Keep the clocks of the members
 synchronized. As soon as the deadline is reached, the readers refuse the value and the primary removes it
 from the registration on its next pass. The identifier, the rights and the final state
-stay in memory until `remove(id)`. Plan this removal once a replay is no longer useful.
+stay in memory until `remove(id)`. Plan this removal once a replay is no longer useful, or let the cluster do it after a
+[set time](../reference/compute.md#removing-finished-jobs).
 Changing the period in a new request on the same identifier gives `CONFLICT`.
 
 ### Publish a large output

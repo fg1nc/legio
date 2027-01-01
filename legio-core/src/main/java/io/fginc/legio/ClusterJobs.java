@@ -15,6 +15,9 @@ import java.util.function.BiConsumer;
  * Recovery requires a surviving copy. Like maps, uniqueness assumes a connected cluster.
  * Jobs must tolerate replay after a crash. Services must cooperate with interruption.
  *
+ * <p>A finished job stays until {@link #remove}. When the members set {@code LEGIO_JOB_RETENTION_MS}, they remove
+ * it themselves that long after its end.
+ *
  * <p><b>Detached jobs</b> ({@link #submitDetached}): the receipt confirms that the job no longer needs its
  * submitter. The same request always finds the same job, and only the members its {@link JobDefinition}
  * names can follow, read, cancel or remove it.

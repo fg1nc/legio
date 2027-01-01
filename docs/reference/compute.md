@@ -190,7 +190,8 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
 - `submit(id, task)` registers a task, `submitPlan(id, first, steps...)` also registers
   the following steps. Each transition replicates the intermediate result with the rest of the plan.
   The identifiers are shared by jobs, services and periodic tasks. A new registration
-  returns `false` as long as the name is taken. The results stay in memory until `remove`.
+  returns `false` as long as the name is taken. The results stay in memory until `remove`,
+  or until the [retention of finished jobs](#removing-finished-jobs) when you set one.
 - A step in progress can be replayed if its primary goes down. Make its effects idempotent.
   Recovery assumes a surviving copy. Stopping all the members loses the queue.
   Ordinary calls to `executor()` stay tied to their caller.
@@ -203,6 +204,30 @@ if (status != null && status.state() == ClusterJobs.State.SUCCEEDED) {
   virtual thread. It must stop on interruption. A task that returns is restarted.
   `remove` requests the stop and frees the name. Uniqueness assumes a common view of the cluster.
   During a network partition, each side can run its own service or its own due time.
+
+### Removing finished jobs
+
+By default, a finished job stays registered with its result until someone calls `remove`. Jobs that nobody removes
+therefore take more and more memory. To bound them, set how long the cluster keeps a job after its end, for example 7 days:
+
+```java
+LegioConfig.builder().option(ComputeOptions.JOB_RETENTION, Duration.ofDays(7));   // or LEGIO_JOB_RETENTION_MS=604800000
+```
+
+- **What leaves.** The jobs that succeeded, failed or were cancelled, delayed ones included. The removal does what `remove`
+  does: the result is gone, `status` returns `null` and the identifier is free.
+- **What stays.** Anything waiting, running or paused, the services, and the recurring schedules, even cancelled. A
+  [durable batch](../../legio-batch/README.md) too, until you remove or forget it. A detached job whose `retainResultFor`
+  is longer stays until its result expires.
+- **When.** The time counts from the end of the job, by the clock of the member that recorded it. That time is part of the
+  registration, so a failure or a restart of a member does not change it. Keep the clocks synchronised. Each member
+  removes up to 50 jobs every 0.2 s: the first time, a large backlog leaves little by little.
+- **Repeated requests.** Once the job is removed, the same request starts a new one. Choose a time longer than the one
+  during which a client may repeat its request or read its result.
+- **Same value everywhere.** Each member applies its own value to the jobs it is the primary of. With different values, a
+  job never leaves before the shortest one. A member without the setting removes nothing.
+
+The [metrics](observability.md) `legio_jobs_registered` and `legio_jobs_finished` show the size of the registry.
 
 ### Delayed and periodic tasks
 
@@ -306,6 +331,8 @@ if (jobs.status("cloture-2026-12-24").state() == ClusterJobs.State.SUCCEEDED) {
 - **Replaying the same request** is always safe and finds the same job, running or finished.
 - **Canceling** (`cancel`) is an explicit request from the submitter or from a controller. Leaving the
   cluster cancels nothing. The `CANCELLED` state stays visible; `remove` forgets the job and frees the name.
+- **With a [retention of finished jobs](#removing-finished-jobs)**, the cluster does this removal itself: a request
+  replayed after it starts a new job.
 
 | Answer to `submitDetached` | What is recorded | What to do |
 |---|---|---|

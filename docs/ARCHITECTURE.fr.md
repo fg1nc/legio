@@ -1915,6 +1915,10 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   chaque passage. L'écouteur (`ServiceMaps.listenPrimary`) signale aussi les partitions dont le contenu a changé
   sans événement : le membre en devient primaire, y fusionne une autre copie ou la vide ; leurs clés sont alors
   relues. Par sécurité, une relecture complète a lieu toutes les 30 s.
+  Avec `ComputeOptions.JOB_RETENTION`, le même passage retire les jobs terminés depuis assez longtemps. L'inscription porte
+  l'heure de sa fin, et chaque job attend son retrait comme une tâche différée attend son heure : il n'y a pas de parcours en
+  plus. Un passage en retire 50 au plus, par la même écriture conditionnelle que `remove`, et répartit les autres sur les
+  passages suivants. Un lot durable n'est jamais retiré ainsi : sans son job, il repartirait ou passerait pour annulé.
   Un remplacement conditionnel réserve le travail. Un autre valide son résultat et l'étape
   suivante ensemble. Le changement de génération écarte les réponses tardives après suppression.
   La disparition du propriétaire rend l'étape à nouveau exécutable. L'inscription porte aussi la
@@ -1927,9 +1931,7 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   tâche périodique est un `CRON` dont le champ `cron` garde le texte du `Schedule` (`@rate PT30S PT0S` par exemple), et
   dont le champ `result` garde les dix dernières exécutions (`Runs`). `Timing` calcule l'échéance suivante : depuis
   l'échéance précédente pour cron et la fréquence, ce qui rattrape les retards dans l'ordre, depuis la fin de
-  l'exécution pour le délai. La structure de l'inscription n'a pas changé depuis la 0.9.0, car une réservation compare
-  les octets stockés à l'inscription réécrite : un champ de plus ferait échouer toute réservation d'une inscription
-  antérieure. À la réconciliation de deux copies de la même inscription périodique, une annulation l'emporte.
+  l'exécution pour le délai. À la réconciliation de deux copies de la même inscription périodique, une annulation l'emporte.
 - **Calcul détaché.** `submitDetached` écrit la même inscription, plus le soumetteur, les droits et
   l'empreinte SHA-256 de la définition (`JobDefinition.Encoded`). L'écriture demande `QUORUM` depuis un
   membre de données (au moins deux copies dès qu'il y a une copie de secours) et `AVAILABLE` depuis un
