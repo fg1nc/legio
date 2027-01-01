@@ -97,6 +97,11 @@ structure est accepté.
 | `columns` | Les colonnes à lire et leur type. Les autres sont ignorées |
 | `delimiter` | `,` par défaut |
 | `header` | `true` par défaut. Avec `false`, `columns` donne toutes les colonnes du fichier, dans l’ordre |
+| `multiline` | `false` par défaut. Mettez `true` si un champ entre guillemets contient un retour à la ligne |
+
+Un fichier de plus de 64 Mio est lu en plusieurs parts par plusieurs membres. Avec `multiline: true`, un seul membre lit
+chaque fichier. Sans ce réglage, un retour à la ligne dans un champ fait échouer l’étape, quelle que soit la taille du
+fichier.
 
 Un champ vide est nul. Une valeur qui n’a pas le bon type fait échouer l’étape, avec le fichier et la ligne.
 
@@ -330,7 +335,7 @@ Les membres se partagent la lecture par morceaux. Le découpage dépend de la so
 
 | Source | Un morceau |
 | --- | --- |
-| `CsvReader` | Un fichier. Un gros fichier unique est lu par un seul membre : coupez-le en plusieurs dans un répertoire |
+| `CsvReader` | Une part de 64 Mio d’un fichier. Avec `multiline: true`, un fichier entier |
 | `ParquetReader` | Un « row group » d’un fichier |
 | `JdbcReader` | Une part de `ranges`. Sans `ranges`, un seul membre lit toute la table |
 | `MapReader` | Une partition de la map |

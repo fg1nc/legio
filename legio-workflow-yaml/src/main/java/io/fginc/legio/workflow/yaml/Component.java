@@ -38,8 +38,9 @@ enum Component {
             String path = path(settings, "path");
             char delimiter = settings.character("delimiter", ',');
             boolean header = settings.flag("header", true);
+            boolean multiline = settings.flag("multiline", false);
             var columns = declared(settings);
-            return Shape.single(columns, false, plan -> new Plan.Csv(path, delimiter, header, columns));
+            return Shape.single(columns, false, plan -> new Plan.Csv(path, delimiter, header, multiline, columns));
         }
     },
 

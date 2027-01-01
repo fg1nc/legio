@@ -120,7 +120,7 @@ class CsvTest {
     }
 
     private static CsvRecords records(String text) throws IOException {
-        return new CsvRecords(new BufferedReader(new StringReader(text)), ',', 100);
+        return new CsvRecords(new BufferedReader(new StringReader(text)), ',', 100, true, true);
     }
 
     @Test
@@ -198,7 +198,7 @@ class CsvTest {
                 TASK);
         sink.commit("w", 1);
         try (var in = Files.newBufferedReader(out.resolve("part-00000.csv"))) {
-            var records = new CsvRecords(in, ',', 100);
+            var records = new CsvRecords(in, ',', 100, true, true);
             for (String value : prefix)
                 assertEquals(List.of("'" + value), records.next().values());
             for (String value : unchanged)
@@ -349,6 +349,124 @@ class CsvTest {
         Dataset<Row> bad = Datasets.on(a).read(CsvSource.of(file.toString()).type("n", CsvType.INT));
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, bad::count);
         assertTrue(e.getMessage().contains("line 3, column n"), e.getMessage());
+    }
+
+    /// Whatever the size of the parts, each line is read once, in order.
+    @Test
+    void aFileReadInPartsGivesTheSameRows() throws IOException {
+        for (String text : List.of(
+                "id,nom\n1,Zoé\n2,\"a,b\"\n\n3,\"dit \"\"oui\"\"\"\n4,été 🎄\n5,",
+                "\uFEFF\n\r\n\n\nid,nom\r\n10,Noël\r\n\r\n11,\r\n12,fin\r\n",
+                "id,nom\n",
+                "id,nom",
+                "",
+                "\n\n\n\n")) {
+            var file = Files.writeString(dir.resolve("a.csv"), text);
+            for (boolean header : new boolean[] {true, false}) {
+                var whole = CsvSource.of(file.toString()).header(header);
+                var expected = read(whole);
+                for (int bytes = 1; bytes <= 50; bytes++) {
+                    assertEquals(expected, read(whole.multiline(false).partBytes(bytes)), bytes + ": " + text);
+                }
+            }
+        }
+    }
+
+    /// No reading gives rows without an error, wherever the file is cut.
+    @Test
+    void aLineBreakInAFieldIsAlwaysSeenWhenReadInParts() throws IOException {
+        for (String text : List.of(
+                "id,nom\n1,a\n2,\"b\n9,c\"\n3,d\n",
+                "id,nom\n1,a\n2,\"b\r\n\r\n\r\n9,c\"\n",
+                "id,\"n\no\"\n1,a\n",
+                "id,nom\n1,\"\n\"\n2,\"\n\"\n")) {
+            var source =
+                    CsvSource.of(Files.writeString(dir.resolve("a.csv"), text).toString());
+            read(source);
+            for (int bytes = 1; bytes <= 50; bytes++) {
+                var parts = source.multiline(false).partBytes(bytes);
+                String message = assertThrows(IOException.class, () -> readAll(parts), bytes + ": " + text)
+                        .getMessage();
+                assertTrue(message.contains("set multiline to true"), message);
+            }
+        }
+    }
+
+    @Test
+    void anErrorGivesTheLineOfTheFile() throws IOException {
+        var lines = new ArrayList<>(List.of("n"));
+        for (int i = 0; i < 100; i++) lines.add("" + i);
+        lines.set(80, "quatre-vingts");
+        var file = Files.write(dir.resolve("a.csv"), lines);
+        var source = CsvSource.of(file.toString()).type("n", CsvType.INT).multiline(false);
+        for (int bytes : List.of(1, 7, 100, 10_000)) {
+            String message = assertThrows(IllegalArgumentException.class, () -> read(source.partBytes(bytes)))
+                    .getMessage();
+            assertTrue(message.contains("a.csv line 81, column n"), message);
+        }
+    }
+
+    @Test
+    void aVeryLongLineIsNotSearchedForEver() throws IOException {
+        var file = Files.writeString(dir.resolve("a.csv"), "a\r" + "x".repeat(200_000));
+        var source = CsvSource.of(file.toString())
+                .multiline(false)
+                .maxRecordChars(100)
+                .partBytes(1000);
+        var split = source.splits().get(1);
+        String message = assertThrows(IOException.class, () -> source.read(split, null, TASK))
+                .getMessage();
+        assertTrue(message.contains("set multiline to true"), message);
+    }
+
+    /// Two members share one file.
+    @Test
+    void severalMembersReadOneFile() throws IOException {
+        var lines = new ArrayList<>(List.of("n,texte"));
+        for (int i = 0; i < 20_000; i++) lines.add(i + ",ligne " + i % 7);
+        var file = Files.write(dir.resolve("a.csv"), lines);
+        var rows = Datasets.on(a)
+                .read(CsvSource.of(file.toString())
+                        .type("n", CsvType.LONG)
+                        .multiline(false)
+                        .partBytes(10_000));
+        assertTrue(rows.partitions() > 20, "" + rows.partitions());
+        assertEquals(
+                20_000L * 19_999 / 2,
+                rows.map(row -> (Long) row.get("n")).reduce(Long::sum).orElseThrow());
+    }
+
+    /// Reads every split, whatever becomes of the others, then gives the first failure.
+    private static List<Row> readAll(CsvSource source) throws IOException {
+        var rows = new ArrayList<Row>();
+        IOException first = null;
+        for (var split : source.splits()) {
+            try {
+                rows.addAll(read(source, split));
+            } catch (IOException failure) {
+                if (first == null) first = failure;
+            } catch (IllegalArgumentException consequence) {
+                // rows cut in the middle
+            }
+        }
+        if (first != null) throw first;
+        return rows;
+    }
+
+    private static List<Row> read(CsvSource source) throws IOException {
+        var rows = new ArrayList<Row>();
+        for (var split : source.splits()) rows.addAll(read(source, split));
+        return rows;
+    }
+
+    private static List<Row> read(CsvSource source, CsvSource.FileSplit split) throws IOException {
+        var rows = new ArrayList<Row>();
+        try {
+            source.read(split, null, TASK).forEachRemaining(rows::add);
+        } catch (java.io.UncheckedIOException failure) {
+            throw new IOException(failure.getMessage(), failure);
+        }
+        return rows;
     }
 
     private static List<String> names(Path directory) throws IOException {

@@ -23,12 +23,21 @@ final class CsvRecords {
 
     private final CloseableIterator<Fields> records;
     private final int maxRecordChars;
+    private final boolean multiline;
 
-    CsvRecords(BufferedReader in, char delimiter, int maxRecordChars) throws IOException {
+    /**
+     * @param multiline whether a field can hold a line break. Otherwise such a record fails
+     * @param start whether this is the start of a file, where a byte order mark is skipped
+     */
+    CsvRecords(BufferedReader in, char delimiter, int maxRecordChars, boolean multiline, boolean start)
+            throws IOException {
         this.maxRecordChars = maxRecordChars;
-        in.mark(1);
-        if (in.read() != 0xFEFF) {
-            in.reset();
+        this.multiline = multiline;
+        if (start) {
+            in.mark(1);
+            if (in.read() != 0xFEFF) {
+                in.reset();
+            }
         }
         records = CsvReader.builder()
                 .fieldSeparator(delimiter)
@@ -59,7 +68,8 @@ final class CsvRecords {
         } catch (CsvParseException e) {
             throw new IOException(
                     e.getMessage()
-                            + (e.getCause() == null ? "" : ": " + e.getCause().getMessage()),
+                            + (e.getCause() == null ? "" : ": " + e.getCause().getMessage())
+                            + (multiline ? "" : ". If a field holds a line break, set multiline to true"),
                     e);
         }
     }
@@ -81,7 +91,11 @@ final class CsvRecords {
                 throw new CsvParseException(
                         "A record longer than " + maxRecordChars + " characters at line " + getStartingLineNumber());
             }
-            values.add(length == 0 && !quoted ? null : new String(buffer, offset, length));
+            String value = length == 0 && !quoted ? null : new String(buffer, offset, length);
+            if (!multiline && quoted && value.indexOf('\n') >= 0) {
+                throw new CsvParseException("A field holds a line break at line " + getStartingLineNumber());
+            }
+            values.add(value);
         }
 
         @Override

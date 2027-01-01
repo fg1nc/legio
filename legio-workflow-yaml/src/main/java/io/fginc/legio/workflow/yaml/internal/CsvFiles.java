@@ -18,19 +18,23 @@ import java.util.Set;
 /// [Folder] travels: each member finds the files in its own directory.
 ///
 /// @param header whether the first line names the columns. Without it, `columns` are those of the files, in order
-public record CsvFiles(String path, char delimiter, boolean header, List<Column> columns)
-        implements DataSource<Row, CsvFiles.File> {
+/// @param multiline see [CsvSource#multiline]
+public record CsvFiles(String path, char delimiter, boolean header, boolean multiline, List<Column> columns)
+        implements DataSource<Row, CsvFiles.Part> {
     public CsvFiles {
         columns = List.copyOf(columns);
     }
 
+    /// See [CsvSource.FileSplit].
+    ///
     /// @param path under [Folder]
-    public record File(String path) implements DataSource.Split {}
+    public record Part(String path, long from, long to) implements DataSource.Split {}
 
     private CsvSource source(String path) throws IOException {
         var source = CsvSource.of(Folder.resolve(path).toUri().toString())
                 .delimiter(delimiter)
-                .header(header);
+                .header(header)
+                .multiline(multiline);
         if (!header) source = source.columns(columns.stream().map(Column::name).toArray(String[]::new));
         for (var column : columns)
             source = source.type(column.name(), column.type().csv());
@@ -48,21 +52,22 @@ public record CsvFiles(String path, char delimiter, boolean header, List<Column>
     }
 
     @Override
-    public List<File> splits() throws IOException {
+    public List<Part> splits() throws IOException {
         var root = Folder.root();
-        var files = new ArrayList<File>();
+        var parts = new ArrayList<Part>();
         for (var split : source(path).splits()) {
-            files.add(
-                    new File(root.relativize(Path.of(URI.create(split.path()))).toString()));
+            String file = root.relativize(Path.of(URI.create(split.path()))).toString();
+            parts.add(new Part(file, split.from(), split.to()));
         }
-        if (files.isEmpty()) throw new IOException("No .csv file in " + path);
-        return files;
+        if (parts.isEmpty()) throw new IOException("No .csv file in " + path);
+        return parts;
     }
 
     @Override
-    public Iterator<Row> read(File file, Filter filter, TaskContext task) throws IOException {
-        var source = source(file.path());
-        return new Rows(file.path(), source.read(new CsvSource.FileSplit(source.location()), null, task));
+    public Iterator<Row> read(Part part, Filter filter, TaskContext task) throws IOException {
+        var source = source(part.path());
+        var split = new CsvSource.FileSplit(source.location(), part.from(), part.to());
+        return new Rows(part.path(), source.read(split, null, task));
     }
 
     @Override
