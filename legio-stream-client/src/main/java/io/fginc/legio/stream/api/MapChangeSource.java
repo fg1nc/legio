@@ -29,9 +29,12 @@ import java.util.function.Consumer;
 
 /// A snapshot and its subsequent map changes, in partition order. Run one [#capture] or several
 /// [#autoCapture] candidates per map. The capture writes a bounded reliable topic per partition.
-/// Checkpoints and named subscribers resume by sequence, never by member or primary epoch.
-/// An expired offset fails closed. A reset requires rebuilding that partition from the following
-/// upserts. The collector publishes asynchronously, independently of the readers.
+/// Checkpoints and named subscribers resume by sequence, never by member or primary epoch. A
+/// position also names the image that it follows: when the log was lost and started again, it goes
+/// on with the RESET of the latest image, whatever the length of the new log. An expired offset does
+/// the same once a newer image is published, and fails closed until then. A reset requires rebuilding
+/// that partition from the following upserts. The collector publishes asynchronously, independently
+/// of the readers.
 ///
 /// @param map application map
 /// @param capacity retained records per partition including control records
@@ -112,6 +115,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
     /// The membership majority is a safeguard for connected clusters, not a consensus lease.
     /// Changes during an outage can be coalesced. The replacement republishes the current image
     /// behind RESET in each existing log, preserving offsets and retention bounds.
+    /// A capture whose log was lost states every partition again behind RESET.
     /// A capture that fails on a cluster access is tried again after 250 ms, then after a pause that
     /// doubles up to one minute, since each attempt writes a full image in the bounded logs.
     /// @param node running data member
@@ -126,7 +130,19 @@ public record MapChangeSource<K, V>(String map, int capacity)
 
     private record Owner(String member, long generation, UUID token) {}
 
-    private record Offset(UUID log, long next) {}
+    /** A position: the next record to read in a log, and the image whose records precede it. */
+    private record Offset(UUID log, UUID image, long next) {}
+
+    /** A record of a log: a change, and the image that it starts or follows. */
+    private record Entry<K, V>(UUID image, Change<K, V> change) {
+        boolean starts() {
+            return change.kind() == Kind.BEGIN || change.kind() == Kind.RESET;
+        }
+
+        Offset next(Offset at) {
+            return new Offset(at.log(), starts() ? image : at.image(), at.next() + 1);
+        }
+    }
 
     private record Cursor(String map, int partition, String subscriber) {}
 
@@ -134,7 +150,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         return p + "/" + map;
     }
 
-    private ReliableTopic<Change<K, V>> topic(LegioNode node, UUID log) {
+    private ReliableTopic<Entry<K, V>> topic(LegioNode node, UUID log) {
         return node.memberTopic(PREFIX + log, capacity);
     }
 
@@ -167,8 +183,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
     private Collector follow(LegioNode node, LegioMap<String, Owner> owners, Owner me, Standby candidate) {
         var collector = new Collector(node, owners, me, candidate);
         try {
-            var registration = node.<K, V>memberMap(map).follow((key, value) -> true, collector);
-            collector.attach(registration);
+            collector.follow();
             return collector;
         } catch (RuntimeException failure) {
             collector.finish(failure);
@@ -329,7 +344,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private final LegioMap<String, Owner> owners;
         private final Owner owner;
         private final LegioMap<String, Offset> images;
-        private final Map<Integer, Log<Change<K, V>>> logs = new HashMap<>();
+        private final Map<Integer, Log<Entry<K, V>>> logs = new HashMap<>();
         private final long started;
         private final CompletableFuture<Void> loaded = new CompletableFuture<>();
         private final CompletableFuture<Void> ended = new CompletableFuture<>();
@@ -337,8 +352,8 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private volatile boolean stopped;
         private final Standby candidate;
 
-        /** A partition's log, by its identity, and the lowest sequence that its next record can get. */
-        private record Log<T>(UUID id, ReliableTopic<T> topic, long next) {}
+        /** A partition's log, by its identity, its current image, and the sequence of its next record. */
+        private record Log<T>(UUID id, ReliableTopic<T> topic, UUID image, long next) {}
 
         Collector(LegioNode node, LegioMap<String, Owner> owners, Owner owner, Standby candidate) {
             this.candidate = candidate;
@@ -349,9 +364,12 @@ public record MapChangeSource<K, V>(String map, int capacity)
             started = MemberContext.of(node).clock().nanos();
         }
 
-        synchronized void attach(Registration next) {
-            if (stopped) next.close();
-            else registration = next;
+        // Each partition starts a new image. Under the lock, so that no call comes before the registration
+        // is known.
+        synchronized void follow() {
+            logs.clear();
+            if (registration != null) registration.close();
+            registration = node.<K, V>memberMap(map).follow((key, value) -> true, this);
         }
 
         @Override
@@ -403,46 +421,46 @@ public record MapChangeSource<K, V>(String map, int capacity)
 
         // follow() delivers state and concurrent mutations through the same ordered queue.
         // Fail closed on publication errors: continuing would silently skip this record.
-        private synchronized void record(int p, Kind kind, K k, V v) {
-            if (stopped) return;
+        // A sequence already given means that the log lost records: only the map can state them again.
+        // Returns whether the record is in the current image of a log that holds all of it.
+        private synchronized boolean record(int p, Kind kind, K k, V v) {
+            if (stopped) return false;
             try {
                 if (candidate != null && !candidate.permitted()) {
                     finish(null);
-                    return;
+                    return false;
                 }
                 var log = logs.get(p);
                 if (log == null || kind == Kind.RESET) log = startImage(p, log);
                 if (kind != Kind.RESET) {
-                    long sequence = log.topic().publish(new Change<>(p, kind, k, v));
-                    log = new Log<>(log.id(), log.topic(), sequence + 1);
+                    long sequence = log.topic().publish(new Entry<>(log.image(), new Change<>(p, kind, k, v)));
+                    if (sequence < log.next()) {
+                        follow();
+                        return false;
+                    }
+                    log = new Log<>(log.id(), log.topic(), log.image(), sequence + 1);
                 }
                 logs.put(p, log);
+                return true;
             } catch (RuntimeException failure) {
                 finish(failure);
+                return false;
             }
         }
 
         // The published boundary always names the log that holds it. Without a boundary, the current log
         // goes on and keeps its subscribers. Another boundary, left by the other side of a merge, wins:
-        // it is the one that subscribers read. A log that restarts lower has lost its records: a cursor
-        // could later fall in the middle of the new ones, so these go to a log of their own.
-        private Log<Change<K, V>> startImage(int p, Log<Change<K, V>> current) {
+        // it is the one that subscribers read. The log may have lost its records: the identity of the
+        // image tells the positions on them from those on the new ones.
+        private Log<Entry<K, V>> startImage(int p, Log<Entry<K, V>> current) {
             var stored = images.get(key(p));
-            var log = current;
-            if (log == null || stored != null && !stored.log().equals(log.id()))
-                log = open(stored == null ? UUID.randomUUID() : stored.log());
-            var marker = new Change<K, V>(p, stored == null && current == null ? Kind.BEGIN : Kind.RESET, null, null);
-            long first = log.topic().publish(marker);
-            if (first < log.next()) {
-                log = open(UUID.randomUUID());
-                first = log.topic().publish(marker);
-            }
-            images.put(key(p), new Offset(log.id(), first));
-            return new Log<>(log.id(), log.topic(), first + 1);
-        }
-
-        private Log<Change<K, V>> open(UUID id) {
-            return new Log<>(id, topic(node, id), 0);
+            var id = stored != null ? stored.log() : current != null ? current.id() : UUID.randomUUID();
+            var topic = current != null && id.equals(current.id()) ? current.topic() : topic(node, id);
+            var kind = stored == null && current == null ? Kind.BEGIN : Kind.RESET;
+            var image = UUID.randomUUID();
+            long first = topic.publish(new Entry<>(image, new Change<>(p, kind, null, null)));
+            images.put(key(p), new Offset(id, image, first));
+            return new Log<>(id, topic, image, first + 1);
         }
 
         @Override
@@ -463,25 +481,49 @@ public record MapChangeSource<K, V>(String map, int capacity)
 
         @Override
         public void onLoaded(int p, int remaining) {
-            record(p, Kind.READY, null, null);
-            if (remaining == 0) loaded.complete(null);
+            if (record(p, Kind.READY, null, null) && remaining == 0) loaded.complete(null);
         }
     }
 
-    private Partition partition(LegioNode node, int number) {
+    private Offset image(LegioNode node, int number) {
         Objects.checkIndex(number, MemberContext.of(node).partitionCount());
         var image = node.<String, Offset>memberMap(PREFIX + "images").get(key(number));
         if (image == null) throw new IllegalStateException("No captured snapshot for " + key(number));
-        return new Partition(map, number, image.log(), image.next());
+        return image;
     }
 
-    private static <K, V> List<Change<K, V>> read(ReliableTopic<Change<K, V>> log, long next, int max) {
+    /** Where a reader at {@code at} goes on: there, or at the latest image if its records are gone. */
+    private static <K, V> Offset resume(ReliableTopic<Entry<K, V>> log, Offset at, Offset image) {
+        if (at.image().equals(image.image())) return at;
+        return at.log().equals(image.log()) && continues(log, at) ? at : image;
+    }
+
+    // Another life of the log can hold a record at the same sequence. The position belongs to this one if
+    // the record before it, or the next one, is of its image, or if an image starts there.
+    private static <K, V> boolean continues(ReliableTopic<Entry<K, V>> log, Offset at) {
+        var batch = log.read(Math.max(0, at.next() - 1), 2);
+        long sequence = batch.first();
+        for (var entry : batch.messages()) {
+            if (sequence > at.next()) return false;
+            if (entry.image().equals(at.image()) || sequence == at.next() && entry.starts()) return true;
+            sequence++;
+        }
+        return false;
+    }
+
+    private static <K, V> List<Entry<K, V>> read(ReliableTopic<Entry<K, V>> log, long next, int max) {
         var batch = log.read(next, max);
         if (next < batch.start() || next > batch.next())
             throw new IllegalStateException("CDC log discontinuity at " + next);
         if (next < batch.oldest())
             throw new IllegalStateException("Expired CDC position " + next + ", oldest " + batch.oldest());
         return batch.messages();
+    }
+
+    // To a reader sent to an image that it did not choose, the first image of a log is a reset.
+    private static <K, V> Change<K, V> change(Entry<K, V> entry, boolean moved) {
+        var change = entry.change();
+        return moved && change.kind() == Kind.BEGIN ? new Change<>(change.partition(), Kind.RESET, null, null) : change;
     }
 
     /// The consumer's next offset and current retention bounds, in records including markers.
@@ -495,18 +537,19 @@ public record MapChangeSource<K, V>(String map, int capacity)
         }
     }
 
-    /// Inspects the replicated position without creating or advancing a cursor.
+    /// Inspects where the subscriber's next call starts, without creating or advancing a cursor.
     /// @param node consumer member
     /// @param name subscriber name
     /// @param number logical partition
     /// @return current bounds
     public Progress progress(LegioNode node, String name, int number) {
         if (name.isBlank()) throw new IllegalArgumentException("Expected a subscriber name");
-        var split = partition(node, number);
+        var image = image(node, number);
         var saved = node.<Cursor, Offset>memberMap(PREFIX + "cursors").get(new Cursor(map, number, name));
-        if (saved != null && !saved.log().equals(split.log())) throw new IllegalStateException("CDC log changed");
-        var bounds = topic(node, split.log()).read(0, 0);
-        return new Progress(saved == null ? split.first() : saved.next(), bounds.oldest(), bounds.next());
+        var log = topic(node, image.log());
+        long next = (saved == null ? image : resume(log, saved, image)).next();
+        var bounds = log.read(0, 0);
+        return new Progress(next, bounds.oldest(), bounds.next());
     }
 
     /// Discards an inactive subscriber's offset. Its next call starts with the latest snapshot
@@ -533,17 +576,10 @@ public record MapChangeSource<K, V>(String map, int capacity)
     public int consume(LegioNode node, String name, int number, int limit, Consumer<? super Change<K, V>> consumer) {
         Objects.requireNonNull(consumer);
         if (name.isBlank() || limit <= 0) throw new IllegalArgumentException("Expected a name and a positive limit");
-        var split = partition(node, number);
+        var image = image(node, number);
         var cursors = node.<Cursor, Offset>memberMap(PREFIX + "cursors");
         var cursor = new Cursor(map, number, name);
-        return deliver(
-                cursors,
-                cursor,
-                cursors.get(cursor),
-                new Offset(split.log(), split.first()),
-                topic(node, split.log()),
-                limit,
-                consumer);
+        return deliver(cursors, cursor, cursors.get(cursor), image, topic(node, image.log()), limit, consumer);
     }
 
     private int deliver(
@@ -551,18 +587,21 @@ public record MapChangeSource<K, V>(String map, int capacity)
             Cursor cursor,
             Offset before,
             Offset image,
-            ReliableTopic<Change<K, V>> log,
+            ReliableTopic<Entry<K, V>> log,
             int limit,
             Consumer<? super Change<K, V>> consumer) {
         if (before == null) {
             var previous = cursors.putIfAbsent(cursor, image);
             before = previous == null ? image : previous;
         }
-        if (!before.log().equals(image.log())) throw new IllegalStateException("CDC log changed");
-        var batch = read(log, before.next(), limit);
-        batch.forEach(consumer);
-        if (!batch.isEmpty()
-                && !cursors.replace(cursor, before, new Offset(before.log(), before.next() + batch.size())))
+        var at = resume(log, before, image);
+        boolean moved = at != before;
+        var batch = read(log, at.next(), limit);
+        for (var entry : batch) {
+            consumer.accept(change(entry, moved));
+            at = entry.next(at);
+        }
+        if (!batch.isEmpty() && !cursors.replace(cursor, before, at))
             throw new IllegalStateException("Concurrent CDC consumer");
         return batch.size();
     }
@@ -587,7 +626,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
 
         private record Handle<T>(UUID id, ReliableTopic<T> log) {}
 
-        private final Map<Integer, Handle<Change<K, V>>> logs = new HashMap<>();
+        private final Map<Integer, Handle<Entry<K, V>>> logs = new HashMap<>();
 
         private Subscriber(LegioNode node, String name) {
             this.node = node;
@@ -632,51 +671,91 @@ public record MapChangeSource<K, V>(String map, int capacity)
         var node = task.legio();
         int count = MemberContext.of(node).partitionCount();
         var result = new ArrayList<Partition>(count);
-        for (int p = 0; p < count; p++) result.add(partition(node, p));
+        for (int p = 0; p < count; p++) {
+            var image = image(node, p);
+            result.add(new Partition(map, p, image.log(), image.next()));
+        }
         return List.copyOf(result);
     }
+
+    /** Stands for the image of a split never read: its first record starts one. */
+    private static final UUID NO_IMAGE = new UUID(0, 0);
+
+    private static final int POSITION_BYTES = 5 * Long.BYTES;
 
     @Override
     public Reader<Change<K, V>> open(Partition split, byte[] position, TaskContext task) {
         var node = task.legio();
-        if (!map.equals(split.map()) || !partition(node, split.number()).log().equals(split.log()))
-            throw new IllegalStateException("CDC split no longer exists");
-        var log = topic(node, split.log());
-        var member = MemberContext.of(node);
-        long first = split.first();
-        if (position != null) {
-            var saved = ByteBuffer.wrap(position);
-            if (position.length != 24
-                    || !split.log().equals(new UUID(saved.getLong(), saved.getLong()))
-                    || (first = saved.getLong()) < 0) throw new IllegalArgumentException("Invalid CDC position");
+        if (!map.equals(split.map())) throw new IllegalArgumentException("Not a split of " + map);
+        Objects.checkIndex(split.number(), MemberContext.of(node).partitionCount());
+        Offset start = position == null ? new Offset(split.log(), NO_IMAGE, split.first()) : decode(position);
+        return new LogReader(node, split.number(), start);
+    }
+
+    private static byte[] encode(Offset at) {
+        return ByteBuffer.allocate(POSITION_BYTES)
+                .putLong(at.log().getMostSignificantBits())
+                .putLong(at.log().getLeastSignificantBits())
+                .putLong(at.image().getMostSignificantBits())
+                .putLong(at.image().getLeastSignificantBits())
+                .putLong(at.next())
+                .array();
+    }
+
+    private static Offset decode(byte[] position) {
+        if (position.length != POSITION_BYTES) throw new IllegalArgumentException("Invalid CDC position");
+        var in = ByteBuffer.wrap(position);
+        var at = new Offset(new UUID(in.getLong(), in.getLong()), new UUID(in.getLong(), in.getLong()), in.getLong());
+        if (at.next() < 0) throw new IllegalArgumentException("Invalid CDC position");
+        return at;
+    }
+
+    /** Reads one partition for a stream, whose checkpoints keep the position. */
+    private final class LogReader implements Reader<Change<K, V>> {
+        private final MemberContext member;
+        private final LegioNode node;
+        private final LegioMap<String, Offset> images;
+        private final String key;
+        private Offset at;
+        private UUID opened;
+        private ReliableTopic<Entry<K, V>> log;
+
+        LogReader(LegioNode node, int number, Offset start) {
+            this.node = node;
+            member = MemberContext.of(node);
+            images = node.memberMap(PREFIX + "images");
+            key = key(number);
+            at = start;
         }
-        long start = first;
-        return new Reader<>() {
-            long next = start;
 
-            @Override
-            public boolean poll(Duration wait, Emitter<Change<K, V>> out) throws InterruptedException {
-                long deadline = member.clock().nanos() + wait.toNanos();
-                while (true) {
-                    var changes = read(log, next, 256);
-                    for (var change : changes) {
-                        out.emit(change);
-                        next++;
-                    }
-                    long left = deadline - member.clock().nanos();
-                    if (!changes.isEmpty() || left <= 0) return true;
-                    member.scheduler().sleep(Duration.ofNanos(Math.min(left, 20_000_000)));
+        // Without a published boundary, the log goes on.
+        @Override
+        public boolean poll(Duration wait, Emitter<Change<K, V>> out) throws InterruptedException {
+            long deadline = member.clock().nanos() + wait.toNanos();
+            var image = images.get(key);
+            var current = image == null ? at : image;
+            if (!current.log().equals(opened)) {
+                log = topic(node, current.log());
+                opened = current.log();
+            }
+            var from = resume(log, at, current);
+            boolean moved = from != at;
+            while (true) {
+                var entries = read(log, from.next(), 256);
+                for (var entry : entries) {
+                    out.emit(change(entry, moved));
+                    from = entry.next(from);
+                    at = from;
                 }
+                long left = deadline - member.clock().nanos();
+                if (!entries.isEmpty() || left <= 0) return true;
+                member.scheduler().sleep(Duration.ofNanos(Math.min(left, 20_000_000)));
             }
+        }
 
-            @Override
-            public byte[] position() {
-                return ByteBuffer.allocate(24)
-                        .putLong(split.log().getMostSignificantBits())
-                        .putLong(split.log().getLeastSignificantBits())
-                        .putLong(next)
-                        .array();
-            }
-        };
+        @Override
+        public byte[] position() {
+            return encode(at);
+        }
     }
 }
