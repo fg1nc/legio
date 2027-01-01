@@ -52,13 +52,17 @@ Chaque pod reçoit :
 | `LEGIO_PUBLIC_ADDRESS` | IP du pod (downward API `status.podIP`) |
 | `LEGIO_PORT`, `LEGIO_HTTP_PORT` | `legio.clusterPort` (5701), `legio.httpPort` (8080) |
 | `LEGIO_HTTP_BIND_ADDRESS` | `0.0.0.0` : les sondes et le Service atteignent le pod par son adresse, avec ou sans jeton |
+| `LEGIO_HTTP_PROBE_PORT` | `legio.probePort` (8081) : le port des sondes, qui a ses propres connexions |
 | `LEGIO_HTTP_ADVERTISE` | `legio.httpAdvertise`, par défaut `<pod>.<release>-legio-headless.<namespace>.svc.<clusterDomain>:<httpPort>` : l'adresse de la console du pod, publiée aux autres membres pour que chaque console renvoie vers les autres |
 | `LEGIO_BACKUP_COUNT`, `LEGIO_PARTITION_COUNT` | `legio.backupCount` (1), `legio.partitionCount` (271) |
 | `JAVA_TOOL_OPTIONS` | cache DNS de la JVM à `jvm.dnsCacheTtlSeconds` (5 s) + `jvm.extraOptions` |
 
 **Sondes** : `startupProbe` et `livenessProbe` sur `/health/live`, `readinessProbe` sur
 `/health/safe/1` (rapport complet et redondance SAFE), jamais refusée en 429 : seules les attentes
-de plus de 5 s, comme celle du hook preStop, sont limitées, à 2 à la fois par adresse appelante. **Arrêt** : sur SIGTERM, le nœud transmet ses partitions
+de plus de 5 s, comme celle du hook preStop, sont limitées, à 2 à la fois par adresse appelante. Elles passent par
+`legio.probePort`, en HTTP simple, avec des connexions séparées de celles des clients de l'API. Aucun
+Service ne publie ce port. Avec une image qui ne le connaît pas, mettez `legio.probePort: 0` : les sondes passent alors par
+l'API. **Arrêt** : sur SIGTERM, le nœud transmet ses partitions
 aux autres avant de sortir ; `terminationGracePeriodSeconds` (60 s) borne ce transfert, à augmenter
 avec le volume de données par nœud.
 
@@ -294,12 +298,12 @@ valeurs `security.*` activent, à partir de Secrets existants :
 | `security.tls.keyStoreKey`, `.trustStoreKey`, `.passwordKey` | `keystore.p12`, `truststore.p12`, `password` | Avec `pkcs12`, clés du Secret : magasins et leur mot de passe |
 | `security.tls.certificateKey`, `.privateKeyKey`, `.caKey` | `tls.crt`, `tls.key`, `ca.crt` | Avec `pem`, clés du Secret : certificat et sa chaîne, clé privée non chiffrée, autorités |
 | `security.tls.peerVerification` | `ca` | `ca` : tout certificat signé par l'autorité du cluster ; `hostname` : chaque pod est annoncé par son nom DNS `<pod>.<service headless>.<namespace>.svc.<domaine>`, que son certificat doit porter |
-| `security.tls.http` | `true` | API HTTP en HTTPS avec le même certificat ; les sondes passent en HTTPS |
+| `security.tls.http` | `true` | API HTTP en HTTPS avec le même certificat ; les sondes restent en HTTP simple sur leur port, et passent en HTTPS avec `legio.probePort: 0` |
 | `security.clusterSecret.secretName`, `.key` | vide, `secret` | `LEGIO_CLUSTER_SECRET` : un pod sans ce secret ne rejoint pas le cluster |
 | `security.clusterSecret.generate` | `true` | Sans `secretName`, le chart crée le Secret du secret de cluster ; `false` : aucun secret |
 | `security.allowTokensOverPlainHttp` | `false` | Le chart refuse des jetons HTTP sans `security.tls.enabled` et `security.tls.http` ; `true` quand TLS s'arrête avant les pods (ingress, maillage) |
 | `service.allowUnauthenticated` | `false` | Le chart refuse `service.type` `NodePort` ou `LoadBalancer` sans jeton HTTP ; `true` pour l'accepter |
-| `networkPolicy.enabled`, `.clusterFrom`, `.httpFrom` | `false`, `[]`, `[]` | NetworkPolicy : port de cluster ouvert aux seuls pods de la release et à `clusterFrom` (membres lite des applications), port HTTP à `httpFrom` (à tous si vide). Le Service headless ne publie que le port de cluster |
+| `networkPolicy.enabled`, `.clusterFrom`, `.httpFrom` | `false`, `[]`, `[]` | NetworkPolicy : port de cluster ouvert aux seuls pods de la release et à `clusterFrom` (membres lite des applications), port HTTP à `httpFrom` (à tous si vide). Une liste dans `httpFrom` suffit à la créer, même sans `enabled` : donnez alors aussi les membres lite dans `clusterFrom` et Prometheus dans `httpFrom`. Le port des sondes n'y figure pas : le kubelet atteint les pods de son nœud sans règle. Le Service headless ne publie que le port de cluster |
 | `security.httpToken.secretName`, `.key` | vide, `token` | `LEGIO_HTTP_TOKEN` donne tous les droits à l’opérateur. Une clé vide dans le Secret arrête le pod au démarrage : l'API n'est jamais servie sans jeton quand le chart en attend un |
 | `security.httpClients.secretName`, `.key` | vide, `clients` | `LEGIO_HTTP_CLIENTS` contient les identités, jetons et droits (maps, lots, métriques) ; vide, même refus |
 | `legio.httpAllowedHosts` | `[]` | Sans jeton HTTP : noms d'hôte acceptés en plus des adresses IP, de `localhost`, des noms du pod et du Service client (`LEGIO_HTTP_ALLOWED_HOSTS`), par exemple celui d'un ingress |

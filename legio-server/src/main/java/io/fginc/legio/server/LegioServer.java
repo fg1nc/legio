@@ -34,7 +34,8 @@ import org.slf4j.LoggerFactory;
  * on one machine); when it is set, that exact port or the server stops. The same port serves the
  * web console at {@code /}, unless {@code LEGIO_UI=false}.
  * An API without access control listens on 127.0.0.1, unless {@code LEGIO_HTTP_BIND_ADDRESS} says otherwise
- * (see {@link HttpAddress}).
+ * (see {@link HttpAddress}). {@code LEGIO_HTTP_PROBE_PORT} serves the health probes on a port of their
+ * own as well (see {@link HealthProbes}).
  * The API is served over HTTPS and asks for a token as {@link HttpSecurity#fromEnvironment} says.
  * The node publishes the API's base URL to the other members, whose consoles link to it: the bound
  * port on the member's address, or {@code LEGIO_HTTP_ADVERTISE} (a URL, or host[:port]) when the
@@ -72,6 +73,7 @@ public final class LegioServer {
         InetAddress address;
         String configuredPort;
         int port;
+        Integer probePort;
         boolean webUi;
         WebTheme theme;
         boolean jmx;
@@ -92,7 +94,8 @@ public final class LegioServer {
             HttpLimits.install(env);
             address = HttpAddress.configured(env);
             configuredPort = env.get("LEGIO_HTTP_PORT");
-            port = configuredPort == null ? DEFAULT_HTTP_PORT : httpPort(configuredPort);
+            port = configuredPort == null ? DEFAULT_HTTP_PORT : port("LEGIO_HTTP_PORT", configuredPort);
+            probePort = HealthProbes.port(env);
             webUi = webUi(env.get("LEGIO_UI"));
             theme = WebTheme.of(env.get(WebTheme.VARIABLE));
             jmx = jmx(env.get("LEGIO_JMX"));
@@ -132,7 +135,10 @@ public final class LegioServer {
         security = extensions.protect(security);
         String advertise = env.get("LEGIO_HTTP_ADVERTISE");
         HttpApi api;
+        HealthProbes probes;
         try {
+            // First: an API that looks for a free port must not take this one.
+            probes = probePort == null ? null : HealthProbes.start(legio, address, probePort, security);
             api = HttpApi.start(
                     legio,
                     address,
@@ -186,6 +192,7 @@ public final class LegioServer {
                             if (jdbc != null) jdbc.close();
                             api.stop();
                             if (legio.isReady()) legio.shutdown();
+                            if (probes != null) probes.close();
                             started.close();
                             if (sent != null) sent.close();
                             if (recent != null) recent.stop();
@@ -198,6 +205,7 @@ public final class LegioServer {
                 api.port(),
                 api.published() ? "published as" : "not published to the other members:",
                 api.url());
+        if (probes != null) log.info("Health probes on port {}", probes.port());
         if (security.authenticator() == null) warnOpen(log, address != null, api);
         if (jdbc != null) log.info("JDBC listening on {} (TLS: {})", jdbc.address(), security.tls() != null);
         if (webUi) {
@@ -295,15 +303,15 @@ public final class LegioServer {
         }
     }
 
-    /** The port in {@code LEGIO_HTTP_PORT}, 0 for any free one; anything else is refused with the variable's name. */
-    static int httpPort(String setting) {
+    /** The port in the variable {@code name}, 0 for any free one; anything else is refused with that name. */
+    static int port(String name, String setting) {
         try {
             int port = Integer.parseInt(setting.strip());
             if (port >= 0 && port <= 65_535) return port;
         } catch (NumberFormatException e) {
             // reported below
         }
-        throw new IllegalArgumentException("LEGIO_HTTP_PORT: expected a port from 0 to 65535, not '" + setting + "'");
+        throw new IllegalArgumentException(name + ": expected a port from 0 to 65535, not '" + setting + "'");
     }
 
     /**

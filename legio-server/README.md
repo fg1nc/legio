@@ -278,6 +278,22 @@ machine, ou un nom qui la désigne, sans port. Une adresse invalide arrête le s
 Les sondes `/health` suivent la même adresse. Quand l’API n’écoute que sur la boucle locale et que le membre est
 annoncé à une autre adresse, le serveur ne publie pas son URL : elle mènerait les autres machines à elles-mêmes.
 
+### Port des sondes
+
+`LEGIO_HTTP_PROBE_PORT` (`--http-probe-port`) ajoute un port qui sert seulement `/health/live`, `/health/ready` et
+`/health/safe/…`, à la même adresse que l’API. Réglez-le quand un orchestrateur redémarre le serveur selon ses sondes :
+ce port a ses propres connexions, donc les sondes ont une réponse même quand l’API a toutes les siennes
+(`LEGIO_HTTP_MAX_CONNECTIONS`).
+
+```bash
+legio-server --http-port=8080 --http-probe-port=8081
+curl http://localhost:8081/health/live
+```
+
+Il répond en HTTP simple, même quand l’API est en HTTPS : une sonde ne dépend d’aucun certificat, et sa réponse ne dit
+que l’état du membre. Ne publiez pas ce port aux clients. L’API sert toujours `/health` sur son propre port. Le chart
+Helm utilise ce réglage.
+
 ### Sans jeton
 
 Sans `LEGIO_HTTP_TOKEN` ni `LEGIO_HTTP_CLIENTS`, l'API n'a pas de contrôle d'accès : réservez ce
@@ -428,6 +444,7 @@ décrit chaque réglage, ceux du serveur compris (ports, HTTPS, jetons, limites 
 |---|---|---|
 | `LEGIO_HTTP_PORT` | 8080, ou le suivant libre | Défini, ce port exactement ou le serveur s'arrête |
 | `LEGIO_HTTP_BIND_ADDRESS` | `127.0.0.1` sans contrôle d’accès, sinon toutes les interfaces | [Adresse d’écoute](#adresse-découte) de l’API |
+| `LEGIO_HTTP_PROBE_PORT` | aucun | [Port réservé aux sondes](#port-des-sondes) `/health` |
 | `LEGIO_HTTP_TOKEN` | aucun | Jeton opérateur, accès complet ; 16 caractères au moins |
 | `LEGIO_HTTP_CLIENTS` | aucun | Un client par ligne : `nom:jeton:read=map,rw=autre`, `nom:jeton:workflow` pour lancer des workflows, ou `nom:jeton:metrics` pour lire seulement `/metrics` ([droits](../docs/reference/security.fr.md#sécurité)) |
 | `LEGIO_HTTP_TLS` | `true` si le nœud utilise TLS | API en HTTPS (TLS 1.3) |

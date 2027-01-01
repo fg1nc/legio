@@ -27,6 +27,11 @@ legio:
   # Cluster protocol port (LEGIO_PORT) and HTTP API port (LEGIO_HTTP_PORT).
   clusterPort: 5701
   httpPort: 8080
+  # Port of the kubelet's probes (LEGIO_HTTP_PROBE_PORT), in plain HTTP: it serves /health alone, with
+  # connections of its own, apart from those of the clients of the API. No Service publishes it, and
+  # the NetworkPolicy leaves it to the pod's node. 0: the probes use httpPort, for an image that
+  # does not know this port.
+  probePort: 8081
   # ASCII banner in the logs at start (LEGIO_BANNER).
   banner: true
   # Register the node's local MXBean (LEGIO_JMX). Does not open a remote JMX port; /metrics stays.
@@ -226,8 +231,10 @@ service:
 
 # A NetworkPolicy (needs a network plugin that enforces it): the cluster port only from this
 # release's pods and clusterFrom, the HTTP port from httpFrom (everyone when empty). Members that
-# embed Legio (lite members) must be listed in clusterFrom.
+# embed Legio (lite members) must be listed in clusterFrom. The port of the probes is open to
+# neither: the kubelet reaches the pods of its node anyway.
 networkPolicy:
+  # A list in httpFrom creates the policy too, even when this is false.
   enabled: false
   # NetworkPolicyPeer objects, e.g. [{podSelector: {matchLabels: {app: billing}}}]
   clusterFrom: []

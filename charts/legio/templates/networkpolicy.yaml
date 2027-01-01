@@ -1,6 +1,7 @@
-{{- if .Values.networkPolicy.enabled }}
+{{- if or .Values.networkPolicy.enabled .Values.networkPolicy.httpFrom }}
 # Only the pods of this release, and the peers listed, reach the cluster port; the HTTP port is
-# open to networkPolicy.httpFrom (everyone when empty). Needs a network plugin that enforces it.
+# open to networkPolicy.httpFrom (everyone when empty). The port of the probes is not listed: only
+# the kubelet of the pod's node needs it. Needs a network plugin that enforces it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

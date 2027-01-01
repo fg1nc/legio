@@ -124,6 +124,9 @@ podAntiAffinity:
 {{- if ge (int .Values.preStopTimeoutSeconds) (int .Values.terminationGracePeriodSeconds) }}
 {{- fail "preStopTimeoutSeconds must leave time for SIGTERM within terminationGracePeriodSeconds" }}
 {{- end }}
+{{- if has (int .Values.legio.probePort) (list (int .Values.legio.httpPort) (int .Values.legio.clusterPort)) }}
+{{- fail "legio.probePort must differ from legio.httpPort and legio.clusterPort" }}
+{{- end }}
 {{- if and .Values.security.tls.enabled (not .Values.security.tls.secretName) }}
 {{- fail "security.tls.enabled needs security.tls.secretName: the Secret holding the PKCS12 stores, or the PEM files with security.tls.format=pem" }}
 {{- end }}

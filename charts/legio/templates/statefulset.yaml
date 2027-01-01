@@ -1,6 +1,13 @@
 {{- include "legio.validate" . }}
 {{- $tls := .Values.security.tls }}
 {{- $https := and $tls.enabled $tls.http }}
+{{- /* Where the kubelet probes. An installed release that keeps its old values has no probePort. */}}
+{{- $probe := "port: http" }}
+{{- if .Values.legio.probePort }}
+{{- $probe = "port: probes" }}
+{{- else if $https }}
+{{- $probe = "port: http\nscheme: HTTPS" }}
+{{- end }}
 {{- $files := .Values.files }}
 {{- $disk := eq $files.store "disk" }}
 {{- $persistence := .Values.persistence }}
@@ -98,6 +105,11 @@ spec:
             - name: http
               containerPort: {{ .Values.legio.httpPort }}
               protocol: TCP
+            {{- with .Values.legio.probePort }}
+            - name: probes
+              containerPort: {{ . }}
+              protocol: TCP
+            {{- end }}
           env:
             - name: LEGIO_CLUSTER_NAME
               value: {{ include "legio.clusterName" . | quote }}
@@ -125,6 +137,10 @@ spec:
               value: {{ .Values.legio.clusterPort | quote }}
             - name: LEGIO_HTTP_PORT
               value: {{ .Values.legio.httpPort | quote }}
+            {{- with .Values.legio.probePort }}
+            - name: LEGIO_HTTP_PROBE_PORT
+              value: {{ . | quote }}
+            {{- end }}
             # The probes and the Service reach the pod by its address, with or without a token.
             - name: LEGIO_HTTP_BIND_ADDRESS
               value: "0.0.0.0"
@@ -251,20 +267,14 @@ spec:
           startupProbe:
             httpGet:
               path: /health/live
-              port: http
-              {{- if $https }}
-              scheme: HTTPS
-              {{- end }}
+              {{- $probe | nindent 14 }}
             periodSeconds: {{ .Values.probes.startup.periodSeconds }}
             failureThreshold: {{ .Values.probes.startup.failureThreshold }}
             timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
           livenessProbe:
             httpGet:
               path: /health/live
-              port: http
-              {{- if $https }}
-              scheme: HTTPS
-              {{- end }}
+              {{- $probe | nindent 14 }}
             periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
             failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
             timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
@@ -272,17 +282,11 @@ spec:
             preStop:
               httpGet:
                 path: /health/safe/{{ .Values.preStopTimeoutSeconds }}
-                port: http
-                {{- if $https }}
-                scheme: HTTPS
-                {{- end }}
+                {{- $probe | nindent 16 }}
           readinessProbe:
             httpGet:
               path: /health/safe/1
-              port: http
-              {{- if $https }}
-              scheme: HTTPS
-              {{- end }}
+              {{- $probe | nindent 14 }}
             periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
             failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
             timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}

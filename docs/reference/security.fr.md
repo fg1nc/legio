@@ -228,7 +228,8 @@ jeton ou son fichier présents mais vides arrêtent aussi le serveur, au lieu de
 jeton. Avant toute authentification, une requête doit arriver en entier dans
 `LEGIO_HTTP_REQUEST_TIMEOUT` secondes et le serveur garde au plus `LEGIO_HTTP_MAX_CONNECTIONS`
 connexions : des connexions laissées à moitié ne peuvent plus épuiser les descripteurs du processus,
-partagés avec le port de cluster.
+partagés avec le port de cluster. `LEGIO_HTTP_PROBE_PORT` sert les sondes sur un port qui a ses propres
+connexions, en HTTP simple et sans jeton : réservez-le à l’orchestrateur.
 
 **Échecs d’authentification répétés.** Après dix réponses 401 consécutives pour une même
 adresse, le serveur répond [429](https://www.rfc-editor.org/rfc/rfc6585#section-4) avant de
