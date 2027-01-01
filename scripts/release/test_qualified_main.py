@@ -62,7 +62,7 @@ class QualificationTest(unittest.TestCase):
         if endpoint == f"repos/{REPO}/actions/runs/123/jobs?filter=latest&per_page=100":
             return {"jobs": self.jobs}
         self.assertTrue(endpoint.startswith(
-            f"repos/{REPO}/actions/workflows/nightly.yml/runs?branch=main&event=workflow_dispatch&head_sha="))
+            f"repos/{REPO}/actions/workflows/nightly.yml/runs?branch=main&head_sha="))
         return {"workflow_runs": [self.run_info] if self.base in endpoint else []}
 
     def check(self):
@@ -74,6 +74,12 @@ class QualificationTest(unittest.TestCase):
         self.assertEqual((123, self.base), self.check())
         self.commit("1.3.0-SNAPSHOT")
         self.assertEqual((123, self.base), self.check())
+
+    def test_the_scheduled_campaign_counts_like_a_night_started_by_hand(self):
+        with patch.dict(self.run_info, event="schedule"):
+            self.assertEqual((123, self.base), self.check())
+            with patch.dict(self.run_info, conclusion="failure"):
+                self.assertIsNone(self.check())
 
     def test_any_other_change_since_the_night_needs_full_checks(self):
         for name in ("README.md", "legio-examples/README.md", ".github/workflows/nightly.yml",

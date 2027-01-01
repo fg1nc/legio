@@ -164,7 +164,8 @@ python3 build_public_docs.py       # construit le site, demande mkdocs-material
 ### Rejouer une simulation
 
 Les simulations font tomber des membres et coupent le réseau de façon reproductible. [Nightly](.github/workflows/nightly.yml)
-en joue davantage sur `main`, avec des graines fixes et des graines tirées de la date.
+en joue davantage sur `main`, avec des graines fixes et des graines tirées de la date. Chaque
+week-end, la campagne complète ajoute les démos, le TCK JCache, PostgreSQL et les autres systèmes.
 Un échec donne sa graine et la commande qui la rejoue seule, par exemple
 
 ```sh
