@@ -155,7 +155,7 @@ Ils tournent sur les machines de GitHub.
 
 | Contrôle | Ce qu’il vérifie |
 | --- | --- |
-| [`build`](../.github/workflows/build.yml) | La compilation et les tests, sans les simulations, les démos ni le TCK JCache. D’autres contrôles s’ajoutent selon les fichiers modifiés. |
+| [`build`](../.github/workflows/build.yml) | La compilation et les tests, sans les simulations, les démos ni le TCK JCache. D’autres contrôles s’ajoutent selon les fichiers modifiés. Les tests se répartissent sur cinq machines, dans les jobs `tests (…)`. |
 | [`modularity-review`](../.github/workflows/modularity-review.yml) | Les cinq réponses du modèle de PR quand le cœur ou l’API change |
 
 Une fois la PR approuvée, elle passe par la file de fusion : GitHub la recompile sur la dernière version

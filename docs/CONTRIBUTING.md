@@ -154,7 +154,7 @@ They run on GitHub’s machines.
 
 | Check | What it verifies |
 | --- | --- |
-| [`build`](../.github/workflows/build.yml) | Compilation and tests, without the simulations, the demos or the JCache TCK. Other checks are added depending on the files changed. |
+| [`build`](../.github/workflows/build.yml) | Compilation and tests, without the simulations, the demos or the JCache TCK. Other checks are added depending on the files changed. The tests run on five machines, in the jobs `tests (…)`. |
 | [`modularity-review`](../.github/workflows/modularity-review.yml) | The five answers of the PR template when the core or the API changes |
 
 Once the PR is approved, it goes through the merge queue: GitHub rebuilds it on the latest version
