@@ -3,13 +3,16 @@ package io.fginc.legio.server;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.fginc.legio.compute.protocol.ComputeScheduling;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ComputePolicyTest {
     @Test
     void submittingMembersShareOneLimitPerApplication() {
-        var policy = ComputePolicy.parse("2;closing:2:3:a,b;simulation:-1:4:c");
+        var env = ServerCommandLine.parse(List.of("--compute-policy=2;closing:2:3:a,b;simulation:-1:4:c"), Map.of())
+                .environment();
+        var policy = ComputePolicy.parse(env.get("LEGIO_COMPUTE_POLICY"));
         assertEquals(2, policy.grantsPerBoost());
         assertEquals(Map.of("a", "closing", "b", "closing", "c", "simulation"), policy.callers());
         assertEquals(
