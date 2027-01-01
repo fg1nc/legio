@@ -705,6 +705,64 @@ class WorkflowFileRunTest {
         }
     }
 
+    private static final String CHECK = """
+            format: 1
+            workflow: ${nom}
+            parameters: { nom: string }
+            steps:
+              lignes: { type: CsvReader, path: lignes.csv, columns: { id: long, ville: string, montant: decimal } }
+              controle: { type: Check, from: lignes, %s }
+              sortie: { type: CsvWriter, from: controle, folder: "${nom}" }
+            """;
+
+    /// The rows go on as they are, those that come twice too.
+    @Test
+    void letsTheRowsThatFollowTheRulesGoOn() throws Exception {
+        var lines = List.of("id,ville,montant", "1,Lyon,1.50", "2,Lyon,1.5", "3,,0", "3,,0");
+        write("lignes.csv", lines);
+        var rules = Map.of(
+                "tout", "notNull: [id, montant], condition: \"montant >= 0 and id < 10\", rows: { least: 4, most: 4 }",
+                "unique", "unique: [id, ville, montant]",
+                "compte", "rows: { most: 5 }");
+        for (var rule : rules.entrySet()) {
+            boolean unique = rule.getKey().equals("unique");
+            write("lignes.csv", unique ? lines.subList(0, 4) : lines);
+            var status = run(CHECK.formatted(rule.getValue()), "nom", rule.getKey());
+            assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+            assertEquals(unique ? lines.subList(0, 4) : lines, read(rule.getKey()));
+        }
+        write("lignes.csv", List.of("id,ville,montant"));
+        var status = run(CHECK.formatted("rows: { most: 0 }, unique: [id]"), "nom", "vide");
+        assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
+    }
+
+    @Test
+    void stopsBeforeWritingWhenARuleIsBroken() throws Exception {
+        var refusals = Map.of(
+                "notNull: [id, ville]", "'ville' has no value in the row {id=3, ville=null, montant=0}",
+                "condition: montant > 0", "'montant > 0' is not true for the row {id=3, ville=null, montant=0}",
+                "condition: ville <> 'Metz'", "'ville <> 'Metz'' is not true for the row {id=3, ville=null, montant=0}",
+                "unique: [montant]", "several rows have {montant=1.5}",
+                "rows: { least: 4 }", "there are 3 rows, and 'rows' expects at least 4",
+                "rows: { most: 2 }", "there are 3 rows, and 'rows' expects at most 2");
+        write("lignes.csv", List.of("id,ville,montant", "1,Lyon,1.50", "2,Lyon,1.5", "3,,0"));
+        int number = 0;
+        for (var refusal : refusals.entrySet()) {
+            requireRefusal("faux-" + number++, refusal.getKey(), refusal.getValue());
+        }
+        write("lignes.csv", List.of("id,ville,montant"));
+        requireRefusal("vide", "rows: { least: 1 }", "there are 0 rows, and 'rows' expects at least 1");
+    }
+
+    private void requireRefusal(String name, String rule, String expected) throws Exception {
+        var status = run(CHECK.formatted(rule), "nom", name);
+        assertEquals(WorkflowStatus.State.FAILED, status.state(), status.toString());
+        String error = status.step("controle").error();
+        assertTrue(error.contains(expected), rule + ": " + error);
+        assertEquals(0, status.step("sortie").attempts());
+        assertFalse(Files.exists(files.resolve(name)));
+    }
+
     /// A file of 80 MB makes two parts, which the members share.
     @Test
     void sharesALargeCsvFile() throws Exception {

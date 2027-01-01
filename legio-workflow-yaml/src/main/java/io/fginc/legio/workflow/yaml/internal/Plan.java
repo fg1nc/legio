@@ -14,7 +14,8 @@ import java.util.stream.IntStream;
 /// Rows that one step computes at once. A plan holds the light steps of a file that need nothing kept between
 /// them. Its rows have the columns the file gives, in order.
 public sealed interface Plan extends Serializable
-        permits Join,
+        permits Checked,
+                Join,
                 Lookup,
                 Plan.All,
                 Plan.Csv,
@@ -33,8 +34,12 @@ public sealed interface Plan extends Serializable
 
     /// The same rows, each key once.
     default KeyedDataset<Row, Stored> stored(Inputs in) {
-        return rows(in).toKeyed(row -> row, row -> new Stored(1, List.of()))
-                .reduceByKey((a, b) -> new Stored(Math.addExact(a.copies(), b.copies()), a.rest()));
+        return stored(rows(in));
+    }
+
+    /// {@return each row once, with how many times it comes}
+    static KeyedDataset<Row, Stored> stored(Dataset<Row> rows) {
+        return rows.toKeyed(row -> row, row -> new Stored(1, List.of())).reduceByKey(Stored::plus);
     }
 
     /// The output of another step.
@@ -47,10 +52,11 @@ public sealed interface Plan extends Serializable
 
         @Override
         public Dataset<Row> rows(Inputs in) {
-            var names = columns;
-            return in.data()
-                    .dataset(in.steps().get(index))
-                    .entries()
+            return rows(in.data().dataset(in.steps().get(index)), columns);
+        }
+
+        static Dataset<Row> rows(KeyedDataset<Row, Stored> stored, List<String> names) {
+            return stored.entries()
                     .flatMap(entry -> Collections.nCopies(
                             Math.toIntExact(entry.getValue().copies()),
                             entry.getValue().row(names, entry.getKey())));

@@ -1,8 +1,8 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire du CSV, du Parquet, une base ou une map, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène
-ensuite le workflow comme un autre, avec les mêmes reprises.
+lire du CSV, du Parquet, une base ou une map, préparer les colonnes, contrôler, filtrer, croiser, totaliser, écrire. Le
+cluster mène ensuite le workflow comme un autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
@@ -226,6 +226,27 @@ Garde une seule fois les lignes identiques. Avec `keyColumns: [ville]`, il reste
 en comparant les colonnes de gauche à droite, une valeur nulle en dernier. Le résultat est donc le même à chaque
 exécution. Deux nombres égaux, comme 1.5 et 1.50, comptent pour un seul.
 
+### Check
+
+Contrôle les lignes, puis les donne sans les changer. Si une règle n’est pas respectée, l’étape échoue et le workflow
+s’arrête. L’erreur dit laquelle, avec un exemple.
+
+| Réglage | Règle |
+| --- | --- |
+| `notNull` | Ces colonnes ont toujours une valeur : `[ville, montant]` |
+| `unique` | Ces colonnes, prises ensemble, n’ont jamais deux fois les mêmes valeurs : `[id]` |
+| `condition` | Une [formule](#formules) vraie pour chaque ligne : `montant >= 0` |
+| `rows` | Le nombre de lignes : `{ least: 1, most: 100000 }`. Une seule des deux bornes suffit |
+
+Donnez au moins une règle. Une `condition` à laquelle une valeur nulle empêche de répondre n’est pas vraie : écrivez
+`montant >= 0 or montant is null` pour l’accepter. Pour `unique`, deux valeurs nulles sont égales, comme 1.5 et 1.50.
+
+Les étapes qui lisent un `Check` commencent quand il a réussi : elles n’écrivent donc rien de faux. Celles qui lisent
+directement l’étape d’avant ne l’attendent pas. Les lignes contrôlées sont gardées sur disque pendant le workflow.
+
+L’erreur, avec les valeurs de la ligne donnée en exemple, reste dans l’état du workflow. Pour écarter des lignes sans
+tout arrêter, prenez `RowFilter`.
+
 ### Aggregate
 
 | Réglage | Sens |
@@ -358,7 +379,7 @@ demande aussi des guillemets : `folder: "rapport-${version}"`.
 
 Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre, un croisement et les étapes sur
 les colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un
-total, un `Distinct`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas
+total, un `Distinct`, un `Check`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas
 `ventes` ni `grosses`. Il montre aussi chaque `MapReader`, comme une entrée du workflow.
 
 ### Répartir une grosse source
@@ -372,7 +393,7 @@ Les membres se partagent la lecture par morceaux. Le découpage dépend de la so
 | `JdbcReader` | Une part de `ranges`. Sans `ranges`, un seul membre lit toute la table |
 | `MapReader` | Une partition de la map |
 
-`Aggregate`, `Distinct`, `Join` et `MapWriter` répartissent ensuite les lignes selon leur clé. Les autres étapes
+`Aggregate`, `Distinct`, `Check`, `Join` et `MapWriter` répartissent ensuite les lignes selon leur clé. Les autres étapes
 calculent chaque ligne là où elle a été lue. Un seul membre écrit le résultat final, en un seul fichier pour le CSV et le
 Parquet.
 

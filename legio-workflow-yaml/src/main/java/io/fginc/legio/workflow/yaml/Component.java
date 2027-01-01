@@ -1,6 +1,7 @@
 package io.fginc.legio.workflow.yaml;
 
 import io.fginc.legio.LegioConfig;
+import io.fginc.legio.workflow.yaml.internal.Checked;
 import io.fginc.legio.workflow.yaml.internal.Column;
 import io.fginc.legio.workflow.yaml.internal.CsvFolder;
 import io.fginc.legio.workflow.yaml.internal.Database;
@@ -83,21 +84,16 @@ enum Component {
     ROW_FILTER("RowFilter", "from") {
         @Override
         Shape shape(Settings settings, Values values, List<Column> input) {
-            String text = settings.raw("filter");
-            try {
-                var condition = Formula.condition(text, input, values);
-                var ports = new LinkedHashMap<String, List<Column>>();
-                ports.put(ON, input);
-                ports.put(OFF, input);
-                return new Shape(
-                        ports,
-                        false,
-                        (port, plans) -> new Plan.Where(plans.getFirst(), condition, port.equals(ON)),
-                        null,
-                        null);
-            } catch (IllegalArgumentException wrong) {
-                throw settings.wrong("filter", "in '" + text + "', " + wrong.getMessage());
-            }
+            var condition = condition(settings, "filter", settings.raw("filter"), input, values);
+            var ports = new LinkedHashMap<String, List<Column>>();
+            ports.put(ON, input);
+            ports.put(OFF, input);
+            return new Shape(
+                    ports,
+                    false,
+                    (port, plans) -> new Plan.Where(plans.getFirst(), condition, port.equals(ON)),
+                    null,
+                    null);
         }
     },
 
@@ -213,6 +209,38 @@ enum Component {
                     : IntStream.range(0, input.size()).boxed().toList();
             var names = input.stream().map(Column::name).toList();
             return Shape.single(input, true, plan -> new Plan.Unique(plan, keys, names));
+        }
+    },
+
+    CHECK("Check", "from") {
+        @Override
+        Shape shape(Settings settings, Values values, List<Column> input) {
+            var filled = settings.has("notNull") ? columns(settings, "notNull", input) : List.<Integer>of();
+            var unique = settings.has("unique") ? columns(settings, "unique", input) : List.<Integer>of();
+            String text = settings.has("condition") ? settings.raw("condition") : null;
+            var condition = text == null ? null : condition(settings, "condition", text, input, values);
+            if (settings.has("rows") && !settings.nested("rows")) {
+                throw settings.wrong("rows", "'rows' must give bounds, such as { least: 1, most: 100 }");
+            }
+            var count = settings.has("rows") ? count(settings.under("rows")) : null;
+            if (filled.isEmpty() && unique.isEmpty() && condition == null && count == null) {
+                throw settings.wrong("", "no rule: give at least one of notNull, unique, condition and rows");
+            }
+            var names = input.stream().map(Column::name).toList();
+            // Kept, so that the steps that read it start only once every row is right.
+            return Shape.single(input, true, plan -> new Checked(plan, names, filled, unique, condition, text, count));
+        }
+
+        private static Checked.Count count(Settings settings) {
+            boolean most = settings.has("most");
+            if (!settings.has("least") && !most) {
+                throw settings.wrong("", "'rows' is empty: give 'least', 'most' or both");
+            }
+            long least = settings.has("least") ? settings.number("least", 0, Long.MAX_VALUE) : 0;
+            var count =
+                    new Checked.Count(least, most ? settings.number("most", least, Long.MAX_VALUE) : Long.MAX_VALUE);
+            settings.requireAllRead();
+            return count;
         }
     },
 
@@ -563,6 +591,14 @@ enum Component {
         throw settings.wrong(
                 setting,
                 "invalid name '" + name + "' for a " + setting + ": use letters without accents, digits and '_'");
+    }
+
+    private static Expr condition(Settings settings, String setting, String text, List<Column> input, Values values) {
+        try {
+            return Formula.condition(text, input, values);
+        } catch (IllegalArgumentException wrong) {
+            throw settings.wrong(setting, "in '" + text + "', " + wrong.getMessage());
+        }
     }
 
     /// The columns a reader declares.

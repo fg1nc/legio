@@ -15,6 +15,11 @@ public record Stored(long copies, List<Object> rest) implements Serializable {
         rest = Collections.unmodifiableList(new ArrayList<>(rest));
     }
 
+    /// The same row, as many times as both together.
+    Stored plus(Stored other) {
+        return new Stored(Math.addExact(copies, other.copies), rest);
+    }
+
     /// @param columns names of all the columns
     Row row(List<String> columns, Row key) {
         if (rest.isEmpty() && key.columns().equals(columns)) return new Row(columns, key.values());

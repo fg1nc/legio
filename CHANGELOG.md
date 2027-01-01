@@ -53,6 +53,9 @@
   donne que le nom de la base : l’adresse et le mot de passe restent sur les membres. (#241)
 - **Maps dans un fichier YAML.** `MapReader` lit une copie de la map, faite à la soumission. `MapWriter` range chaque ligne
   sous la valeur d’une colonne. (#241)
+- **Contrôles dans un fichier YAML.** `Check` arrête le workflow si une colonne est vide, si une valeur vient deux fois, si
+  une condition est fausse ou si le nombre de lignes n’est pas celui attendu. Les étapes suivantes n’ont alors rien
+  écrit. (#241)
 - **Gros fichiers CSV.** `CsvSource.multiline(false)` lit un fichier de plus de 64 Mio en plusieurs parts, sur plusieurs
   membres. C’est le réglage par défaut du `CsvReader` d’un fichier YAML : mettez `multiline: true` si un champ contient un
   retour à la ligne. (#241)
