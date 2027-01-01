@@ -4,6 +4,8 @@
 # One pull request per ecosystem and week, minor and patch updates grouped.
 # The base image of legio-server (digest in legio-server/build.gradle.kts) is refreshed by hand:
 # Dependabot only reads Dockerfiles.
+# So are the images of docker/observability.yaml, and the versions of palantir-java-format and Node.js in the catalog.
+# The security updates rely on .github/workflows/dependency-graph.yml for the Gradle dependencies.
 version: 2
 updates:
   - package-ecosystem: github-actions
