@@ -552,6 +552,8 @@ class MapChangeSourceTest {
                 assertEquals(RESET, events.getFirst().kind());
                 assertEquals(9, events.get(1).value());
                 assertEquals(READY, events.getLast().kind());
+                // An expired cursor goes to the new image by itself.
+                assertEquals(events, image(source, a, "late", p));
             }
         }
     }
