@@ -25,7 +25,10 @@ public interface JournalDisk {
         /** Writes every remaining byte of {@code buffers} at the end of the file, in order. */
         void append(ByteBuffer... buffers) throws IOException;
 
-        /** Returns once every byte appended so far is on the disk. */
+        /**
+         * Returns once every byte appended so far is on the disk. Two calls at once are allowed. After one
+         * failed, no later call of this file succeeds: the system reports a write it lost only once.
+         */
         void force() throws IOException;
 
         /** The file's length, appends included. */

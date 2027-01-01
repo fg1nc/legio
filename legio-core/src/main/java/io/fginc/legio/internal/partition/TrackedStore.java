@@ -8,6 +8,7 @@ import io.fginc.legio.spi.Versioned;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -244,6 +245,11 @@ public final class TrackedStore implements PartitionStore {
     @Override
     public void inBatch(int partition, Runnable writes) {
         store.inBatch(partition, writes);
+    }
+
+    @Override
+    public CompletableFuture<Void> inGroup(int partition, String map, byte[] key, Runnable writes) {
+        return store.inGroup(partition, map, key, writes);
     }
 
     @Override

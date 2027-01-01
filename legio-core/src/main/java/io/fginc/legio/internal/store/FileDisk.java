@@ -225,6 +225,11 @@ public final class FileDisk implements StorageDisk {
         private volatile boolean closed;
         private volatile long length;
 
+        /** One sync at a time, so that each knows how the one before it ended. */
+        private final Object syncing = new Object();
+        /** Why a sync failed; no later one can be believed. Guarded by {@link #syncing}. */
+        private IOException broken;
+
         Channel(Path file, FileChannel channel, long length) {
             this.file = file;
             this.channel = channel;
@@ -269,16 +274,23 @@ public final class FileDisk implements StorageDisk {
         @Override
         public void force() throws IOException {
             uninterrupted(() -> {
-                while (true) {
-                    FileChannel current = channel;
-                    try {
-                        current.force(false);
-                        return;
-                    } catch (ClosedChannelException e) {
-                        // Closed for good, or by an append interrupted meanwhile that opens the file again.
-                        while (channel == current) {
-                            if (closed) throw e;
-                            Thread.sleep(1);
+                synchronized (syncing) {
+                    if (broken != null)
+                        throw new IOException("An earlier sync of " + file + " failed: " + broken.getMessage(), broken);
+                    while (true) {
+                        FileChannel current = channel;
+                        try {
+                            current.force(false);
+                            return;
+                        } catch (ClosedChannelException e) {
+                            // Closed for good, or by an append interrupted meanwhile that opens the file again.
+                            while (channel == current) {
+                                if (closed) throw e;
+                                Thread.sleep(1);
+                            }
+                        } catch (IOException e) {
+                            broken = e;
+                            throw e;
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 package io.fginc.legio.internal.data;
 
 import io.fginc.legio.LegioConfig;
+import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.MapConfig;
 import io.fginc.legio.MapStats;
 import io.fginc.legio.MapStoreConfig;
@@ -149,6 +150,8 @@ public final class MapService implements Maps, LocalPartitions {
 
     private final LegioConfig config;
     private final boolean boundedMaps;
+    /** The journal of the persistent maps syncs each change before it is confirmed. */
+    private final boolean syncsEachWrite;
     /** How long a write without consistency level waits for its backups: half the caller's call timeout. */
     private final Duration backupPatience;
 
@@ -273,6 +276,7 @@ public final class MapService implements Maps, LocalPartitions {
             ToIntFunction<String> minimumCopies) {
         this.config = config;
         this.boundedMaps = config.maps().values().stream().anyMatch(map -> map.maxSize() > 0);
+        this.syncsEachWrite = config.persistence() && config.persistenceSync() == PersistenceSync.ALWAYS;
         this.backupPatience = config.callTimeout().dividedBy(2);
         this.offHeap = offHeap;
         this.minimumCopies = minimumCopies;
@@ -2366,15 +2370,17 @@ public final class MapService implements Maps, LocalPartitions {
                         stopped[0] = e; // once the writes before it are on their way
                     }
                 };
-                partitions.withLock(p, () -> {
-                    if (!partitions.serves(p, map)) return;
-                    if (to - from == 1) writes.run();
-                    else store.inBatch(p, writes);
-                    // Known as applied only once durable: the same attempt sent again must not be answered sooner.
+                UncheckedIOException[] unsynced = {null};
+                durably(p, null, null, unsynced, () -> {
+                    if (!partitions.serves(p, map)) return null;
+                    store.inBatch(p, writes);
+                    // The same attempt sent again waits for the same changes before its answer.
                     for (Backups.Write w : group.writes) {
                         if (w.receipt() != null) ownership[p].receipts.remember(w.receipt(), w.key(), clock.millis());
                     }
+                    return null;
                 });
+                if (unsynced[0] != null) throw unsynced[0];
             } catch (UncheckedIOException unsynced) {
                 // In memory, maybe not on the disk: none is confirmed, and the journal refuses the next ones.
                 fail(first, outcomes.size(), unsynced.getMessage() + "; part of the batch may have been applied");
@@ -2820,7 +2826,8 @@ public final class MapService implements Maps, LocalPartitions {
         long[] servedEpoch = {0};
         WriteReceipt[] receipt = {null};
         Versioned[] queued = {null};
-        Decision decision = partitions.withLock(p, () -> {
+        UncheckedIOException[] unsynced = {null};
+        Decision decision = durably(p, map, key, unsynced, () -> {
             // The member may have stopped while waiting for the partition or probing replicas.
             if ((!operation.isRead() || external != null) && backFromPause()) return null;
             if (!operation.isRead()) requireWritable();
@@ -3105,6 +3112,14 @@ public final class MapService implements Maps, LocalPartitions {
             else discard(p, observedEpoch, dropped); // entries evicted to make room before the store refused
             return new Refused(decision.refusal());
         }
+        if (unsynced[0] != null) {
+            // What the answer tells is in memory only, and a restart of this member may bring back what was before.
+            if (operation.isRead()) throw unsynced[0];
+            throw new UnknownOutcomeException(
+                    "Unknown outcome of " + operation.label() + " on " + map + ": its primary has it in memory, and its"
+                            + " disk did not keep it (" + unsynced[0].getMessage() + ")",
+                    unsynced[0]);
+        }
         if (outcome == SKIP) {
             if (decision.repair() != null) {
                 replication.repair(replicas, new Backup(map, p, observedEpoch, key, decision.repair()), replies);
@@ -3144,6 +3159,38 @@ public final class MapService implements Maps, LocalPartitions {
             return new Unavailable(required, acknowledged.copies(), true, acknowledged.refusal());
         return new MapResponse(
                 true, outcome.value(), outcome.flag(), servedEpoch[0], remaining == null ? 0 : remaining[0]);
+    }
+
+    /**
+     * Runs {@code action} under the lock of the partition, for an answer about {@code key} ({@code null}: about
+     * several). When the journal syncs each change, waits then, without the lock, until what the answer tells is on
+     * the disk: the changes of {@code action}, or the last one of the key. Nothing may leave before, neither the
+     * answer nor the copies for the backups.
+     *
+     * @param unsynced receives why the disk did not keep it, the change being in memory; left alone otherwise
+     */
+    private <T> T durably(int p, String map, byte[] key, UncheckedIOException[] unsynced, Supplier<T> action) {
+        if (!syncsEachWrite) return partitions.withLock(p, action);
+        List<T> result = new ArrayList<>(1);
+        CompletableFuture<Void> sync =
+                partitions.withLock(p, () -> store.inGroup(p, map, key, () -> result.add(action.get())));
+        if (sync == null) return result.getFirst();
+        boolean interrupted = false;
+        while (true) {
+            try {
+                scheduler.await(sync);
+                break;
+            } catch (InterruptedException e) {
+                interrupted = true; // the change is made: its outcome comes with the sync
+            } catch (ExecutionException e) {
+                unsynced[0] = e.getCause() instanceof UncheckedIOException lost
+                        ? lost
+                        : new UncheckedIOException(new IOException(e.getCause()));
+                break;
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+        return result.getFirst();
     }
 
     /** Whether the time to live of {@code next} ends before that of {@code previous}. */
@@ -3454,7 +3501,8 @@ public final class MapService implements Maps, LocalPartitions {
                         backup.event().mark());
             } else {
                 // Under one lock with the copy: once primary, this member answers an attempt sent again.
-                verdict = partitions.withLock(p, () -> {
+                UncheckedIOException[] unsynced = {null};
+                verdict = durably(p, backup.map(), backup.key(), unsynced, () -> {
                     BackupVerdict v = partitions.applyBackup(
                             p,
                             backup.map(),
@@ -3469,6 +3517,7 @@ public final class MapService implements Maps, LocalPartitions {
                     }
                     return v;
                 });
+                if (unsynced[0] != null) throw unsynced[0];
             }
         } catch (UncheckedIOException | StoreFullException e) {
             return refusedBackup(backup.map(), e);
@@ -3500,7 +3549,8 @@ public final class MapService implements Maps, LocalPartitions {
         RuntimeException[] refused = {null};
         List<Backups.Write> taken = new ArrayList<>(group.writes().size());
         try {
-            partitions.withLock(p, () -> {
+            UncheckedIOException[] unsynced = {null};
+            durably(p, null, null, unsynced, () -> {
                 store.inBatch(p, () -> {
                     for (Backups.Write w : group.writes()) {
                         try {
@@ -3525,7 +3575,9 @@ public final class MapService implements Maps, LocalPartitions {
                     if (receipt != null)
                         ownership[p].receipts.remember(receipt, receipt.keyed() ? w.key() : null, clock.millis());
                 }
+                return null;
             });
+            if (unsynced[0] != null) throw unsynced[0];
         } catch (UncheckedIOException unsynced) {
             return refusedBackup(map, unsynced);
         }
