@@ -1643,7 +1643,7 @@ class WebConsoleTest {
             browser.await("document.getElementById('live-label').textContent", "En direct"::equals);
             browser.eval(INSTALLED_VIEW);
             String tab = "document.getElementById('tab-view-orders')?.textContent";
-            String text = "document.querySelector('#view .installed')?.innerText.replace(/\\s+/g, ' ')";
+            String text = "document.querySelector('#view').innerText.replace(/\\s+/g, ' ')";
             // Each read asks the services again, as the page does every 30 seconds.
             String shown = "(installedViews.discover(api), " + text + ")";
             browser.await(
