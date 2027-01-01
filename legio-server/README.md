@@ -282,6 +282,22 @@ machine, or a name that resolves to it, without a port. An invalid address stops
 The `/health` probes follow the same address. When the API listens only on the loopback interface and the member is
 announced at another address, the server does not publish its URL: it would lead the other machines to themselves.
 
+### Probe port
+
+`LEGIO_HTTP_PROBE_PORT` (`--http-probe-port`) adds a port that serves only `/health/live`, `/health/ready` and
+`/health/safe/…`, at the same address as the API. Set it when an orchestrator restarts the server according to its probes:
+this port has connections of its own, so the probes get an answer even when the API has all of its own in use
+(`LEGIO_HTTP_MAX_CONNECTIONS`).
+
+```bash
+legio-server --http-port=8080 --http-probe-port=8081
+curl http://localhost:8081/health/live
+```
+
+It answers in plain HTTP, even when the API uses HTTPS: a probe depends on no certificate, and its answer tells
+only the state of the member. Do not publish this port to clients. The API still serves `/health` on its own port. The Helm
+chart uses this setting.
+
 ### Without a token
 
 Without `LEGIO_HTTP_TOKEN` or `LEGIO_HTTP_CLIENTS`, the API has no access control: keep this
@@ -432,6 +448,7 @@ describes each setting, including those of the server (ports, HTTPS, tokens, HTT
 |---|---|---|
 | `LEGIO_HTTP_PORT` | 8080, or the next free one | When set, exactly this port or the server stops |
 | `LEGIO_HTTP_BIND_ADDRESS` | `127.0.0.1` without access control, otherwise all interfaces | [Listen address](#listen-address) of the API |
+| `LEGIO_HTTP_PROBE_PORT` | none | [Port reserved for the probes](#probe-port) `/health` |
 | `LEGIO_HTTP_TOKEN` | none | Operator token, full access; at least 16 characters |
 | `LEGIO_HTTP_CLIENTS` | none | One client per line: `name:token:read=map,rw=other`, `name:token:workflow` to run workflows, or `name:token:metrics` to read only `/metrics` ([rights](../docs/reference/security.md#security)) |
 | `LEGIO_HTTP_TLS` | `true` if the node uses TLS | API over HTTPS (TLS 1.3) |

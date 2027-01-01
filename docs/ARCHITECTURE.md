@@ -414,6 +414,8 @@ request, before any authentication, no longer holds its connection forever. The 
 responses is not bounded, because of the event streams, which `EventsApi` limits to 8 per identity
 (per address without a token) and to half of the connections. `/health/safe/` counts
 only the waits of more than 5 s, per address: the readiness probe is never refused.
+`HealthProbes` also serves these routes, alone, on `LEGIO_HTTP_PROBE_PORT`: the JDK counts the connections
+per server, so those of the API take no place there. This port stays in plain HTTP.
 `GET /map-ops/<map>/query` answers in pages (`LegioMap.page(cursor, limit, filter)`) bounded in
 lines and in characters: the node holds only one page of entries at a time.
 
@@ -3009,6 +3011,11 @@ and ignores security; it replays the same scenarios as before.
   Each read of the handshake is bounded by the `connectTimeout`; the handshake runs on its own
   virtual thread, never on the accept loop. The reads are not buffered: no
   byte of the first frame is consumed.
+
+- **Acceptance** (`internal.net.Acceptor`). An accepted connection has three times the `connectTimeout` for its
+  whole handshake (TLS, hello, proof). At most 1,024 are in progress at once, 512 of them per address: beyond that, the
+  oldest is closed, and the connection that arrives keeps its chance. A failed `accept()` is retried
+  after a pause that doubles, from 10 ms to 1 s. These warnings are logged at most once per minute.
 - **Refusals.** `HandshakeException` carries a `Reason`; `TcpTransport` logs a refusal as a
   warning the first time per (reason, peer) pair, then at debug level: a badly configured node
   that tries again at each synchronization does not fill the logs.

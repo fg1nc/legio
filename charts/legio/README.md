@@ -56,14 +56,17 @@ Each pod receives:
 | `LEGIO_PUBLIC_ADDRESS` | IP of the pod (downward API `status.podIP`) |
 | `LEGIO_PORT`, `LEGIO_HTTP_PORT` | `legio.clusterPort` (5701), `legio.httpPort` (8080) |
 | `LEGIO_HTTP_BIND_ADDRESS` | `0.0.0.0`: the probes and the Service reach the pod by its address, with or without a token |
+| `LEGIO_HTTP_PROBE_PORT` | `legio.probePort` (8081): the port of the probes, which has connections of its own |
 | `LEGIO_HTTP_ADVERTISE` | `legio.httpAdvertise`, by default `<pod>.<release>-legio-headless.<namespace>.svc.<clusterDomain>:<httpPort>`: the address of the pod's console, published to the other members so that each console links to the others |
 | `LEGIO_BACKUP_COUNT`, `LEGIO_PARTITION_COUNT` | `legio.backupCount` (1), `legio.partitionCount` (271) |
 | `JAVA_TOOL_OPTIONS` | DNS cache of the JVM at `jvm.dnsCacheTtlSeconds` (5 s) + `jvm.extraOptions` |
 
 **Probes**: `startupProbe` and `livenessProbe` on `/health/live`, `readinessProbe` on
 `/health/safe/1` (complete report and SAFE redundancy), never refused with a 429: only the waits
-longer than 5 s, like that of the preStop hook, are limited, to 2 at a time per calling address. **Shutdown**: on SIGTERM, the
-node hands its partitions over to the others before it exits; `terminationGracePeriodSeconds` (60 s) bounds this transfer.
+longer than 5 s, like that of the preStop hook, are limited, to 2 at a time per calling address. They go through
+`legio.probePort`, in plain HTTP, with connections separate from those of the API clients. No
+Service publishes this port. With an image that does not know it, set `legio.probePort: 0`: the probes then go through
+the API. **Shutdown**: on SIGTERM, the node hands its partitions over to the others before it exits; `terminationGracePeriodSeconds` (60 s) bounds this transfer.
 Increase it with the volume of data per node.
 
 ## Change the Legio version
@@ -298,12 +301,12 @@ named by a `LEGIO_*_FILE` variable: no secret is in the environment of the conta
 | `security.tls.keyStoreKey`, `.trustStoreKey`, `.passwordKey` | `keystore.p12`, `truststore.p12`, `password` | With `pkcs12`, keys of the Secret: the stores and their password |
 | `security.tls.certificateKey`, `.privateKeyKey`, `.caKey` | `tls.crt`, `tls.key`, `ca.crt` | With `pem`, keys of the Secret: certificate and its chain, unencrypted private key, authorities |
 | `security.tls.peerVerification` | `ca` | `ca`: any certificate signed by the cluster authority; `hostname`: each pod is announced by its DNS name `<pod>.<headless service>.<namespace>.svc.<domain>`, which its certificate must carry |
-| `security.tls.http` | `true` | HTTP API over HTTPS with the same certificate; the probes switch to HTTPS |
+| `security.tls.http` | `true` | HTTP API over HTTPS with the same certificate; the probes stay in plain HTTP on their port, and switch to HTTPS with `legio.probePort: 0` |
 | `security.clusterSecret.secretName`, `.key` | empty, `secret` | `LEGIO_CLUSTER_SECRET`: a pod without this secret does not join the cluster |
 | `security.clusterSecret.generate` | `true` | Without `secretName`, the chart creates the Secret that holds the cluster secret; `false`: no secret |
 | `security.allowTokensOverPlainHttp` | `false` | The chart refuses HTTP tokens without `security.tls.enabled` and `security.tls.http`; `true` when TLS ends before the pods (ingress, service mesh) |
 | `service.allowUnauthenticated` | `false` | The chart refuses a `service.type` of `NodePort` or `LoadBalancer` without an HTTP token; `true` to accept it |
-| `networkPolicy.enabled`, `.clusterFrom`, `.httpFrom` | `false`, `[]`, `[]` | NetworkPolicy: cluster port open only to the pods of the release and to `clusterFrom` (lite members of the applications), HTTP port open to `httpFrom` (to everyone if empty). The headless Service publishes only the cluster port |
+| `networkPolicy.enabled`, `.clusterFrom`, `.httpFrom` | `false`, `[]`, `[]` | NetworkPolicy: cluster port open only to the pods of the release and to `clusterFrom` (lite members of the applications), HTTP port open to `httpFrom` (to everyone if empty). A list in `httpFrom` is enough to create it, even without `enabled`: then also give the lite members in `clusterFrom` and Prometheus in `httpFrom`. The port of the probes is not in it: the kubelet reaches the pods of its node without a rule. The headless Service publishes only the cluster port |
 | `security.httpToken.secretName`, `.key` | empty, `token` | `LEGIO_HTTP_TOKEN` gives all rights to the operator. An empty key in the Secret stops the pod at startup: the API is never served without a token when the chart expects one |
 | `security.httpClients.secretName`, `.key` | empty, `clients` | `LEGIO_HTTP_CLIENTS` contains the identities, tokens and rights (maps, batches, metrics); empty, same refusal |
 | `legio.httpAllowedHosts` | `[]` | Without an HTTP token: host names accepted in addition to IP addresses, `localhost`, and the names of the pod and of the client Service (`LEGIO_HTTP_ALLOWED_HOSTS`), for example that of an ingress |

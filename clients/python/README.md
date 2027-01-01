@@ -400,6 +400,12 @@ A read after expiration gives `LegioError` 410. The result of a failed computati
 and also removes services or periodic tasks. See the
 [common guarantees and limits](../../legio-api/README.md#detached-computation).
 
+[Durable tasks](../../docs/reference/compute.md#durable-tasks) use their own
+methods: `submit_task`, `task_status`, `read_result`, `cancel_task`, `release_result` and
+`take_result`. If `TaskUnknown` is raised, a cancellation, a release or a removal may have
+succeeded: read `task_status` before you start again. A server without `DURABLE_TASKS` raises
+`UnsupportedCapability`.
+
 ### Schedule a task
 
 ```python
