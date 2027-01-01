@@ -91,7 +91,7 @@ public interface Checkpoints {
 
     /**
      * Job {@code job} starts with {@code subtasks}, all of them and all of one generation: a
-     * checkpoint is complete once each has {@linkplain #acknowledge acknowledged} it, and subtasks of
+     * checkpoint is complete once each has {@linkplain SnapshotWriter#acknowledge acknowledged} it, and subtasks of
      * any other generation are not heard from then on. The job's coordinator calls it before its
      * subtasks {@linkplain #restore restore}: when the job starts, when it starts again after a
      * failure, and when a member takes the coordination over. A checkpoint not complete by then never
