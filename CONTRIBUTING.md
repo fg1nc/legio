@@ -16,14 +16,16 @@ repository, including in configuration examples.
 
 ## Build from source
 
-You need a JDK 25 and Git. The Gradle wrapper downloads the project’s tools on the first run.
+You need Git and a Java, version 8 or newer, to start Gradle. The build runs on Java 25: Gradle takes
+the JDK 25 of `JAVA_HOME`, or else another one already installed, or else downloads Temurin 25 into
+`~/.gradle/jdks`. The wrapper also downloads the project’s tools on the first run.
 Docker is only needed for the [local image](#docker-image-and-a-three-node-cluster) and the
 [fault bench](REFERENCE.md#real-failure-bench).
 
 ```sh
 git clone https://github.com/fg1nc/legio.git
 cd legio
-java -version             # 25 or newer
+java -version             # 8 or newer
 ./gradlew build           # compiles and runs the cluster tests, real ones and simulated ones on seeds 1 to 5
 ```
 
@@ -48,10 +50,13 @@ Running it from another worktree redirects the commands there. It refuses to ove
 file or an edited `.cmd`. `./gradlew devUninstall` removes only recognized launchers. Use the same
 `-PbinDir` if you chose one.
 
+The commands use the JDK of the build, whatever `JAVA_HOME` and the PATH say. If that JDK is gone, they
+take `JAVA_HOME`, then the PATH, and refuse a Java older than 25.
+
 `./gradlew devInstall -Pnative` uses the native `legio` binary (requires GraalVM, see
 [`legio-cli`](legio-cli/README.md)) and the builds of `legio-server` and `legio-console` with their
 own Java. On Windows these three commands run the `.exe` files. `legio-demo` and `legio-chaos`
-still use the installed JDK.
+still use the JDK of the build.
 
 Once the launchers are installed, the [Try it](REFERENCE.md#try-it) section of the reference
 describes the console and its commands.
@@ -81,7 +86,7 @@ legio --version
 ```
 
 From the checkout, the scripts in `scripts\windows\` compile what is needed on the first run
-and find an installed JDK when `JAVA_HOME` is empty.
+and find an installed Java to start Gradle when `JAVA_HOME` is empty.
 
 | Script | Role |
 |---|---|

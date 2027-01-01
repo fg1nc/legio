@@ -16,14 +16,16 @@ clés hors du dépôt, y compris dans les exemples de configuration.
 
 ## Construire depuis les sources
 
-Il faut un JDK 25 et Git. Le wrapper Gradle télécharge les outils du projet au premier lancement.
+Il faut Git et un Java, version 8 ou plus récente, pour démarrer Gradle. Le build tourne sur Java 25 :
+Gradle prend le JDK 25 de `JAVA_HOME`, sinon un autre déjà installé, sinon il télécharge Temurin 25 dans
+`~/.gradle/jdks`. Le wrapper télécharge aussi les outils du projet au premier lancement.
 Docker sert seulement à l’[image locale](#image-docker-et-cluster-de-trois-nœuds) et au
 [banc de pannes](REFERENCE.fr.md#banc-de-pannes-réelles).
 
 ```sh
 git clone https://github.com/fg1nc/legio.git
 cd legio
-java -version             # 25 ou plus récent
+java -version             # 8 ou plus récent
 ./gradlew build           # compile et lance les tests de cluster, réels et simulés sur les graines 1 à 5
 ```
 
@@ -48,10 +50,13 @@ relancez `devInstall`. Depuis un autre worktree, la tâche redirige les commande
 Elle refuse de remplacer un fichier étranger ou un `.cmd` modifié. `./gradlew devUninstall` retire
 uniquement les lanceurs reconnus. Réutilisez le même `-PbinDir` si vous en avez choisi un.
 
+Les commandes utilisent le JDK du build, quels que soient `JAVA_HOME` et le PATH. Si ce JDK a disparu,
+elles prennent `JAVA_HOME`, puis le PATH, et refusent un Java antérieur à 25.
+
 `./gradlew devInstall -Pnative` utilise le binaire natif de `legio` (GraalVM nécessaire, voir
 [`legio-cli`](legio-cli/README.md)) et les versions de `legio-server` et `legio-console` avec leur
 propre Java. Sous Windows, ces trois commandes lancent les `.exe`. `legio-demo` et `legio-chaos`
-continuent à utiliser le JDK installé.
+continuent à utiliser le JDK du build.
 
 Une fois les lanceurs installés, la section [Essayer](REFERENCE.fr.md#essayer) de la référence décrit
 la console et ses commandes.
@@ -81,7 +86,7 @@ legio --version
 ```
 
 Depuis le dépôt, les scripts de `scripts\windows\` compilent ce qu'il faut au premier lancement
-et trouvent un JDK installé si `JAVA_HOME` est vide.
+et trouvent un Java installé pour démarrer Gradle si `JAVA_HOME` est vide.
 
 | Script | Rôle |
 |---|---|

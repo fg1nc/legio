@@ -206,6 +206,8 @@ subprojects {
 val legalFiles = listOf(layout.projectDirectory.file("LICENSE"), layout.projectDirectory.file("NOTICE"))
 subprojects {
     plugins.withType<ApplicationPlugin> {
+        // After the build script, which sets the Java version of the code.
+        afterEvaluate { apply(from = rootProject.file("gradle/launch-java.gradle.kts")) }
         // Repeating %APP_HOME% for every jar exceeds cmd.exe's 8191-character limit, even
         // in a short checkout for legio-demo. Java expands lib/* after cmd parses the line.
         if (project.name in listOf("legio-examples", "legio-server", "legio-console")) {
@@ -253,19 +255,11 @@ subprojects {
             }
         }
         // Palantir Java Format runs inside Gradle's JVM and reads javac internals: 2.103.0 breaks on
-        // JDK 27 (NoSuchFieldError JCCompilationUnit.endPositions). The JVM major is part of the
-        // cache key, so a result computed on one JDK is never replayed on another through the
-        // shared build cache, and on an unsupported JDK the task says what to do.
+        // JDK 27 (NoSuchFieldError JCCompilationUnit.endPositions), so check it before raising the Java
+        // of gradle/gradle-daemon-jvm.properties. The JVM major is part of the cache key: a result
+        // computed on one JDK is never replayed on another through the shared build cache.
         tasks.withType<com.diffplug.gradle.spotless.SpotlessTask>().configureEach {
-            val gradleJvm = JavaVersion.current()
-            inputs.property("gradleJvmMajor", gradleJvm.majorVersion)
-            doFirst {
-                if (gradleJvm > JavaVersion.VERSION_26) {
-                    throw GradleException(
-                        "palantir-java-format $palantirJavaFormat does not run on JDK ${gradleJvm.majorVersion}: " +
-                            "run Gradle on JDK 25 or 26 (e.g. `sdk use java 25.0.5.1+2-tem`).")
-                }
-            }
+            inputs.property("gradleJvmMajor", JavaVersion.current().majorVersion)
         }
         val client = project.name in setOf("legio-api", "legio-operations-api", "legio-nuntius", "legio-query-cache", "legio-jdbc", "legio-ids")
         val target = when {

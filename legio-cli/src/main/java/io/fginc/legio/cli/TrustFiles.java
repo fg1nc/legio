@@ -123,11 +123,22 @@ final class TrustFiles {
         return "SAN=" + (host(host).matches("[0-9.]+") ? "ip:" : "dns:") + host;
     }
 
-    static void key(Path store, String password, String... args) throws IOException {
+    /**
+     * The keytool of the first of {@code homes} that has one, or else of the PATH. The running Java comes
+     * first: JAVA_HOME may be older. A native executable and the packages with their own Java have none.
+     */
+    static String keytool(String... homes) {
         String exe = java.io.File.separatorChar == '\\' ? "keytool.exe" : "keytool";
-        String home = System.getenv("JAVA_HOME");
-        Path bin = Path.of(home == null ? System.getProperty("java.home", "") : home, "bin", exe);
-        var command = new ArrayList<>(List.of(Files.isExecutable(bin) ? bin.toString() : exe));
+        for (String home : homes) {
+            if (home == null || home.isBlank()) continue;
+            Path bin = Path.of(home, "bin", exe);
+            if (Files.isExecutable(bin)) return bin.toString();
+        }
+        return exe;
+    }
+
+    static void key(Path store, String password, String... args) throws IOException {
+        var command = new ArrayList<>(List.of(keytool(System.getProperty("java.home"), System.getenv("JAVA_HOME"))));
         command.addAll(List.of(args));
         command.addAll(List.of(
                 "-keystore",

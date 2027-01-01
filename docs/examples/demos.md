@@ -8,7 +8,7 @@ One short, readable demo per key feature of Legio. Each demo starts its own node
 same JVM, sometimes more or in child JVMs, on free ports of 127.0.0.1, in a cluster of its own), shows one feature, checks what it
 prints, then stops its nodes.
 
-The demos run from a copy of the repository, with a JDK 25. The Gradle wrapper downloads the rest.
+The demos run from a copy of the repository, with a Java 8 or newer to start Gradle, which downloads the rest, JDK 25 included.
 
 ```bash
 git clone https://github.com/fg1nc/legio.git
