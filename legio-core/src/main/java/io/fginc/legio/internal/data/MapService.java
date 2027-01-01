@@ -1879,11 +1879,14 @@ public final class MapService implements Maps, LocalPartitions {
                                 + ": a part of the object may be left. Ask again.",
                         null);
             }
-            if (left.cardinality() == before) sleep(200);
             try {
+                // A pause while waiting for the partition must stop this call before any retry.
+                if (backFromPause()) throw pausedRefusal();
+                if (left.cardinality() == before) sleep(200);
                 checkDestruction(map);
             } catch (LegioException refused) {
-                throw new UnknownOutcomeException("A part of the object may be destroyed", refused);
+                throw new UnknownOutcomeException(
+                        "A part of the object may be destroyed: " + refused.getMessage(), refused);
             }
         }
     }
