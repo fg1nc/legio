@@ -11,7 +11,9 @@ import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.workflow.internal.WorkflowProvider;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /// How the tasks of a Dataset step read published copies and write their own entries: as the bytes the maps
 /// store, with the frozen formats.
@@ -70,17 +72,13 @@ final class StepRows {
         private void write(TaskContext task, Map<byte[], byte[]> page) throws Exception {
             var member = MemberContext.of(task.legio());
             var rows = member.storedMap(map).withConsistency(Consistency.QUORUM);
-            try {
-                rows.putAll(page);
-            } catch (LegioException missing) {
-                // Only the answer for a single key says whether waiting can help.
-                for (var entry : page.entrySet()) {
-                    ParentBatches.confirmed(() -> {
+            keep(
+                    List.copyOf(page.entrySet()),
+                    rows::putAll,
+                    entry -> ParentBatches.confirmed(() -> {
                         rows.set(entry.getKey(), entry.getValue());
                         return null;
-                    });
-                }
-            }
+                    }));
             // Its conductor may be gone, and the workflow forgotten since: these rows would stay for ever.
             var conductors = (Conductors) member.engine(WorkflowProvider.class).conducting();
             var parent = conductors.batches(workflow, objects).under(registration);
@@ -90,6 +88,33 @@ final class StepRows {
                 return null;
             });
             throw new IllegalStateException("Workflow " + workflow + " was forgotten");
+        }
+
+        interface One {
+            /// Returns once the entry is kept, however long that takes.
+            void keep(Map.Entry<byte[], byte[]> entry) throws Exception;
+        }
+
+        /// Keeps the entries together, and goes on together after a failure.
+        ///
+        /// @param all may fail with only some of its entries kept
+        static void keep(List<Map.Entry<byte[], byte[]>> entries, Consumer<Map<byte[], byte[]>> all, One one)
+                throws Exception {
+            int size = entries.size();
+            for (int from = 0; from < entries.size(); ) {
+                int to = Math.min(entries.size(), from + size);
+                var batch = new HashMap<byte[], byte[]>();
+                for (var entry : entries.subList(from, to)) batch.put(entry.getKey(), entry.getValue());
+                try {
+                    all.accept(batch);
+                    from = to;
+                } catch (LegioException missing) {
+                    // Only the answer for a single key says whether waiting can help. One sync for each key left
+                    // would take far too long: they go together again, fewer at a time for a disk that is too slow.
+                    one.keep(entries.get(from++));
+                    size = Math.max(1, size / 2);
+                }
+            }
         }
     }
 }
