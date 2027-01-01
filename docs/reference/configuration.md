@@ -177,3 +177,10 @@ An application that embeds Legio keeps its own logging system: the core logs thr
 `System.Logger`. The minimal member writes one line at startup. With `legio-reports`, the banner
 can be colored (`LEGIO_LOG_COLOR=auto` in a terminal without `NO_COLOR`). `legio-server`, the console and the demos connect it to slf4j through
 `slf4j-jdk-platform-logging`.
+
+At startup and with `legio-server --version`, the server banner shows the launcher path or, for a
+direct Java launch, the JAR or classes directory. The `memory` row reports free space in the Java heap,
+the allocated heap and its maximum. The `profiles` row distinguishes ordinary configuration (`default`)
+from a `--trust-dir` profile (`managed`) and indicates supervision. The `options` row summarizes
+configured settings after command-line overrides. It omits secrets and hides free-form values.
+The `jvm` row lists recognized memory and garbage collection flags when explicitly set.

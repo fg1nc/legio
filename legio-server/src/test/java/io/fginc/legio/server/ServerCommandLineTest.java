@@ -42,6 +42,33 @@ class ServerCommandLineTest {
     }
 
     @Test
+    void startupUsesTheEffectiveSettingsAndOmitsCredentialsAndFreeText(@TempDir Path dir) throws Exception {
+        Path token = Files.writeString(dir.resolve("private-token-name"), "private-token-content");
+        var options = ServerCommandLine.parse(
+                List.of("--http-port=8090", "--http-token-file=" + token, "--http-advertise=https://private.example"),
+                Map.of(
+                        "LEGIO_HTTP_PORT",
+                        "8080",
+                        "LEGIO_UI",
+                        "false",
+                        "LEGIO_CLUSTER_SECRET",
+                        "private-secret",
+                        "LEGIO_KEY_PRIVATE",
+                        "private-key"));
+        var fields = ServerStartup.fields(options, options.environment());
+        assertEquals("--http-port=8090 --ui=false --http-advertise", fields.get("options"));
+        assertEquals("default", fields.get("profiles"));
+    }
+
+    @Test
+    void versionDescribesTheServerWithoutStartingIt(@TempDir Path dir) throws Exception {
+        assertRun(dir, 0, "   binary   ", "--version");
+        assertRun(dir, 0, "   memory   ", "--version");
+        assertRun(dir, 0, "   profiles managed, supervised", "--version", "--trust-dir=private", "--supervise");
+        assertRun(dir, 0, "   options  --http-port=8089", "--version", "--http-port=8089");
+    }
+
+    @Test
     void helpAndMistakesEndTheProcessBeforeAnyMemberStarts(@TempDir Path dir) throws Exception {
         assertRun(dir, 0, "--public-address=<host>", "--help");
         assertRun(dir, 2, "legio-server: unknown option --seed; did you mean --seeds", "--seed=10.0.0.5");

@@ -133,7 +133,8 @@ public final class LauncherOptions {
      */
     public String information(boolean terminal) {
         if (version)
-            return LegioBanner.version(launcher.program(), version(), color(environment, terminal))
+            return LegioBanner.version(
+                            launcher.program(), version(), color(environment, terminal), Banner.startupFields())
                     + System.lineSeparator();
         return help ? help(helpAll, color(environment, terminal), terminal) : null;
     }

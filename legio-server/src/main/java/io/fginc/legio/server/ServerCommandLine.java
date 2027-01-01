@@ -1,5 +1,6 @@
 package io.fginc.legio.server;
 
+import io.fginc.legio.reports.Banner;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.LauncherOptions;
 import io.fginc.legio.reports.LauncherOptions.Launcher;
@@ -154,7 +155,8 @@ final class ServerCommandLine {
             throw e;
         }
         Console console = System.console();
-        String information = options.information(console != null && console.isTerminal());
+        String information = Banner.startup(() -> ServerStartup.fields(options, options.environment()))
+                .call(() -> options.information(console != null && console.isTerminal()));
         if (information != null) {
             System.out.print(information);
             System.out.flush();

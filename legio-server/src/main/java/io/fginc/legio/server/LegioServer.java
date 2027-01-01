@@ -6,6 +6,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.batch.Batch;
 import io.fginc.legio.jdbc.server.JdbcServer;
 import io.fginc.legio.metrics.NodeMetrics;
+import io.fginc.legio.reports.Banner;
 import io.fginc.legio.reports.HttpLimits;
 import io.fginc.legio.reports.LauncherOptions;
 import io.fginc.legio.reports.UpdateCheck;
@@ -111,7 +112,10 @@ public final class LegioServer {
         }
         LegioNode legio;
         try {
-            legio = join(config, env, telemetry, extensions);
+            var providers = extensions;
+            var metrics = telemetry;
+            legio = Banner.startup(() -> ServerStartup.fields(options, env))
+                    .call(() -> join(config, env, metrics, providers));
             legio.setMemberAttribute("legio.type", "Server");
             if (ServerSupervisor.supervised()) {
                 legio.setMemberAttribute("legio.supervised", "true");

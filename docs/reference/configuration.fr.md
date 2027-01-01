@@ -177,3 +177,11 @@ Une application qui embarque Legio garde son propre système de logs : le cœur 
 `System.Logger`. Le membre minimal écrit une ligne au démarrage. Avec `legio-reports`, la bannière
 peut être colorée (`LEGIO_LOG_COLOR=auto` dans un terminal sans `NO_COLOR`). `legio-server`, la console et les démos le relient à slf4j par
 `slf4j-jdk-platform-logging`.
+
+Au démarrage de `legio-server` et avec `legio-server --version`, la bannière indique le chemin du
+lanceur ou, en exécution Java directe, celui du JAR ou des classes. La ligne `memory` donne la
+mémoire libre dans le tas Java, la taille allouée et le maximum. La ligne `profiles` distingue la
+configuration ordinaire (`default`) du profil géré par `--trust-dir` (`managed`) et signale la supervision.
+La ligne `options` résume les réglages fournis, après prise en compte des priorités entre ligne de commande
+et environnement. Les secrets sont omis et les valeurs libres restent masquées. La ligne `jvm` indique
+les options explicites de mémoire et de ramasse-miettes reconnues, le cas échéant.
