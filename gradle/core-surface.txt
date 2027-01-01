@@ -306,6 +306,7 @@ io.fginc.legio.ServiceMaps$DataListener
 io.fginc.legio.ServiceMaps$DataObject
 io.fginc.legio.ServiceMaps$DataObjects
 io.fginc.legio.ServiceMaps$Failure
+io.fginc.legio.ServiceMaps$PrimaryListener
 io.fginc.legio.ServiceMaps.classify(io.fginc.legio.api.LegioException): io.fginc.legio.ServiceMaps$Failure
 io.fginc.legio.ServiceMaps.clear(java.lang.String): void
 io.fginc.legio.ServiceMaps.compareAndSet(java.lang.String, [B, [B, [B, long): boolean
@@ -320,6 +321,7 @@ io.fginc.legio.ServiceMaps.execute(java.lang.String, [B, io.fginc.legio.spi.Entr
 io.fginc.legio.ServiceMaps.get(java.lang.String, [B): [B
 io.fginc.legio.ServiceMaps.holdsObjects(java.lang.String, java.util.function.UnaryOperator<byte[]>): void
 io.fginc.legio.ServiceMaps.listenData(java.lang.String, [B, io.fginc.legio.ServiceMaps$DataListener): io.fginc.legio.ListenerRegistration
+io.fginc.legio.ServiceMaps.listenPrimary(java.lang.String, io.fginc.legio.ServiceMaps$PrimaryListener): io.fginc.legio.ListenerRegistration
 io.fginc.legio.ServiceMaps.partitionOf(java.lang.String, [B): int
 io.fginc.legio.ServiceMaps.primary(java.lang.String, [B): [B
 io.fginc.legio.ServiceMaps.readData(java.lang.String, [B): [B

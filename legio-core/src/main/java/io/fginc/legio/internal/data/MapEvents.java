@@ -113,7 +113,9 @@ import java.util.function.Supplier;
  * {@link Item#RESET}. See {@link MapFollows} for the subscriber.
  *
  * <p><b>Local</b> subscriptions get the events of the partitions this member is primary for, in
- * the publishing order, without network nor numbering.
+ * the publishing order, without network nor numbering. {@link EventSink#reset} tells them that the entries
+ * of such a partition changed without events: this member took it, merged entries from another copy into it,
+ * or cleared it.
  */
 public final class MapEvents implements MembershipListener, Handover {
 
@@ -325,8 +327,7 @@ public final class MapEvents implements MembershipListener, Handover {
     /**
      * Gives out a place in the partition's stream for the clearing of the map, and queues it for
      * the map-wide subscriptions ({@link Item#CLEARED}): their subscribers forget what they knew
-     * of the partition. Called by the primary under the partition lock. Local listeners get
-     * nothing, as {@code clear} publishes no event.
+     * of the partition. Called by the primary under the partition lock. No event is published.
      *
      * @return the mark given out
      */
@@ -344,7 +345,15 @@ public final class MapEvents implements MembershipListener, Handover {
                 out.offer(p, new Item(p, at.mark(), at.prior(), Item.CLEARED, null, null, null));
             }
         }
+        resetLocals(locals.get(map), p);
         return position.mark();
+    }
+
+    private void resetLocals(List<Listener> ofMap, int p) {
+        if (ofMap == null) return;
+        for (Listener local : ofMap) {
+            local.reset(p, partitions.epoch(p));
+        }
     }
 
     /**
@@ -589,6 +598,7 @@ public final class MapEvents implements MembershipListener, Handover {
      */
     @Override
     public void rewritten(int partition) {
+        locals.values().forEach(ofMap -> resetLocals(ofMap, partition));
         for (var e : outbound.entrySet()) {
             EventPosition at = null;
             for (Outbound out : e.getValue()) {

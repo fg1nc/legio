@@ -1329,7 +1329,8 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   primaire interrogé répond d'une place antérieure à celle du flux (toutes les copies perdues, ou coupure réseau), le flux
   repart de cette place et la partition est demandée à nouveau.
 - **Locaux.** Un écouteur local est appelé par son nœud quand il est primaire, sans réseau ni
-  numérotation.
+  numérotation. `EventSink.reset` lui signale une partition dont les entrées ont changé sans événement : le
+  nœud en devient primaire, y fusionne une autre copie, ou la map est vidée.
 - **Remises à zéro.** Ce que l'abonné sait d'une partition peut devenir faux sans trou visible : il
   appelle alors `EventSink.reset(partition, époque)`, que les écouteurs ignorent et dont le near
   cache se sert. Cas : le début du flux, l'entrée dans une nouvelle époque, un élément d'une époque
@@ -1888,10 +1889,12 @@ Une map peut exiger une taille de cluster minimale (`MapConfig.minClusterSize`, 
   et les résultats. En maintenance, le service refuse les nouvelles soumissions et garde
   la possibilité de publier le résultat d’un travail admis. Le cœur applique cette règle
   aux écritures de contrôle de tous les services et bloque toute écriture en mode passif.
-  Chaque membre de données équipé du calcul examine ses clés primaires toutes les 200 ms via le scheduler. Il ne
-  relit que les entrées qui peuvent être placées : une inscription terminée, ou en attente d'une
-  échéance future, est mise de côté jusqu'à ce qu'un écouteur local la voie changer, jusqu'à son
-  échéance, ou jusqu'à la relecture complète faite toutes les 30 s.
+  Chaque membre de données équipé du calcul tient à jour la liste de ses inscriptions à placer et la parcourt
+  toutes les 200 ms via le scheduler. Une inscription terminée, ou en attente d'une échéance future, n'y est pas :
+  elle y revient quand un écouteur local la voit changer ou à son échéance. Le registre n'est donc pas relu à
+  chaque passage. L'écouteur (`ServiceMaps.listenPrimary`) signale aussi les partitions dont le contenu a changé
+  sans événement : le membre en devient primaire, y fusionne une autre copie ou la vide ; leurs clés sont alors
+  relues. Par sécurité, une relecture complète a lieu toutes les 30 s.
   Un remplacement conditionnel réserve le travail. Un autre valide son résultat et l'étape
   suivante ensemble. Le changement de génération écarte les réponses tardives après suppression.
   La disparition du propriétaire rend l'étape à nouveau exécutable. L'inscription porte aussi la
