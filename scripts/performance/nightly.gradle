@@ -1,0 +1,16 @@
+// Init script of nightly.py: compiles the JMH benchmarks and writes how to launch them, the java command
+// on the first line and the class path on the second. Works on any revision that has :legio-bench:jmh.
+gradle.projectsEvaluated {
+    def bench = gradle.rootProject.project(":legio-bench")
+    def launch = bench.layout.buildDirectory.file("nightly/launch.txt")
+    bench.tasks.register("nightlyLaunch") {
+        def jmh = bench.tasks.named("jmh").get()
+        def java = jmh.javaLauncher.get().executablePath.asFile.path
+        inputs.files(jmh.classpath)
+        outputs.upToDateWhen { false }
+        doLast {
+            launch.get().asFile.parentFile.mkdirs()
+            launch.get().asFile.text = java + "\n" + inputs.files.asPath + "\n"
+        }
+    }
+}
