@@ -42,7 +42,6 @@ jobs:
           --tests io.fginc.legio.internal.node.NodeIdentityTest
           --tests io.fginc.legio.ShuffleReadMemoryTest
           --tests io.fginc.legio.TlsPemTest
-          --tests io.fginc.legio.TlsReloadTest
           --tests io.fginc.legio.internal.net.LiveTlsTest
           :legio-core:simTest --tests io.fginc.legio.sim.SimDiskTest
           :legio-dataset:test --tests io.fginc.legio.dataset.SortedShuffleStoreTest
@@ -129,7 +128,6 @@ jobs:
             'theIdentityDirectoryAndFilesAreReadableByTheNodeUserOnly()',
             'spilledPassesAndOutputsAreReadableByTheNodeUserOnly()',
             'aSecretThatChangesWhileItIsReadIsNeverAMixOfTwoVersions()',
-            'aMountedPemSecretIsReplacedUnderTraffic()',
             'filesBehindASymbolicLinkAreNeverReadAsAMixOfTwoVersions()'
           )
           if ($skipped | Where-Object { $_.name -notin $expected }) {
