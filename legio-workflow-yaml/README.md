@@ -379,8 +379,12 @@ demande aussi des guillemets : `folder: "rapport-${version}"`.
 
 Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre, un croisement et les étapes sur
 les colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un
-total, un `Distinct`, un `Check`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas
-`ventes` ni `grosses`. Il montre aussi chaque `MapReader`, comme une entrée du workflow.
+total, un `Distinct`, un `Check`, et des lignes lues par plusieurs étapes. `workflow status` montre donc `par-ville` et
+`sortie`, pas `ventes` ni `grosses`. Il montre aussi chaque `MapReader`, comme une entrée du workflow. La page **Workflows**
+montre toutes les étapes du fichier, et dit où chacune est calculée.
+
+Le cluster garde le fichier et les valeurs de ses paramètres jusqu’à `forget`. L’exploitation peut les lire : ne mettez
+aucun mot de passe dans le fichier, même dans un commentaire.
 
 ### Répartir une grosse source
 

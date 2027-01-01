@@ -17,8 +17,8 @@ import java.util.concurrent.TimeoutException;
 /// The workflows of the cluster and the history of one of them, for the operator pages.
 ///
 /// `GET` [#PATH] gives the list, and `?id=` one workflow. A member with the workflow service writes the JSON, so
-/// this module and its launchers need nothing of it. An operator sees names, times and counts, never a value nor
-/// an error text.
+/// this module and its launchers need nothing of it. An operator sees names, times and counts, and
+/// the file of a workflow described in one, with its parameters. Never the data nor an error text.
 public final class WorkflowReport implements HttpHandler {
     public static final String PATH = Observatory.PATH + "/workflows";
 

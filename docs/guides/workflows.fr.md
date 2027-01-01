@@ -99,7 +99,7 @@ Pour la configuration des membres, voir [Exécuter un workflow](../../legio-work
 
 ### Voir l’exécution
 
-Ouvrez [la page web](../reference/observability.fr.md#console-web), puis **Calculs → Workflows**. Cliquez sur un workflow.
+Ouvrez [la page web](../reference/observability.fr.md#console-web), puis **Workflows** dans le menu de gauche. Cliquez sur un workflow.
 
 ![Le graphe, la chronologie et les attentes d’un workflow de neuf étapes](../images/workflow.png)
 
@@ -110,6 +110,8 @@ Ouvrez [la page web](../reference/observability.fr.md#console-web), puis **Calcu
 - **Rejouer à l’écran** déroule les faits enregistrés, à la vitesse choisie. Rien n’est recalculé ni exporté à nouveau.
 
 Pour savoir pourquoi un workflow a duré plus longtemps que la veille, cochez les deux dans la liste, puis **Comparer**.
+
+Un workflow [décrit dans un fichier](workflow-files.fr.md#revoir-le-fichier-dans-la-page-web) a aussi un onglet **Fichier**.
 
 En Java, `workflows.history(id)` rend les mêmes faits. Voir
 [Comprendre une exécution](../../legio-workflow/README.md#comprendre-une-exécution).

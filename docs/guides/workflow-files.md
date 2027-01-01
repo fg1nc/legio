@@ -75,6 +75,17 @@ Add `-Pserve=600` to keep the [pages of the workflow](workflows.md) open for ten
 
 For a second run, change the version: a directory already written is refused.
 
+### See the file in the web page
+
+In **Workflows**, the runs are listed under their file, with their parameters and their duration. Click a run:
+
+- **Graphe** (Graph) shows the steps of the file and their links. A step in light blue has no duration of its own: its rows go straight through to another step. Click it to know which one.
+- **Fichier** (File) shows the file as it was submitted. Beside each step: its rows, its duration, or the step that computes it. **Tel qu’écrit** (As written) puts the `${…}` back in place of the values.
+
+![The file of a workflow, with what each step did](../images/workflow-file.png)
+
+Everyone who can open this page reads the file and its parameters. **Never write a password in it.**
+
 ## 4. Correct a mistake
 
 Replace `price >` with `prize >`, then run it again. Nothing is computed, and the message says where to look:
