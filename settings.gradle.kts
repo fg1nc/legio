@@ -1,3 +1,8 @@
+plugins {
+    // Finds the JDKs to download: for gradle/gradle-daemon-jvm.properties, and for the client tests on Java 17 and 21.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 rootProject.name = "legio"
 
 include("legio-api", "legio-core", "legio-server", "legio-console", "legio-examples", "legio-python", "legio-nuntius", "legio-cli")
