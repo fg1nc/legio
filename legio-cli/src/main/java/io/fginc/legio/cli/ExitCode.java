@@ -15,7 +15,9 @@ public enum ExitCode {
     /** Doctor completed all checks and found a problem. */
     DEGRADED(5),
     /** {@code job result}: the job failed or was cancelled, so it has no result. The message gives its error. */
-    JOB_FAILED(6);
+    JOB_FAILED(6),
+    /** {@code workflow check} and {@code workflow submit}: the file or its values have something to correct. */
+    INVALID(7);
 
     private final int code;
 

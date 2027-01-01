@@ -254,6 +254,20 @@ public final class CommandSession {
                     var receipt = batches.submitDurable(batch.request().withCode(code));
                     yield print(ComputeLines.receipt(receipt, batch.json()));
                 }
+                case Command.SendWorkflow workflow -> {
+                    if (!streamsAllowed) yield usage("Use a terminal to send a local file");
+                    String file;
+                    try {
+                        file = java.nio.file.Files.readString(workflow.file());
+                    } catch (CharacterCodingException e) {
+                        yield usage(workflow.file() + " is not UTF-8 text");
+                    }
+                    var workflows = client.workflows();
+                    yield print(
+                            workflow.submit()
+                                    ? workflows.submit(file, workflow.values(), format(workflow.json()))
+                                    : workflows.check(file, workflow.values(), format(workflow.json())));
+                }
                 case Command.Apps apps -> {
                     String result = ComputeLines.applications(
                             client.services().compute().applications(), apps.json());

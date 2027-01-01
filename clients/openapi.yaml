@@ -1417,6 +1417,62 @@ paths:
               schema: {$ref: '#/components/schemas/BatchReceipt'}
         '409': {description: Cet identifiant désigne déjà une autre demande.}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /workflows/check:
+    post:
+      summary: Vérifier un workflow décrit dans un fichier, sans rien calculer
+      description: Demande le droit workflow de LEGIO_HTTP_CLIENTS, ou le jeton opérateur.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/WorkflowFormat'}]
+      requestBody: {$ref: '#/components/requestBodies/WorkflowFile'}
+      responses:
+        '200':
+          description: Rien à corriger.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, description: Identifiant du workflow que donnent ces valeurs.}
+        '400': {$ref: '#/components/responses/WorkflowFaults'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /workflows/submit:
+    post:
+      summary: Lancer un workflow décrit dans un fichier
+      description: |
+        Demande le droit workflow de LEGIO_HTTP_CLIENTS, ou le jeton opérateur. Le même fichier avec
+        les mêmes valeurs rend le même reçu et n’est calculé qu’une fois. Une réponse 504 ne dit pas
+        si le workflow est accepté, renvoyer la demande sans la modifier.
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/WorkflowFormat'}]
+      requestBody: {$ref: '#/components/requestBodies/WorkflowFile'}
+      responses:
+        '200':
+          description: Le cluster a pris le workflow en charge.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchReceipt'}
+        '400': {$ref: '#/components/responses/WorkflowFaults'}
+        '409': {description: Cet identifiant désigne déjà un autre workflow.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /workflows/status:
+    get:
+      summary: État d’un workflow et de chacune de ses étapes
+      description: |
+        Demande le droit workflow de LEGIO_HTTP_CLIENTS, ou le jeton opérateur. Montre les workflows
+        dont les objets sont sous LEGIO_BATCH_OBJECTS.
+      security: [{bearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WorkflowFormat'}
+        - {name: id, in: query, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,100}$'}}
+      responses:
+        '200':
+          description: Chaque étape vient après celles qu’elle lit.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowState'}
+        '404': {description: Aucun workflow de cet identifiant.}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /batches/status:
     get:
       summary: Avancement d’un lot durable et coût d’un arrêt
@@ -2125,6 +2181,11 @@ components:
       in: query
       required: true
       schema: {type: string, enum: [start, resume, stop, restart]}
+    WorkflowFormat:
+      name: format
+      in: query
+      description: text rend une réponse à lire plutôt que du JSON.
+      schema: {type: string, enum: [json, text], default: json}
     BatchId:
       name: id
       in: query
@@ -2159,6 +2220,18 @@ components:
       required: true
       schema: {type: integer, minimum: 1, maximum: 64}
   requestBodies:
+    WorkflowFile:
+      description: Le fichier et les valeurs de ses paramètres, un champ param.<nom> par valeur. Au plus 1 Mio.
+      required: true
+      content:
+        application/x-www-form-urlencoded:
+          schema:
+            type: object
+            required: [file]
+            properties:
+              file: {type: string, description: Texte YAML du workflow.}
+            additionalProperties: {type: string}
+          example: {file: "format: 1\nworkflow: ventes-${day}\n…", param.day: '2026-12-31'}
     Upload:
       required: true
       content:
@@ -2251,6 +2324,23 @@ components:
         packet-bytes: {type: integer, default: 500000}
       patternProperties:
         '^param\.': {type: string}
+    WorkflowState:
+      type: object
+      required: [id, state, acceptedAt, steps]
+      properties:
+        id: {type: string}
+        state: {type: string, enum: [RUNNING, CANCELLING, SUCCEEDED, FAILED, CANCELLED]}
+        acceptedAt: {type: string, format: date-time}
+        steps:
+          type: array
+          items:
+            type: object
+            required: [name, state, attempts, error]
+            properties:
+              name: {type: string}
+              state: {type: string, enum: [PENDING, RUNNING, SUCCEEDED, FAILED, BLOCKED, CANCELLED]}
+              attempts: {type: integer, format: int64}
+              error: {type: [string, 'null'], description: 'Raison d’un échec, ou ce que l’étape attend.'}
     BatchReceipt:
       type: object
       required: [id, definition, acceptedAt, created]
@@ -2304,6 +2394,25 @@ components:
       properties:
         error: {type: string}
   responses:
+    WorkflowFaults:
+      description: Le fichier ou une valeur est à corriger, rien n’est lancé.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+              problems:
+                type: array
+                description: Toutes les fautes du fichier. Absent si la demande elle-même est mal formée.
+                items:
+                  type: object
+                  required: [line, step, message]
+                  properties:
+                    line: {type: integer, description: '0 pour une faute sans ligne, comme une valeur manquante.'}
+                    step: {type: [string, 'null']}
+                    message: {type: string}
     BatchView:
       description: État du lot après la demande
       content:

@@ -56,6 +56,11 @@
 - **Gros fichiers CSV.** `CsvSource.multiline(false)` lit un fichier de plus de 64 Mio en plusieurs parts, sur plusieurs
   membres. C’est le réglage par défaut du `CsvReader` d’un fichier YAML : mettez `multiline: true` si un champ contient un
   retour à la ligne. (#241)
+- **Lancer un fichier YAML.** `legio workflow submit ventes.yaml day=2026-12-31` lance un fichier sur des `legio-server`,
+  sans application Java. `workflow check` signale les fautes et `workflow status` montre chaque étape. Les mêmes actions
+  existent par HTTP, avec Nuntius et en Python. Le droit `workflow` les ouvre à un client sans jeton opérateur. (#241)
+- **Workflows sur le serveur.** Un `legio-server` avec `LEGIO_CP_VOTERS` mène les workflows, comme il le faisait pour les
+  lots. Il contient `legio-workflow` et `legio-workflow-yaml`.
 - **Lecture hors du cluster.** Une étape Dataset ou d’export ouvre une `DataSource` par `in.read(…)`. Un composant
   `List<Output<K, V>>` déclare un nombre variable de sorties à lire.
 - **Pages Workflows.** Le serveur et la console montrent chaque workflow dans **Calculs → Workflows** : le graphe, la

@@ -274,6 +274,7 @@ legio get cities FR                       # Lyon
 | `4` | jeton refusé : absent ou inconnu (401), ou sans le droit (403) |
 | `5` | `doctor` a terminé ses contrôles et détecté au moins une anomalie |
 | `6` | `job result` : le calcul a échoué ou a été annulé et n’a pas de résultat ; son erreur va sur la sortie d’erreur |
+| `7` | `workflow check` et `workflow submit` : le fichier ou une valeur est à corriger ; rien n’est lancé |
 
 ## Configuration
 
@@ -497,6 +498,27 @@ chaque lot inachevé. Il reprend au dernier segment de la sauvegarde. Arrêter d
 `batch status` montre ce qui est enregistré sur disque et [ce qu’un arrêt coûterait](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
 `batch result` et `batch remove` sont les mêmes commandes que `job result` et `job remove`. Les adresser au serveur qui a accepté le lot, ou à un membre nommé dans
 `read` ou `control`. `batch freeze` et `batch submit` exigent le jeton opérateur. Toutes acceptent `--json`.
+
+### Lancer un workflow décrit dans un fichier
+
+```sh
+legio workflow check ventes.yaml day=2026-12-31
+legio workflow submit ventes.yaml day=2026-12-31
+legio workflow status ventes-2026-12-31
+```
+
+Le fichier est lu sur votre machine, puis contrôlé et lancé par le serveur. Après son nom viennent les valeurs de ses
+paramètres, en `nom=valeur`. S’il y a des fautes, la commande les donne toutes, une par ligne, avec le code 7 :
+
+```
+legio: line 20, step 'grosses': in 'montnat > ${seuil}', unknown column 'montnat': did you mean 'montant'?
+```
+
+`submit` rend la main dès que le cluster a pris le workflow en charge. Relancer la même commande rend le même reçu, avec
+`already accepted`, sans refaire le calcul. Il faut le jeton opérateur ou le droit `workflow`. Les trois commandes
+acceptent `--json`.
+
+Voir [comment écrire le fichier et préparer les serveurs](../docs/guides/workflow-files.fr.md).
 
 ## État, sauvegarde et restauration
 

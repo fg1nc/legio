@@ -8,6 +8,8 @@ plugins {
 
 dependencies {
     implementation(project(":legio-batch"))
+    // Runs the workflow files sent to the HTTP API. Small modules, without any library but SnakeYAML Engine.
+    implementation(project(":legio-workflow-yaml"))
     runtimeOnly(project(":legio-cp"))
     runtimeOnly(project(":legio-backup"))
     runtimeOnly(project(":legio-collections"))

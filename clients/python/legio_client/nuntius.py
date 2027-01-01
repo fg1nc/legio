@@ -31,7 +31,7 @@ from ._maps import MAX_ENTRIES, TEXT, Codec, K, MapEvent, MapPage, V, field, rec
 from ._objects import DistributedObjects
 from ._reference import AtomicReference
 from ._v1 import _MAX_IDLE, _TTL, EntryTransport, _idle, _ttl
-from .compute import Compute, Coordination, Processor, _record
+from .compute import Compute, Coordination, Processor, WorkflowFiles, _record
 from .services import (
     COUNTER_SESSION,
     Administration,
@@ -216,6 +216,10 @@ class Nuntius(EntryTransport):
 
     def reports(self) -> OperatorReports:
         return OperatorReports(self)
+
+    def workflows(self) -> WorkflowFiles:
+        """Workflows described in YAML files, for the operator or a client with the workflow right."""
+        return WorkflowFiles(self)
 
     def compute(self) -> Compute:
         return Compute(self)

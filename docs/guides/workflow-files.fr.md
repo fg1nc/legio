@@ -126,7 +126,32 @@ Pour lire ou écrire du Parquet au lieu du CSV, prenez `ParquetReader` et `Parqu
 
 ## 7. Le lancer sur votre cluster
 
-Le fichier se soumet depuis un membre :
+Le fichier peut rester sur votre poste. Les données, elles, sont dans un répertoire que tous les serveurs voient.
+
+Il faut trois serveurs. Donnez à chacun ces réglages, avec son propre `LEGIO_NODE_ID` et sa machine dans `LEGIO_HOST` :
+
+```bash
+export LEGIO_NODE_ID=A LEGIO_HOST=machine-1 LEGIO_CP_VOTERS=A,B,C
+export LEGIO_DATA_DIR=/var/lib/legio LEGIO_PERSISTENCE_SYNC=always
+export LEGIO_PERSISTENT_MAPS='durable-objects*'
+export LEGIO_WORKFLOW_FILES=/partage/legio
+export LEGIO_HTTP_TOKEN_FILE=/run/secrets/legio-token
+```
+
+Puis, depuis votre poste, avec [`legio`](../../legio-cli/README.md) :
+
+```bash
+export LEGIO_SERVER=https://machine-1:8080 LEGIO_TOKEN_FILE=legio-token
+legio workflow check stock.yaml version=v1
+legio workflow submit stock.yaml version=v1
+legio workflow status stock-v1
+```
+
+`check` donne les fautes avec leur ligne, sans rien calculer. `submit` lance le calcul et rend la main aussitôt. `status` montre l’état de chaque étape, et la raison d’un échec.
+
+Si la réponse à `submit` se perd, relancez la même commande : le calcul n’a lieu qu’une fois. Pour laisser quelqu’un lancer des fichiers sans lui donner le jeton opérateur, créez-lui un jeton avec le [droit `workflow`](../reference/security.fr.md#sécurité).
+
+### Depuis une application Java
 
 ```java
 var file = WorkflowFile.read(Path.of("stock.yaml"));
@@ -134,6 +159,6 @@ var workflow = file.workflow(DurableBatches.on(node, "objects"), Map.of("version
 Workflows.on(node, "objects").submit(workflow);
 ```
 
-Chaque membre a besoin du module `legio-workflow-yaml` et du répertoire des fichiers, donné par `LEGIO_WORKFLOW_FILES`. Suivez ensuite l’exécution comme pour [tout workflow](workflows.fr.md#4-soumettre-et-suivre).
+Chaque membre a besoin du module `legio-workflow-yaml` et du répertoire des fichiers, donné par `LEGIO_WORKFLOW_FILES`. Un `legio-server` contient déjà le module. Suivez ensuite l’exécution comme pour [tout workflow](workflows.fr.md#4-soumettre-et-suivre).
 
 Toutes les étapes, leurs réglages et les formules sont décrits dans la [référence du module](../../legio-workflow-yaml/README.md).

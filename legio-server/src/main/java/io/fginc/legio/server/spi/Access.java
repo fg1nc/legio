@@ -27,6 +27,14 @@ public interface Access {
         return false;
     }
 
+    /**
+     * Whether the caller may check, submit and follow the workflows described in files. Such a file reads and
+     * writes everything the members open to workflows, whatever the other rights of the caller.
+     */
+    default boolean workflows() {
+        return false;
+    }
+
     /** Whether the caller may read the measures of each member, {@code GET /metrics}. Opens nothing else. */
     default boolean metrics() {
         return false;
@@ -36,7 +44,7 @@ public interface Access {
      * Whether the caller may only read the metrics. The server then refuses it every other route outside
      * {@code /health}, including those that any known caller may use, such as the list of its own maps
      * or a new identifier. By default, a caller that reads the metrics is confined to them: return
-     * {@code false} for one that also has rights on maps or batches.
+     * {@code false} for one that also has rights on maps, batches or workflows.
      */
     default boolean metricsOnly() {
         return metrics();

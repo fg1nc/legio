@@ -251,6 +251,8 @@ class HttpApiSecurityTest {
                 "reader:key-0123456789abcdef:rw=*",
                 "reader:key-0123456789abcdef:write=x",
                 "reader:key-0123456789abcdef:rw=x,read=x",
+                "reader:key-0123456789abcdef:workflow,workflow",
+                "reader:key-0123456789abcdef:workflow=stock",
                 "reader:key-0123456789abcdef:rw=x\nreader:t-0123456789abcdef:rw=y",
                 "reader:key-0123456789abcdef:rw=x\nother:key-0123456789abcdef:rw=y",
                 "reader:" + TOKEN + ":read=x")) {

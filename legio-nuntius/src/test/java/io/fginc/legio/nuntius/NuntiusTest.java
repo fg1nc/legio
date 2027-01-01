@@ -28,6 +28,8 @@ class NuntiusTest {
                     || method.isSynthetic()) continue;
             if (method.getName().equals("reports") && method.getParameterCount() == 0) {
                 assertEquals(io.fginc.legio.operations.OperatorReports.class, method.getReturnType());
+            } else if (method.getName().equals("workflows") && method.getParameterCount() == 0) {
+                assertEquals(io.fginc.legio.operations.WorkflowFiles.class, method.getReturnType());
             } else {
                 Class<?> contract = switch (method.getName()) {
                     case "files", "fileTrees" -> io.fginc.legio.operations.FileAccess.class;

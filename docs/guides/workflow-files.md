@@ -126,7 +126,32 @@ To read or write Parquet instead of CSV, use `ParquetReader` and `ParquetWriter`
 
 ## 7. Run it on your cluster
 
-A member submits the file:
+The file can stay on your computer. The data must be in a directory that all the servers see.
+
+You need three servers. Give each one these settings, with its own `LEGIO_NODE_ID` and its machine in `LEGIO_HOST`:
+
+```bash
+export LEGIO_NODE_ID=A LEGIO_HOST=machine-1 LEGIO_CP_VOTERS=A,B,C
+export LEGIO_DATA_DIR=/var/lib/legio LEGIO_PERSISTENCE_SYNC=always
+export LEGIO_PERSISTENT_MAPS='durable-objects*'
+export LEGIO_WORKFLOW_FILES=/shared/legio
+export LEGIO_HTTP_TOKEN_FILE=/run/secrets/legio-token
+```
+
+Then, from your computer, with [`legio`](../../legio-cli/README.md):
+
+```bash
+export LEGIO_SERVER=https://machine-1:8080 LEGIO_TOKEN_FILE=legio-token
+legio workflow check stock.yaml version=v1
+legio workflow submit stock.yaml version=v1
+legio workflow status stock-v1
+```
+
+`check` lists the mistakes with their lines and computes nothing. `submit` starts the run and returns at once. `status` shows where each step stands, and why one failed.
+
+If the answer to `submit` is lost, run the same command again: the computation takes place only once. To let someone run files without the operator token, create a token with the [`workflow` right](../reference/security.md#security).
+
+### From a Java application
 
 ```java
 var file = WorkflowFile.read(Path.of("stock.yaml"));
@@ -134,6 +159,6 @@ var workflow = file.workflow(DurableBatches.on(node, "objects"), Map.of("version
 Workflows.on(node, "objects").submit(workflow);
 ```
 
-Each member needs the `legio-workflow-yaml` module and the directory of the files, given by `LEGIO_WORKFLOW_FILES`. Then follow the run as for [any workflow](workflows.md#4-submit-and-follow).
+Each member needs the `legio-workflow-yaml` module and the directory of the files, given by `LEGIO_WORKFLOW_FILES`. A `legio-server` already contains the module. Then follow the run as for [any workflow](workflows.md#4-submit-and-follow).
 
 All the steps, their settings and the formulas are described in the [module reference](../../legio-workflow-yaml/README.md) (in French).

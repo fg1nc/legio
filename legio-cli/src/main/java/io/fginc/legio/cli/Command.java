@@ -3,6 +3,7 @@ package io.fginc.legio.cli;
 import io.fginc.legio.cli.LegioClient.Target;
 import io.fginc.legio.operations.DurableSubmissions.DurableRequest;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** One parsed command of {@code legio}; {@link CommandSession} executes it. */
@@ -91,6 +92,10 @@ sealed interface Command {
     record Files(String action, String tree, String path, String target, boolean json) implements Command {}
 
     record Deploy(String id, java.nio.file.Path file, boolean json) implements Command {}
+
+    /** {@code workflow check} or {@code workflow submit}: the text of a local file, and the values of its parameters. */
+    record SendWorkflow(boolean submit, java.nio.file.Path file, Map<String, String> values, boolean json)
+            implements Command {}
 
     /** {@code batch submit}: the code of {@code request} is known once the JARs are sent. */
     record SubmitBatch(DurableRequest request, List<java.nio.file.Path> jars, boolean json) implements Command {}

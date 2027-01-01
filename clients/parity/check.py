@@ -447,6 +447,7 @@ def cases(local):
         yield "admin." + action, "uuid"
     yield ("close",)
     yield ("reports",)
+    yield ("workflows",)
     yield ("observe.mapNames",)
     yield ("observe.maps",)
     yield "admin.backupMaps", None
@@ -463,6 +464,9 @@ def cases(local):
         yield "reports.datasets", None, fmt
         yield "reports.datasets", name, fmt
         yield "reports.outcome", name, fmt
+        for verb in ("check", "submit"):
+            yield "workflows." + verb, "format: 1 # é*~", {"day": "2026-12-31", "city": "Nîmes +&"}, fmt
+        yield "workflows.status", name, fmt
     for kind in ("map", "replicated"):
         yield kind + ".get", name
         yield kind + ".put", name, "é"
@@ -725,6 +729,10 @@ def run(server, local):
                 types[0] = "View"
             if method == "maintenance":
                 types[1] = "MaintenanceAction"
+        if kind == "workflows":
+            types = ["String"] * (len(args) - 1) + ["Format"]
+            if method != "status":
+                types[1] = "Map"
         if method == "freezeCode":
             types = ["Path[]"]
         if kind == "compute" and method == "batchPage":
@@ -827,7 +835,7 @@ def run(server, local):
                 target = client.topic("typed", 5, codec=INTEGER)
             if kind == "typedSessionMap":
                 target = client.open_session(30000).map("typed", TEXT, INTEGER)
-            if kind in ("observe", "admin", "compute", "reports", "objects"):
+            if kind in ("observe", "admin", "compute", "reports", "objects", "workflows"):
                 target = getattr(client, kind)()
             if types == ["Target"]:
                 args = [Target(args[0], 7)]
@@ -866,6 +874,7 @@ def run(server, local):
                     "compute",
                     "openSession",
                     "reports",
+                    "workflows",
                     "observe",
                     "objects",
                     "admin",

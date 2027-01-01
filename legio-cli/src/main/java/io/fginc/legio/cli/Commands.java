@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -340,6 +341,27 @@ final class Commands {
                                 job("batch pause", "<id> <revision>", "Pause a batch", "batch-pause"),
                                 job("batch resume", "<id> <revision>", "Resume a batch", "batch-resume"),
                                 job("batch cancel", "<id> <revision>", "Cancel a batch", "batch-cancel"))),
+                group(
+                        "workflow",
+                        "Check, submit and follow workflows described in YAML files",
+                        null,
+                        List.of(
+                                command(
+                                        "workflow check",
+                                        "<file> [name=value]...",
+                                        OUTPUT,
+                                        "Show what is to correct in a file, with the values of its parameters",
+                                        a -> workflow(a, false)),
+                                command(
+                                        "workflow submit",
+                                        "<file> [name=value]...",
+                                        OUTPUT,
+                                        "Run a file. The same file with the same values runs once",
+                                        a -> workflow(a, true)),
+                                request("workflow status", "<id>", "Show where each step stands", a -> {
+                                    a.requireText();
+                                    return c -> c.workflows().status(a.get(0), format(a.json()));
+                                }))),
                 job("jobs", "", "List registrations and status", "jobs"),
                 group(
                         "job",
@@ -509,6 +531,18 @@ final class Commands {
         } catch (IllegalArgumentException invalid) {
             throw new UsageException(invalid.getMessage());
         }
+    }
+
+    private static Command workflow(Arguments a, boolean submit) throws UsageException {
+        Path file = Path.of(a.filled(0, "file"));
+        var values = new LinkedHashMap<String, String>();
+        for (String text : a.operands().subList(1, a.operands().size())) {
+            int equals = text.indexOf('=');
+            if (equals < 1) throw new UsageException("Expected name=value, not '" + text + "'");
+            if (values.put(text.substring(0, equals), text.substring(equals + 1)) != null)
+                throw new UsageException(text.substring(0, equals) + " is given twice");
+        }
+        return new Command.SendWorkflow(submit, file, values, a.json());
     }
 
     private static Command deploy(Arguments a) throws UsageException {

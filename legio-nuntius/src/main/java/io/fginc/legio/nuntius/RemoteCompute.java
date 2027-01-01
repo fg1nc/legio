@@ -208,7 +208,7 @@ record RemoteCompute(Nuntius client)
         }
         String route = "code?format=fields&sizes="
                 + Arrays.stream(sizes).mapToObj(Long::toString).collect(Collectors.joining(","));
-        String reply = client.batches(route, "application/octet-stream", BodyPublishers.concat(bodies));
+        String reply = client.post("/batches/" + route, "application/octet-stream", BodyPublishers.concat(bodies));
         return Objects.requireNonNull(ComputeWire.read(reply, 1).get(0));
     }
 
@@ -226,8 +226,10 @@ record RemoteCompute(Nuntius client)
     }
 
     private String form(String operation, String body) throws IOException, InterruptedException {
-        return client.batches(
-                operation + "?format=fields", "application/x-www-form-urlencoded", BodyPublishers.ofString(body));
+        return client.post(
+                "/batches/" + operation + "?format=fields",
+                "application/x-www-form-urlencoded",
+                BodyPublishers.ofString(body));
     }
 
     @Override

@@ -25,7 +25,8 @@ To plug your own sign-in or your own audit into `legio-server`, write an [extens
 | SQL | Runs the queries | Prepares and runs the queries |
 | Streaming | Yes, enabled | No |
 | Off-heap storage | Yes, depending on the configuration | No |
-| CSV, Kafka, JCache | No | No |
+| Workflows in Java or in [YAML](workflow-files.md), with CSV and Parquet | Yes, with `LEGIO_CP_VOTERS` | No |
+| CSV outside a workflow, Kafka, JCache | No | No |
 | OpenTelemetry export (OTLP) | In the Docker image, idle until a destination is given. Not in the archive: copy its JARs into its `drivers` folder | No |
 
 **Write SQL.** Start your `legio-server` instances, then `legio-console --ui`, and open

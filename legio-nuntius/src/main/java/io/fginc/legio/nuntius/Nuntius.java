@@ -161,9 +161,9 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         return text(response);
     }
 
-    /// Posts a body to a route of the durable batches.
-    String batches(String route, String type, HttpRequest.BodyPublisher body) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(endpoint().resolve("/batches/" + route))
+    /// Posts a body to a route that may answer after a long time, such as those of the durable batches.
+    String post(String path, String type, HttpRequest.BodyPublisher body) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(endpoint().resolve(path))
                 .timeout(LONG_TIMEOUT)
                 .header("Content-Type", type)
                 .POST(body);
@@ -675,6 +675,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     /** Detailed operator documents, separate from the application API. */
     public io.fginc.legio.operations.OperatorReports reports() {
         return new RemoteReports(this);
+    }
+
+    /** Workflows described in YAML files, for the operator or a client with the {@code workflow} right. */
+    public io.fginc.legio.operations.WorkflowFiles workflows() {
+        return new RemoteWorkflows(this);
     }
 
     /// Readable user maps for command completion. A server without the names format returns the web
