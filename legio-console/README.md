@@ -188,6 +188,9 @@ terminal, as in the shell, a word that starts with `-` stays an option: `put m k
 `unknown option -42`, and `put m k -- -42` writes `-42`. The value `-` alone for `put` denotes standard
 input, even after `--`, and the page does not accept it.
 
+An action that deletes or replaces data asks for a confirmation, then shows its result.
+For an upload of several files, the page counts the successful ones and names the files that failed.
+
 The file transfers and the network diagnosis each have their own route. In
 **Membres → Liaisons** (Members → Links), **Tester les liaisons** (Test the links) starts the pings from the embedded member, even if it is lite.
 **Observer la liaison** (Observe the link) shows the [TCP flows between two members](../docs/guides/observatory-network.md)

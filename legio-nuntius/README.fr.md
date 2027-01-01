@@ -61,12 +61,12 @@ utilisent le même protocole.
 | Méthode | Route du serveur | Remarques |
 |---|---|---|
 | `observe().mapNames()` | `GET /api/maps?format=names` | noms lisibles parmi les maps connues du cluster, hors maps système et noms contenant des caractères de contrôle. Liste vide sur un serveur sans ce format |
-| `map(nom).put(clé, valeur)` | `PUT /v1/maps/<map>/entries/<clé>` | 201 à la création, 200 avec la valeur précédente au remplacement |
-| `map(nom).get(clé)` | `GET /v1/maps/<map>/entries/<clé>` | `null` pour une entrée absente |
-| `map(nom).remove(clé)` | `DELETE /v1/maps/<map>/entries/<clé>` | valeur supprimée ou `null` |
+| `map(name).put(clé, valeur)` | `PUT /v1/maps/<map>/entries/<clé>` | 201 à la création, 200 avec la valeur précédente au remplacement |
+| `map(name).get(key)` | `GET /v1/maps/<map>/entries/<clé>` | `null` pour une entrée absente |
+| `map(name).remove(key)` | `DELETE /v1/maps/<map>/entries/<clé>` | valeur supprimée ou `null` |
 | `observe().maps()`, `observe().stats(nom)` | `GET /api/maps?details=stats&format=fields`, `/map-ops/<map>/stats?format=fields` | catalogue filtré par droits et statistiques typées |
 | `map(nom, niveau)` | `/v1/maps` et `/map-ops` | vue avec niveau `null` (défaut), `ONE`, `QUORUM`, `ALL` ou `AVAILABLE` pour les opérations sur clé et les lots |
-| `replicatedMap(nom)` | `/replicated` | vue locale sur le serveur interrogé |
+| `replicatedMap(name)` | `/replicated` | vue locale sur le serveur interrogé |
 | `observe().clusterInfo()` | `GET /cluster/observe/cluster` | état typé du cluster |
 | `admin().deploy(id, jar)` | `POST /compute/deploy?format=fields&id=…` | opérateur authentifié, renvoie `false` si déjà déployé |
 

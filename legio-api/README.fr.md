@@ -310,16 +310,16 @@ Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec
 
 | Vue | Opérations |
 | --- | --- |
-| `counter(nom)` | `get`, `addAndGet`, `getAndAdd` et leurs variantes, `session` ([lire ses propres écritures](../docs/reference/services.fr.md#compteurs-et-sessions)) |
-| `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, `values` triées |
-| `multiMap(nom)` | `add`, `values`, `count`, `remove`, `removeAll`, avec des codecs facultatifs. Voir [MultiMap](../docs/reference/multimap.fr.md) |
+| `counter(name)` | `get`, `addAndGet`, `getAndAdd` et leurs variantes, `session` ([lire ses propres écritures](../docs/reference/services.fr.md#compteurs-et-sessions)) |
+| `crdtSet(name)` | `add`, `remove`, `contains`, `size`, `values` triées |
+| `multiMap(name)` | `add`, `values`, `count`, `remove`, `removeAll`, avec des codecs facultatifs. Voir [MultiMap](../docs/reference/multimap.fr.md) |
 | `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
 | `topic(nom, capacité)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` et `addMessageListener` avec curseur facultatif |
 | `ringBuffer(nom, capacité)` | `add`, `read` et `readOne` immédiats ou avec une `Duration`, `bounds`. Voir [RingBuffer](../docs/reference/ring-buffer.fr.md) |
-| `list(nom)` | `add` à la fin ou à un indice, `get`, `set`, `remove`, `size`, `page`, avec un codec facultatif. Voir [List](../docs/reference/list.fr.md) |
+| `list(name)` | `add` à la fin ou à un indice, `get`, `set`, `remove`, `size`, `page`, avec un codec facultatif. Voir [List](../docs/reference/list.fr.md) |
 | `objects()` | `list`, `statistics` et `destroy` pour les objets de tout type. Voir [Objets distribués](../docs/reference/objects.fr.md) |
 | `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |
-| `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
+| `FileAccess.on(legio).files(tree)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
 | `observe()` | `info`, `clusterInfo`, `jvmInfo`, `persistence`, `maintenanceStatus`, `mapNames`, `maps`, `page`, `stats`, `route`, `indexes` |
 | `admin()` | Déploiement d’un JAR de confiance, état, attributs, index, chargement, sauvegarde, restauration, acceptation des pertes et maintenance |
 

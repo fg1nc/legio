@@ -265,7 +265,7 @@ each partition, if `legio.backupCount` is at least 1 and there are enough nodes 
   `nodeSelector` on the zone), or `LEGIO_ZONE` through `extraEnv`.
 - To have different nodes, keep `podAntiAffinity` (`soft` by default) and, for the
   zones, a `topologySpreadConstraints` constraint on `topology.kubernetes.io/zone`.
-- `GET /info` (`placement`), the web console ("Topologie" (Topology) card) and the metrics
+- `GET /info` (`placement`), the "Topologie" (Topology) card of the web console and the metrics
   `legio_placement_*` say whether the placement follows the topology, and how many partitions have two
   copies on the same node or in the same zone (not enough zones or nodes).
 - **Update.** The placement follows the topology only once **all** the pods are declared: during

@@ -61,11 +61,11 @@ use the same protocol.
 |---|---|---|
 | `observe().mapNames()` | `GET /api/maps?format=names` | names that can be read among the maps known to the cluster, without the system maps and the names that contain control characters. Empty list on a server without this format |
 | `map(name).put(key, value)` | `PUT /v1/maps/<map>/entries/<key>` | 201 on creation, 200 with the previous value on replacement |
-| `map(nom).get(clé)` | `GET /v1/maps/<map>/entries/<key>` | `null` for an absent entry |
-| `map(nom).remove(clé)` | `DELETE /v1/maps/<map>/entries/<key>` | deleted value or `null` |
+| `map(name).get(key)` | `GET /v1/maps/<map>/entries/<key>` | `null` for an absent entry |
+| `map(name).remove(key)` | `DELETE /v1/maps/<map>/entries/<key>` | deleted value or `null` |
 | `observe().maps()`, `observe().stats(name)` | `GET /api/maps?details=stats&format=fields`, `/map-ops/<map>/stats?format=fields` | catalog filtered by rights, and typed statistics |
 | `map(name, level)` | `/v1/maps` and `/map-ops` | view with the level `null` (default), `ONE`, `QUORUM`, `ALL` or `AVAILABLE` for the operations on a key and the batches |
-| `replicatedMap(nom)` | `/replicated` | local view on the server that receives the request |
+| `replicatedMap(name)` | `/replicated` | local view on the server that receives the request |
 | `observe().clusterInfo()` | `GET /cluster/observe/cluster` | typed state of the cluster |
 | `admin().deploy(id, jar)` | `POST /compute/deploy?format=fields&id=…` | authenticated operator, returns `false` if already deployed |
 
@@ -118,12 +118,12 @@ the asynchronous variants are available only from a member. A change that fails 
 value again before you retry.
 
 It also changes the [permits of a semaphore](../docs/reference/cluster.md#semaphore-permits) through `drainPermits`,
-`increasePermits` and `reducePermits`. With a server without the capability `cp-semaphore-permits/1`, the call throws
+`increasePermits` and `reducePermits`. If the server lacks the capability `cp-semaphore-permits/1`, the call throws
 `UnsupportedCapabilityException`, and nothing changes. A change out of bounds gives an `HttpStatusException` 409.
 After a lost response, read `availablePermits` again, or close the session if the call was `drainPermits`.
 
 It also writes to the [CP maps](../docs/reference/cluster.md#cp-maps-and-transactions) without reading them first, through
-`putIfAbsent`, `set` and `delete` on `session.map(…)`. With a server without the capability `cp-map-writes/1`, the call throws
+`putIfAbsent`, `set` and `delete` on `session.map(…)`. If the server lacks the capability `cp-map-writes/1`, the call throws
 `UnsupportedCapabilityException`, and nothing changes. After a lost response, read the key again: a second `putIfAbsent`
 can find the value of the first one.
 
@@ -138,7 +138,7 @@ if (actif.compareAndSet("2026-12", "2027-01")) System.out.println("Rate 2027-01 
 ```
 
 The client never sends an operation twice. If the response to a change is lost,
-`UnknownOutcomeException` asks you to read the value again before you retry. With a server without the capability
+`UnknownOutcomeException` asks you to read the value again before you retry. If the server lacks the capability
 `atomic-reference/1`, the call throws `UnsupportedCapabilityException`, and nothing changes.
 
 ### Countdown latch
@@ -153,7 +153,8 @@ if (!chargements.await(Duration.ofMinutes(5))) System.out.println("Still missing
 
 A wait holds one HTTP request, for at most 300 seconds. The client never sends an operation twice. If the
 response to a `countDown` is lost, it throws `UnknownOutcomeException`: do not call it again, it might count for
-another participant. With a server without the capability `count-down-latch/1`, the call throws `UnsupportedCapabilityException`, and nothing changes.
+another participant. If the server lacks the capability `count-down-latch/1`, the call
+throws `UnsupportedCapabilityException`, and nothing changes.
 
 ### Queries and tasks
 
@@ -165,7 +166,7 @@ with `compute().undeploy(id)`. To deploy a JAR, use `admin().deploy(id, jar)`.
 
 To [submit a detached computation](../legio-api/README.md#detached-computation), keep
 the identifier before the call to `compute().submitDetached(...)`. An interruption
-can occur after the cluster has taken charge of it. To recover, use the same identifier.
+can occur after the cluster has taken charge of the computation. To recover, use the same identifier.
 `compute().result(id)` returns a `JobResult` with `value()` or a
 map reference. An expired result throws `HttpStatusException` with status 410.
 `cancel` keeps the identifier. `removeJob` frees it.

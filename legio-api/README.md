@@ -210,7 +210,7 @@ in the [reference](../docs/reference/cluster.md#count-down-latches).
 Deploy the class on the cluster and configure stable member identifiers.
 The member that accepts the request can read and control the computation. A data
 member must have a backup copy and another data member. The receipt
-confirms that the cluster has taken charge of it. The client can then close.
+confirms that the cluster has taken charge of the computation. The client can then close.
 
 ```java
 var calcul = client.compute();
@@ -310,16 +310,16 @@ The counters and CRDT sets read the local copy of the member they contact, with 
 
 | View | Operations |
 | --- | --- |
-| `counter(nom)` | `get`, `addAndGet`, `getAndAdd` and their variants, `session` ([read your own writes](../docs/reference/services.md#counters-and-sessions)) |
-| `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, sorted `values` |
-| `multiMap(nom)` | `add`, `values`, `count`, `remove`, `removeAll`, with optional codecs. See [MultiMap](../docs/reference/multimap.md) |
+| `counter(name)` | `get`, `addAndGet`, `getAndAdd` and their variants, `session` ([read your own writes](../docs/reference/services.md#counters-and-sessions)) |
+| `crdtSet(name)` | `add`, `remove`, `contains`, `size`, sorted `values` |
+| `multiMap(name)` | `add`, `values`, `count`, `remove`, `removeAll`, with optional codecs. See [MultiMap](../docs/reference/multimap.md) |
 | `queue(name, capacity)` | `size`, `peek`, `offer` and `poll`, immediate or with a `Duration` |
 | `topic(name, capacity)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` and `addMessageListener` with an optional cursor |
 | `ringBuffer(name, capacity)` | `add`, `read` and `readOne`, immediate or with a `Duration`, `bounds`. See [RingBuffer](../docs/reference/ring-buffer.md) |
-| `list(nom)` | `add` at the end or at an index, `get`, `set`, `remove`, `size`, `page`, with an optional codec. See [List](../docs/reference/list.md) |
+| `list(name)` | `add` at the end or at an index, `get`, `set`, `remove`, `size`, `page`, with an optional codec. See [List](../docs/reference/list.md) |
 | `objects()` | `list`, `statistics` and `destroy` for the objects of any type. See [Distributed objects](../docs/reference/objects.md) |
 | `watch(map, key)` | Stream of changes, all the keys if the key is `null` |
-| `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
+| `FileAccess.on(legio).files(tree)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
 | `observe()` | `info`, `clusterInfo`, `jvmInfo`, `persistence`, `maintenanceStatus`, `mapNames`, `maps`, `page`, `stats`, `route`, `indexes` |
 | `admin()` | Deployment of a trusted JAR, state, attributes, indexes, loading, cluster backup, restore, acceptance of losses and maintenance |
 

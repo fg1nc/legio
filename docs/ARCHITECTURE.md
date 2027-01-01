@@ -1374,8 +1374,10 @@ do not have the keys). Everything happens on the primary, in `MapService.execute
   refused insertion.
 - **Write-behind.** The queue is the map `__legio.mapstore/<map>` (`WriteBehind`), with the same
   key bytes, and therefore in the same partition: per key, `type | first queued | value`.
-  The primary writes it under the same lock as the value and sends the two `Backup` messages in parallel
-  before it answers. The queue thus benefits from everything that protects the data (copies, hints,
+  The primary writes it under the same lock as the value, just before it, and sends the two `Backup` messages
+  in parallel before it answers (`WriteBehind.keep`): what the map keeps is always queued, even if the member
+  stops between the two. If the map refuses the value, the queue takes back its previous entry; if the disk
+  prevents this rollback, the caller receives an `UnknownOutcomeException`. The queue thus benefits from everything that protects the data (copies, hints,
   `Pull`/`HandOff` migrations, anti-entropy). Every 100 ms, each member takes the keys that are
   due in the partitions that it serves, the oldest first, calls `storeAll` / `deleteAll` in
   batches outside the lock (a single pass at a time), then removes from the queue, with a replicated
@@ -3290,7 +3292,10 @@ session, retries the commands and makes the threads wait through the `ServiceSch
   the machine cancels the acquisition if it took place, or has the command refused (`STALE`) if it arrives
   later. The client counts what its session holds when the answer arrives, before the thread
   goes on, and subtracts it only on return or cancellation: it never closes as idle a
-  session that still holds something.
+  session that still holds something. A command counts in its session as soon as it receives its sequence, under
+  the same monitor as the read of the session; if that session has just ended, the command is not sent and takes
+  the next one. An acquisition granted in a session that the client knows has ended is not returned to anyone:
+  the command starts again, as after `EXPIRED`.
 - **Waiting.** A `LOCK` or a `SEMAPHORE_ACQUIRE` that cannot be granted enters the queue
   of the lock or of the semaphore, in the state machine, and answers `QUEUED` (answer kept under its
   sequence). Whatever frees something (return, expiration or close of a session, cancellation, initialization, added permits)
@@ -3322,7 +3327,7 @@ Tests: `CpStructuresStateMachineTest` (pure machine: tokens, reentrancy, expirat
 retries, snapshots, replay of a random log, secrets, cancellation, wait queues),
 `CpStructuresTest` (client on a fake group: lost answers, missing majority, holder cut off,
 idle sessions closed, one command per wait, order of arrival), `CpStructuresFailuresTest` (abandoned acquisitions: lost
-answer, interrupted thread, slow commit, retry after expiration), `CpAtomicLongTest` (values before and after, lost answers,
+answer, interrupted thread, slow commit, retry after expiration), `CpSessionEndTest` (session closed or expired while a command is on its way), `CpAtomicLongTest` (values before and after, lost answers,
 unknown outcomes, conflicts of functions, limit and threads of the asynchronous calls),
 `SimulatedCpAtomicLongTest` (real Raft: leader killed after the command is applied and before the answer, crash
 of the leader under concurrent changes, missing majority),

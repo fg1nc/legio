@@ -515,7 +515,7 @@ and the limits are complete there.
 | [Files](reference/files.md) | Files split into blocks, storage on disk, deduplication, copies |
 | [Member services and capabilities](reference/member-capabilities.md) | Services enabled per member, contracts between modules, taking over a piece of work |
 
-<!-- Anciennes ancres de cette page : un lien venu d’ailleurs vers l’une de ces sections arrive sur ce tableau. -->
+<!-- Former anchors of this page: an outside link to one of these sections lands on this table. -->
 <a id="configuration"></a><a id="logs"></a><a id="cohérence-par-opération"></a><a id="parcours-et-écritures-en-lot"></a>
 <a id="expiration-taille-maximale-et-statistiques"></a><a id="écritures-vérifiées-par-type"></a><a id="map-devant-une-base-de-données"></a><a id="maps-persistantes"></a>
 <a id="stockage-hors-tas"></a><a id="traitements-sur-le-primaire-entry-processors"></a><a id="clés-daffinité"></a><a id="requêtes"></a>
