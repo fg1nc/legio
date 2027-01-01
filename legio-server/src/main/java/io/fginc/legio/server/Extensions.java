@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +26,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -189,8 +192,11 @@ final class Extensions implements AutoCloseable {
         }
         Map<String, AuditSink> sinks = ordered(audits);
         Map<String, AuditSink> requests = ordered(operations);
-        Optional<AuditSink> extra = requests.isEmpty() ? Optional.empty() : Optional.of(new Sinks(requests));
-        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), new Sinks(sinks), extra);
+        var failures = new LinkedHashMap<String, AuditFailures>();
+        sinks.keySet().forEach(name -> failures.put(name, new AuditFailures(name)));
+        requests.keySet().forEach(name -> failures.computeIfAbsent(name, AuditFailures::new));
+        Optional<AuditSink> extra = requests.isEmpty() ? Optional.empty() : Optional.of(new Sinks(requests, failures));
+        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), new Sinks(sinks, failures), extra);
     }
 
     /** Whether an extension recognizes callers. */
@@ -213,7 +219,7 @@ final class Extensions implements AutoCloseable {
     }
 
     /** One that fails hides nothing from the others, nor from the caller. */
-    private record Sinks(Map<String, AuditSink> byExtension) implements AuditSink {
+    private record Sinks(Map<String, AuditSink> byExtension, Map<String, AuditFailures> failures) implements AuditSink {
         @Override
         public void record(AdminAction action) {
             recordWithTargets(action, List.of());
@@ -225,9 +231,41 @@ final class Extensions implements AutoCloseable {
                 try {
                     sink.recordWithTargets(action, targets);
                 } catch (RuntimeException | LinkageError e) {
-                    log.error("Extension {} did not record {} by {}", name, action.action(), action.actor(), e);
+                    failures.get(name).missed(sink, action, e, System.nanoTime());
+                    return;
                 }
+                failures.get(name).recorded(sink);
             });
+        }
+    }
+
+    /** One incident per extension. A working operations sink cannot clear a failing administration sink. */
+    static final class AuditFailures {
+        private final String name;
+        private final Set<AuditSink> failing = Collections.newSetFromMap(new IdentityHashMap<>());
+        private long lost;
+        private long reported;
+
+        AuditFailures(String name) {
+            this.name = name;
+        }
+
+        synchronized void missed(AuditSink sink, AdminAction action, Throwable cause, long now) {
+            failing.add(sink);
+            if (++lost == 1) {
+                reported = now;
+                log.error("Extension {} did not record {} by {}", name, action.action(), action.actor(), cause);
+            } else if (now - reported >= TimeUnit.MINUTES.toNanos(1)) {
+                reported = now;
+                log.error("Extension {} has missed {} audit entries since the first failure", name, lost);
+            }
+        }
+
+        synchronized void recorded(AuditSink sink) {
+            if (failing.remove(sink) && failing.isEmpty()) {
+                log.info("Extension {} records again after missing {} audit entries", name, lost);
+                lost = 0;
+            }
         }
     }
 

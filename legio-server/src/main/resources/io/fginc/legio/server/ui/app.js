@@ -105,13 +105,15 @@ function openMap(name) {
   e.key = h("input", { id: "exact-key", type: "text", "aria-label": "Clé exacte", placeholder: "Clé exacte" });
   const type = h("select", { id: "key-type", "aria-label": "Type de la clé" }, ["string", "long", "int", "uuid"].map(t => h("option", { value: t }, t)));
   const result = h("div", { role: "status" });
+  let reading = 0;
   const read = async event => {
     event.preventDefault();
+    const current = ++reading;
     result.replaceChildren("Lecture…");
     try {
       const x = await getJson(`/api/maps/${encodeURIComponent(name)}/entry?key=${encodeURIComponent(e.key.value)}&type=${type.value}`);
-      result.replaceChildren(h("pre", {}, x.encrypted ? "chiffré" : x.error ? x.error : x.value));
-    } catch (err) { result.replaceChildren(h("p", { class: "error" }, err.message)); }
+      if (current === reading) result.replaceChildren(h("pre", {}, x.encrypted ? "chiffré" : x.error ? x.error : x.value));
+    } catch (err) { if (current === reading) result.replaceChildren(h("p", { class: "error" }, err.message)); }
   };
   e.aside = sidePanel("Entrée", () => { e.side = false; e.explorer.unselect(); render(); }, e.explorer.detail,
     h("form", { onsubmit: read }, h("h3", {}, "Lire une clé"),

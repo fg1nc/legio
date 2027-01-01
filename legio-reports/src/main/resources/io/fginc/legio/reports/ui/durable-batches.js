@@ -2,17 +2,20 @@
 // Both web applications supply their own authenticated request.
 "use strict";
 const durableBatches = (() => {
-  let snapshot, error, first = 0;
+  let snapshot, error, first = 0, refreshing = false;
   const pageSize = 20;
   const ended = b => ["SUCCEEDED", "EXPIRED", "FAILED", "CANCELLED"].includes(b.state);
   const plural = (n, one, many) => num(n) + " " + (n > 1 ? many : one);
 
   async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
     try {
       snapshot = await datasetRequest("/api/observatory/batches",
         { cache: "no-store", signal: AbortSignal.timeout(4000) });
       error = false;
     } catch { error = true; }
+    finally { refreshing = false; }
   }
 
   function state(b) {

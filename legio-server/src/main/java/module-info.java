@@ -3,6 +3,7 @@ module io.fginc.legio.server {
     requires io.fginc.legio.operations;
     requires transitive io.fginc.legio;
     requires io.fginc.legio.batch;
+    requires io.fginc.legio.compute;
     requires io.fginc.legio.workflow.yaml;
     requires io.fginc.legio.stream.client;
     requires io.fginc.legio.dataset.client;

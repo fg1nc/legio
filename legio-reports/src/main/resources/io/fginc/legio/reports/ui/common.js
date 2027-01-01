@@ -776,7 +776,12 @@ const time = iso => new Date(iso).toLocaleTimeString("fr-FR");
 function duration(from, to) {
   const s = Math.max(0, (new Date(to) - new Date(from)) / 1000);
   if (s < 1) return elapsed(s * 1000000);
-  return s < 60 ? `${s.toFixed(1).replace(".", ",")} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+  const total = Math.round(s);
+  if (total < 60) return s.toFixed(1).replace(".", ",") + " s";
+  const days = Math.floor(total / 86400), hours = Math.floor(total / 3600) % 24;
+  const minutes = Math.floor(total / 60) % 60, seconds = total % 60;
+  return [days && days + " j", hours && hours + " h", minutes && minutes + " min", seconds && seconds + " s"]
+    .filter(Boolean).join(" ");
 }
 
 /** Done partitions out of all, as a bar. */

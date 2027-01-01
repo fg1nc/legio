@@ -310,6 +310,7 @@ class PortableComputeTest {
             }
             var failed = assertThrows(HttpStatusException.class, () -> calc.result("boom"));
             assertEquals(409, failed.statusCode());
+            assertTrue(failed.body().contains("\"jobState\":\"FAILED\""), failed.body());
             assertTrue(failed.body().contains("Job failed: "), failed.body());
             assertTrue(failed.body().contains("boom"), failed.body());
             assertTrue(calc.removeJob("boom"));
@@ -640,12 +641,10 @@ class PortableComputeTest {
                     .submitDetached("watch", waiting, List.of(), controllers)
                     .created());
             assertEquals("CANCELLED", controller.compute().job("watch").state());
-            assertEquals(
-                    409,
-                    assertThrows(
-                                    HttpStatusException.class,
-                                    () -> controller.compute().result("watch"))
-                            .statusCode());
+            var cancelled = assertThrows(
+                    HttpStatusException.class, () -> controller.compute().result("watch"));
+            assertEquals(409, cancelled.statusCode());
+            assertTrue(cancelled.body().contains("\"jobState\":\"CANCELLED\""), cancelled.body());
             assertTrue(controller.compute().removeJob("watch"));
         }
     }

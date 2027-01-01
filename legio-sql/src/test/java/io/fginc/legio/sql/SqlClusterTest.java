@@ -57,7 +57,13 @@ class SqlClusterTest {
         a = TestCluster.start(cluster, ports[0]);
         b = TestCluster.start(cluster, ports[1], ports[0]);
         String classPath = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                .filter(p -> !p.endsWith(".jar") || p.contains("legio") || p.contains("slf4j") || p.contains("logback"))
+                .filter(p -> {
+                    String name = Path.of(p).getFileName().toString();
+                    return !name.endsWith(".jar")
+                            || name.startsWith("legio-")
+                            || name.startsWith("slf4j-")
+                            || name.startsWith("logback-");
+                })
                 .collect(Collectors.joining(File.pathSeparator));
         child = new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(),

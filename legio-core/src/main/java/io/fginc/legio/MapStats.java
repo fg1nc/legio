@@ -38,10 +38,10 @@ public record MapStats(
         long pendingStoreWrites)
         implements io.fginc.legio.api.Observation.Counters {
 
-    /// The figures of 1.0, without [#pendingStoreWrites] (0).
+    /// Initializes [#pendingStoreWrites] to zero.
     ///
     /// @deprecated use the canonical constructor
-    @Deprecated(since = "1.1.0")
+    @Deprecated(since = "0.9.0")
     public MapStats(
             long entries,
             long backupEntries,

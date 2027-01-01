@@ -382,6 +382,9 @@ if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
   member cannot release its locks.
 - **Applied only once.** Each command carries (session, sequence): a command sent again
   after a failure (the leader fell before answering) is applied once.
+  If every reply to `unlock()` or `release()` is lost, the member throws `UnknownOutcomeException`.
+  Calling again starts a new command and may release a second hold or more permits.
+  Check `getLockCount()` for a reentrant lock. A semaphore’s free count alone cannot identify its holders.
 - **Cost.** Each write is a Raft command (a round trip to the majority); `get()`,
   `isLocked()` and `availablePermits()` are linearizable reads without a log entry. A
   thread that waits for a lock or for permits takes its place in a queue, in the group: a single

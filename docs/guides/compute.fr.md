@@ -364,6 +364,20 @@ var config = LegioConfig.builder()
         .build();
 ```
 
+Sur chaque membre autonome `legio-server`, ces réglages donnent le même résultat.
+
+```sh
+export LEGIO_TASK_CONCURRENCY=4
+export LEGIO_COMPUTE_POLICY='2;cloture:2:3:cloture-1,cloture-2;simulation:0:4:sim-1'
+```
+
+Le premier entier positif fixe le nombre d’admissions par point de priorité gagné.
+Chaque groupe décrit ensuite une application, sa priorité entière, son nombre
+positif de créneaux et les identifiants des membres émetteurs séparés par des
+virgules. Un point-virgule sépare les groupes. Chaque application et chaque
+identifiant ne doivent apparaître qu’une fois. On peut aussi utiliser
+`--compute-policy` ou `LEGIO_COMPUTE_POLICY_FILE`.
+
 La priorité la plus élevée passe en premier parmi les applications qui
 disposent encore de quota. Les tâches en cours continuent. Dans cet exemple,
 une application en attente gagne un point toutes les deux admissions.

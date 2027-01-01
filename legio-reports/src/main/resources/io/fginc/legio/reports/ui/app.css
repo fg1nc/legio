@@ -36,7 +36,7 @@ button.name { display: inline-flex; padding: 0; border: 0; background: none; fon
 button.dismiss { padding: 4px; border: 0; background: none; color: var(--muted); }
 input:not([type=checkbox]), select {
   height: 30px; max-width: 100%; min-width: 0; padding: 4px 9px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--muted); border-radius: var(--radius);
 }
 input::placeholder { color: var(--muted); }
 input[type=checkbox] { margin: 0; accent-color: var(--accent); }

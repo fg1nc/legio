@@ -382,6 +382,9 @@ if (connexions.tryAcquire(1, Duration.ofSeconds(2))) {
   membre ne peut pas libérer ses verrous.
 - **Une seule application.** Chaque commande porte (session, séquence) : une commande renvoyée
   après un échec (le leader est tombé avant de répondre) est appliquée une fois.
+  Si toutes les réponses à `unlock()` ou `release()` se perdent, le membre lève `UnknownOutcomeException`.
+  Un nouvel appel envoie une autre commande et peut libérer une seconde prise ou rendre trop de permis.
+  Vérifiez `getLockCount()` pour un verrou réentrant. Le nombre de permis libres ne suffit pas à identifier les détenteurs.
 - **Coût.** Chaque écriture est une commande Raft (un aller-retour vers la majorité) ; `get()`,
   `isLocked()` et `availablePermits()` sont des lectures linéarisables sans entrée de journal. Un
   thread qui attend un verrou ou des permis prend place dans une file, dans le groupe : une seule

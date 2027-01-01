@@ -31,7 +31,7 @@ const workflowMonitor = (() => {
   const unfolded = new Set();
   let filled = true;
   /** What the open page shows, by identifier: a workflow, or { error }. Forgotten when another page opens. */
-  let opened = "", known = new Map();
+  let opened = "", known = new Map(), pending;
   const chosen = new Set();
   /** The replay in progress: a copy of its workflow, the moment shown and the element that shows it. */
   let replay;
@@ -168,19 +168,28 @@ const workflowMonitor = (() => {
 
   async function refresh() {
     const { args } = route(), ids = wanted(args), key = ids.join("/");
+    if (pending?.key === key) return;
     if (key !== opened) { opened = key; known = new Map(); }
-    if (!ids.length) {
-      try { list = await request(""); listError = false; } catch { listError = true; }
-      return;
-    }
-    for (const id of ids) {
-      const former = known.get(id);
-      if (former?.steps && !running(former)) continue; // it does not change any more
-      let next;
-      try { next = await request("?id=" + encodeURIComponent(id)); }
-      catch (e) { next = { ...former, error: e.message }; }
-      if (key !== opened) return;
-      known.set(id, next);
+    const current = pending = { key };
+    try {
+      if (!ids.length) {
+        try {
+          const next = await request("");
+          if (current === pending) { list = next; listError = false; }
+        } catch { if (current === pending) listError = true; }
+        return;
+      }
+      for (const id of ids) {
+        const former = known.get(id);
+        if (former?.steps && !running(former)) continue; // it does not change any more
+        let next;
+        try { next = await request("?id=" + encodeURIComponent(id)); }
+        catch (e) { next = { ...former, error: e.message }; }
+        if (current !== pending) return;
+        known.set(id, next);
+      }
+    } finally {
+      if (current === pending) pending = null;
     }
   }
 

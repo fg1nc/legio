@@ -21,7 +21,7 @@
 .screen .cmd, .prompt { color: var(--accent); }
 #terminal .line { display: flex; align-items: center; gap: 8px; padding: 4px 16px 9px; font: 12.5px var(--mono); }
 .prompt { white-space: nowrap; }
-#terminal .line input { flex: 1; padding: 0; border: 0; outline: 0; background: none; font: inherit; }
+#terminal .line input { flex: 1; padding: 0; border: 0; background: none; font: inherit; }
 
 .overlay { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--scrim); }
 .overlay > div { display: grid; gap: 8px; max-width: 460px; padding: 22px 26px; background: var(--panel); border-radius: 10px; }

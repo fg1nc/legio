@@ -70,7 +70,12 @@ final class HeadlessBrowser implements AutoCloseable {
                 }
             }
         }
-        return candidates.stream().filter(Files::isExecutable).findFirst();
+        var found = candidates.stream().filter(Files::isExecutable).findFirst();
+        if (found.isEmpty() && Boolean.parseBoolean(System.getenv("CI"))) {
+            throw new AssertionError(
+                    "Browser required in CI. Install Chrome, Chromium or Edge, or set " + BROWSER_VARIABLE);
+        }
+        return found;
     }
 
     /** Starts {@code executable} headless, its profile in {@code profile}, on a blank page. */

@@ -53,8 +53,11 @@ public interface OperatorReports {
      *
      * @param target server and generation, of the form uuid@generation
      * @param heap   maximum heap, such as {@code 512m} or {@code 8g}
+     * @throws UnsupportedOperationException if this provider cannot change the heap on restart
      */
-    String restart(String target, String heap, Format format) throws IOException, InterruptedException;
+    default String restart(String target, String heap, Format format) throws IOException, InterruptedException {
+        throw new UnsupportedOperationException("Restart with a different heap is unavailable");
+    }
 
     /** A null id lists jobs. A single poll returns both the document and its running state. */
     Progress datasets(String id, Format format) throws IOException, InterruptedException;

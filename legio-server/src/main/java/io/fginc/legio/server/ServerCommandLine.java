@@ -24,6 +24,11 @@ final class ServerCommandLine {
     /** The settings that only the server reads. */
     static final List<Setting> SERVER_SETTINGS = List.of(
             Setting.own("--supervise", null, HTTP, "Run a separate watchdog for crashes and maintenance restarts"),
+            Setting.text(
+                    "COMPUTE_POLICY",
+                    "<policy>",
+                    "Compute",
+                    "Grants per boost followed by ;application:priority:slots:member[,member] groups"),
             Setting.text("LOG_LEVEL", "<level>", HTTP, "TRACE, DEBUG, INFO (default), WARN, ERROR or OFF"),
             Setting.text("HTTP_PORT", "<port>", HTTP, "Exact port of the API (default: 8080, or the next free one)")
                     .shown(),

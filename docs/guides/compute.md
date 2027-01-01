@@ -364,6 +364,19 @@ var config = LegioConfig.builder()
         .build();
 ```
 
+On each standalone `legio-server` worker, the equivalent settings are
+
+```sh
+export LEGIO_TASK_CONCURRENCY=4
+export LEGIO_COMPUTE_POLICY='2;cloture:2:3:cloture-1,cloture-2;simulation:0:4:sim-1'
+```
+
+The first number is the positive number of admissions per priority boost.
+Each subsequent group gives an application name, integer priority, positive
+slot limit and comma-separated list of submitting member IDs. Separate
+groups with semicolons. Each application and member ID must occur once.
+You can also supply the policy with `--compute-policy` or `LEGIO_COMPUTE_POLICY_FILE`.
+
 The highest priority goes first among the applications that
 still have quota. The running tasks carry on. In this example,
 a waiting application gains one point every two admissions.

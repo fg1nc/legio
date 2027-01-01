@@ -95,12 +95,15 @@ public abstract class CpSemaphore {
     /// Gives back `permits` taken by this member.
     ///
     /// @param permits number of permits for this operation
+    /// @throws UnknownOutcomeException if the release may have applied but its answer was lost.
+    ///     Calling again could release more permits than intended
     /// @throws IllegalStateException when this member holds fewer, for instance after its session
     ///     expired and gave them back
     public abstract void release(int permits);
 
     /// Gives back one permit taken by this member.
     ///
+    /// @throws UnknownOutcomeException if the release may have applied. Do not retry blindly
     /// @throws IllegalStateException when this member holds none
     public void release() {
         release(1);

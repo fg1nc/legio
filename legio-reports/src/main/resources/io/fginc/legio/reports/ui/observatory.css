@@ -173,8 +173,8 @@ main:has(.event-log) { display: flex; flex-direction: column; padding-bottom: 8p
 .log-search i { position: absolute; left: 9px; top: 7px; color: var(--muted); }
 .log-search input { width: 100%; padding-left: 32px; }
 .log-level .count { color: var(--muted); font: 12px var(--mono); }
-.log-level.none { opacity: .55; }
-.log-level[aria-pressed=true] { background: var(--tint); border-color: var(--accent); opacity: 1; }
+.log-level.none { color: var(--muted); }
+.log-level[aria-pressed=true] { background: var(--tint); border-color: var(--accent); }
 .log-range { padding-block: 1px; background: var(--tint); border-color: var(--accent); font-family: var(--mono); font-size: 12.5px; }
 .log-clear { border-color: transparent; background: none; color: var(--accent); }
 

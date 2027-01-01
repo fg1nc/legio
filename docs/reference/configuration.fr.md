@@ -51,6 +51,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_SUSPICION_TIMEOUT_MS` | `5000` | Délai laissé à un membre suspecté pour se manifester avant d'être déclaré mort |
 | `LEGIO_ANTI_ENTROPY_INTERVAL_MS` | `30000` | Pause entre deux tours de réparation des partitions en millisecondes, `0` désactive la tâche |
 | `LEGIO_SYNC_INTERVAL_MS` | `5000` | Échange complet des listes de membres ; délai pour se retrouver après une coupure |
+| `LEGIO_COMPUTE_POLICY` | aucune | Sur `legio-server`, [répartir les créneaux de calcul](../guides/compute.fr.md#partager-les-créneaux-entre-applications) avec `admissions;application:priorité:créneaux:membre[,membre]...` |
 | `LEGIO_TASK_CONCURRENCY` | nombre de processeurs | Tâches du `ClusterExecutor` exécutées en même temps sur ce nœud |
 | `LEGIO_BANNER` | `true` | Bannière ASCII au démarrage (édition, version, date de build, cluster, membre ; dans le log du nœud ; `legio-console` l'affiche aussi à l'écran) |
 | `LEGIO_LOG_COLOR` | `auto` | `never` : logs de `legio-server` et des démos sans couleurs (l'image Docker le fixe). Bannière et écran de la console : `auto` (terminal seulement, sans `NO_COLOR`), `always`, `never` |

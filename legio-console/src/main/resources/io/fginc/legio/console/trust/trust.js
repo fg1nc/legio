@@ -24,22 +24,27 @@ const actions = {
 };
 const dialog = $('dialog');
 let previous;
-let busy = false;
+let reading, deciding = false;
 function decide(action, id, hash) {
+  if (deciding) {
+    window.alert("Une décision est en cours. Attendez son résultat avant de réessayer.");
+    return;
+  }
   dialog.querySelector('h2').textContent = actions[action][0] + ' · ' + id;
   dialog.querySelector('p').textContent = actions[action][1];
   dialog.querySelector('code').textContent = action === 'approve' ? hash : '';
   dialog.returnValue = '';
   dialog.onclose = async () => {
-    if (dialog.returnValue !== 'confirm' || busy) return;
-    busy = true;
+    if (dialog.returnValue !== 'confirm') return;
+    deciding = true;
+    reading?.abort();
     try {
-      const response = await fetch('/admin/' + action, {method: 'POST', headers, body: id + '\t' + hash});
+      const response = await fetch('/admin/' + action, {method: 'POST', headers, signal: AbortSignal.timeout(10000), body: id + '\t' + hash});
       if (!response.ok) throw Error();
     } catch {
       window.alert("Décision non confirmée. Vérifiez l’état du membre avant de réessayer.");
     } finally {
-      busy = false;
+      deciding = false;
       refresh();
     }
   };
@@ -71,13 +76,15 @@ function card([id, host, state, expiry, contact, hash]) {
 let timer;
 async function refresh() {
   clearTimeout(timer);
-  if (!busy && !dialog.open) {
-    busy = true;
+  if (!deciding && !dialog.open) {
+    const controller = reading = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
     const alert = $('[role=alert]');
     try {
-      const response = await fetch('/admin/nodes', {headers});
+      const response = await fetch('/admin/nodes', {headers, signal});
       if (!response.ok) throw Error();
       const text = await response.text();
+      if (controller.signal.aborted) return;
       alert.hidden = true;
       if (text !== previous) {
         const rows = text.split('\n').map(line => line.split('\t'));
@@ -87,12 +94,13 @@ async function refresh() {
         previous = text;
       }
     } catch {
+      if (controller.signal.aborted) return;
       alert.textContent = 'Accès interrompu. Ouvrez le lien privé affiché par la console.';
       alert.hidden = false;
       $('section').replaceChildren();
       previous = undefined;
     } finally {
-      busy = false;
+      if (reading === controller) reading = null;
     }
   }
   timer = setTimeout(refresh, 2000);

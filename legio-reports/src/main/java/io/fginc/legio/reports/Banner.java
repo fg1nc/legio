@@ -19,6 +19,11 @@ public final class Banner implements ClusterInfo.Renderer {
     public Banner() {}
 
     @Override
+    public int priority() {
+        return -1;
+    }
+
+    @Override
     public String cluster(ClusterInfo snapshot) {
         return ClusterInfoText.render(snapshot);
     }

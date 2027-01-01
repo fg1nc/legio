@@ -81,9 +81,9 @@ import java.util.function.Supplier;
  * session expired was not applied in that attempt: a lock or an acquire starts again in a new
  * session (what an earlier attempt took was freed with the session); a counter change or an init
  * starts again only if no earlier attempt may have applied, and fails otherwise rather than count
- * twice; an unlock or a release fails, since what it would release is already free. A counter change
- * or an init that was sent and got no answer in time fails with {@link UnknownOutcomeException}; any
- * other failure of theirs means that nothing was applied.
+ * twice; an unlock or a release fails, since what it would release is already free. A counter change,
+ * init, unlock or release that was sent and got no answer in time fails with {@link UnknownOutcomeException}.
+ * A new call gets a new sequence and could apply the change twice.
  *
  * <p><b>Asynchronous calls.</b> The commands and queries are futures all along, down to the group: a
  * synchronous call blocks on one, an asynchronous call gives it back. No thread waits meanwhile, and
@@ -747,7 +747,7 @@ public final class CpStructures {
          * applying it again could count it twice, so the command fails instead.
          */
         IF_NOT_APPLIED,
-        /** Answers {@code EXPIRED}: what it would release is already free (unlock, release). */
+        /** Never release a hold in another session. An earlier attempt may already have released it. */
         NEVER
     }
 
@@ -838,12 +838,10 @@ public final class CpStructures {
                         cancel(open, sequence, type, fields, grants, false);
                     }
                     result.completeExceptionally(
-                            renew == Renew.IF_NOT_APPLIED
-                                            && uncertain.get()
-                                            && !(error instanceof ConsensusGroup.Refused)
+                            renew != Renew.ALWAYS && uncertain.get() && !(error instanceof ConsensusGroup.Refused)
                                     ? new UnknownOutcomeException(
                                             "The answer to a CP command was lost: it may have been applied, once;"
-                                                    + " read the value before trying again",
+                                                    + " do not retry blindly",
                                             error)
                                     : error);
                 } else if (answer[0] == EXPIRED || over) {
@@ -893,13 +891,13 @@ public final class CpStructures {
             long deadline,
             CompletableFuture<byte[]> result,
             Queued onQueued) {
-        if (renew == Renew.NEVER) {
-            result.complete(CpStructuresProtocol.status(EXPIRED));
-        } else if (renew == Renew.IF_NOT_APPLIED && uncertain) {
+        if (renew != Renew.ALWAYS && uncertain) {
             result.completeExceptionally(new UnknownOutcomeException(
                     "The CP session of this member expired while the command was retried: it may have been"
-                            + " applied, once; read the value before trying again",
+                            + " applied, once; do not retry blindly",
                     null));
+        } else if (renew == Renew.NEVER) {
+            result.complete(CpStructuresProtocol.status(EXPIRED));
         } else if (clock.millis() < deadline) {
             attempt(type, fields, grants, renew, deadline, result, onQueued);
         } else {

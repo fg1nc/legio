@@ -35,7 +35,8 @@ public final class Cli {
 
             Structure commands accept --json. A queue poll or peek on an empty queue exits with 1.
             Exit status: 0 done, 1 absent, 2 usage error, 3 server unreachable or failed,
-            4 token refused (401, 403), 5 doctor found a problem. Incomplete diagnosis exits with 3 or 4.
+            4 token refused (401, 403), 5 doctor found a problem, 6 job failed or was cancelled,
+            7 invalid workflow file or values. Incomplete diagnosis exits with 3 or 4.
             """;
 
     private final Map<String, String> env;

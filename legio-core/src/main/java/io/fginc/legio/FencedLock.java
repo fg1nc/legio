@@ -1,6 +1,7 @@
 package io.fginc.legio;
 
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import java.time.Duration;
 import java.util.Objects;
 
@@ -111,9 +112,10 @@ public abstract class FencedLock {
 
     /**
      * Releases one acquisition by the current thread; the lock is free once every nested acquisition
-     * is released. An interrupted thread releases it all the same and keeps its interrupt flag. After a
-     * {@link LegioException} the release may still apply: {@link #getLockCount()} tells what is left.
+     * is released. An interrupted thread releases it all the same and keeps its interrupt flag.
      *
+     * @throws UnknownOutcomeException if the release may have applied but its answer was lost.
+     *     Check {@link #getLockCount()} before calling again to avoid releasing another hold
      * @throws IllegalMonitorStateException when the current thread does not hold the lock, for
      *     instance after the session of this member expired
      */
