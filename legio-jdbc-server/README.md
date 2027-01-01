@@ -49,6 +49,13 @@ Les traces détaillées de Calcite peuvent contenir les valeurs liées. Réserve
 de confiance, protégez le port et appliquez des limites de connexions et de durée au niveau réseau.
 Le mode local anonyme est incompatible avec les lecteurs nommés.
 
+Pour un annuaire, `.signIn(authenticator, droits)` reconnaît d’autres appelants après les lecteurs nommés.
+`JdbcRights` répond à chaque requête pour la lecture, l’écriture et la suppression de chaque map. Les lecteurs nommés
+deviennent alors facultatifs. `.audit(...)` reçoit un `JdbcOperation` par opération, avant la réponse, refus compris.
+Il donne l’appelant, les tables, le résultat et jamais le texte SQL ni les valeurs. L’appelant attend la fin de
+l’appel et ne reçoit aucune réponse après une exception. [legio-server](../legio-server/README.md#jdbc-et-extensions)
+relie ces deux points à ses extensions.
+
 Un lecteur voit toutes les lignes et colonnes des seules maps autorisées. Le serveur vérifie à nouveau
 les déclarations avant chaque page. Retirer une déclaration avec `SqlMaps.remove` rend les lectures suivantes
 indisponibles et conserve les données. Les lignes déjà reçues par le client restent lisibles.

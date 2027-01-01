@@ -26,6 +26,10 @@ Une réponse 2xx signifie que le serveur a accepté la commande. Après un redé
 vérifiez la nouvelle génération et l’état du nœud. Les réponses 4xx sont des refus.
 Le statut -1 indique qu’aucune réponse HTTP n’a été observée.
 
+Par JDBC, le statut vaut 500 pour toute instruction en échec. Lisez `result`, qui vaut `accepted`,
+`refused` ou `error`. Le champ `target` donne la table, sauf si la demande refusée vise une table
+que le cluster ne déclare pas.
+
 - `local-owner` identifie une commande locale authentifiée avec le secret privé
   de la JVM. `trusted:<id>` identifie le profil de maintenance vérifié par l’autorité.
 - `operator` représente le jeton commun. Avec la console web, l’adresse est celle de
@@ -36,10 +40,13 @@ Le statut -1 indique qu’aucune réponse HTTP n’a été observée.
   `anonymous` un serveur sans authentification. La lecture du journal nécessite
   toujours un jeton opérateur.
 - Les changements d’état, les modifications d’attributs, la relecture des certificats TLS, la maintenance, la sauvegarde,
-  la restauration et l’acceptation d’une perte sont tracés. Les lectures, les opérations
+  la restauration, l’acceptation d’une perte et, par JDBC, `table.create`, `table.alter` et `table.drop`
+  sont tracés. Les lectures, les opérations
   métier, les appels Java directs et les échecs de connexion avant HTTP ne le sont pas.
   Les arguments libres et les secrets sont exclus. Protégez les logs qui contiennent
   les adresses et identifiants.
+- Une extension peut aussi recevoir les lectures et les écritures, en HTTP comme en JDBC. Voir les
+  [actions et leurs limites](../../legio-server/README.md#jdbc-et-extensions).
 - La console embarquée écrit ses changements locaux d’état et d’attributs, sauvegardes
   et restaurations dans `LEGIO_CONSOLE_LOG` (par défaut `legio-console.log`), sous
   `io.fginc.legio.console.AdminAudit` avec l’identité `local-console`. Les demandes de

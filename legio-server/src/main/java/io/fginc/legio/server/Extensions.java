@@ -189,23 +189,46 @@ final class Extensions implements AutoCloseable {
         }
         Map<String, AuditSink> sinks = ordered(audits);
         Map<String, AuditSink> requests = ordered(operations);
-        Optional<AuditSink> extra =
-                requests.isEmpty() ? Optional.empty() : Optional.of(action -> record(requests, action));
-        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), action -> record(sinks, action), extra);
+        Optional<AuditSink> extra = requests.isEmpty() ? Optional.empty() : Optional.of(new Sinks(requests));
+        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), new Sinks(sinks), extra);
+    }
+
+    /** Whether an extension recognizes callers. */
+    boolean signsIn() {
+        return !signIns.isEmpty();
+    }
+
+    /**
+     * For the JDBC service, which has its own accounts: the sign-ins alone, slowed down after failures like those of
+     * the HTTP API. Empty when {@link #protect} adds none either.
+     */
+    Optional<Authenticator> jdbcSignIn() {
+        return incomplete || signsIn()
+                ? Optional.of(new SignInLimit(new Entrance(null, ordered(signIns))))
+                : Optional.empty();
     }
 
     private static <T> Map<String, T> ordered(Map<String, T> map) {
         return Collections.unmodifiableMap(new LinkedHashMap<>(map));
     }
 
-    private static void record(Map<String, AuditSink> sinks, AdminAction action) {
-        sinks.forEach((name, sink) -> {
-            try {
-                sink.record(action);
-            } catch (RuntimeException | LinkageError e) {
-                log.error("Extension {} did not record {} by {}", name, action.action(), action.actor(), e);
-            }
-        });
+    /** One that fails hides nothing from the others, nor from the caller. */
+    private record Sinks(Map<String, AuditSink> byExtension) implements AuditSink {
+        @Override
+        public void record(AdminAction action) {
+            recordWithTargets(action, List.of());
+        }
+
+        @Override
+        public void recordWithTargets(AdminAction action, List<String> targets) {
+            byExtension.forEach((name, sink) -> {
+                try {
+                    sink.recordWithTargets(action, targets);
+                } catch (RuntimeException | LinkageError e) {
+                    log.error("Extension {} did not record {} by {}", name, action.action(), action.actor(), e);
+                }
+            });
+        }
     }
 
     private void failed(String name, String reason, Throwable cause) {

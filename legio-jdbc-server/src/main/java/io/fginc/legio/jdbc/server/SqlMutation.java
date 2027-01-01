@@ -19,7 +19,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.apache.calcite.avatica.Meta.StatementType;
@@ -43,9 +42,9 @@ record SqlMutation(
         }
     }
 
-    static SqlMutation prepare(String sql, LegioNode node, Set<String> grants) {
-        if (grants.isEmpty() || !START.matcher(sql).lookingAt()) return null;
-        return new Parser(sql).parse(SqlMaps.of(node), grants);
+    static SqlMutation prepare(String sql, LegioNode node, TableRights rights) {
+        if (rights.readOnly() || !START.matcher(sql).lookingAt()) return null;
+        return new Parser(sql).parse(SqlMaps.of(node), rights);
     }
 
     @SuppressWarnings("try")
@@ -243,7 +242,7 @@ record SqlMutation(
             }
         }
 
-        SqlMutation parse(SqlMaps maps, Set<String> grants) {
+        SqlMutation parse(SqlMaps maps, TableRights rights) {
             var kind = accept("truncate")
                     ? StatementType.OTHER_DDL
                     : StatementType.valueOf(next().toUpperCase(Locale.ROOT));
@@ -254,7 +253,7 @@ record SqlMutation(
                 default -> {}
             }
             String target = identifier();
-            var matches = grants.stream().filter(target::equalsIgnoreCase).toList();
+            var matches = rights.writable(target);
             if (matches.size() != 1) throw error("42501", "No write permission for this table");
             String name = matches.getFirst();
             var table = kind == StatementType.CREATE

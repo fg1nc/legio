@@ -126,9 +126,7 @@ public final class LegioServer {
         security = extensions.protect(security);
         String advertise = env.get("LEGIO_HTTP_ADVERTISE");
         HttpApi api;
-        JdbcServer listener = null;
         try {
-            if (jdbcSettings != null) listener = jdbcSettings.start(legio, security);
             api = HttpApi.start(
                     legio,
                     port,
@@ -143,9 +141,20 @@ public final class LegioServer {
                     recent,
                     batchObjects);
         } catch (IOException | RuntimeException | LinkageError e) {
-            String service = jdbcSettings != null && listener == null ? "JDBC" : "HTTP API";
-            log.error("{} not started: {}", service, options.explain(e.getMessage()));
-            if (listener != null) listener.close();
+            log.error("HTTP API not started: {}", options.explain(e.getMessage()));
+            legio.shutdown();
+            extensions.close();
+            telemetry.ifPresent(Telemetry::close);
+            System.exit(1);
+            return;
+        }
+        JdbcServer jdbc;
+        try {
+            // After the API, whose administration history also holds the changes of tables.
+            jdbc = jdbcSettings == null ? null : jdbcSettings.start(legio, security, extensions, api.audit());
+        } catch (IOException | RuntimeException | LinkageError e) {
+            log.error("JDBC not started: {}", options.explain(e.getMessage()));
+            api.stop();
             legio.shutdown();
             extensions.close();
             telemetry.ifPresent(Telemetry::close);
@@ -156,7 +165,6 @@ public final class LegioServer {
         NodeMetrics.Registration registration = jmx ? registerMetrics(legio, log) : null;
         Telemetry sent = telemetry.orElse(null);
         Extensions started = extensions;
-        JdbcServer jdbc = listener;
         Runtime.getRuntime()
                 .addShutdownHook(new Thread(
                         () -> {

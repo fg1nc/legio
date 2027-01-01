@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberInfo;
+import io.fginc.legio.jdbc.server.JdbcOperation;
 import io.fginc.legio.reports.Json;
 import io.fginc.legio.server.spi.AdminAction;
 import io.fginc.legio.server.spi.AuditSink;
@@ -88,18 +89,43 @@ final class AdminAudit extends Filter {
                 : principal.getUsername();
         String result = code >= 200 && code < 300 ? "accepted" : code >= 400 && code < 500 ? "refused" : "error";
         var change = new AdminAction(start, member, generation, source, actor, action, result, code);
-        if (!administration) {
-            operations.orElseThrow().record(change);
-            return;
-        }
-        String entry = json(change);
-        append(entry);
-        LoggerFactory.getLogger(AdminAudit.class).info("{}", entry);
-        sink.record(change);
+        if (administration) administration(change, List.of());
+        else operations.orElseThrow().recordWithTargets(change, List.of());
     }
 
-    private static String json(AdminAction change) {
-        return new Json()
+    private void administration(AdminAction change, List<String> targets) {
+        String entry = json(change, targets);
+        append(entry);
+        LoggerFactory.getLogger(AdminAudit.class).info("{}", entry);
+        sink.recordWithTargets(change, targets);
+    }
+
+    /**
+     * Records what a JDBC caller did, before its answer: always as an operation, and as an administration change too
+     * when the schema changes, like an index or a destroyed object over HTTP.
+     */
+    void jdbc(JdbcOperation done) {
+        String change = switch (done.kind()) {
+            case CREATE -> "table.create";
+            case ALTER -> "table.alter";
+            case DROP -> "table.drop";
+            default -> null;
+        };
+        if (change != null) administration(action(done, change), done.tables());
+        operations.ifPresent(sink -> sink.recordWithTargets(action(done, OperationAudit.action(done)), done.tables()));
+    }
+
+    private AdminAction action(JdbcOperation done, String name) {
+        String actor = done.caller()
+                .map(caller -> caller.isEmpty() ? "anonymous" : caller)
+                .orElse("unauthenticated");
+        String source = done.source().getHostAddress();
+        String result = done.outcome().name().toLowerCase(Locale.ROOT);
+        return new AdminAction(done.start(), member, generation, source, actor, name, result, done.status());
+    }
+
+    private static String json(AdminAction change, List<String> targets) {
+        var json = new Json()
                 .object()
                 .field("time", change.time().toString())
                 .field("member", change.member())
@@ -108,9 +134,9 @@ final class AdminAudit extends Filter {
                 .field("actor", change.actor())
                 .field("action", change.action())
                 .field("result", change.result())
-                .field("status", change.status())
-                .end()
-                .toString();
+                .field("status", change.status());
+        if (!targets.isEmpty()) json.field("target", String.join(",", targets));
+        return json.end().toString();
     }
 
     private static String action(HttpExchange ex) {

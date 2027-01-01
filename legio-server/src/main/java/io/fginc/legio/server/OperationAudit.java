@@ -1,6 +1,7 @@
 package io.fginc.legio.server;
 
 import com.sun.net.httpserver.HttpExchange;
+import io.fginc.legio.jdbc.server.JdbcOperation;
 import java.util.List;
 import java.util.Set;
 
@@ -148,6 +149,17 @@ final class OperationAudit {
             case DatasetsApi.PATH -> named("compute.dataset.", path, DatasetsApi.PATH + "/", DATASETS);
             case PortableApi.PATH -> portable(path);
             default -> null;
+        };
+    }
+
+    static String action(JdbcOperation done) {
+        return switch (done.kind()) {
+            case CONNECT -> "data.sql.connect";
+            case METADATA -> "data.sql.metadata";
+            case READ -> "data.sql.read";
+            case WRITE -> "data.sql.write";
+            case CREATE, ALTER, DROP, TRUNCATE -> "data.sql.ddl";
+            case UNKNOWN -> "data.sql.unknown";
         };
     }
 

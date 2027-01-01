@@ -2,6 +2,7 @@ package io.fginc.legio.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioConfig;
@@ -15,6 +16,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -64,6 +67,54 @@ class ExtensionProcessTest {
         server.destroy();
         assertTrue(server.waitFor(30, TimeUnit.SECONDS), this::log);
         assertEquals("good:root state.active accepted\nclosed\n", Files.readString(audit));
+    }
+
+    /** The accounts of the JDBC service, then the sign-in of the extension, both audited. */
+    @Test
+    void jdbcGoesThroughTheSameExtensionAsHttp() throws Exception {
+        Path audit = dir.resolve("audit");
+        String desk = "jdbc-desk-password";
+        start(
+                "directory",
+                audit,
+                "LEGIO_JDBC",
+                "true",
+                "LEGIO_JDBC_PORT",
+                Integer.toString(ports[2]),
+                "LEGIO_JDBC_READERS",
+                "desk:" + desk + ":orders:write=orders");
+        for (int i = 0; i < 1_500 && !log().contains("JDBC listening"); i++) Thread.sleep(20);
+        String url = "jdbc:legio://127.0.0.1:" + ports[2];
+        try (var c = DriverManager.getConnection(url, "desk", desk);
+                var s = c.createStatement()) {
+            s.executeUpdate("CREATE TABLE orders (id BIGINT PRIMARY KEY, city VARCHAR)");
+            s.executeUpdate("INSERT INTO orders VALUES (1, 'Lyon')");
+        }
+        assertTrue(Files.exists(audit), "no JDBC operation reached the audit");
+        assertEquals("""
+                desk data.sql.connect accepted
+                desk table.create accepted
+                desk data.sql.ddl accepted
+                desk data.sql.write accepted
+                """, Files.readString(audit));
+        Files.delete(audit);
+        try (var c = DriverManager.getConnection(url, "alice", "alice-password");
+                var s = c.createStatement();
+                var rows = s.executeQuery("SELECT city FROM orders")) {
+            assertTrue(rows.next());
+            assertEquals("Lyon", rows.getString(1));
+        }
+        assertEquals(
+                "28000",
+                assertThrows(SQLException.class, () -> DriverManager.getConnection(url, "alice", "wrong-password"))
+                        .getSQLState());
+        for (int i = 0; i < 500 && !Files.readString(audit).contains("refused"); i++) Thread.sleep(20);
+        assertEquals("""
+                directory:alice data.sql.connect accepted
+                directory:alice data.sql.read accepted
+                unauthenticated data.sql.connect refused
+                """, Files.readString(audit));
+        assertFalse(log().contains("password"), this::log);
     }
 
     @Test

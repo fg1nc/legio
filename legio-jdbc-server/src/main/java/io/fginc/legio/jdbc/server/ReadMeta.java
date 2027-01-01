@@ -2,6 +2,7 @@ package io.fginc.legio.jdbc.server;
 
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.dataset.api.Datasets;
+import io.fginc.legio.jdbc.server.JdbcOperation.Kind;
 import io.fginc.legio.sql.LegioSql;
 import io.fginc.legio.sql.SqlColumn;
 import io.fginc.legio.sql.SqlDataset;
@@ -49,8 +50,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     private final Supplier<Map<String, SqlSchema>> catalog;
     private final LegioSql empty;
     private final LegioNode node;
-    private final Set<String> writable;
-    private final Set<String> destructive;
+    private final TableRights rights;
     private final int maxRows;
     private final ReadCursor.Limits limits;
     private final AtomicInteger ids = new AtomicInteger();
@@ -69,11 +69,19 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
             Set<String> writable,
             Set<String> destructive,
             ReadCursor.Limits limits) {
+        this(node, catalog, maxRows, new TableRights.Granted(writable, destructive), limits);
+    }
+
+    ReadMeta(
+            LegioNode node,
+            Supplier<Map<String, SqlSchema>> catalog,
+            int maxRows,
+            TableRights rights,
+            ReadCursor.Limits limits) {
         // MetaImpl's default statement methods assume a backing JDBC connection. We supply our own.
         super(null);
         this.node = node;
-        this.writable = writable;
-        this.destructive = destructive;
+        this.rights = rights;
         this.empty = LegioSql.on(Datasets.on(node));
         this.catalog = catalog;
         this.maxRows = maxRows;
@@ -96,6 +104,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public synchronized void openConnection(ConnectionHandle ch, Map<String, String> info) {
+        JdbcCall.current().does(Kind.CONNECT);
         if (stopped || ch.id == null || ch.id.isBlank() || ch.id.length() > 128 || sessions.containsKey(ch.id)) {
             throw error("08004", "Invalid or duplicate JDBC connection");
         }
@@ -114,6 +123,10 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     public synchronized void closeConnection(ConnectionHandle ch) {
         var session = sessions.remove(ch.id);
         if (session != null) session.close();
+    }
+
+    synchronized boolean unused() {
+        return sessions.isEmpty();
     }
 
     synchronized void purge(long now) {
@@ -143,7 +156,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
         if (Boolean.FALSE.equals(requested.isAutoCommit())) throw error("0A000", "Transactions disabled");
         if (requested.isReadOnly() != null) owner.readOnly = requested.isReadOnly();
         return new ConnectionPropertiesImpl(
-                true, writable.isEmpty() || owner.readOnly, Connection.TRANSACTION_NONE, null, null);
+                true, rights.readOnly() || owner.readOnly, Connection.TRANSACTION_NONE, null, null);
     }
 
     @Override
@@ -197,17 +210,38 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     }
 
     private SqlMutation mutation(String text) {
-        var command = SqlMutation.prepare(text, node, writable);
-        if (command != null
-                && (command.kind() == StatementType.DROP || command.kind() == StatementType.OTHER_DDL)
-                && !destructive.contains(command.name())) {
-            throw error("42501", "DROP and TRUNCATE need a separate permission");
-        }
+        var command = SqlMutation.prepare(text, node, rights);
+        if (command != null) checkDestructive(command);
         return command;
     }
 
+    private void checkDestructive(SqlMutation command) {
+        if ((command.kind() == StatementType.DROP || command.kind() == StatementType.OTHER_DDL)
+                && !rights.destroys(command.name())) {
+            throw error("42501", "DROP and TRUNCATE need a separate permission");
+        }
+    }
+
+    // The rights of a caller that the sign-in recognizes can change after the statement was prepared.
+    private void checkPrepared(SqlMutation command) {
+        if (!rights.writes(command.name())) throw error("42501", "No write permission for this table");
+        checkDestructive(command);
+    }
+
+    private static Kind kind(SqlMutation mutation) {
+        return switch (mutation.kind()) {
+            case CREATE -> Kind.CREATE;
+            case ALTER -> Kind.ALTER;
+            case DROP -> Kind.DROP;
+            case OTHER_DDL -> Kind.TRUNCATE;
+            default -> Kind.WRITE;
+        };
+    }
+
     private ExecuteResult mutate(StatementHandle h, SqlMutation mutation, List<TypedValue> args) {
-        if (writable.isEmpty() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+        JdbcCall.current().does(kind(mutation), Set.of(mutation.name()));
+        if (rights.readOnly() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+        checkPrepared(mutation);
         var bound = mutation.parameters().bind(args);
         int count = mutation.apply(node, bound);
         return new ExecuteResult(List.of(MetaResultSet.count(h.connectionId, h.id, count)));
@@ -289,8 +323,18 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public StatementHandle prepare(ConnectionHandle ch, String text, long max) {
+        // Each execution counts as an operation. Preparing only counts when refused, since none follows.
+        var call = JdbcCall.current();
+        call.does(Kind.UNKNOWN);
+        var handle = prepared(ch, text, max, call);
+        call.touchesNothing();
+        return handle;
+    }
+
+    private StatementHandle prepared(ConnectionHandle ch, String text, long max, JdbcCall call) {
         var owner = session(ch.id);
         checkText(text);
+        call.says(text);
         var ping = Ping.parse(text);
         if (ping != null) {
             return register(
@@ -343,6 +387,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
                 long limit,
                 int size) {
             inputs = inputs(plan, tables);
+            JdbcCall.current().does(Kind.READ, inputs.keySet());
             Frame frame = Frame.EMPTY;
             if (limit != 0) {
                 cursor = new ReadCursor(slots, limits, maxRows, limit);
@@ -376,13 +421,19 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     @Override
     public ExecuteResult prepareAndExecute(
             StatementHandle h, String text, long max, int size, PrepareCallback callback) {
+        var call = JdbcCall.current();
+        call.does(Kind.UNKNOWN);
         var q = query(h);
         synchronized (q) {
             if (q.prepared != null) throw error("07000", "Cannot replace prepared SQL");
             q.discard();
             checkText(text);
             var ping = Ping.parse(text);
-            if (ping != null) return ping.result(h, ping.signature(text), max);
+            if (ping != null) {
+                call.touchesNothing();
+                return ping.result(h, ping.signature(text), max);
+            }
+            call.says(text);
             try {
                 var mutation = mutation(text);
                 if (mutation != null) return mutate(h, mutation, List.of());
@@ -403,16 +454,22 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public ExecuteResult execute(StatementHandle h, List<TypedValue> args, int size) {
+        var call = JdbcCall.current();
+        call.does(Kind.UNKNOWN);
         var q = query(h);
         synchronized (q) {
             var prepared = q.prepared;
             if (prepared == null) throw error("07000", "Statement was not prepared");
             if (prepared.mutation() != null) return mutate(h, prepared.mutation(), args);
             q.discard();
+            call.does(Kind.READ, prepared.inputs().keySet());
             // Neither SQL nor result metadata supplied in the wire handle are trusted.
             var values = prepared.parameters().bind(args == null ? List.of() : args);
             var ping = Ping.parse(prepared.signature().sql);
-            if (ping != null) return ping.result(h, prepared.signature(), prepared.limit());
+            if (ping != null) {
+                call.touchesNothing();
+                return ping.result(h, prepared.signature(), prepared.limit());
+            }
             var tables = catalog.get();
             validate(tables, prepared.inputs());
             try {
@@ -432,9 +489,20 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public Frame fetch(StatementHandle h, long offset, int count) {
-        var q = query(h);
-        synchronized (q) {
-            return q.page(offset, count == 0 ? -1 : count);
+        var call = JdbcCall.current();
+        try {
+            var q = query(h);
+            synchronized (q) {
+                if (q.inputs != null) call.does(Kind.READ, q.inputs.keySet());
+                var frame = q.page(offset, count == 0 ? -1 : count);
+                // The execution is already reported. Only a page refused or lost says more.
+                call.touchesNothing();
+                return frame;
+            }
+        } catch (AvaticaRuntimeException failure) {
+            // The client closed or canceled its query: nothing more was read.
+            if (List.of("07000", "24000").contains(failure.getSqlState())) call.touchesNothing();
+            throw failure;
         }
     }
 
@@ -442,7 +510,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     private void checkBatch(StatementHandle h, int size) {
         if (size > MAX_BATCH) throw error("54000", "JDBC batch exceeds 256 rows");
-        if (writable.isEmpty() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
+        if (rights.readOnly() || session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
     }
 
     private static BoundMutation bindBatch(SqlMutation mutation, List<TypedValue> values) {
@@ -456,6 +524,8 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public ExecuteBatchResult prepareAndExecuteBatch(StatementHandle h, List<String> commands) {
+        var call = JdbcCall.current();
+        call.does(Kind.WRITE);
         var q = query(h);
         synchronized (q) {
             if (q.prepared != null) throw error("07000", "Cannot replace prepared SQL");
@@ -465,7 +535,10 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
             var batch = new ArrayList<BoundMutation>(commands.size());
             for (var command : commands) {
                 checkText(command);
-                batch.add(bindBatch(mutation(command), List.of()));
+                call.cites(command);
+                var mutation = mutation(command);
+                batch.add(bindBatch(mutation, List.of()));
+                call.does(Kind.WRITE, Set.of(mutation.name()));
             }
             return runBatch(h, q, batch);
         }
@@ -473,12 +546,17 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public ExecuteBatchResult executeBatch(StatementHandle h, List<List<TypedValue>> args) {
+        var call = JdbcCall.current();
+        call.does(Kind.WRITE);
         var q = query(h);
         synchronized (q) {
             if (q.prepared == null) throw error("07000", "Statement was not prepared");
+            var mutation = q.prepared.mutation();
+            if (mutation != null) call.does(Kind.WRITE, Set.of(mutation.name()));
             checkBatch(h, args.size());
+            if (mutation != null) checkPrepared(mutation);
             var batch = new ArrayList<BoundMutation>(args.size());
-            for (var row : args) batch.add(bindBatch(q.prepared.mutation(), row));
+            for (var row : args) batch.add(bindBatch(mutation, row));
             return runBatch(h, q, batch);
         }
     }
@@ -486,6 +564,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     // Avatica leaves the prepared batch in wire form. The generic Meta callback otherwise gets null.
     @Override
     public ExecuteBatchResult executeBatchProtobuf(StatementHandle h, List<Requests.UpdateBatch> args) {
+        JdbcCall.current().does(Kind.WRITE);
         checkBatch(h, args.size());
         var values = new ArrayList<List<TypedValue>>(args.size());
         for (var row : args) {
@@ -508,7 +587,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
                 if (q.closed) throw error("07000", "Closed JDBC statement");
                 if (session(h.connectionId).readOnly) throw error("25006", "Read-only JDBC session");
                 counts[completed] = command.mutation().apply(node, command.arguments());
-                completed++;
+                if (counts[completed++] != 0) JdbcCall.current().changedSome();
             }
             return new ExecuteBatchResult(counts);
         } catch (RuntimeException failure) {
@@ -690,6 +769,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public MetaResultSet getPrimaryKeys(ConnectionHandle ch, String cat, String schema, String table) {
+        JdbcCall.current().does(Kind.METADATA);
         session(ch.id);
         List<Object> rows = new ArrayList<>();
         if ((cat == null || cat.isEmpty()) && (schema == null || schema.isEmpty()) && table != null) {
@@ -711,6 +791,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public MetaResultSet getTables(ConnectionHandle ch, String cat, Pat schema, Pat table, List<String> types) {
+        JdbcCall.current().does(Kind.METADATA);
         session(ch.id);
         List<Object> rows = new ArrayList<>();
         // Avatica 1.28 lacks a primary key RPC. Only the Legio driver's reserved
@@ -728,6 +809,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
 
     @Override
     public MetaResultSet getColumns(ConnectionHandle ch, String cat, Pat schema, Pat table, Pat col) {
+        JdbcCall.current().does(Kind.METADATA);
         session(ch.id);
         List<Object> rows = new ArrayList<>();
         if ((cat == null || cat.isEmpty()) && matches("", schema)) {

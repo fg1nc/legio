@@ -17,7 +17,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
-/** Discovery is read-only. Never infer a key, publish internals or broaden an explicit grant. */
+/**
+ * Discovery is read-only. Never infer a key, publish internals or broaden an explicit grant.
+ *
+ * @param names the maps to publish, or null for every declared one that the caller of the request may read
+ */
 record MapCatalog(LegioNode node, SqlMaps maps, Set<String> names, boolean discover)
         implements Supplier<Map<String, SqlSchema>> {
     static final class Snapshot extends TreeMap<String, SqlSchema> {
@@ -41,15 +45,20 @@ record MapCatalog(LegioNode node, SqlMaps maps, Set<String> names, boolean disco
     public Map<String, SqlSchema> get() {
         var allowed = new Snapshot();
         var selected = names;
-        if (discover && names.isEmpty()) {
+        if (names == null || discover && names.isEmpty()) {
             var all = new HashSet<>(maps.all().keySet());
-            for (var map : node.clusterInfo().join().maps()) {
-                if (!map.name().startsWith(LegioConfig.RESERVED_MAP_PREFIX) && map.entries() > 0) all.add(map.name());
+            if (discover) {
+                for (var map : node.clusterInfo().join().maps()) {
+                    if (!map.name().startsWith(LegioConfig.RESERVED_MAP_PREFIX) && map.entries() > 0)
+                        all.add(map.name());
+                }
             }
             selected = all;
         }
+        var rights = names == null ? JdbcCall.current().rights : null;
         for (String name : selected) {
             if (name.startsWith(LegioConfig.RESERVED_MAP_PREFIX)) continue;
+            if (rights != null && !rights.read(name)) continue;
             var declaration = maps.definition(name);
             declaration.flatMap(SqlMaps.Definition::managed).ifPresent(table -> allowed.managed.put(name, table));
             SqlSchema schema =

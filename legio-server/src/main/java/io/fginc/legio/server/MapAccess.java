@@ -3,6 +3,7 @@ package io.fginc.legio.server;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
 import io.fginc.legio.LegioConfig;
+import io.fginc.legio.jdbc.server.JdbcRights;
 import io.fginc.legio.server.spi.Access;
 import java.io.IOException;
 import java.util.HashMap;
@@ -88,6 +89,31 @@ final class MapAccess extends HttpPrincipal {
 
     private boolean map(String map, boolean write) {
         return operator || !map.startsWith(LegioConfig.RESERVED_MAP_PREFIX) && may(() -> rights.map(map, write));
+    }
+
+    /** The same rights over JDBC. Emptying or dropping a table takes the operator, like clearing a map over HTTP. */
+    JdbcRights jdbc() {
+        return new JdbcRights() {
+            @Override
+            public boolean connect() {
+                return may(() -> !rights.metricsOnly());
+            }
+
+            @Override
+            public boolean read(String map) {
+                return map(map, false);
+            }
+
+            @Override
+            public boolean write(String map) {
+                return map(map, true);
+            }
+
+            @Override
+            public boolean destroy(String map) {
+                return operator;
+            }
+        };
     }
 
     static MapAccess client(String name, String policy) {

@@ -4,9 +4,12 @@ import java.net.InetAddress;
 import java.util.Optional;
 
 /**
- * Recognizes the caller of an HTTP request. Asked for each request that carries no valid token of the
- * server, by several threads at once: answer from memory whenever possible. An exception counts as a
- * refusal.
+ * Recognizes the caller of an HTTP or JDBC request. Asked for each request that carries no valid token or
+ * JDBC account of the server, by several threads at once: answer from memory whenever possible. An exception
+ * counts as a refusal.
+ *
+ * <p>JDBC speaks HTTP. The Legio driver sends its {@code user} and {@code password} as
+ * {@code Authorization: Basic}, page fetches included: only a sign-in that knows this form lets its callers use SQL.
  */
 @FunctionalInterface
 public interface SignIn {

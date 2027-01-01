@@ -101,7 +101,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_CLUSTER_SECRET` | aucun | Secret que chaque nœud doit détenir pour rejoindre le cluster, 16 caractères au moins (`openssl rand -base64 32`) |
 | `LEGIO_HTTP_PORT` | `8080`, ou le suivant libre (100 essais) | `legio-server` seulement : port de l'API HTTP. Non défini, un port occupé est sauté ; défini, ce port exactement ou le serveur s'arrête |
 | `LEGIO_JDBC` | `false` | Active le [service JDBC](../../legio-server/README.md#jdbc) dans legio-server |
-| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Hors boucle locale, HTTPS et comptes JDBC obligatoires |
+| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Hors boucle locale, HTTPS obligatoire, avec des comptes JDBC ou une [extension](../../legio-server/README.md#jdbc-et-extensions) qui connecte les utilisateurs |
 | `LEGIO_JDBC_PORT` | `8765` | Port exact, 0 pour un port libre |
 | `LEGIO_JDBC_MAX_ROWS` | `100000` | Limite de lignes par résultat |
 | `LEGIO_JDBC_TABLES` | `aucune` | Maps SQL locales en lecture anonyme, séparées par des virgules |
