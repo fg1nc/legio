@@ -116,6 +116,15 @@ final class HttpBackend implements LegioClient, AutoCloseable {
             if (!json.isJsonObject()
                     || !(json.getAsJsonObject().get("error") instanceof com.google.gson.JsonPrimitive e)) return null;
             String error = e.getAsString();
+            var state = json.getAsJsonObject().get("jobState");
+            if (state != null) {
+                if (!state.isJsonPrimitive()) return null;
+                return switch (state.getAsString()) {
+                    case "FAILED", "CANCELLED" -> error;
+                    default -> null;
+                };
+            }
+            // Servers through 0.10.0 sent only the English message.
             return error.equals("Job failed") || error.startsWith("Job failed: ") || error.equals("Job cancelled")
                     ? error
                     : null;

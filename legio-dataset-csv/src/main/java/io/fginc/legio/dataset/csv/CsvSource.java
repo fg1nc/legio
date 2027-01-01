@@ -107,6 +107,17 @@ public record CsvSource(
         }
     }
 
+    /// Reads each file as a single partition and allows line breaks inside quoted fields, as in 0.10.0.
+    public CsvSource(
+            String location,
+            char delimiter,
+            boolean header,
+            List<String> columns,
+            Map<String, CsvType> types,
+            int maxRecordChars) {
+        this(location, delimiter, header, columns, types, maxRecordChars, true, PART_BYTES);
+    }
+
     /// The CSV files at `location`, comma-separated, with a header, all columns text.
     ///
     /// @param location file location accessible to all executing members
@@ -182,7 +193,12 @@ public record CsvSource(
     ///
     /// @param from first byte, included
     /// @param to last byte, excluded, or [Long#MAX_VALUE] for the end of the file
-    public record FileSplit(String path, long from, long to) implements DataSource.Split {}
+    public record FileSplit(String path, long from, long to) implements DataSource.Split {
+        /// Reads the entire file.
+        public FileSplit(String path) {
+            this(path, 0, CsvPart.END);
+        }
+    }
 
     @Override
     public Set<Capability> requirements() {

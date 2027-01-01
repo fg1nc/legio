@@ -128,6 +128,22 @@ class CliTest {
     }
 
     @Test
+    void theJobStateTakesPrecedenceOverTheMessage() {
+        try (var client = new HttpBackend(URI.create("http://127.0.0.1"), null)) {
+            for (String state : List.of("FAILED", "CANCELLED")) {
+                var response = new io.fginc.legio.nuntius.HttpStatusException(
+                        409, "{\"error\":\"Aucun résultat\",\"jobState\":\"" + state + "\"}");
+                var failure = client.describe(response);
+                assertEquals(ExitCode.JOB_FAILED, failure.code());
+                assertEquals("Aucun résultat", failure.message());
+            }
+            var other = new io.fginc.legio.nuntius.HttpStatusException(
+                    409, "{\"error\":\"Job failed\",\"jobState\":\"RUNNING\"}");
+            assertEquals(ExitCode.SERVER, client.describe(other).code());
+        }
+    }
+
+    @Test
     void jobResultOfAFailedOrCancelledJobSaysTheJobFailedNotTheServer() throws IOException {
         var server = jobResults();
         try {
@@ -406,6 +422,8 @@ class CliTest {
     void helpAndVersionNeedNoServer() {
         Run help = legio(null, "", Map.of("LEGIO_SERVER", "http://127.0.0.1:1"), "help");
         assertEquals(new Run(ExitCode.OK, Cli.HELP, ""), help);
+        assertTrue(help.out().contains("6 job failed or was cancelled"));
+        assertTrue(help.out().contains("7 invalid workflow file or values"));
         Run version = legio(null, "", Map.of(), "--version");
         assertEquals(ExitCode.OK, version.code());
         String first = version.out().lines().findFirst().orElseThrow();

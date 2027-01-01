@@ -15,7 +15,6 @@
   --bad-bg: #faf0f0;
   --bad: #913f3e;
   --code: #f4f6f9;
-  --border: #c8d1dd;
   --action: #345882;
   --focus: #94b0cf;
 }
@@ -36,7 +35,6 @@
   --bad-bg: #ffe5df;
   --bad: #963622;
   --code: #f5f7f3;
-  --border: #cad6cc;
   --action: #164f42;
   --focus: #81ad93;
 }
@@ -69,12 +67,14 @@ dd{font-size:.87rem;margin-top:6px}
 .print{padding:14px;background:var(--code);border-radius:10px}
 code{display:block;overflow-wrap:anywhere;font-size:.81rem}
 footer,form{justify-content:flex-end;margin-top:20px}
-button{color:inherit;cursor:pointer;background:white;font:600 .88rem system-ui;padding:10px 16px;border:1px solid var(--border);border-radius:30px}
+button{color:inherit;cursor:pointer;background:white;font:600 .88rem system-ui;padding:10px 16px;border:1px solid var(--label);border-radius:30px}
 .revoke{color:#a83629;border-color:transparent}
 .primary,.approve{background:var(--action);color:white}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+select:focus-visible{outline:2px solid white;outline-offset:3px}
 button:hover{box-shadow:0 0 0 2px var(--focus)}
 dialog{max-width:min(76vw,420px);color:inherit}
 dialog::backdrop{background:#09262299}
-select{margin-left:5px;padding:6px;border:1px solid #ffffff50;background:var(--header);color:white;border-radius:6px}
+select{margin-left:5px;padding:6px;border:1px solid var(--subtle);background:var(--header);color:white;border-radius:6px}
 .tools{gap:24px}
 @media(max-width:540px){.tools span{display:none}.label{margin-top:32px}}

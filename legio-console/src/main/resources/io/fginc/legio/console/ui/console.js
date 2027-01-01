@@ -22,7 +22,7 @@ const state = {
   files: { path: null, listing: null, error: null, view: null, open: null, sending: null },
   compute: { open: "fill", form: { count: "10000", seed: "2026", n: "5", map: "orders", key: "", nodesMap: "" }, log: [] },
   terminal: { open: false, lines: [], history: [], index: 0, prompt: "legio> ", busy: false },
-  quit: false,
+  quit: false, expired: false,
 };
 
 // ---------------------------------------------------------------- calls
@@ -161,8 +161,8 @@ function renderHeader() {
   document.getElementById("cluster-name").textContent = info ? info.cluster : "…";
   const live = document.getElementById("live");
   live.classList.toggle("on", state.live);
-  live.classList.toggle("off", !state.live && !state.quit);
-  document.getElementById("live-label").textContent = state.quit ? "Arrêtée" : state.live ? "En direct" : "Reconnexion…";
+  live.classList.toggle("off", !state.live && (!state.quit || state.expired));
+  document.getElementById("live-label").textContent = state.expired ? "Session expirée" : state.quit ? "Arrêtée" : state.live ? "En direct" : "Reconnexion…";
   observatory.header();
   const local = info && info.members.find(m => m.uuid === info.localMember);
   live.title = local ? `Console de ${memberLabel(local)}, membre ${local.lite ? "lite" : "de données"}, `
@@ -731,10 +731,21 @@ function trustedNodesPanel() {
 function connect() {
   events = new EventSource(withToken("/api/events"));
   events.addEventListener("open", () => { state.live = true; renderHeader(); });
-  events.addEventListener("error", () => {
+  // EventSource does not expose the HTTP status. Probe a small authenticated resource.
+  let checking = false;
+  events.addEventListener("error", async () => {
+    if (state.quit || checking) return;
     state.live = false;
     state.infoError = "Connexion interrompue";
     liveUpdate();
+    checking = true;
+    try {
+      await api("/api/observatory/views", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    } catch (error) {
+      if (error.expired && !state.live) stopped(true);
+    } finally {
+      checking = false;
+    }
   });
   events.addEventListener("info", e => {
     const first = !state.info;
@@ -751,15 +762,23 @@ function connect() {
   });
 }
 
-/** The console left the cluster: nothing more to ask. */
-function stopped() {
+/** The console left the cluster or no longer accepts this session. */
+function stopped(expired = false) {
   if (state.quit) return;
   state.quit = true;
+  state.expired = expired;
   state.map?.explorer.close();
   state.live = false;
   if (events) events.close();
   document.getElementById("quit").disabled = true;
   if (state.terminal.open) renderTerminal();
+  if (expired) {
+    // Keep editors and forms readable so the user can copy unsaved work.
+    state.infoError = null;
+    document.querySelector(".column").prepend(h("div", { class: "notice", role: "alert" }, EXPIRED));
+    liveUpdate();
+    return;
+  }
   document.body.append(h("div", { class: "overlay" }, h("div", { class: "panel" },
     h("h2", {}, "Console arrêtée"),
     h("p", {}, "Le nœud a quitté le cluster. Cette page peut être fermée."))));
@@ -820,4 +839,4 @@ connect();
 rolling.refresh();
 
 installedViews.discover(api);
-setInterval(() => { if (!document.hidden) installedViews.discover(api); }, 30000);
+setInterval(() => { if (!state.quit && !document.hidden) installedViews.discover(api); }, 30000);

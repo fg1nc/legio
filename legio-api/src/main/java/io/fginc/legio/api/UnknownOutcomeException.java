@@ -19,6 +19,9 @@ package io.fginc.legio.api;
  * in time, whose caller was interrupted or whose member stopped meanwhile: it is applied once or not at
  * all, possibly shortly after this failure. {@link #map()} is {@code null} there too.
  *
+ * <p>An unlock or a semaphore release whose answer is lost may have returned a hold or permits.
+ * A new call could release a second hold or more permits.
+ *
  * <p>A write of a consensus-backed map or a transaction ends this way in the same cases.
  */
 public final class UnknownOutcomeException extends LegioException {

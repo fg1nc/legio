@@ -9,6 +9,17 @@
   sur le seul primaire. Finissez les lots et workflows en cours, sauvegardez les maps et copiez
   les répertoires de données à froid. Suivez le [guide de migration](docs/guides/upgrade.fr.md).
 
+### Compatibilité des API Java depuis la 0.10.0
+
+- `CsvSource` ajoute les composants `multiline` et `partBytes`, et `CsvSource.FileSplit`
+  ajoute `from` et `to`. Adapter les motifs de déconstruction de ces records. Les anciens
+  constructeurs restent disponibles et lisent chaque fichier en entier.
+- `OperatorReports.restart(target, heap, format)` permet de changer la taille du tas.
+  Les fournisseurs existants continuent de compiler. Redéfinir cette méthode pour proposer
+  cette opération, sinon elle lève `UnsupportedOperationException`.
+- Sur le chemin de modules, le protocole interne `io.fginc.legio.compute.protocol` est
+  désormais réservé aux modules Legio de traitement, de rapports et au serveur.
+
 ### JDBC sur les données du cluster
 
 - Le [pilote JDBC Java 17](legio-jdbc/README.md) se distribue en un JAR autonome ou en ZIP.

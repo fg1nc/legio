@@ -246,6 +246,11 @@ public final class LegioServer {
                 .service(io.fginc.legio.stream.api.Streams.SERVICE)
                 .service(io.fginc.legio.files.api.LegioFiles.SERVICE)
                 .environment(env);
+        LegioConfig.Builder.ifSet(
+                env,
+                "LEGIO_COMPUTE_POLICY",
+                value -> builder.option(
+                        io.fginc.legio.compute.protocol.ComputeScheduling.POLICY, ComputePolicy.parse(value)));
         // Storage members need the same policy even when only a gateway accepts JDBC.
         if (LegioConfig.Builder.booleanOf(
                 "LEGIO_JDBC_PERSISTENT_CATALOG", env.getOrDefault("LEGIO_JDBC_PERSISTENT_CATALOG", "false"))) {

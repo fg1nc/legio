@@ -2,8 +2,10 @@ package io.fginc.legio.reports;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.fginc.legio.ClusterInfo;
 import io.fginc.legio.Member;
 import java.time.Instant;
 import java.util.List;
@@ -13,6 +15,13 @@ import org.junit.jupiter.api.Test;
 class BannerTest {
 
     private static final Member SELF = new Member("u-1", "10.0.0.5", 5701, false);
+
+    @Test
+    void builtInRendererIsDiscoveredAsAFallback() {
+        var renderer = ClusterInfo.Renderer.find().orElseThrow();
+        assertInstanceOf(Banner.class, renderer);
+        assertEquals(-1, renderer.priority());
+    }
 
     @Test
     void plainBannerHasNoEscapeCode() {

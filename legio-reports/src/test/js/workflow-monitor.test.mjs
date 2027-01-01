@@ -259,3 +259,22 @@ test("the list puts the runs under their file, and those without one apart", asy
   assert.match(text, /Par fichier.*sales-\$\{day\}4 étapes · 4 exécutions.*Durée habituelle5 s.*day d4Échoué.*day d2.*1 exécution plus ancienne.*Sans fichier.*java/s);
   assert.doesNotMatch(text, /least|day d1/);
 });
+
+test("coalesces slow workflow requests and ignores the earlier list after navigating away and back", async () => {
+  const calls = [];
+  const m = monitor(() => new Promise((resolve, reject) => calls.push({ resolve, reject })));
+  const list = m.refresh(), duplicate = m.refresh();
+  assert.equal(calls.length, 1);
+  m.args.push("close");
+  const detail = m.refresh();
+  assert.equal(calls.length, 2);
+  m.args.pop();
+  const back = m.refresh();
+  calls[2].resolve({ workflows: [] });
+  await back;
+  calls[0].reject(new Error("offline"));
+  calls[1].resolve(diamond());
+  await Promise.all([list, duplicate, detail]);
+  assert.match(m.view([]), /Aucun workflow durable/);
+  assert.doesNotMatch(m.view([]), /ne répond plus/);
+});

@@ -53,12 +53,12 @@ public record ParquetLimits(long maxValues, int maxPageBytes) implements Seriali
     }
 
     /**
-     * The former name of {@link #maxValues()}, kept for binary compatibility with Legio 1.0.
+     * The former name of {@link #maxValues()}, kept for binary compatibility.
      *
      * @return {@link #maxValues()}
      * @deprecated use {@link #maxValues()}, which now bounds every column together
      */
-    @Deprecated(since = "1.1.0", forRemoval = true)
+    @Deprecated(since = "0.9.0", forRemoval = true)
     public long maxPageValues() {
         return maxValues;
     }

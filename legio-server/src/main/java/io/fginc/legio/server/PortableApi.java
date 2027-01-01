@@ -21,6 +21,7 @@ import io.fginc.legio.operations.DetachedBatches;
 import io.fginc.legio.operations.DetachedBatches.BatchAction;
 import io.fginc.legio.operations.DurableTasks;
 import io.fginc.legio.operations.StreamingOperations;
+import io.fginc.legio.reports.Json;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Objects;
@@ -97,7 +98,7 @@ final class PortableApi implements AutoCloseable {
         } catch (UnknownOutcomeException uncertain) {
             Http.sendError(ex, 503, "Unknown outcome");
         } catch (java.util.concurrent.CancellationException cancelled) {
-            Http.sendError(ex, 409, "Job cancelled");
+            jobError(ex, "CANCELLED", "Job cancelled");
         } catch (IllegalMonitorStateException | IllegalStateException | ClassCastException refused) {
             Http.sendError(ex, 409, "Operation refused");
         } catch (RuntimeException failure) {
@@ -303,6 +304,17 @@ final class PortableApi implements AutoCloseable {
         sessions.clear();
     }
 
+    private static void jobError(HttpExchange ex, String state, String error) throws IOException {
+        Http.sendJson(
+                ex,
+                409,
+                new Json()
+                        .object()
+                        .field("error", error)
+                        .field("jobState", state)
+                        .end());
+    }
+
     private String task(HttpExchange ex, String operation, String body) throws IOException, InterruptedException {
         operator(ex, true);
         if (operation.equals("submit")) return compute(ex, "submit-detached", body);
@@ -326,7 +338,7 @@ final class PortableApi implements AutoCloseable {
         } catch (io.fginc.legio.JobResultExpiredException expired) {
             Http.sendError(ex, 410, "Job result expired");
         } catch (io.fginc.legio.JobFailedException failed) {
-            Http.sendError(ex, 409, "Job failed");
+            jobError(ex, "FAILED", "Job failed");
         } catch (UnknownOutcomeException lost) {
             Http.sendError(ex, 504, "Unknown task outcome. Check task status.");
         }
@@ -489,7 +501,7 @@ final class PortableApi implements AutoCloseable {
                 } catch (io.fginc.legio.JobFailedException failure) {
                     // Never look up the name again: it may already denote a different execution.
                     String error = failure.getMessage();
-                    Http.sendError(ex, 409, error == null ? "Job failed" : "Job failed: " + error);
+                    jobError(ex, "FAILED", error == null ? "Job failed" : "Job failed: " + error);
                     yield null;
                 }
             }

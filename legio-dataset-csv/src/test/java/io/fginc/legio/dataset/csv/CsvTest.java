@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -47,6 +48,14 @@ class CsvTest {
 
     @TempDir
     Path dir;
+
+    @Test
+    void previousConstructorsKeepWholeFilesAndMultilineFields() throws IOException {
+        Path file = Files.writeString(dir.resolve("old.csv"), "id;name\n1;\"two\nlines\"\n");
+        var source = new CsvSource(file.toString(), ';', true, List.of(), Map.of(), 1024);
+        assertEquals(CsvSource.of(file.toString()).delimiter(';').maxRecordChars(1024), source);
+        assertEquals(List.of(new CsvSource.FileSplit(file.toUri().toString())), source.splits());
+    }
 
     @BeforeAll
     static void startCluster() throws Exception {

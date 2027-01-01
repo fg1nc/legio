@@ -51,6 +51,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_SUSPICION_TIMEOUT_MS` | `5000` | Time given to a suspected member to show it is alive before it is declared dead |
 | `LEGIO_ANTI_ENTROPY_INTERVAL_MS` | `30000` | Pause between two rounds of partition repair in milliseconds, `0` disables the task |
 | `LEGIO_SYNC_INTERVAL_MS` | `5000` | Full exchange of the member lists; time to find each other again after a network partition |
+| `LEGIO_COMPUTE_POLICY` | none | On `legio-server`, [share compute slots between applications](../guides/compute.md#share-the-slots-between-applications). Format: `grantsPerBoost;application:priority:slots:member[,member]...` |
 | `LEGIO_TASK_CONCURRENCY` | number of processors | Tasks of the `ClusterExecutor` run at the same time on this node |
 | `LEGIO_BANNER` | `true` | ASCII banner at startup (edition, version, build date, cluster, member; in the node’s log; `legio-console` also shows it on the screen) |
 | `LEGIO_LOG_COLOR` | `auto` | `never`: logs of `legio-server` and of the demos without colors (the Docker image sets it). Banner and console screen: `auto` (terminal only, without `NO_COLOR`), `always`, `never` |

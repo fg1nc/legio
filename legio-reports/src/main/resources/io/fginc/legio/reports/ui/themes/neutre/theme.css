@@ -14,12 +14,12 @@
   /* Hatching over a cell, dimming behind a dialog, shadow under a card. */
   --hatch: #ffffff80; --scrim: #11182766; --shadow: #00000008;
   /* Data members, in address order, and the text drawn on each color. */
-  --m1: #3f6ea8; --m1-ink: #ffffff; --m2: #c9984f; --m2-ink: #1b2330;
-  --m3: #5aa39c; --m3-ink: #1b2330; --m4: #8d98a7; --m4-ink: #1b2330;
-  --m5: #b86f5c; --m5-ink: #ffffff; --m6: #8fa65a; --m6-ink: #1b2330;
-  --m7: #86b3d9; --m7-ink: #1b2330; --m8: #7a5c43; --m8-ink: #ffffff;
-  --m9: #2f6f67; --m9-ink: #ffffff; --m10: #dcb9a0; --m10-ink: #1b2330;
-  --m11: #243b5a; --m11-ink: #ffffff; --m12: #c4c9b4; --m12-ink: #1b2330;
+  --m1: #3f6ea8; --m1-ink: #ffffff; --m2: #b98840; --m2-ink: #1b2330;
+  --m3: #539b94; --m3-ink: #1b2330; --m4: #86919f; --m4-ink: #1b2330;
+  --m5: #a95e4a; --m5-ink: #ffffff; --m6: #819650; --m6-ink: #1b2330;
+  --m7: #5995c5; --m7-ink: #1b2330; --m8: #7a5c43; --m8-ink: #ffffff;
+  --m9: #2f6f67; --m9-ink: #ffffff; --m10: #b78772; --m10-ink: #1b2330;
+  --m11: #243b5a; --m11-ink: #ffffff; --m12: #909473; --m12-ink: #1b2330;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -33,5 +33,5 @@
   --m5: #d08c79; --m5-ink: #10151c; --m6: #a9bf76; --m6-ink: #10151c;
   --m7: #a9cdec; --m7-ink: #10151c; --m8: #a98467; --m8-ink: #10151c;
   --m9: #4f9a90; --m9-ink: #10151c; --m10: #e6c9b4; --m10-ink: #10151c;
-  --m11: #5e80ad; --m11-ink: #10151c; --m12: #d2d7c3; --m12-ink: #10151c;
+  --m11: #6386b2; --m11-ink: #10151c; --m12: #d2d7c3; --m12-ink: #10151c;
 }

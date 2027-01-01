@@ -201,6 +201,12 @@ public record ClusterInfo(
 
     /// Optional member diagnostics. Supplied by legio-reports.
     public interface Renderer {
+        /// Higher priorities win. The built-in renderer has priority -1 so custom renderers
+        /// take precedence by default. Ties keep the first provider discovered by [ServiceLoader].
+        default int priority() {
+            return 0;
+        }
+
         /// Formats a snapshot as an aligned table.
         String cluster(ClusterInfo snapshot);
 
@@ -214,9 +220,16 @@ public record ClusterInfo(
     }
 
     private static final class Holder {
-        static final Optional<Renderer> RENDERER = ServiceLoader.load(
-                        Renderer.class, ClusterInfo.class.getClassLoader())
-                .findFirst();
+        static final Optional<Renderer> RENDERER =
+                selectRenderer(ServiceLoader.load(Renderer.class, ClusterInfo.class.getClassLoader()));
+    }
+
+    static Optional<Renderer> selectRenderer(Iterable<Renderer> renderers) {
+        Renderer best = null;
+        for (Renderer renderer : renderers) {
+            if (best == null || renderer.priority() > best.priority()) best = renderer;
+        }
+        return Optional.ofNullable(best);
     }
 
     /// Aligned report with legio-reports, otherwise a short identifier for diagnostics.

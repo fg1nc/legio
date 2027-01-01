@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.internal.time.SystemClock;
 import io.fginc.legio.internal.time.ThreadScheduler;
 import io.fginc.legio.raft.RaftGroup;
@@ -150,6 +151,25 @@ class CpStructuresTest {
         a.unlock("l", 1);
         assertFalse(a.isLocked("l"), "the retried lock took one hold, so one unlock frees it");
         assertTrue(token > 0);
+    }
+
+    @Test
+    void losingEveryReleaseAnswerLeavesTheCallerUncertainAndAppliesEachCommandOnce() {
+        var view = group.view();
+        var owner = new CpStructures(
+                view, scheduler, SystemClock.INSTANCE, TTL, Duration.ofMillis(200), new java.util.Random(7)::nextLong);
+        members.add(owner);
+        owner.lock("l", 1, null);
+        owner.lock("l", 1, null);
+        assertTrue(owner.initSemaphore("s", 4));
+        assertTrue(owner.acquire("s", 4, Duration.ZERO));
+
+        view.loseAnswers(Integer.MAX_VALUE);
+        assertThrows(UnknownOutcomeException.class, () -> owner.unlock("l", 1));
+        assertThrows(UnknownOutcomeException.class, () -> owner.release("s", 2));
+        view.loseAnswers(0);
+        assertEquals(1, owner.holdCount("l", 1));
+        assertEquals(2, owner.availablePermits("s"));
     }
 
     @Test

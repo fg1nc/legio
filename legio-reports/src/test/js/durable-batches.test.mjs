@@ -66,3 +66,17 @@ test("keeps the last figures when the member stops answering", async () => {
   assert.match(show(), /derniers reçus/);
   assert.match(show(), /600 enregistrés/);
 });
+
+test("a slow batch refresh does not start a second request and a failure releases the guard", async () => {
+  const calls = [];
+  const ui = vm.createContext({ AbortSignal, datasetRequest: () => new Promise((resolve, reject) => calls.push({ resolve, reject })) });
+  const control = vm.runInContext(readFileSync(script, "utf8") + "\ndurableBatches;", ui);
+  const first = control.refresh(), repeat = control.refresh();
+  assert.equal(calls.length, 1);
+  calls[0].reject(new Error("offline"));
+  await Promise.all([first, repeat]);
+  const next = control.refresh();
+  assert.equal(calls.length, 2);
+  calls[1].resolve({ batches: [] });
+  await next;
+});

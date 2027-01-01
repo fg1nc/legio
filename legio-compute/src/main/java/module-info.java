@@ -1,3 +1,4 @@
+@SuppressWarnings("module")
 module io.fginc.legio.compute {
     requires io.fginc.legio.query;
     requires transitive io.fginc.legio;
@@ -5,7 +6,12 @@ module io.fginc.legio.compute {
     requires java.management;
     requires static jdk.management;
 
-    exports io.fginc.legio.compute.protocol;
+    exports io.fginc.legio.compute.protocol to
+            io.fginc.legio.batch,
+            io.fginc.legio.dataset,
+            io.fginc.legio.stream,
+            io.fginc.legio.server,
+            io.fginc.legio.reports;
 
     // The member's structural serializer reads the private job and deployment records.
     opens io.fginc.legio.compute to
