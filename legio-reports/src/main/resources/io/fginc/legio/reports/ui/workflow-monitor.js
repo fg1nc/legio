@@ -288,7 +288,7 @@ const workflowMonitor = (() => {
   /** Columns by depth, each step after all it reads. The inputs come first. */
   function graph(w, selected, t) {
     // Narrower beside the panel of a step.
-    const narrow = selected && !w.file, [WIDTH, INPUT, GAP] = narrow ? [150, 84, 32] : w.file ? [172, 110, w.steps.some(s => s.read.some(r => r.output)) ? 78 : 46] : [172, 110, 46];
+    const narrow = selected && !w.file, [WIDTH, INPUT, GAP] = narrow ? [150, 84, 32] : w.file?.steps.some(s => s.reads.some(r => r.includes("."))) ? [160, 110, 74] : [172, 110, 46];
     const HEIGHT = 48, LINE = 14, hosts = selected && step(w, selected).hosts || [];
     const path = critical(w), depth = new Map(), pos = new Map(), columns = [];
     const inputs = [...new Set(w.steps.flatMap(s => s.dependsOn))].filter(n => !step(w, n));
@@ -312,7 +312,7 @@ const workflowMonitor = (() => {
         : `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${b.x} ${y2}`;
       const output = (s.read ?? []).filter(r => r.name === n && r.output).map(r => r.output).join(", ");
       return { hot, line: svg("path", { class: "edge" + (hot ? " crit" : ""), d }),
-        output: output && svg("text", { class: "out", x: x1 + 8, y: y1 + (y2 - y1) * .18 + (y2 > y1 ? 13 : -5) }, cut(output, 12)) };
+        output: output && svg("text", { class: "out", x: b.x - 5, y: y2 + (y2 > y1 ? 13 : -6), "text-anchor": "end" }, cut(output, 11)) };
     })).sort((a, b) => a.hot - b.hot);
     const nodes = w.steps.map(s => {
       const p = pos.get(s.name), now = at(w, s, t), started = s.startedAt != null && s.startedAt <= t;
@@ -472,7 +472,8 @@ const workflowMonitor = (() => {
   function fileSection(w, selected) {
     const choice = (on, text) => h("button", { type: "button", id: on ? "wf-filled" : "wf-written", "aria-pressed": String(filled === on), onclick: () => { filled = on; render(); } }, text);
     const line = name => ([number, text]) => h("div", { class: "wf-code" }, h("i", { "aria-hidden": "true" }, number),
-      h("span", {}, workflowFile.parts(text, w.file, filled, name).map(([cls, part, parameter]) => cls ? h("span", { class: "y-" + cls, title: parameter }, part) : part), !text && " "));
+      h("span", {}, workflowFile.parts(text, w.file, filled, name).map(([cls, part, parameter]) =>
+        cls === "n" ? opens(w, part, true, { class: "y-n" }, part) : cls ? h("span", { class: "y-" + cls, title: parameter }, part) : part), !text && " "));
     let first = true;
     return h("section", {}, h("div", { class: "wf-head" }, h("h2", { class: "mono" }, template(w.file.name)),
         h("div", { class: "toolbar" }, w.file.values.length > 0 && h("div", { class: "seg", role: "group", "aria-label": "Valeurs" }, choice(true, "Avec les valeurs"), choice(false, "Tel qu’écrit")),
@@ -486,7 +487,7 @@ const workflowMonitor = (() => {
         return h("div", { class: "wf-block" + (s ? " go" : "") + (s && b.step === selected ? " selected" : ""), id: s && "wf-block-" + b.step,
           onclick: s && (() => { if (!String(window.getSelection?.() ?? "")) open(w, b.step === selected ? null : b.step, true); }) },
           h("div", { class: "wf-lines" }, b.lines.map(line(b.step))),
-          h("div", { class: "wf-margin" }, s ? [margin(w, s), opens(w, b.step, false, { class: "wf-see" }, "Voir dans le graphe")]
+          h("div", { class: "wf-margin" }, s ? [margin(w, s), b.step === selected && opens(w, b.step, false, { class: "wf-see" }, "Voir dans le graphe")]
             : values && values.map(v => h("div", { class: "row" }, h("span", {}, v.name), h("b", { class: "mono" }, v.text)))));
       })));
   }
@@ -632,7 +633,7 @@ const workflowMonitor = (() => {
       s.endedAt != null && [s.endedAt, STEP[s.state][1]]].filter(Boolean).sort((a, b) => a[0] - b[0]);
     const recent = u?.job && Date.now() - last < 600000;
     return [
-      h("div", {}, badge(STEP[now.state]), " ", h("span", { class: "muted" }, [KIND[s.kind], now.cause && HELD[now.cause], critical(w).includes(name) && "sur le chemin critique"].filter(Boolean).join(" · "))),
+      h("div", {}, badge(STEP[now.state]), " ", h("span", { class: "muted" }, [!s.type && KIND[s.kind], now.cause && HELD[now.cause], critical(w).includes(name) && "sur le chemin critique"].filter(Boolean).join(" · "))),
       h("dl", {}, field("Début", s.startedAt == null ? "pas commencée" : clock(s.startedAt)),
         s.startedAt != null && [field("Fin", s.endedAt == null ? "—" : clock(s.endedAt)), field("Durée", span(last - s.startedAt)), held > 0 && field("dont retenue", span(held)),
           field("Conduite par", [conductorAt(w, s.startedAt), ...taken.map(e => e.member)].filter((m, i, all) => m !== all[i - 1]).map((m, i) => [i > 0 && ", puis ", who(w, m)]))],
