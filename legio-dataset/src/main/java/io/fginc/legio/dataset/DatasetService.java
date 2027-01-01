@@ -110,9 +110,6 @@ public final class DatasetService implements DatasetEngine {
 
     /** Pause before writing a job's state again after an unknown outcome. */
     private static final Duration RETRY = Duration.ofMillis(100);
-    /** A map partition's entries by key bytes: keys are unique, so every copy gives one order. */
-    private static final Comparator<KeyValue> KEY_ORDER = (a, b) -> Arrays.compareUnsigned(a.key(), b.key());
-
     /** How long a coordinator's claim on a job lasts without renewal. */
     static final Duration LEASE = Duration.ofSeconds(10);
 
@@ -277,7 +274,7 @@ public final class DatasetService implements DatasetEngine {
         Set<Set<Capability>> checked = new HashSet<>();
         for (Stage stage : plan.stages()) {
             for (var input : stage.inputs()) {
-                if (input instanceof MapInput(String name)
+                if (input instanceof MapInput(String name, var keys)
                         && (config.encrypted().test(name)
                                 || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX)
                                         && !name.startsWith(io.fginc.legio.dataset.api.Datasets.SERVICE.controlPrefix()
@@ -677,18 +674,20 @@ public final class DatasetService implements DatasetEngine {
         ShuffleReads reads = new ShuffleReads();
         for (int i = 0; i < stage.inputs().size(); i++) {
             switch (stage.inputs().get(i)) {
-                case MapInput(String map) -> {
-                    List<KeyValue> entries = local.entries(map, p);
+                case MapInput(String map, List<byte[]> keys) -> {
+                    List<KeyValue> entries;
+                    if (keys == null) {
+                        entries = local.entries(map, p);
+                    } else {
+                        List<byte[]> here = keys.stream()
+                                .filter(key -> partitions.partitionOf(key) == p)
+                                .toList();
+                        entries = here.isEmpty() ? List.of() : local.entries(map, p, here);
+                    }
                     if (entries == null) {
                         return new TaskOutcome.NotServed(p);
                     }
-                    // In key order, the same on every copy of the partition: a task computed again on
-                    // a backup must give the same output, element for element, and a round-robin
-                    // shuffle sends each element to the bucket of its rank.
-                    inputs.add(entries.stream()
-                            .sorted(KEY_ORDER)
-                            .map(e -> new Record(e.key(), e.value()))
-                            .iterator());
+                    inputs.add(new KeyOrdered(entries));
                 }
                 case SliceInput(List<List<byte[]>> slices) ->
                     inputs.add(slices.get(p).stream()
@@ -1234,7 +1233,7 @@ public final class DatasetService implements DatasetEngine {
         for (JobPlan.Input input : stage.inputs()) {
             inputs.add(
                     switch (input) {
-                        case MapInput(String map) -> "map '" + map + "'";
+                        case MapInput(String map, var keys) -> "map '" + map + "'";
                         case SliceInput(List<List<byte[]>> slices) -> slices.size() + " slices";
                         case ShuffleInput(int shuffle) -> "shuffle " + shuffle;
                         case BroadcastInput(int shuffle, long maxBytes) -> "all of shuffle " + shuffle;

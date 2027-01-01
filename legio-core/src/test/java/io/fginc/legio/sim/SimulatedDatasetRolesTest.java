@@ -6,6 +6,7 @@ import io.fginc.legio.ClusterExecutor;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.dataset.api.Datasets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +54,12 @@ class SimulatedDatasetRolesTest {
                     assertEquals(
                             1801L,
                             sim.result(c.datasets().fromMap("prices").values().countAsync(), timeout));
+                    var some = c.datasets().fromMap("prices", List.of("apple", "item-9", "none"));
+                    assertEquals(
+                            List.of("3", "4"),
+                            sim.result(some.values().collectAsync(), timeout).stream()
+                                    .sorted()
+                                    .toList());
                     c.crash();
                     sim.awaitMembers(3, a, b, d);
                     assertTrue(directory.targets(Datasets.SERVICE).isEmpty());

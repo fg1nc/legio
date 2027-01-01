@@ -27,8 +27,16 @@ sealed interface DatasetPlan {
      */
     Partitioning partitionedBy();
 
-    /** The entries of a map, one partition per partition of the cluster; elements are entries. */
-    record MapSource(String map, int partitions) implements DatasetPlan {
+    /**
+     * The entries of a map, one partition per partition of the cluster; elements are entries.
+     *
+     * @param keys the stored keys read, {@code null} for every entry
+     */
+    record MapSource(String map, int partitions, List<byte[]> keys) implements DatasetPlan {
+        MapSource(String map, int partitions) {
+            this(map, partitions, null);
+        }
+
         @Override
         public Partitioning defaultPartitioning() {
             return Partitioning.likeMaps();

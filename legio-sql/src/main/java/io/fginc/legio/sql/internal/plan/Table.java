@@ -24,6 +24,11 @@ public record Table(String name, SqlSchema schema, Origin origin) {
     /** The scalar keys and values of a map. */
     public record MapEntries(String map) implements Origin {}
 
-    /** The values of a map. */
-    public record MapValues(String map) implements Origin {}
+    /**
+     * The values of a map.
+     *
+     * @param key the column that repeats the key of the map, in the class its type has in results; {@code null} when
+     *            none does
+     */
+    public record MapValues(String map, String key) implements Origin {}
 }

@@ -14,6 +14,9 @@ public interface LocalPartitions {
      */
     List<KeyValue> primaryEntries(String map, int partition);
 
+    /** As {@link #primaryEntries(String, int)}, for the stored keys of {@code keys} only. */
+    List<KeyValue> primaryEntries(String map, int partition, List<byte[]> keys);
+
     /**
      * Gives the version of every stored entry, removal markers included, under the partition lock. Returns
      * {@code false}, without a call, when this node does not serve the partition.

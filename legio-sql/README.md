@@ -42,8 +42,13 @@ List<Row> rows = large.rows().collect();
   de job.
 - `rows()` est un `Dataset<Row>` ordinaire. Une action (`collect`, `count`, `write`…) lance son calcul.
 
-`rows().explain()` montre les tâches du cluster : les colonnes lues dans les fichiers Parquet et ce
-que chaque source filtre elle-même.
+`rows().explain()` montre les tâches du cluster : les colonnes lues dans les fichiers Parquet, ce
+que chaque source filtre elle-même et le nombre de clés lues quand une map ne l’est pas en entier.
+
+Pour n’afficher que les premières lignes, donnez leur nombre : `large.rows(50).take(50)`. Chaque tâche s’arrête alors après
+50 lignes, et ces 50 premières lignes sont celles de `rows()`. Une requête qui agrège, ou dont un calcul peut échouer comme
+une division, calcule toutes ses lignes : aucune erreur n’est masquée.
+
 Un catalogue `LegioSql` est immuable, donc partageable entre threads.
 
 Pour comparer une colonne à une valeur dans `WHERE`, passez les paramètres positionnels séparément.
@@ -132,8 +137,8 @@ Toutes les colonnes acceptent `NULL`. Les règles suivantes évitent un résulta
 - **Texte.** Comparaison par point de code Unicode, sans collation, quelle que soit celle de la base lue.
 - **Types différents.** Comparer un texte et un nombre est refusé.
 - **Schéma faux.** Une ligne lue qui contredit le schéma fait échouer le job, avec le nom de la colonne et sans la
-  valeur. Une ligne que la base ou le fichier a déjà écartée n’est pas contrôlée : le schéma doit décrire les types
-  réels.
+  valeur. Une ligne que la base ou le fichier a déjà écartée, ou que la [lecture par clé](#lecture-dune-map-par-clé) d’une
+  map laisse de côté, n’est pas contrôlée : le schéma doit décrire les types réels.
 
 ### Jointures
 
@@ -244,7 +249,8 @@ Chaque membre agrège ses lignes avant de les envoyer : le réseau transporte un
   une partie de la condition en paramètres. `query` ne se connecte pas à la base : une colonne déclarée d’un autre type que
   le sien ne fait échouer la requête que si une de ses valeurs est lue. Déclarez ses vrais types.
 - **Map.** `withMap` lit les valeurs `Row` d’une map distribuée. La clé n’est pas une colonne : recopiez-la dans la
-  ligne si la requête en a besoin.
+  ligne si la requête en a besoin, et [dites quelle colonne la contient](#lecture-dune-map-par-clé).
+- **Map de valeurs simples.** `withMapEntries` donne une ligne par entrée : une colonne pour la clé, une pour la valeur.
 - **Map, colonnes déclarées pour tout le cluster.** `SqlMaps.of(legio).declare("clients", schéma)` partage les colonnes d’une map
   avec tous les membres. [SQL Studio](../legio-console/README.md#sql-studio) la propose alors comme une table, et
   `SqlMaps.of(legio).schema("clients")` rend le schéma à donner à `withMap`. Par défaut, renouvelez la déclaration à chaque démarrage.
@@ -301,6 +307,31 @@ pas de fiables, et `>`, `>=` ou `<>` sur un `DOUBLE` n’en saute aucun, car un 
 dépend du tri des fichiers : une condition sur une colonne sans ordre lit tous les groupes.
 
 `JdbcSource` peut transmettre à la base une condition [plus large](../legio-dataset-jdbc/README.md) que celle reçue.
+
+### Lecture d’une map par clé
+
+Une requête parcourt toute la map et teste la condition sur chaque ligne. Elle ne lit que les entrées demandées quand la
+condition donne leur clé :
+
+```java
+LegioSql orders = LegioSql.on(Datasets.on(node))
+        .withMap("orders", orderSchema, "orders", "id");            // id contient la clé de la map
+orders.query("SELECT city FROM orders WHERE id IN (?, ?)", List.of(12L, 40L));
+```
+
+- **Conditions.** `clé = valeur`, `clé IN (…)`, ou plusieurs reliées par `OR`, seules ou avec d’autres conditions par `AND`.
+  La condition choisie est dans `pushed` de l’étape `Read` du [plan](#plan-dune-requête). Toutes restent testées sur les
+  lignes lues.
+- **La colonne contient la clé exacte**, dans la classe Java du [type](#types-et-valeurs) : `Long` pour un `BIGINT`,
+  `Integer` pour un `INTEGER`, un `BigDecimal` à l’échelle de la colonne pour un `DECIMAL`. Rien ne le contrôle : une ligne
+  rangée sous une autre clé manque au résultat.
+- **Tables gérées.** La clé primaire est reconnue par le [service JDBC](../legio-jdbc-server/README.md) et par SQL Studio,
+  sans rien déclarer.
+- **`withMapEntries`.** La clé est connue si sa colonne est un texte, une date ou un `DOUBLE`. Un nombre exact a plusieurs
+  formes possibles comme clé (`5`, `5L`, `5.00`) : la map est alors parcourue.
+- **Sinon, toute la map est lue** : plage de clés, clé `BOOLEAN`, clé comparée à un `DOUBLE` quand elle ne l’est pas,
+  condition qui contient un calcul capable d’échouer. Les index d’une map ne servent pas au SQL : ils ne portent pas sur les
+  colonnes d’un `Row`.
 
 ## Dépendances et membres
 

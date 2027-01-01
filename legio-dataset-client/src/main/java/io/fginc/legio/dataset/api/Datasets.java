@@ -3,11 +3,13 @@ package io.fginc.legio.dataset.api;
 import io.fginc.legio.Applications;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.StoredKeys;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.dataset.client.protocol.StageCode;
 import io.fginc.legio.engine.TaskFailure;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.lang.ref.WeakReference;
+import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.ArrayList;
@@ -216,6 +218,31 @@ public final class Datasets {
         Objects.requireNonNull(mapName, "mapName");
         node.requireReadable(mapName);
         return new KeyedDataset<>(this, new DatasetPlan.MapSource(mapName, node.partitionCount()));
+    }
+
+    /// The entries of map `mapName` that have one of `keys`, in the partitions [#fromMap(String)] gives them.
+    /// The members read these keys alone, whatever the size of the map. A key that is absent, or given
+    /// twice, adds nothing. Like a read of the whole map, it does not extend the idle time of an entry.
+    ///
+    /// ```java
+    /// var two = datasets.<String, Integer>fromMap("scores", List.of("ana", "luc")).collectAsMap();
+    /// ```
+    ///
+    /// @param <K> key type of the source map
+    /// @param <V> value type of the source map
+    /// @param mapName name of the map to read from its primaries at execution time
+    /// @param keys the keys to read, of the class they have in the map: `1` does not find `1L`
+    /// @return a lazy view of these entries, partitioned by key
+    /// @throws LegioException when the map is encrypted: members do not hold its keys
+    public <K, V> KeyedDataset<K, V> fromMap(String mapName, Collection<? extends K> keys) {
+        Objects.requireNonNull(mapName, "mapName");
+        node.requireReadable(mapName);
+        List<byte[]> stored = keys.stream()
+                .map(key -> ByteBuffer.wrap(StoredKeys.encode(node.serializer(), key)))
+                .distinct()
+                .map(ByteBuffer::array)
+                .toList();
+        return new KeyedDataset<>(this, new DatasetPlan.MapSource(mapName, node.partitionCount(), stored));
     }
 
     CompletableFuture<Long> countMap(String map) {

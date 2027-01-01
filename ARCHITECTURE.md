@@ -259,6 +259,7 @@ des clés et refuse une clé nulle. Sans `GROUP BY`, un état vide ajouté aux p
 Pour une jointure, `Joins` trie les
 parties du `ON` et du `WHERE` : égalités, qui deviennent la clé, conditions d’une seule table, conditions sur chaque
 paire. Une condition ne passe avant la jointure que si le résultat n’en dépend pas et si elle ne peut pas échouer.
+Pour une map, `MapKeys` tire de la condition les seules clés qui peuvent convenir, quand elle les nomme.
 `JoinKey` donne aux lignes qu’une jointure externe garde sans correspondance, `NULL` compris, une clé absente de
 l’autre table. `Pushdown` propose à la source une partie
 de la condition, que les membres réévaluent entière : la source peut garder trop de lignes, jamais en perdre.

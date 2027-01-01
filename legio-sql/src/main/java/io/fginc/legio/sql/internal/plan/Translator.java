@@ -125,7 +125,30 @@ final class Translator {
                     new SqlStep.ResultColumn(names.get(i), part.fields().get(i).sql()));
         }
         return new SqlPlanner.Result(
-                schema, part.rows().map(new RowWriter(names)), part.and(new SqlStep.Result(columns, part.stage())));
+                schema,
+                part.rows().map(new RowWriter(names)),
+                part.and(new SqlStep.Result(columns, part.stage())),
+                stoppable(plan));
+    }
+
+    /**
+     * Whether the rows that follow the first ones can be left out without hiding a failure: nothing {@code plan}
+     * computes fails on some values. A grouping reads all its rows before the first group anyway.
+     */
+    private static boolean stoppable(RelNode plan) {
+        return switch (plan) {
+            case LogicalProject project ->
+                project.getProjects().stream().map(Expressions::translate).allMatch(Joins::safe)
+                        && stoppable(project.getInput());
+            case LogicalFilter filter ->
+                Joins.safe(Expressions.translate(filter.getCondition())) && stoppable(filter.getInput());
+            case LogicalJoin join ->
+                Joins.safe(Expressions.translate(join.getCondition()))
+                        && stoppable(join.getLeft())
+                        && stoppable(join.getRight());
+            case TableScan scan -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -467,12 +490,19 @@ final class Translator {
         List<String> remaining = new ArrayList<>();
         Dataset<Object[]> read = switch (table.origin()) {
             case Table.MapEntries(String map) -> {
-                remaining.addAll(Text.conditions(condition, fields));
-                yield datasets.fromMap(map).entries().map(new MapReader.Entries(reader));
+                MapKeys keys = MapKeys.ofEntries(condition, columns.getFirst().type());
+                yield entries(map, keys, condition, fields, pushed, remaining)
+                        .entries()
+                        .map(new MapReader.Entries(reader));
             }
-            case Table.MapValues(String map) -> {
-                remaining.addAll(Text.conditions(condition, fields));
-                yield datasets.fromMap(map).values().map(new MapReader(reader));
+            case Table.MapValues(String map, String key) -> {
+                int column = columns.stream().map(SqlColumn::name).toList().indexOf(key);
+                MapKeys keys = column < 0
+                        ? null
+                        : MapKeys.ofRows(condition, column, columns.get(column).type());
+                yield entries(map, keys, condition, fields, pushed, remaining)
+                        .values()
+                        .map(new MapReader(reader));
             }
             case Table.Source(DataSource<Row, ?> source) -> {
                 DataSource<Row, ?> checked = source;
@@ -508,5 +538,15 @@ final class Translator {
         // Tested whatever the source did: it may give rows that fail.
         Dataset<Object[]> rows = condition == null ? read : read.filter(new Matches(condition));
         return new Part(rows, fields, List.of(name), List.of(step), false, stage);
+    }
+
+    /** The entries of {@code map}, those of {@code keys} only unless it is null, and which conditions chose them. */
+    private KeyedDataset<Object, Object> entries(
+            String map, MapKeys keys, Expr condition, List<Text> fields, List<String> pushed, List<String> remaining) {
+        for (Expr part : Text.parts(condition)) {
+            (keys != null && part == keys.condition() ? pushed : remaining)
+                    .add(Text.of(part, fields).sql());
+        }
+        return keys == null ? datasets.fromMap(map) : datasets.fromMap(map, keys.keys());
     }
 }

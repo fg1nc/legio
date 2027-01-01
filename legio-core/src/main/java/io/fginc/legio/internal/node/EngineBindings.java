@@ -18,8 +18,10 @@ import io.fginc.legio.spi.MemberService;
 import io.fginc.legio.spi.ServiceDirectory;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import io.fginc.legio.spi.ServiceScheduler;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -207,6 +209,28 @@ record EngineBindings(
             }
             List<KeyValue> result = new ArrayList<>();
             return scan(map, p, result::addAll) ? result : null;
+        }
+
+        @Override
+        public List<KeyValue> entries(String map, int p, List<byte[]> keys) {
+            check(map);
+            if (isPrimary(p)) {
+                awaitReady(p);
+                var entries = maps.primaryEntries(map, p, keys);
+                return entries == null
+                        ? null
+                        : entries.stream().map(EngineBindings::pair).toList();
+            }
+            Set<ByteBuffer> wanted = new HashSet<>();
+            keys.forEach(key -> wanted.add(ByteBuffer.wrap(key)));
+            List<KeyValue> result = new ArrayList<>();
+            boolean whole = scan(
+                    map,
+                    p,
+                    page -> page.stream()
+                            .filter(e -> wanted.contains(ByteBuffer.wrap(e.key())))
+                            .forEach(result::add));
+            return whole ? result : null;
         }
 
         @Override

@@ -187,8 +187,13 @@ final class StagePlanner {
     /** How a stage reads {@code plan}: its inputs, and the narrow ops on the way. */
     private Read read(DatasetPlan plan) {
         return switch (plan) {
-            case DatasetPlan.MapSource(String map, int partitions) ->
-                new Read(List.of(new JobPlan.MapInput(map)), new StagePipeline.Entries(), null, "map '" + map + "'");
+            case DatasetPlan.MapSource(String map, int partitions, List<byte[]> keys) ->
+                new Read(
+                        List.of(new JobPlan.MapInput(map, keys)),
+                        new StagePipeline.Entries(),
+                        null,
+                        (keys == null ? "" : keys.size() + (keys.size() == 1 ? " key of " : " keys of ")) + "map '"
+                                + map + "'");
             case DatasetPlan.SliceSource(List<List<byte[]>> slices) ->
                 new Read(
                         List.of(new JobPlan.SliceInput(slices)),

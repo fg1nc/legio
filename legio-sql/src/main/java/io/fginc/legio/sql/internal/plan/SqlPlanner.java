@@ -85,10 +85,11 @@ public final class SqlPlanner {
     private SqlPlanner() {}
 
     /**
-     * @param rows  hold the columns of {@code schema}, in this order
-     * @param steps how {@code rows} are computed
+     * @param rows      hold the columns of {@code schema}, in this order
+     * @param steps     how {@code rows} are computed
+     * @param stoppable whether a reader that needs the first rows only can leave out the others: none of them can fail
      */
-    public record Result(SqlSchema schema, Dataset<Row> rows, List<SqlStep> steps) {}
+    public record Result(SqlSchema schema, Dataset<Row> rows, List<SqlStep> steps, boolean stoppable) {}
 
     /**
      * @param broadcastLimit most bytes of a table copied to every member for a join, 0 for never

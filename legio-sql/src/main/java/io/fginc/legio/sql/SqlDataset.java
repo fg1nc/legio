@@ -2,6 +2,7 @@ package io.fginc.legio.sql;
 
 import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Row;
+import io.fginc.legio.sql.internal.exec.First;
 import java.util.List;
 
 /**
@@ -24,8 +25,10 @@ public final class SqlDataset {
     private final SqlSchema schema;
     private final Dataset<Row> rows;
     private final List<SqlStep> plan;
+    private final boolean stoppable;
 
-    SqlDataset(SqlSchema schema, Dataset<Row> rows, List<SqlStep> plan) {
+    SqlDataset(SqlSchema schema, Dataset<Row> rows, List<SqlStep> plan, boolean stoppable) {
+        this.stoppable = stoppable;
         this.schema = schema;
         this.rows = rows;
         this.plan = List.copyOf(plan);
@@ -44,6 +47,25 @@ public final class SqlDataset {
     /// @return a dataset that runs the query when an action asks for its rows
     public Dataset<Row> rows() {
         return rows;
+    }
+
+    /// [#rows()] for a reader that stops after `limit` of them, such as a page of results: its first
+    /// `limit` rows are the same, and the tasks do not compute most of the others.
+    ///
+    /// ```java
+    /// List<Row> page = result.rows(50).take(50);
+    /// ```
+    ///
+    /// Each task stops after `limit` rows, so there can be more in all: the reader still has to stop. A row
+    /// left out is not checked against the schema of its table. A query that groups, or computes something
+    /// that can fail, such as a division, gives all its rows: a failure is never hidden.
+    ///
+    /// @param limit most rows the reader takes, at least 1
+    /// @return a dataset that starts with the same rows as [#rows()]
+    /// @throws IllegalArgumentException when `limit` is less than 1
+    public Dataset<Row> rows(long limit) {
+        if (limit < 1) throw new IllegalArgumentException("At least one row: " + limit);
+        return stoppable ? rows.mapPartitions(new First(limit)) : rows;
     }
 
     /// What the query does to give [#rows()], step by step, in the terms of the query. Runs nothing: the

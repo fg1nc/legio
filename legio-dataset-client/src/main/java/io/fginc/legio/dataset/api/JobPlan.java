@@ -183,8 +183,19 @@ public record JobPlan(List<Stage> stages, List<String> explanations, boolean pur
     /**
      * The live entries of a map: partition {@code p} is the cluster's partition {@code p}, read on its
      * primary. Records are (key, value).
+     *
+     * @param keys the stored keys read, the others being left alone; {@code null} for every entry
      */
-    public record MapInput(String map) implements Input {}
+    public record MapInput(String map, List<byte[]> keys) implements Input {
+        public MapInput {
+            keys = keys == null ? null : List.copyOf(keys);
+        }
+
+        /** Every entry of {@code map}. */
+        public MapInput(String map) {
+            this(map, null);
+        }
+    }
 
     /** Records carried by the plan, one list per partition; records have no key. */
     public record SliceInput(List<List<byte[]>> slices) implements Input {
@@ -318,9 +329,15 @@ public record JobPlan(List<Stage> stages, List<String> explanations, boolean pur
         out.writeInt(stage.inputs().size());
         for (Input input : stage.inputs()) {
             switch (input) {
-                case MapInput(String map) -> {
-                    out.writeByte(0);
+                case MapInput(String map, List<byte[]> keys) -> {
+                    out.writeByte(keys == null ? 0 : 4);
                     out.writeUTF(map);
+                    if (keys != null) {
+                        out.writeInt(keys.size());
+                        for (byte[] key : keys) {
+                            Fields.writeBytes(out, key);
+                        }
+                    }
                 }
                 case SliceInput(List<List<byte[]>> slices) -> {
                     out.writeByte(1);
@@ -382,6 +399,15 @@ public record JobPlan(List<Stage> stages, List<String> explanations, boolean pur
                         }
                         case 2 -> new ShuffleInput(in.readInt());
                         case 3 -> new BroadcastInput(in.readInt(), in.readLong());
+                        case 4 -> {
+                            String map = in.readUTF();
+                            int n = BoundedInput.count(in, 1);
+                            List<byte[]> keys = new ArrayList<>(n);
+                            for (int k = 0; k < n; k++) {
+                                keys.add(Fields.readBytes(in));
+                            }
+                            yield new MapInput(map, keys);
+                        }
                         default -> throw new IOException("Unknown stage input");
                     });
         }

@@ -103,7 +103,9 @@ public final class LegioSql {
         return with(new Table(name, schema, new Table.Source(Objects.requireNonNull(source, "source"))));
     }
 
-    /// Adds a table made of the scalar entries of a map, one row per key.
+    /// Adds a table made of the scalar entries of a map, one row per key. A query that asks for some keys,
+    /// by `=` or `IN`, reads these entries alone when the key is a text, a date or a double. Other numbers
+    /// can be keys in several classes, so the query then reads the whole map.
     ///
     /// @param name SQL table name
     /// @param schema two columns in key, value order
@@ -122,7 +124,31 @@ public final class LegioSql {
     /// @return a catalog with this table too
     /// @throws IllegalArgumentException when the catalog already has a table of this name
     public LegioSql withMap(String name, SqlSchema schema, String map) {
-        return with(new Table(name, schema, new Table.MapValues(Objects.requireNonNull(map, "map"))));
+        return with(new Table(name, schema, new Table.MapValues(Objects.requireNonNull(map, "map"), null)));
+    }
+
+    /// Like [#withMap(String, SqlSchema, String)], for a map whose rows repeat their key in column `key`. A
+    /// query that asks for some values of that column, by `=` or `IN`, then reads these entries alone
+    /// instead of the whole map.
+    ///
+    /// Each row must hold the very key of its entry, in the Java class [SqlType] gives for results: an
+    /// `INTEGER` is an `Integer`, a `BIGINT` a `Long`, a `DECIMAL` has the scale of the column. Nothing
+    /// checks it: a row under another key, or under `1L` for an `INTEGER`, is missing from the queries that
+    /// look for its key.
+    ///
+    /// @param name name of the table in queries, in any case
+    /// @param schema the columns queries can use
+    /// @param map name of the map
+    /// @param key name of the column that holds the key
+    /// @return a catalog with this table too
+    /// @throws IllegalArgumentException when the schema has no such column, or the catalog already has a
+    ///     table of this name
+    public LegioSql withMap(String name, SqlSchema schema, String map, String key) {
+        Objects.requireNonNull(key, "key");
+        if (schema.columns().stream().noneMatch(c -> c.name().equals(key))) {
+            throw new IllegalArgumentException("No column '" + key + "'");
+        }
+        return with(new Table(name, schema, new Table.MapValues(Objects.requireNonNull(map, "map"), key)));
     }
 
     private LegioSql with(Table table) {
@@ -197,6 +223,6 @@ public final class LegioSql {
                 broadcastLimit,
                 Objects.requireNonNull(sql, "sql"),
                 Objects.requireNonNull(parameters, "parameters"));
-        return new SqlDataset(result.schema(), result.rows(), result.steps());
+        return new SqlDataset(result.schema(), result.rows(), result.steps(), result.stoppable());
     }
 }

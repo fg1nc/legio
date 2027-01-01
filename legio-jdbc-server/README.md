@@ -150,6 +150,10 @@ coupure ou de SQLState `40003`, vérifiez les lignes restantes et le catalogue a
 | Métadonnées | 20 000 lignes par réponse |
 | Page et file de lecture | chacune au plus 128 lignes et environ 1 Mio de valeurs |
 
+Un `SELECT` avec `clé = ?` ou `clé IN (…)` sur la clé primaire d’une table gérée ne lit que ces lignes. Les autres
+conditions parcourent la table. Chaque partition s’arrête au nombre de lignes demandé par `Statement.setMaxRows`, ou à la
+limite du service, si la requête n’agrège pas et qu’aucun de ses calculs ne peut échouer.
+
 Le moteur calcule les partitions avant de parcourir les résultats. Ces limites bornent le transfert
 JDBC et la file de lecture sur le membre, sans limiter la mémoire totale du calcul distribué.
 Une ligne trop volumineuse échoue. Une erreur peut survenir après la livraison de premières pages.
