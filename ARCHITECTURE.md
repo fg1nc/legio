@@ -3004,6 +3004,10 @@ et ignore la sécurité ; elle rejoue les mêmes scénarios qu'avant.
   Chaque lecture de la poignée de main est bornée par le `connectTimeout` ; elle tourne sur son propre
   thread virtuel, jamais sur la boucle d'acceptation. Les lectures ne sont pas tamponnées : aucun
   octet de la première trame n'est consommé.
+- **Acceptation** (`internal.net.Acceptor`). Une connexion acceptée a trois fois le `connectTimeout` pour toute
+  sa poignée de main (TLS, hello, preuve). Au plus 1 024 sont en cours à la fois, dont 512 par adresse : au-delà, la plus
+  ancienne est fermée, et la connexion qui arrive garde sa chance. Un `accept()` en échec est repris
+  après une pause qui double, de 10 ms à 1 s. Ces avertissements sortent au plus une fois par minute.
 - **Refus.** `HandshakeException` porte une `Reason` ; `TcpTransport` journalise un refus en
   avertissement la première fois par couple (raison, pair), puis en debug : un nœud mal configuré
   qui réessaie à chaque synchronisation ne remplit pas les logs.

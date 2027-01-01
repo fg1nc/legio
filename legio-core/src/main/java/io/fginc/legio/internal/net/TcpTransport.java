@@ -17,6 +17,7 @@ import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
@@ -33,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.LockSupport;
 import javax.net.ssl.SSLSocket;
 
 /**
@@ -132,7 +134,8 @@ public final class TcpTransport implements Transport {
     /** Requests of this node that wait for a connection to open. */
     private final AtomicInteger dialing = new AtomicInteger();
 
-    private volatile Thread acceptor;
+    private final Acceptor acceptor;
+    private volatile Thread acceptLoop;
     private volatile boolean closed;
 
     /** Plaintext transport without peer authentication; see the full constructor. */
@@ -144,7 +147,8 @@ public final class TcpTransport implements Transport {
     /**
      * Binds {@code port}, or the next free one up to +100 when {@code autoIncrement}.
      *
-     * @param connectTimeout bounds opening a connection, and each read of its handshake
+     * @param connectTimeout bounds opening a connection, and each read of its handshake; the whole
+     *                       handshake of an accepted one has three times that
      * @param security       TLS and cluster secret every connection must use
      */
     public TcpTransport(
@@ -196,6 +200,7 @@ public final class TcpTransport implements Transport {
             throw new IOException("no free port between " + port + " and " + last, failure);
         }
         this.server = bound;
+        this.acceptor = new Acceptor(server, connectTimeout);
     }
 
     /** Collect the existing queue sizes only on demand, one writer lock at a time. */
@@ -230,7 +235,7 @@ public final class TcpTransport implements Transport {
                         }
                     }));
         }
-        acceptor = Thread.ofVirtual().name("legio-accept-" + port()).start(this::acceptLoop);
+        acceptLoop = Thread.ofVirtual().name("legio-accept-" + port()).start(() -> acceptor.run(this::accepted));
     }
 
     @Override
@@ -375,10 +380,11 @@ public final class TcpTransport implements Transport {
      * {@code close()} returned.
      */
     private void awaitAcceptLoop() {
-        Thread loop = acceptor;
+        Thread loop = acceptLoop;
         if (loop == null || loop == Thread.currentThread()) {
             return;
         }
+        LockSupport.unpark(loop); // from its pause after a failure
         try {
             if (!loop.join(RELEASE_TIMEOUT)) {
                 LOG.log(System.Logger.Level.WARNING, loop.getName() + " still holds its port after " + RELEASE_TIMEOUT);
@@ -505,35 +511,29 @@ public final class TcpTransport implements Transport {
                         || e.getMessage() != null && e.getMessage().contains("refused"));
     }
 
-    private void acceptLoop() {
-        while (!server.isClosed()) {
-            Socket socket;
-            try {
-                socket = server.accept();
-            } catch (IOException e) {
-                if (!server.isClosed()) {
-                    LOG.log(System.Logger.Level.WARNING, "Accept failed on port " + port(), e);
-                }
-                continue;
-            }
-            handshakes.incrementAndGet();
-            // The handshake waits on the peer (TLS, secret): never on the accept loop.
-            Thread.ofVirtual()
-                    .name("legio-handshake-" + socket.getRemoteSocketAddress())
-                    .start(() -> accept(socket));
-        }
+    private void accepted(Socket socket) {
+        handshakes.incrementAndGet();
+        // The handshake waits on the peer (TLS, secret): never on the accept loop.
+        Thread.ofVirtual()
+                .name("legio-handshake-" + socket.getRemoteSocketAddress())
+                .start(() -> accept(socket));
     }
 
     private void accept(Socket socket) {
         try {
-            open(handshake.accept(socket), null, 0);
+            PeerHandshake.Session secured = handshake.accept(socket);
+            if (!acceptor.finished(socket)) {
+                throw new SocketTimeoutException("Handshake not finished in time");
+            }
+            open(secured, null, 0);
         } catch (IOException e) {
+            boolean cut = !acceptor.finished(socket);
             try {
                 socket.close();
             } catch (IOException ignored) {
                 // closing anyway
             }
-            if (e instanceof HandshakeException refused) {
+            if (!cut && e instanceof HandshakeException refused) {
                 warnOnce(refused, socket.getInetAddress().getHostAddress());
             } else if (!closed) {
                 LOG.log(

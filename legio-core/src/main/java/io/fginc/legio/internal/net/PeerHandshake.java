@@ -43,7 +43,8 @@ import javax.net.ssl.SSLSocket;
  * </ol>
  *
  * Every read of the handshake is bounded by the timeout, so a peer that connects and stays silent
- * ties up nothing for long. Reads are unbuffered: no byte of the first frame is consumed here.
+ * ties up nothing for long; {@link Acceptor} bounds the whole of an accepted one. Reads are
+ * unbuffered: no byte of the first frame is consumed here.
  */
 final class PeerHandshake {
 
