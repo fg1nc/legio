@@ -52,13 +52,14 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
     private final Set<String> writable;
     private final Set<String> destructive;
     private final int maxRows;
+    private final ReadCursor.Limits limits;
     private final AtomicInteger ids = new AtomicInteger();
     private final Semaphore slots = new Semaphore(16);
     private final Map<String, Session> sessions = new HashMap<>();
     private boolean stopped;
 
     ReadMeta(LegioNode node, Supplier<Map<String, SqlSchema>> catalog, int maxRows) {
-        this(node, catalog, maxRows, Set.of(), Set.of());
+        this(node, catalog, maxRows, Set.of(), Set.of(), ReadCursor.Limits.SERVER);
     }
 
     ReadMeta(
@@ -66,7 +67,8 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
             Supplier<Map<String, SqlSchema>> catalog,
             int maxRows,
             Set<String> writable,
-            Set<String> destructive) {
+            Set<String> destructive,
+            ReadCursor.Limits limits) {
         // MetaImpl's default statement methods assume a backing JDBC connection. We supply our own.
         super(null);
         this.node = node;
@@ -75,6 +77,7 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
         this.empty = LegioSql.on(Datasets.on(node));
         this.catalog = catalog;
         this.maxRows = maxRows;
+        this.limits = limits;
     }
 
     static AvaticaRuntimeException error(String state, String message) {
@@ -342,10 +345,10 @@ final class ReadMeta extends MetaImpl implements AutoCloseable, ProtobufMeta {
             inputs = inputs(plan, tables);
             Frame frame = Frame.EMPTY;
             if (limit != 0) {
-                cursor = new ReadCursor(slots, maxRows, limit);
+                cursor = new ReadCursor(slots, limits, maxRows, limit);
                 try {
                     if (closed) throw error("07000", "Closed JDBC statement");
-                    cursor.start(plan.rows());
+                    cursor.start(plan.rows()::visitWhileAsync);
                     frame = page(0, size);
                 } catch (RuntimeException failure) {
                     discard();

@@ -113,6 +113,21 @@ de `127.0.0.1`, `localhost` et `[::1]`. Il se connecte directement, sans proxy s
 Pour tester le service local avec le pilote Apache Avatica standard, utilisez
 `jdbc:avatica:remote:url=http://127.0.0.1:8765/avatica;serialization=protobuf`.
 
+## Lectures longues
+
+Une lecture n’a pas de durée limite par défaut. Trois moyens l’arrêtent et demandent l’annulation du calcul
+sur le cluster.
+
+| Moyen | Erreur reçue par la lecture |
+| --- | --- |
+| `Statement.setQueryTimeout(secondes)`, pour chaque appel à `execute`, `executeQuery` ou `next` | `SQLTimeoutException`, SQLState `HYT00` |
+| `Statement.cancel()` depuis un autre thread | SQLState `57014` |
+| `Connection.close()` depuis un autre thread | SQLState `24000`, `07000` ou `08003` selon le moment |
+
+Après un délai dépassé ou une annulation, ouvrez un nouveau statement. La connexion reste utilisable.
+Une écriture déjà commencée va à son terme. Le pilote Avatica standard ignore `setQueryTimeout`, et son
+`cancel()` n’interrompt pas l’attente des lignes.
+
 ## Tables gérées
 
 Avec les [autorisations d’écriture](../legio-server/README.md#tables-gérées-et-écritures), le même pilote accepte

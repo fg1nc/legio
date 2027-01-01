@@ -12,9 +12,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLRecoverableException;
+import java.sql.SQLTimeoutException;
 import java.sql.Statement;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.apache.calcite.avatica.AvaticaClientRuntimeException;
+import org.apache.calcite.avatica.AvaticaStatement;
+import org.apache.calcite.avatica.remote.Service;
 
 /**
  * Avatica translates errors during execution but lets RPC failures escape unchecked during
@@ -24,6 +29,15 @@ final class JdbcHandle implements InvocationHandler {
     private static final Pattern BATCH_COUNTS = Pattern.compile("LEGIO_BATCH_V1\\[([01]{0,256})]");
     private final Object delegate;
     private final Object parent;
+
+    private enum Stop {
+        CANCELED,
+        TIMED_OUT
+    }
+
+    // On a statement: the read in progress, and why its query was stopped. Both under this monitor.
+    private Object reading;
+    private Stop stop;
 
     private JdbcHandle(Object delegate, Object parent) {
         this.delegate = delegate;
@@ -101,6 +115,100 @@ final class JdbcHandle implements InvocationHandler {
         if (name.equals("setAutoCommit") && Boolean.FALSE.equals(args[0])) {
             throw new SQLFeatureNotSupportedException("Legio JDBC requires autocommit", "0A000");
         }
+        if (delegate instanceof AvaticaStatement statement) {
+            if (name.equals("cancel")) {
+                var open = statement.getResultSet();
+                stop(statement, null, Stop.CANCELED, open != null && !open.isClosed());
+                return null;
+            }
+            if (name.startsWith("execute")) return execute(this, statement, proxy, method, args);
+        }
+        if (name.equals("next")
+                && parent instanceof Statement
+                && Proxy.getInvocationHandler(parent) instanceof JdbcHandle owner
+                && owner.delegate instanceof AvaticaStatement statement) {
+            return execute(owner, statement, proxy, method, args);
+        }
+        return call(proxy, method, args);
+    }
+
+    /**
+     * Calls a method that runs a query or waits for its rows. The server answers such a wait every few
+     * seconds and Avatica asks again inside the call, without looking at {@code cancel} or at the query
+     * timeout: closing the statement on the server is what ends the wait, and the job with it.
+     */
+    private static Object execute(
+            JdbcHandle owner, AvaticaStatement statement, Object proxy, Method method, Object[] args) throws Throwable {
+        boolean read = switch (method.getName()) {
+            case "execute", "executeQuery", "next" -> true;
+            default -> false;
+        };
+        int seconds = read && !statement.isClosed() ? statement.getQueryTimeout() : 0;
+        var call = new CompletableFuture<Void>();
+        synchronized (owner) {
+            if (owner.stop != null) throw owner.stopped(null);
+            if (read) owner.reading = call;
+        }
+        if (seconds > 0) owner.expireAfter(seconds, statement, call);
+        try {
+            return ((JdbcHandle) Proxy.getInvocationHandler(proxy)).call(proxy, method, args);
+        } catch (SQLException failure) {
+            synchronized (owner) {
+                // Any other state is the outcome of the statement itself, which ended before it was stopped.
+                boolean closed = "24000".equals(failure.getSQLState()) || "07000".equals(failure.getSQLState());
+                if (read && closed && owner.stop != null) throw owner.stopped(failure);
+            }
+            throw failure;
+        } finally {
+            synchronized (owner) {
+                if (read) owner.reading = null;
+            }
+            call.complete(null);
+        }
+    }
+
+    private SQLException stopped(SQLException cause) {
+        return stop == Stop.CANCELED
+                ? new SQLException("Statement canceled. Open another one", "57014", cause)
+                : new SQLTimeoutException("Query timeout reached. Open another statement", "HYT00", cause);
+    }
+
+    private void expireAfter(int seconds, AvaticaStatement statement, CompletableFuture<Void> call) {
+        var ended = call.copy().thenApply(done -> false);
+        ended.completeOnTimeout(true, seconds, TimeUnit.SECONDS).thenAccept(late -> {
+            if (late)
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        stop(statement, call, Stop.TIMED_OUT, false);
+                    } catch (SQLException unreachable) {
+                        expireAfter(1, statement, call);
+                    }
+                });
+        });
+    }
+
+    /** Stops the query of {@code call}, or whichever is read or still open when it is null. */
+    private void stop(AvaticaStatement statement, Object call, Stop reason, boolean open) throws SQLException {
+        synchronized (this) {
+            if (stop != null || (call == null ? reading == null && !open : reading != call)) return;
+            stop = reason;
+        }
+        try {
+            // AvaticaStatement.close would wait for the request in progress.
+            statement
+                    .connection
+                    .getService()
+                    .apply(new Service.CloseStatementRequest(statement.handle.connectionId, statement.handle.id));
+        } catch (RuntimeException failure) {
+            synchronized (this) {
+                stop = null;
+            }
+            throw new SQLRecoverableException("Unable to stop the query on the Legio SQL server", "08006", failure);
+        }
+    }
+
+    private Object call(Object proxy, Method method, Object[] args) throws Throwable {
+        String name = method.getName();
         Object result;
         try {
             result = method.invoke(delegate, args);
