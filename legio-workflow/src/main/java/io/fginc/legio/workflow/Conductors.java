@@ -36,6 +36,10 @@ import java.util.stream.Collectors;
 final class Conductors implements Conducting {
     static final Duration LEASE = Duration.ofSeconds(10);
     private static final Duration WARNING = Duration.ofMinutes(1);
+
+    /// How long a read waits for a submission to withdraw its record.
+    private static final Duration WITHDRAWN = Duration.ofSeconds(5);
+
     /// Packages the frozen code sees besides those of a batch: the tasks, the datasets, and the ready-made steps of the
     /// optional module `legio-workflow-yaml`, needed only by a workflow described in a file.
     private static final String[] PACKAGES = {
@@ -329,9 +333,29 @@ final class Conductors implements Conducting {
         try {
             return history(entry);
         } catch (MissingArtifactException missing) {
-            var next = provider.mandates().read(id);
-            if (next != null && next.plan().equals(entry.plan())) throw missing;
-            return history(id, shown); // forgotten meanwhile
+            if (forgottenSince(entry)) return history(id, shown);
+            throw missing;
+        }
+    }
+
+    /// Whether a workflow whose definition is gone was forgotten since its record was read. A submission can
+    /// record a workflow that another call just forgot: it withdraws the record at once, and this waits for it.
+    /// Any other record without its definition lost it.
+    boolean forgottenSince(Entry read) {
+        var host = provider.host();
+        var acceptance = Acceptance.of(read);
+        var batches = batches(read.id(), acceptance.objects()).under(acceptance.registration());
+        long deadline = host.clock().nanos() + WITHDRAWN.toNanos();
+        while (true) {
+            var now = provider.mandates().read(read.id());
+            if (now == null || !now.plan().equals(read.plan())) return true;
+            if (!now.active() || batches.lasts() || host.clock().nanos() - deadline >= 0) return false;
+            try {
+                host.scheduler().sleep(Duration.ofMillis(20));
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
     }
 
