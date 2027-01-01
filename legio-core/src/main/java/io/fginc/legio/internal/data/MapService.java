@@ -2118,6 +2118,10 @@ public final class MapService implements Maps, LocalPartitions {
             return answer == NO_QUORUM ? new Refused(noQuorumReason(map)) : answer;
         } catch (UncheckedIOException | StoreFullException e) {
             return new Refused(e.getMessage());
+        } catch (UnknownOutcomeException e) {
+            // A failure would make its caller send a set again, and take the next refusal for the outcome.
+            if (level == null && operation instanceof MapOperation.Set) return new Superseded();
+            throw e;
         } catch (LegioException e) {
             if (!operation.isRead() && membership.clusterState() == io.fginc.legio.ClusterState.PASSIVE) {
                 return new Refused(e.getMessage()); // turned PASSIVE after the caller checked
@@ -2277,8 +2281,8 @@ public final class MapService implements Maps, LocalPartitions {
                                 slice.liveOnly(),
                                 preloaded.get(ByteBuffer.wrap(key)),
                                 backups);
-                    } catch (UncheckedIOException refused) {
-                        // the store cannot keep this write (a full block store): not applied
+                    } catch (UncheckedIOException | UnknownOutcomeException refused) {
+                        // the store cannot keep this write (a full block store): not applied, or its message says so
                         answer = new Refused(refused.getMessage());
                     }
                 }
@@ -2819,6 +2823,7 @@ public final class MapService implements Maps, LocalPartitions {
         long[] remaining = operation instanceof MapOperation.Get ? new long[1] : null;
         long[] servedEpoch = {0};
         WriteReceipt[] receipt = {null};
+        Versioned[] queued = {null};
         Decision decision = partitions.withLock(p, () -> {
             // The member may have stopped while waiting for the partition or probing replicas.
             if ((!operation.isRead() || external != null) && backFromPause()) return null;
@@ -3025,7 +3030,16 @@ public final class MapService implements Maps, LocalPartitions {
             }
             if (written != null) {
                 // Before the event: a write the store cannot keep publishes nothing.
-                String refusal = keep(p, map, key, written, mapConfig, now, count, dropped);
+                String refusal = queues && operation.reachesStore()
+                        ? writeBehind.keep(
+                                p,
+                                map,
+                                key,
+                                written,
+                                now,
+                                () -> keep(p, map, key, written, mapConfig, now, count, dropped),
+                                entry -> queued[0] = entry)
+                        : keep(p, map, key, written, mapConfig, now, count, dropped);
                 if (refusal != null) {
                     return new Decision(REFUSE, null, EventStamp.NONE, null, refusal);
                 }
@@ -3059,10 +3073,6 @@ public final class MapService implements Maps, LocalPartitions {
             if (fetched != null && (written == null || !operation.changesValue())) {
                 events.fetched(p, map, key, fetched.value());
             }
-            Versioned queued = null;
-            if (written != null && queues && operation.reachesStore()) {
-                queued = writeBehind.enqueue(p, map, key, written, now);
-            }
             if (operation.isRead()) {
                 if (result.flag()) {
                     count.hits.increment();
@@ -3077,12 +3087,17 @@ public final class MapService implements Maps, LocalPartitions {
                 (written.removed() ? count.removals : count.puts).increment();
             }
             if (written != null && !written.removed() && mapConfig.maxSize() > 0) {
-                evict(p, map, key, mapConfig, partitionLimit(mapConfig), now, count, dropped);
-                if (nearMemoryLimit(map)) {
-                    evict(p, map, key, mapConfig, store.liveCount(p, map) - MEMORY_EVICTIONS, now, count, dropped);
+                try {
+                    evict(p, map, key, mapConfig, partitionLimit(mapConfig), now, count, dropped);
+                    if (nearMemoryLimit(map)) {
+                        evict(p, map, key, mapConfig, store.liveCount(p, map) - MEMORY_EVICTIONS, now, count, dropped);
+                    }
+                } catch (UncheckedIOException e) {
+                    // The write is kept and published: a disk that cannot forget another entry does not refuse it.
+                    LOG.log(System.Logger.Level.DEBUG, () -> "Eviction left to the next write: " + e.getMessage());
                 }
             }
-            return new Decision(result, repair, event, queued, null, receipt[0]);
+            return new Decision(result, repair, event, queued[0], null, receipt[0]);
         });
         if (decision == null) return MapResponse.NOT_PRIMARY;
         Outcome outcome = decision.outcome();

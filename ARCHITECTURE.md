@@ -1370,8 +1370,10 @@ n'ont pas les clés). Tout se passe sur le primaire, dans `MapService.execute` :
   insertion refusée.
 - **Écriture différée.** La file est la map `__legio.mapstore/<map>` (`WriteBehind`), aux mêmes
   octets de clé, donc dans la même partition : par clé, `type | première mise en file | valeur`.
-  Le primaire l'écrit sous le même verrou que la valeur et envoie les deux `Backup` en parallèle
-  avant de répondre. Elle profite ainsi de tout ce qui protège les données (copies, indices,
+  Le primaire l'écrit sous le même verrou que la valeur, juste avant elle, et envoie les deux `Backup`
+  en parallèle avant de répondre (`WriteBehind.keep`) : ce que la map garde est toujours en file, même si le
+  membre s'arrête entre les deux. Si la map refuse la valeur, la file reprend son entrée précédente ;
+  si le disque empêche ce retour, l'appelant reçoit une `UnknownOutcomeException`. Elle profite ainsi de tout ce qui protège les données (copies, indices,
   migrations `Pull`/`HandOff`, anti-entropie). Toutes les 100 ms, chaque membre prend les clés
   dues des partitions qu'il sert, les plus anciennes d'abord, appelle `storeAll` / `deleteAll` par
   lots hors verrou (un seul passage à la fois), puis retire de la file, par une pierre tombale

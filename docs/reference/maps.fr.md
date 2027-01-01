@@ -542,6 +542,11 @@ accounts.loadAll();         // charge toutes les clés de loadAllKeys(), par lot
   anciennes d'abord, par lots de `writeBatchSize`. Un lot en échec reste en file et repart après
   `writeDelay`, doublé à chaque échec jusqu'à une minute. Une clé ayant une écriture en attente
   n'est jamais chargée : sa valeur en attente est la valeur courante.
+- **Une écriture différée refusée.** Le primaire met d'abord l'écriture en file, puis garde la valeur
+  dans la map. Si l'une des deux manque de place ou si son disque échoue, l'appel échoue et rien n'a changé : la
+  valeur n'est pas lisible, aucun événement n'est envoyé et le stockage ne la reçoit pas. Un disque qui échoue
+  entre les deux peut laisser l'écriture dans la file seule : l'appel lève alors une `UnknownOutcomeException`, et
+  le stockage peut recevoir la valeur. Relisez la clé avant de réessayer.
 - **Garanties de l'écriture différée.** La file est une map ordinaire,
   `__legio.mapstore/<map>`, de mêmes clés : elle est écrite sous le même verrou que la valeur,
   copiée aux sauvegardes avec chaque écriture, déplacée par les migrations et comparée par

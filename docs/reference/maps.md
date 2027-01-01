@@ -539,6 +539,11 @@ accounts.loadAll();         // loads all the keys of loadAllKeys(), in batches, 
   oldest first, in batches of `writeBatchSize`. A failed batch stays in the queue and is sent again after
   `writeDelay`, doubled at each failure up to one minute. A key that has a pending write
   is never loaded: its pending value is the current value.
+- **A deferred write that is refused.** The primary puts the write in the queue first, then keeps the
+  value in the map. If either has no room or its disk fails, the call fails and nothing changed: the value is
+  not readable, no event is sent and the storage does not receive it. A disk that fails between the two
+  can leave the write in the queue alone: the call then throws an `UnknownOutcomeException`, and the
+  storage can receive the value. Read the key before you try again.
 - **Guarantees of deferred writing.** The queue is an ordinary map,
   `__legio.mapstore/<map>`, with the same keys: it is written under the same lock as the value,
   copied to the backups with each write, moved by migrations and compared by
