@@ -101,7 +101,7 @@ class ServerSupervisorTest {
                 assertEquals(200, change("restart&heap=320M", first).statusCode());
                 String second = await("BLOCKED", first);
                 assertEquals(320, heap(a, second));
-                assertEquals("320m", Files.readString(kept));
+                awaitContent(kept, "320m");
 
                 assertEquals(200, change("resume", second).statusCode());
                 await("DRAINING", "start", second);
@@ -213,6 +213,13 @@ class ServerSupervisorTest {
 
     private HttpResponse<String> change(String action, String key) throws Exception {
         return put("/cluster/maintenance?format=text&key=" + key + "&value=" + action);
+    }
+
+    /** The server keeps its size just after its API first answers. */
+    private static void awaitContent(Path file, String expected) throws Exception {
+        long end = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (!Files.exists(file) && System.nanoTime() < end) Thread.sleep(20);
+        assertEquals(expected, Files.readString(file));
     }
 
     private String await(String phase, String previous) throws Exception {

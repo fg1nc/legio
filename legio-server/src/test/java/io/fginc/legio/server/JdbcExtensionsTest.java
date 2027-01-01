@@ -31,6 +31,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -644,8 +645,7 @@ class JdbcExtensionsTest {
         directory.knows("bob", (map, write) -> true);
         assertEquals("08001", state(() -> connect("bob").close()), "429 until the delay has passed");
         awaitOperations(11);
-        assertEquals(
-                "unauthenticated data.sql.connect[] refused 429",
-                directory.taken().getLast());
+        // A refusal is recorded after its answer: the last two can be in any order.
+        assertEquals(1, Collections.frequency(directory.taken(), "unauthenticated data.sql.connect[] refused 429"));
     }
 }
