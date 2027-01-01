@@ -49,6 +49,9 @@ jobs:
             21
             25
       - uses: ./.github/actions/python-client
+        with:
+          # verify.sh runs server.py below, including the three cases that need the Java consumer.
+          test-with-consumer: 'true'
       - name: Test standalone Nuntius and its contracts on Java 17
         run: |
           ./gradlew -Pjava17ClientTests -Porg.gradle.java.installations.paths="$JAVA_HOME_17_X64" \

@@ -35,10 +35,36 @@ class WorkflowFileTest {
                   ventes: { column: montant, aggregate: count }
               sortie: { type: CsvWriter, from: par-ville, folder: "rapports/${day}" }
             """;
+    private static final String DATABASE = """
+                format: 1
+                workflow: base
+                parameters: { day: date }
+                steps:
+                  lues: { type: JdbcReader, database: ventes, table: commandes, columns: { id: long, prix: decimal }, ranges: { column: id, from: 0, to: 100, parts: 4 } }
+                  sortie: { type: JdbcWriter, from: lues, database: compta, table: archives }
+                """;
+    private static final String MAPS = """
+                format: 1
+                workflow: maps
+                parameters: { day: date }
+                steps:
+                  lues: { type: MapReader, map: stocks, columns: { id: long, prix: decimal } }
+                  sortie: { type: MapWriter, from: lues, map: archives, key: id }
+                """;
     private static final Map<String, String> DAY = Map.of("day", "2026-12-31");
 
     private static void check(String text) {
         WorkflowFile.parse(text).check(DAY);
+    }
+
+    @Test
+    void acceptsTheDatabaseSteps() {
+        assertDoesNotThrow(() -> check(DATABASE));
+    }
+
+    @Test
+    void acceptsTheMapSteps() {
+        assertDoesNotThrow(() -> check(MAPS));
     }
 
     @Test
@@ -158,8 +184,16 @@ class WorkflowFileTest {
                     from: par-ville       | from: grosses.filter_off   | 12 | no writer uses its rows
                     """)
     void saysWhatToCorrect(String text, String wrong, int line, String expected) {
-        assertTrue(SALES.contains(text), text);
-        var refused = assertThrows(WorkflowFileException.class, () -> check(SALES.replace(text, wrong)));
+        assertCorrection(SALES, text, wrong, line, expected);
+    }
+
+    private static void assertCorrection(String file, String text, String wrong, int line, String expected) {
+        assertTrue(file.contains(text), text);
+        assertProblem(file.replace(text, wrong == null ? "" : wrong), line, expected);
+    }
+
+    private static void assertProblem(String file, int line, String expected) {
+        var refused = assertThrows(WorkflowFileException.class, () -> check(file));
         var problem = refused.problems().getFirst();
         assertTrue(problem.message().contains(expected), refused.getMessage());
         assertEquals(line, problem.line(), refused.getMessage());
@@ -205,10 +239,7 @@ class WorkflowFileTest {
         String text = SALES.replace(
                         "type: RowFilter, from: ventes, filter: \"montant > ${seuil}\"", "from: ventes, " + step)
                 .replace("grosses.filter_on", "grosses");
-        var refused = assertThrows(WorkflowFileException.class, () -> check(text));
-        var problem = refused.problems().getFirst();
-        assertTrue(problem.message().contains(expected), refused.getMessage());
-        assertEquals(11, problem.line(), refused.getMessage());
+        assertProblem(text, 11, expected);
     }
 
     @ParameterizedTest
@@ -221,17 +252,14 @@ class WorkflowFileTest {
                     folder: ../x                            | cannot contain '..'
                     """)
     void saysWhatToCorrectInAParquetWriter(String settings, String expected) {
-        var refused = assertThrows(WorkflowFileException.class, () -> check("""
+        assertProblem("""
                 format: 1
                 workflow: parquet
                 parameters: { day: date }
                 steps:
                   ventes: { type: ParquetReader, path: a, columns: { ville: string, montant: decimal } }
                   sortie: { type: ParquetWriter, from: ventes, %s }
-                """.formatted(settings)));
-        var problem = refused.problems().getFirst();
-        assertTrue(problem.message().contains(expected), refused.getMessage());
-        assertEquals(6, problem.line(), refused.getMessage());
+                """.formatted(settings), 6, expected);
     }
 
     /// Each line replaces one text of the file.
@@ -247,20 +275,7 @@ class WorkflowFileTest {
                     table: archives                    | table: archives, mode: append             | 6 | unknown setting 'mode'
                     """)
     void saysWhatToCorrectWithADatabase(String text, String wrong, int line, String expected) {
-        String file = """
-                format: 1
-                workflow: base
-                parameters: { day: date }
-                steps:
-                  lues: { type: JdbcReader, database: ventes, table: commandes, columns: { id: long, prix: decimal }, ranges: { column: id, from: 0, to: 100, parts: 4 } }
-                  sortie: { type: JdbcWriter, from: lues, database: compta, table: archives }
-                """;
-        assertDoesNotThrow(() -> check(file));
-        assertTrue(file.contains(text), text);
-        var refused = assertThrows(WorkflowFileException.class, () -> check(file.replace(text, wrong)));
-        var problem = refused.problems().getFirst();
-        assertTrue(problem.message().contains(expected), refused.getMessage());
-        assertEquals(line, problem.line(), refused.getMessage());
+        assertCorrection(DATABASE, text, wrong, line, expected);
     }
 
     /// Each line replaces one text of the file.
@@ -277,21 +292,7 @@ class WorkflowFileTest {
                     key: id              | key: id, clear: true  | 6 | unknown setting 'clear'
                     """)
     void saysWhatToCorrectWithAMap(String text, String wrong, int line, String expected) {
-        String file = """
-                format: 1
-                workflow: maps
-                parameters: { day: date }
-                steps:
-                  lues: { type: MapReader, map: stocks, columns: { id: long, prix: decimal } }
-                  sortie: { type: MapWriter, from: lues, map: archives, key: id }
-                """;
-        assertDoesNotThrow(() -> check(file));
-        assertTrue(file.contains(text), text);
-        var refused =
-                assertThrows(WorkflowFileException.class, () -> check(file.replace(text, wrong == null ? "" : wrong)));
-        var problem = refused.problems().getFirst();
-        assertTrue(problem.message().contains(expected), refused.getMessage());
-        assertEquals(line, problem.line(), refused.getMessage());
+        assertCorrection(MAPS, text, wrong, line, expected);
     }
 
     /// Each line is a step that reads `ventes`, `villes` and `objectifs`.
@@ -321,7 +322,7 @@ class WorkflowFileTest {
                     type: Union, from: [objectifs, larges]                                | 'larges' has a column 'zone' that 'objectifs' does not have
                     """)
     void saysWhatToCorrectWhenAStepReadsSeveral(String step, String expected) {
-        var refused = assertThrows(WorkflowFileException.class, () -> check("""
+        assertProblem("""
                 format: 1
                 workflow: croisement
                 parameters: { day: date }
@@ -332,10 +333,7 @@ class WorkflowFileTest {
                   larges: { type: CsvReader, path: d, columns: { zone: string, montant: long, ville: string } }
                   x: { %s }
                   sortie: { type: CsvWriter, from: x, folder: x }
-                """.formatted(step)));
-        var problem = refused.problems().getFirst();
-        assertTrue(problem.message().contains(expected), refused.getMessage());
-        assertEquals(9, problem.line(), refused.getMessage());
+                """.formatted(step), 9, expected);
     }
 
     @Test

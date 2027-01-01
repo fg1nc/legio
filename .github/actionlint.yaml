@@ -1,0 +1,6 @@
+# actionlint 1.7.12 predates GitHub's concurrency.queue. Remove when rhysd/actionlint#654 lands.
+# scripts/ci/test_maven_queue.py checks the two R2 jobs while this diagnostic is filtered.
+paths:
+  ".github/workflows/{release,maven-catalog}.yml":
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'

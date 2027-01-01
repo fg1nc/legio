@@ -53,6 +53,10 @@ tasks.named<Javadoc>("javadoc") {
 }
 
 tasks.test {
+    // An H2-only result cannot stand in for a live PostgreSQL run. Keep the JDBC URL out of cache keys.
+    if (providers.environmentVariable("LEGIO_TEST_POSTGRESQL").isPresent) {
+        doNotTrackState("Tests also depend on an external PostgreSQL server")
+    }
     // DuckDB loads its native library.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

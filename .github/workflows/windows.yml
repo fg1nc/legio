@@ -37,9 +37,10 @@ jobs:
           --tests io.fginc.legio.internal.net.FrameWriterTest
           --tests io.fginc.legio.internal.store.PrivateStorageTest
           --tests io.fginc.legio.internal.node.NodeIdentityTest
-          --tests io.fginc.legio.internal.dataset.SortedShuffleStoreTest
           --tests io.fginc.legio.ShuffleReadMemoryTest
           :legio-core:simTest --tests io.fginc.legio.sim.SimDiskTest
+          :legio-dataset:test --tests io.fginc.legio.dataset.SortedShuffleStoreTest
+          :legio-reports:test --tests io.fginc.legio.reports.LocalMaintenanceWindowsTest
           :legio-console:test
           --tests io.fginc.legio.console.CapturedTest
           --tests io.fginc.legio.console.PersistenceCommandsTest

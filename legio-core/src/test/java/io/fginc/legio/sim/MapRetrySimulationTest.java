@@ -730,18 +730,7 @@ class MapRetrySimulationTest {
         Seeds.check(ONE_PARTITION, sim -> {
             var c = new Cluster(sim);
             LegioMap<String, String> map = c.client.map("m");
-            c.primary.pause();
-            AtomicReference<Object> first = new AtomicReference<>();
-            c.client.run("write to the frozen primary", () -> {
-                try {
-                    first.set(map.put("k", "A"));
-                } catch (LegioException e) {
-                    first.set(e);
-                }
-            });
-            sim.await("the first write gave up", () -> first.get() != null, Duration.ofSeconds(30));
-            assertTrue(first.get() instanceof LegioException, "the frozen primary answered " + first.get());
-            sim.awaitMembers(2, c.client, c.backup);
+            waitForWriteToFail(c, map);
             map.put("k", "B");
             assertEquals("B", map.get("k"));
             c.primary.resume();
@@ -920,17 +909,7 @@ class MapRetrySimulationTest {
         Seeds.check(ONE_PARTITION, sim -> {
             var c = new Cluster(sim);
             LegioMap<String, String> map = c.client.map("m");
-            c.primary.pause();
-            AtomicReference<Object> first = new AtomicReference<>();
-            c.client.run("write to the frozen primary", () -> {
-                try {
-                    first.set(map.put("k", "A"));
-                } catch (LegioException e) {
-                    first.set(e);
-                }
-            });
-            sim.await("the first write gave up", () -> first.get() != null, Duration.ofSeconds(30));
-            sim.awaitMembers(2, c.client, c.backup);
+            waitForWriteToFail(c, map);
             assertNull(map.get("k"));
             c.primary.resume();
             sim.awaitMembers(3, c.client, c.backup, c.primary);
@@ -939,5 +918,20 @@ class MapRetrySimulationTest {
                 assertNull(node.<String, String>map("m").get("k"), "read on " + node);
             }
         });
+    }
+
+    private static void waitForWriteToFail(Cluster c, LegioMap<String, String> map) {
+        c.primary.pause();
+        AtomicReference<Object> first = new AtomicReference<>();
+        c.client.run("write to the frozen primary", () -> {
+            try {
+                first.set(String.valueOf(map.put("k", "A")));
+            } catch (LegioException e) {
+                first.set(e);
+            }
+        });
+        c.sim.await("the first write gave up", () -> first.get() != null, Duration.ofSeconds(30));
+        assertTrue(first.get() instanceof LegioException, "the frozen primary answered " + first.get());
+        c.sim.awaitMembers(2, c.client, c.backup);
     }
 }

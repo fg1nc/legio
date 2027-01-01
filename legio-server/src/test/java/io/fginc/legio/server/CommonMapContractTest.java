@@ -244,13 +244,20 @@ class CommonMapContractTest {
         assertTrue(map.setTtl("k", Duration.ofMillis(200)));
         await(() -> !map.containsKey("k"));
         assertFalse(map.setTtl("k", Duration.ofHours(1)));
-        map.put("k", "a\r\n", Duration.ofMillis(1500));
+        // Both removing the TTL and overwriting a timed entry must outlive the original deadline.
+        Duration ttl = Duration.ofSeconds(1);
+        map.put("k", "a\r\n", ttl);
         assertTrue(map.setTtl("k", Duration.ZERO));
+        map.put("async", "v", ttl);
+        assertNull(done(map.setAsync("async", "w")));
+        map.put("control", "v", ttl);
+        assertTrue(map.containsKey("control"));
         assertThrows(IllegalArgumentException.class, () -> map.setTtl("k", Duration.ofNanos(-1)));
         assertThrows(NullPointerException.class, () -> map.setTtl("k", null));
         assertThrows(IllegalArgumentException.class, () -> map.setTtl("..", Duration.ZERO));
-        Thread.sleep(1600);
+        await(() -> !map.containsKey("control"));
         assertEquals("a\r\n", map.get("k"));
+        assertEquals("w", map.get("async"));
     }
 
     @ParameterizedTest
@@ -406,11 +413,6 @@ class CommonMapContractTest {
         assertNull(done(map.putAllAsync(Map.of("a", "1", "b", "2"))));
         assertNull(done(map.putAllAsync(Map.of())));
         assertEquals(Map.of("a", "1", "b", "2"), map.getAll(Set.of("a", "b", "k")));
-        // A write without a lifetime of its own takes the map's settings again, as the others do.
-        map.put("short", "v", Duration.ofSeconds(1));
-        done(map.setAsync("short", "w"));
-        Thread.sleep(1200);
-        assertEquals("w", map.get("short"));
     }
 
     @ParameterizedTest
