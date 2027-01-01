@@ -9,8 +9,10 @@ import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
+import io.fginc.legio.internal.serial.DefaultSerializer;
 import io.fginc.legio.nuntius.Nuntius;
 import io.fginc.legio.spi.MapStore;
+import io.fginc.legio.spi.Serializer;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -63,6 +65,22 @@ class MapErrorsContractTest {
         }
     };
 
+    /** The built-in format, which fails on one key like a defect of the server would. */
+    private static final Serializer DEFECTIVE = new Serializer() {
+        private final Serializer real = new DefaultSerializer(List.of(), Map.of(), false);
+
+        @Override
+        public byte[] toBytes(Object value) {
+            if ("defect".equals(value)) throw new IllegalStateException("defect");
+            return real.toBytes(value);
+        }
+
+        @Override
+        public Object fromBytes(byte[] bytes) {
+            return real.fromBytes(bytes);
+        }
+    };
+
     private static LegioNode start(String cluster, int[] ports, int index, long offHeapBytes) {
         return LegioNode.start(LegioConfig.builder()
                 .clusterName(cluster)
@@ -75,6 +93,7 @@ class MapErrorsContractTest {
                 .persistIdentity(false)
                 .callTimeout(Duration.ofSeconds(1))
                 .offHeapMaxBytes(offHeapBytes)
+                .serializer(DEFECTIVE)
                 .map(
                         "stuck",
                         MapConfig.builder()
@@ -192,7 +211,11 @@ class MapErrorsContractTest {
         expect(414, "key_too_large", "POST /map-ops/m/putAll", longKey + ":");
         expect(503, UNKNOWN, "POST /map-ops/split/putAll", "aw:dg");
         expect(503, REFUSED, "PUT /map-ops/split/putIfAbsent/k", "v");
-        emitted.add("internal_error"); // only after a defect of the server
+        for (String defect : List.of(
+                "PUT /v1/maps/m/entries/defect",
+                "PUT /map-ops/m/replace/defect",
+                "PUT /maps/m/defect",
+                "PUT /replicated/m/entries/defect")) expect(500, "internal_error", defect, "v");
 
         var codes = OpenApi.object("components", "schemas", "MapError", "properties", "error");
         assertEquals(emitted, new TreeSet<>((List<?>) codes.get("enum")));

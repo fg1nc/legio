@@ -13,10 +13,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Public HTTP v1 wire contract for string maps. Success bodies have no framing newline. */
 record ClientApi(LegioNode legio, HttpKeyLimit keys, Observatory observatory) {
     static final int MAX_BYTES = 1 << 20;
+    private static final Logger log = LoggerFactory.getLogger(ClientApi.class);
     private static final String TEXT = "text/plain; charset=utf-8";
 
     void handle(HttpExchange ex) throws IOException {
@@ -68,6 +71,9 @@ record ClientApi(LegioNode legio, HttpKeyLimit keys, Observatory observatory) {
             Http.sendError(ex, 400, "invalid_request");
         } catch (LegioException e) {
             sendUnavailable(ex, e, false);
+        } catch (RuntimeException e) {
+            log.warn("HTTP map operation failed", e);
+            Http.sendError(ex, 500, "internal_error");
         }
     }
 
