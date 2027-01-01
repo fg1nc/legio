@@ -1009,11 +1009,10 @@ public final class MapService implements Maps, LocalPartitions {
         private final String map;
         private final MapOperation operation;
         private final boolean datedSet;
-        // As for a single key: with a level, the first date across redirects; without one, each
-        // request dated when it leaves, so that a primary reading it callTimeout late can tell.
-        // Only a set names its writer (write receipts).
-        private final boolean dated;
-        private final long issuedAt;
+        // Each request of a write is dated when it leaves, so that a primary reading it callTimeout
+        // late can tell. With a level too, unlike a single key: the keys sent again never ran, and a
+        // long batch would otherwise end up with requests late as soon as they leave.
+        // Only a set without a level names its writer (write receipts).
         private final Writer writer;
         private final List<KeyResult> results = new ArrayList<>();
         // Each request carries one retry date. Keep the keys of an unanswered request together
@@ -1037,8 +1036,6 @@ public final class MapService implements Maps, LocalPartitions {
             this.map = map;
             this.operation = operation;
             this.datedSet = level == null && operation instanceof MapOperation.Set;
-            this.dated = level == null && !operation.isRead();
-            this.issuedAt = level != null && !operation.isRead() ? hybridClock.now() : Long.MAX_VALUE;
             this.writer = datedSet ? writer() : null;
             queue.add(new Pending(Long.MAX_VALUE, slices));
         }
@@ -1083,7 +1080,7 @@ public final class MapService implements Maps, LocalPartitions {
                     byPrimary.computeIfAbsent(primary, m -> new ArrayList<>()).add(slice);
                 }
             }
-            sentAt = dated ? hybridClock.now() : issuedAt;
+            sentAt = operation.isRead() ? Long.MAX_VALUE : hybridClock.now();
             calls = new LinkedHashMap<>();
             Map<Member, List<Slice>> local = new LinkedHashMap<>();
             byPrimary.replaceAll((member, all) -> firstPiece(all, pending));

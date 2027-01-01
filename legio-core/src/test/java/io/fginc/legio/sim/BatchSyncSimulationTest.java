@@ -79,6 +79,29 @@ class BatchSyncSimulationTest {
         }
     }
 
+    /** Requests answered in turn for longer than {@code callTimeout}: none of them waited that long. */
+    @Test
+    void aBatchThatOutlastsACallIsStillSyncedOncePerPartitionAndCopy() {
+        Seeds.check(
+                b -> synced(c -> c.persistenceLogBytes(1 << 26).callTimeout(Duration.ofSeconds(4)))
+                        .apply(b.latency(Duration.ofMillis(350), Duration.ofMillis(400))),
+                sim -> {
+                    List<SimNode> nodes = start(sim, 3);
+                    LegioMap<String, byte[]> map = nodes.getFirst().<String, byte[]>map(MAP);
+                    Map<String, byte[]> entries = new HashMap<>();
+                    for (int i = 0; i < 1_200; i++) entries.put("k" + i, new byte[10_000]);
+                    map.putAll(entries); // opens the journals
+                    long before = forces(sim, nodes);
+                    Duration start = sim.scheduler().elapsed();
+                    map.withConsistency(Consistency.QUORUM).putAll(entries);
+                    long millis = sim.scheduler().elapsed().minus(start).toMillis();
+                    assertTrue(millis > 4_000, "only " + millis + " ms: give more to write");
+                    long forces = forces(sim, nodes) - before;
+                    // A request holds 1 MiB, so a partition may end in the next one.
+                    assertTrue(forces <= 4 * 2 * PARTITIONS, forces + " syncs in " + millis + " ms");
+                });
+    }
+
     private static long forces(Simulation sim, List<SimNode> nodes) {
         return nodes.stream().mapToLong(n -> sim.disk(n.host()).forces()).sum();
     }

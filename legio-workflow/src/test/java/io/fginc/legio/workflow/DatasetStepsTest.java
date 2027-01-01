@@ -283,6 +283,37 @@ class DatasetStepsTest extends WorkflowCluster {
                 calls("tens").values().stream().mapToInt(Integer::intValue).sum());
     }
 
+    /// The stop falls while the rows of the step are being kept, a message of many rows at a time.
+    @Test
+    void aStepCutWhileItKeepsItsRowsLeavesEachRowOnce() throws Exception {
+        int lines = 5;
+        int numbers = 200_000;
+        var node = startAll();
+        var file = Files.write(
+                tmp.resolve("numbers.txt"),
+                LongStream.range(0, lines)
+                        .mapToObj(line -> LongStream.range(0, numbers / lines)
+                                .mapToObj(i -> Long.toString(line + lines * i))
+                                .collect(Collectors.joining(" ")))
+                        .toList());
+        var built = Workflow.named("close", code(node, "1"));
+        built.dataset("read", new Read(file.toString()));
+        var workflow = built.build();
+        workflows(node).submit(workflow);
+        var first = node;
+        await("the first rows", () -> rows(first, workflow, "read", 1) > 0);
+        assertEquals(StepState.RUNNING, status(node, "close").step("read").state());
+
+        crashAll();
+        startAll();
+        node = nodes.getFirst();
+        var status = awaitState(node, "close", State.SUCCEEDED);
+        assertEquals(2, status.step("read").attempts());
+        assertEquals(
+                LongStream.range(0, numbers).boxed().collect(Collectors.toMap(i -> i, i -> -i)),
+                output(node, status, "read"));
+    }
+
     @Test
     void onlyAMemberWithDatasetsTakesTheWorkflowOver() throws Exception {
         var node = startAll();

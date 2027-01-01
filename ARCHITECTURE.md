@@ -979,8 +979,9 @@ application ──put(k,v)──► nœud local
   recommence jusqu'à `operationTimeout` si rien n'est appliqué ou si l'opération est un `Set` : un
   nœud tombé quitte la table, et les copies restantes suffisent alors.
 - À niveau explicite, une écriture conserve l'horodatage HLC de son départ pendant les
-  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`),
-  de même que chaque requête groupée d'écriture (`BatchRequest.issuedAt`), `set` ou non.
+  redirections. Sans niveau, chaque tentative porte sa propre date (`MapRequest.sentAt`).
+  Chaque requête groupée d'écriture aussi (`BatchRequest.issuedAt`), avec ou sans niveau : les clés
+  qu'elle renvoie n'ont jamais été exécutées, et un long lot n'est donc pas en retard dès son départ.
   Une requête reçue après `callTimeout` en présence d'une version plus récente est écartée
   sous verrou (`Superseded`). Avant de la servir, le primaire envoie un `Probe` à ses copies de
   secours, à son époque, et fusionne les versions qu'elles donnent : sa propre copie ne connaît
@@ -1147,8 +1148,8 @@ chaque copie en un message `Backups`, que la copie applique et force de même. L
 attendues ensemble à la fin, avec ou sans niveau. Une clé du groupe n'est confirmée que si tout le groupe est sur le
 disque du nombre de copies demandé. Si le `fsync` du groupe échoue, aucune ne l'est et aucun reçu n'est gardé, mais
 leurs valeurs restent en mémoire : le résultat est incertain. Un écouteur peut recevoir l'événement avant le `fsync`.
-Une map devant une base et un lot arrivé avec `callTimeout` de retard restent clé par clé, car elles appellent la base
-ou les copies pendant l'écriture. En cas de réponse perdue sans niveau explicite, seules les clés de
+Une map devant une base et une requête lue avec `callTimeout` de retard restent clé par clé, car elles appellent la
+base ou les copies pendant l'écriture. En cas de réponse perdue sans niveau explicite, seules les clés de
 la requête concernée sont renvoyées avec la date de cette requête (`resentSince`) et l'émetteur
 (`Writer`). Le reçu d'une clé de lot inclut ses octets sérialisés : le primaire a pu n'exécuter
 qu'une partie de la requête. Les clés d'une même écriture forment une entrée du registre, jamais
