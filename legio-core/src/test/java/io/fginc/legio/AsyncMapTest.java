@@ -23,7 +23,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,10 +37,12 @@ class AsyncMapTest {
     /** Rows in memory; loads and writes wait for {@link #open}. */
     private static final class SlowStore implements MapStore<String, String> {
         final Map<String, String> rows = new ConcurrentHashMap<>();
+        final CountDownLatch entered = new CountDownLatch(1);
         volatile CountDownLatch open = new CountDownLatch(0);
         volatile boolean down;
 
         private void enter() throws IOException, InterruptedException {
+            entered.countDown();
             open.await();
             if (down) throw new IOException("database down");
         }
@@ -69,7 +70,7 @@ class AsyncMapTest {
     private LegioNode data;
     private LegioNode caller;
 
-    private LegioNode start(String cluster, int[] ports, int index, boolean lite) {
+    private LegioNode start(String cluster, int[] ports, int index, boolean lite, Duration callTimeout) {
         return LegioNode.start(LegioConfig.builder()
                 .clusterName(cluster)
                 .port(ports[index])
@@ -79,7 +80,7 @@ class AsyncMapTest {
                 .multicast(false)
                 .banner(false)
                 .persistIdentity(false)
-                .callTimeout(Duration.ofSeconds(20))
+                .callTimeout(callTimeout)
                 .operationTimeout(Duration.ofSeconds(20))
                 .map(
                         "stored",
@@ -90,20 +91,23 @@ class AsyncMapTest {
                 .build());
     }
 
-    @BeforeEach
-    void open() throws Exception {
+    private void open() throws Exception {
+        open(Duration.ofSeconds(20));
+    }
+
+    private void open(Duration callTimeout) throws Exception {
         int[] ports = TestPorts.free(2);
         String cluster = "async-" + UUID.randomUUID();
-        data = start(cluster, ports, 0, false);
-        caller = start(cluster, ports, 1, true);
+        data = start(cluster, ports, 0, false, callTimeout);
+        caller = start(cluster, ports, 1, true, callTimeout);
         await("two members", () -> caller.members().size() == 2 && caller.isReady());
     }
 
     @AfterEach
     void close() {
         store.open.countDown();
-        caller.close();
-        data.close();
+        if (caller != null) caller.close();
+        if (data != null) data.close();
     }
 
     private static void await(String what, BooleanSupplier done) throws InterruptedException {
@@ -140,6 +144,7 @@ class AsyncMapTest {
      */
     @Test
     void aThousandOperationsInProgressHoldNoThreadOfTheCaller(@TempDir Path directory) throws Exception {
+        open();
         LegioMap<String, String> map = caller.memberMap("stored");
         for (int i = 0; i < MANY; i++) store.rows.put("k" + i, "v" + i);
         assertNull(map.get("warm up"));
@@ -183,6 +188,7 @@ class AsyncMapTest {
 
     @Test
     void beyondTheLimitNothingIsSentAndEveryPlaceComesBack() throws Exception {
+        open();
         LegioMap<String, String> map = caller.memberMap("stored");
         LegioMap<String, String> other = caller.memberMap("another");
         store.open = new CountDownLatch(1);
@@ -213,6 +219,7 @@ class AsyncMapTest {
 
     @Test
     void theResultsAreThoseOfTheSynchronousCallsForAnyType() throws Exception {
+        open();
         LegioMap<Integer, List<String>> map = caller.memberMap("objects");
         assertNull(done(map.getAsync(1)));
         assertNull(done(map.putAsync(1, List.of("a"))));
@@ -238,6 +245,7 @@ class AsyncMapTest {
     /** The data member is its own primary: the operation runs there, not on the caller's thread. */
     @Test
     void thePrimaryItselfDoesNotWaitForItsStore() throws Exception {
+        open();
         LegioMap<String, String> map = data.memberMap("stored");
         store.open = new CountDownLatch(1);
         var write = map.putAsync("k", "v");
@@ -251,7 +259,8 @@ class AsyncMapTest {
     }
 
     @Test
-    void aRefusalOfTheStoreIsTheFailureOfTheFuture() {
+    void aRefusalOfTheStoreIsTheFailureOfTheFuture() throws Exception {
+        open();
         LegioMap<String, String> map = caller.memberMap("stored");
         store.down = true;
         for (var refused : List.of(map.setAsync("k", "v"), map.getAsync("k"), map.putAllAsync(Map.of("k", "v")))) {
@@ -265,6 +274,7 @@ class AsyncMapTest {
 
     @Test
     void aCallbackRunsOnAThreadThatMayWait() throws Exception {
+        open();
         LegioMap<String, String> map = caller.memberMap("stored");
         store.open = new CountDownLatch(1);
         var read = map.getAsync("k").thenApply(value -> {
@@ -279,6 +289,8 @@ class AsyncMapTest {
 
     @Test
     void stoppingTheMemberEndsEveryFuture() throws Exception {
+        // close drains unanswered TCP requests for one call timeout. Keep the operation timeout at 20 s.
+        open(Duration.ofSeconds(2));
         LegioMap<String, String> map = caller.memberMap("stored");
         store.open = new CountDownLatch(1);
         var running = new ArrayList<CompletableFuture<?>>();
@@ -287,7 +299,8 @@ class AsyncMapTest {
             running.add(map.setAsync("w" + i, "v"));
             running.add(map.putAllAsync(Map.of("b" + i, "v")));
         }
-        Thread.sleep(200);
+        assertTrue(store.entered.await(20, TimeUnit.SECONDS), "no operation reached the store");
+        assertTrue(running.stream().noneMatch(CompletableFuture::isDone));
         caller.close();
         for (var operation : running) assertInstanceOf(LegioException.class, failed(operation));
         assertInstanceOf(LegioException.class, failed(map.getAsync("k")));
@@ -295,6 +308,7 @@ class AsyncMapTest {
 
     @Test
     void theTrafficOfTheMemberCountsThem() throws Exception {
+        open();
         LegioMap<String, String> map = caller.memberMap("stored");
         done(map.setAsync("k", "v"));
         done(map.getAsync("k"));

@@ -84,7 +84,13 @@ expect "read-only root fs" "$out" "readOnlyRootFilesystem: true"
 expect "writable /tmp" "$out" "mountPath: /tmp"
 expect "no service account token" "$out" "automountServiceAccountToken: false"
 version=$(sed -n 's/^version=//p' ../../gradle.properties)
-expect "image from appVersion matches the server version" "$out" "image: legio-server:$version"
+# Between releases Gradle moves on to the next snapshot. The chart keeps the published tag.
+app_version=$(sed -En 's/^appVersion: *"?([^" ]+)"? *$/\1/p' Chart.yaml)
+[[ -n "$app_version" && -n "$version" ]] || fail "missing chart or server version"
+expect "image defaults to appVersion" "$out" "image: legio-server:$app_version"$'\n'
+if [[ "$version" != *-SNAPSHOT && "$app_version" != "$version" ]]; then
+  fail "appVersion $app_version does not match server release $version"
+fi
 expect "short JVM DNS cache" "$out" 'value: "-Dsun.net.inetaddr.ttl=5 -Dsun.net.inetaddr.negative.ttl=5"'
 expect_not "no topology spread" "$out" "topologySpreadConstraints"
 expect "host from the node name" "$out" $'LEGIO_HOST\n              valueFrom:\n                fieldRef:\n                  fieldPath: spec.nodeName'
