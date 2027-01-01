@@ -40,7 +40,8 @@ class ClusterInfoRendererTest {
     @Test
     void tiesKeepFirstProviderAndRenderingRemainsOptional() {
         var first = new Custom();
-        assertSame(first, ClusterInfo.selectRenderer(List.of(first, new Custom())).orElseThrow());
+        assertSame(
+                first, ClusterInfo.selectRenderer(List.of(first, new Custom())).orElseThrow());
         assertTrue(ClusterInfo.selectRenderer(List.of()).isEmpty());
     }
 }
