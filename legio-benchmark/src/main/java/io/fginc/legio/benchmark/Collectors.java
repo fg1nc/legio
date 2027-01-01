@@ -1,11 +1,13 @@
 package io.fginc.legio.benchmark;
 
+import com.sun.management.OperatingSystemMXBean;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -61,7 +63,7 @@ public final class Collectors {
     private static final Pattern STALL = Pattern.compile("^\\[(\\d+)ms].*Allocation Stall .* ([0-9.,]+)ms");
 
     private final Path output;
-    private final int entries = Integer.getInteger("collector.entries", 6_000_000);
+    private final int entries = Integer.getInteger("collector.entries", 9_000_000);
     private final int accounts = Integer.getInteger("collector.accounts", 500_000);
     private final int rate = Integer.getInteger("collector.rate", 20_000);
     private final int computations = Integer.getInteger("collector.computations", 2);
@@ -70,6 +72,7 @@ public final class Collectors {
             .strip()
             .split("\\s+"));
     private final List<String> rows = new ArrayList<>();
+    private final List<String> failed = new ArrayList<>();
     /** Phase and collector, then measure, then one value per round. */
     private final Map<String, Map<String, List<Double>>> results = new LinkedHashMap<>();
 
@@ -99,6 +102,10 @@ public final class Collectors {
                 System.out.printf("Round %d of %d: %s%n", round, rounds, collector);
                 try (var members = new Members(collector, round)) {
                     measure(members, collector, round);
+                } catch (IOException | RuntimeException e) {
+                    // A member killed for its memory says something about its collector: note it, go on.
+                    failed.add("Round " + round + ", " + collector + ": " + e);
+                    e.printStackTrace();
                 }
                 write(rounds);
             }
@@ -109,8 +116,16 @@ public final class Collectors {
         LegioMap<String, byte[]> load = members.node.memberMap("load");
         LegioMap<String, String> ledger = members.node.memberMap("ledger");
         byte[] value = Data.value(VALUE_BYTES);
+        long from = System.currentTimeMillis();
         Data.forEach(entries, i -> load.set("customer-" + i, value));
         Data.forEach(accounts, i -> ledger.set("account-" + i, CollectorMember.account(i)));
+        long until = System.currentTimeMillis();
+        var filling = new LinkedHashMap<String, Double>();
+        filling.put("seconds to fill", (until - from) / 1e3);
+        pauses(members, filling, from, until);
+        filling.put("suspected", (double) members.said(" is suspected"));
+        filling.put("declared dead", (double) members.said(" is declared dead"));
+        record("filling", collector, round, filling);
         phase(members, load, 0, Math.min(seconds, 60));
         record("data", collector, round, phase(members, load, 0, seconds));
         phase(members, load, computations, Math.min(seconds, 60));
@@ -134,6 +149,9 @@ public final class Collectors {
         Map<String, Long> expected = CollectorMember.expected(accounts);
         long from = System.currentTimeMillis();
         long cpu = members.sum("cpu");
+        var os = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+        long own = os.getProcessCpuTime();
+        os.getCpuLoad(); // the next call covers the time since this one
         long start = System.nanoTime();
         long end = start + TimeUnit.SECONDS.toNanos(length);
         var threads = new ArrayList<Thread>();
@@ -186,22 +204,12 @@ public final class Collectors {
         Data.join(threads);
         double elapsed = (System.nanoTime() - start) / 1e9;
         long until = System.currentTimeMillis();
+        double machine = os.getCpuLoad() * Comparison.MACHINE_PROCESSORS;
+        double used = (members.sum("cpu") - cpu) / 1e9 / elapsed;
 
         long[] all = Arrays.stream(times).flatMapToLong(Arrays::stream).sorted().toArray();
         var out = new LinkedHashMap<String, Double>();
-        List<double[]> pauses = members.log(PAUSE, 1e-6, from, until);
-        out.put(
-                "longest pause, ms",
-                pauses.stream().mapToDouble(p -> p[0]).max().orElse(0));
-        out.put("pauses over 10 ms", (double)
-                pauses.stream().filter(p -> p[0] > 10).count());
-        out.put(
-                "time paused, % of a member",
-                pauses.stream().mapToDouble(p -> p[0]).sum() / 10 / elapsed / MEMBERS);
-        List<double[]> stalls = members.log(STALL, 1, from, until);
-        out.put(
-                "longest wait for memory (ZGC), ms",
-                stalls.stream().mapToDouble(p -> p[0]).max().orElse(0));
+        pauses(members, out, from, until);
         out.put("p50, ms", at(all, 0.5));
         out.put("p99, ms", at(all, 0.99));
         out.put("p99.9, ms", at(all, 0.999));
@@ -211,12 +219,29 @@ public final class Collectors {
         out.put("wrong computations", (double) wrong.get());
         out.put("failures", (double) failed.get());
         out.put("missing entries", (double) lost.get());
-        out.put("processors per member", (members.sum("cpu") - cpu) / 1e9 / elapsed / MEMBERS);
+        out.put("processors per member", used / MEMBERS);
         out.put("memory per member, MiB", members.sum("rss") / 1024.0 / 1024 / MEMBERS);
         out.put("suspected, since the start", (double) members.said(" is suspected"));
         out.put("declared dead, since the start", (double) members.said(" is declared dead"));
         out.put("noise of the bench, ms", hiccup.get() / 1e6);
+        out.put("processors of other programs", machine - used - (os.getProcessCpuTime() - own) / 1e9 / elapsed);
         return out;
+    }
+
+    private static void pauses(Members members, Map<String, Double> out, long from, long until) throws IOException {
+        List<double[]> pauses = members.log(PAUSE, 1e-6, from, until);
+        out.put(
+                "longest pause, ms",
+                pauses.stream().mapToDouble(p -> p[0]).max().orElse(0));
+        out.put("pauses over 10 ms", (double)
+                pauses.stream().filter(p -> p[0] > 10).count());
+        out.put(
+                "time paused, % of a member",
+                pauses.stream().mapToDouble(p -> p[0]).sum() * 100 / (until - from) / MEMBERS);
+        List<double[]> stalls = members.log(STALL, 1, from, until);
+        out.put(
+                "longest wait for memory (ZGC), ms",
+                stalls.stream().mapToDouble(p -> p[0]).max().orElse(0));
     }
 
     private static double at(long[] sorted, double quantile) {
@@ -273,6 +298,8 @@ public final class Collectors {
                 text.append(" |\n");
             }
         }
+        if (!failed.isEmpty()) text.append("\n## Runs that failed\n\n");
+        for (String run : failed) text.append("- ").append(run).append('\n');
         Files.writeString(output.resolve(Report.SUMMARY), text);
     }
 

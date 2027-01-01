@@ -29,6 +29,6 @@ exec docker run --rm -i --init --privileged --cgroupns=private -e QUOTA="$quota"
     chmod +x /launch
     exec java -Xmx2g -XX:+UseZGC -cp "/bench/classes:/bench/lib/*" \
       -Dbenchmark.results=/results -Dbenchmark.wait=0 -Dcollector.launcher=/launch \
-      -Dcollector.jvm=-XX:MaxRAMPercentage=70 -Dcollector.entries=300000 -Dcollector.accounts=20000 \
+      -Dcollector.jvm=-XX:MaxRAMPercentage=70 -Dcollector.entries=1000000 -Dcollector.accounts=20000 \
       -Dcollector.rate=200 -Dcollector.computations=1 "$@" io.fginc.legio.benchmark.Collectors
   ' bash "-Dbenchmark.revision=$revision, $cpus processor per member" "$@"
