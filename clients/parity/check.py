@@ -994,7 +994,8 @@ def run(server, local):
             raise AssertionError((java, python))
     assert output.read_bytes() == local.read_bytes()
     sent = {method + " " + path.partition("?")[0] for method, path, *_ in calls}
-    if missing := [request for request in sorted(sent) if not described().fullmatch(request)]:
+    known = described()
+    if missing := [request for request in sorted(sent) if not known.fullmatch(request)]:
         raise AssertionError("Missing in clients/openapi.yaml:\n" + "\n".join(missing))
     print(f"{len(lines)} cases, {len(calls)} matching HTTP requests")
 
