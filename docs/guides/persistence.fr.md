@@ -60,6 +60,26 @@ quit
 
 Vérifiez une entrée restaurée et `Paris`. Pour valider une sauvegarde réelle, comparez aussi les nombres d’entrées et des valeurs métier de référence. Sur une cible non vide, la restauration **fusionne** les versions. Des valeurs récentes peuvent donc rester et des suppressions anciennes dont les marqueurs ont expiré peuvent être annulées.
 
+## Récupérer des copies mises de côté
+
+Un membre qui revient après que les autres ont tourné sans lui peut [mettre ses copies de côté](../reference/maps.fr.md#copies-mises-de-côté). Son message `ERROR` donne le répertoire. Ces copies peuvent contenir des écritures confirmées qu’aucun autre membre ne détient. Elles peuvent aussi contenir des entrées supprimées depuis.
+
+Travaillez sur une copie du répertoire. Démarrez dessus un membre seul, avec un nom de cluster à lui. Donnez-lui les mêmes maps persistantes et le même nombre de partitions que le cluster, et aucun `MapStore`.
+
+```bash
+cp -a "<data dir>/maps/set-aside/<heure UTC>" "$atelier/relecture"
+LEGIO_CLUSTER_NAME=relecture LEGIO_DATA_DIR="$atelier/lecteur" \
+  LEGIO_PERSISTENCE_DIR="$atelier/relecture" "$console" --data
+```
+
+```text
+get commandes A
+backup mises-de-cote
+quit
+```
+
+Comparez les valeurs avec celles du cluster. Copiez la sauvegarde dans le dossier de sauvegarde d’un membre, puis lancez-y `restore mises-de-cote`. La version la plus récente de chaque entrée gagne. Une entrée supprimée depuis plus de `tombstoneTtl` revient : supprimez-la de nouveau. Si plusieurs membres ont mis des copies de côté, recommencez pour chacun.
+
 ## Choisir ce qui doit survivre
 
 - `always` attend la synchronisation disque. `interval`, par défaut, synchronise périodiquement avec un intervalle de 100 ms. Une coupure peut alors faire perdre des écritures récentes. `none` laisse le système décider de la synchronisation.

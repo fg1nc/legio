@@ -103,8 +103,20 @@ public interface MapJournal extends PartitionStore, AutoCloseable {
     /** Save the membership chosen by the member. */
     void writeBaseline(List<String> lines);
 
-    /** Drop every partition when the member rejects the recovered state. */
+    /**
+     * Drop every partition when the member rejects the recovered state and knows that other members
+     * hold all of it.
+     */
     void discard();
+
+    /**
+     * Drop every partition when the member rejects the recovered state, which may hold the only copy of
+     * confirmed writes: its files are kept in a new directory, returned. A journal opened on that
+     * directory recovers them, with a last heartbeat and no baseline.
+     *
+     * @throws UncheckedIOException when the files cannot be kept; nothing is deleted then
+     */
+    Path setAside();
 
     /** Counters since opening the journal. */
     Stats stats();

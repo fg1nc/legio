@@ -1655,8 +1655,15 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   - Décision : un membre `running` dans la vue → le temps pendant lequel le cluster a tourné sans
     lui (`alive` et `depuis` publiés, borné par son propre `alive`) décide s'il garde ses copies
     (≤ `tombstoneTtl`, ou des partitions perdues attendent). Tous les membres de la ligne de base
-    présents → il jette ses copies si son `alive` a plus de `tombstoneTtl` de retard sur le plus
+    présents → il refuse ses copies si son `alive` a plus de `tombstoneTtl` de retard sur le plus
     récent des `alive` publiés, `recovering` comme `waiting`, puis passe `waiting`. Délai écoulé → `waiting` sans attendre.
+  - Copies refusées (`Restart.heldByOthers`) : elles ne sont jamais servies. Le membre les supprime
+    (`MapJournal.discard`) seulement si, dans la table de la ligne de base relue, chaque partition a une réplique
+    sur un membre qui sert depuis au moins `DEAD_GRACE` avant le dernier `alive` de celui qui revient. Sinon
+    il les déplace (`MapJournal.setAside`) dans `set-aside/<heure UTC>/`, avec `alive` et sans `baseline` : un membre
+    démarré seul dessus les sert. Les dates publiées après un redémarrage ne prouvent rien, car
+    un membre arrêté le premier a pu servir seul puis redémarrer. Limite : un membre isolé moins de
+    `DEAD_GRACE` avant sa mort garde les autres dans sa ligne de base.
   - Ouverture : `PartitionService.serves(p, map)` refuse les maps persistantes tant que tous les
     membres de la ligne de base ne sont pas `waiting` ou `running` (ou le délai écoulé). À
     l'ouverture, chaque copie détenue repasse `SYNCING` et tire celles de tous les membres de

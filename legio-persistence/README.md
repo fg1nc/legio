@@ -34,6 +34,10 @@ touchées, ordonne les mutations, réplique les entrées et décide quand les se
 à nouveau.
 Le format des fichiers est inchangé.
 
+Quand un membre revient trop tard pour servir ses copies, le module les garde dans `set-aside/`
+si elles peuvent contenir des écritures que les autres n’ont pas.
+Voir [Copies mises de côté](../docs/reference/maps.fr.md#copies-mises-de-côté).
+
 Pour une copie indépendante du disque du membre, ajoutez [legio-backup](../legio-backup/README.md)
 sur le membre qui lance la sauvegarde. Le [guide de reprise](../docs/guides/persistence.fr.md)
 montre comment tester un redémarrage et une restauration.

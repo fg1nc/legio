@@ -357,6 +357,77 @@ class MapBackupTest {
         assertEquals("new", db.get(1));
     }
 
+    /**
+     * What the reference of maps tells an operator to do with the copies a late member set aside: start a member
+     * alone on a copy of the directory, back it up, restore the backup into the cluster.
+     */
+    @Test
+    void copiesSetAsideByALateMemberComeBackThroughABackup() throws IOException {
+        String cluster = "late-" + UUID.randomUUID();
+        int[] ports = TestPorts.free(3);
+        List<LegioConfig> configs = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            configs.add(late(ports[i], cluster)
+                    .nodeId("node-" + i)
+                    .persistenceDir(tmp.resolve("late/node-" + i))
+                    .seeds("127.0.0.1:" + ports[1 - i])
+                    .build());
+        }
+        LegioNode a = LegioNode.start(configs.get(0));
+        started.add(a);
+        LegioNode b = serving(configs.get(1));
+        await("2 members", () -> a.members().size() == 2 && b.members().size() == 2);
+        Map<String, String> orders = b.memberMap("orders");
+        for (String key : List.of("rewritten", "updated", "removed")) {
+            orders.put(key, "both");
+        }
+        a.shutdown();
+        await("b alone", () -> b.members().size() == 1);
+        for (String key : List.of("rewritten", "updated", "added")) {
+            orders.put(key, "b alone");
+        }
+        b.shutdown();
+
+        LegioNode backA = serving(configs.get(0));
+        Map<String, String> served = backA.memberMap("orders");
+        served.put("rewritten", "a alone");
+        served.remove("removed");
+        sleep(3_000); // longer than the tombstone time to live
+        LegioNode backB = serving(configs.get(1));
+        await("2 members", () -> backA.members().size() == 2 && backB.members().size() == 2);
+        Map<String, String> late = backB.memberMap("orders");
+        assertEquals(Map.of("rewritten", "a alone", "updated", "both"), Map.copyOf(late));
+
+        Path aside;
+        try (var directories = Files.list(tmp.resolve("late/node-1/set-aside"))) {
+            List<Path> found = directories.toList();
+            assertEquals(1, found.size());
+            aside = found.getFirst();
+        }
+        LegioNode reader = serving(late(ports[2], "reader-" + UUID.randomUUID())
+                .persistenceDir(aside)
+                .build());
+        assertEquals(
+                Map.of("rewritten", "b alone", "updated", "b alone", "added", "b alone", "removed", "both"),
+                Map.copyOf(reader.<String, String>memberMap("orders")));
+        reader.backupMaps(tmp.resolve("aside"));
+        reader.shutdown();
+
+        backA.restoreMaps(tmp.resolve("aside"));
+        // The newest version of each entry, and the one whose removal the cluster no longer remembers.
+        assertEquals(
+                Map.of("rewritten", "a alone", "updated", "b alone", "added", "b alone", "removed", "both"),
+                Map.copyOf(late));
+    }
+
+    private static LegioConfig.Builder late(int port, String cluster) {
+        return config(port, cluster, "orders")
+                .persistIdentity(false)
+                .backupCount(1)
+                .tombstoneTtl(Duration.ofSeconds(1))
+                .persistenceRecoveryTimeout(Duration.ofSeconds(1));
+    }
+
     @Test
     void refusesWhatItCannotDo() throws IOException {
         List<LegioNode> nodes = cluster("refusals", 1);

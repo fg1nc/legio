@@ -292,6 +292,66 @@ class RestartTest {
         assertEquals(null, other.get(0, "orders", new byte[] {1}));
     }
 
+    /** A member ran an hour with b and c, then came back an hour later, rejecting its copies: what is left of them. */
+    private List<Path> setAsideAfterAnHour(MapJournal journal, Member confirmed, PersistenceAttribute.State... peers)
+            throws IOException {
+        journal.put(0, "orders", new byte[] {1}, new Versioned(new byte[] {42}, 5, "w"));
+        Restart r = restart(a, journal, now[0] - HOUR, true);
+        List<Member> others = List.of(b, c);
+        for (int i = 0; i < peers.length; i++) {
+            r.recordChanged(record(others.get(i), peers[i]));
+        }
+        r.evaluate(new ClusterView(List.of(a, b, c)), record(confirmed, peers[others.indexOf(confirmed)]));
+        assertTrue(r.open());
+        assertEquals(null, journal.get(0, "orders", new byte[] {1}), "never served");
+        return disk.list(journal.directory().resolve("set-aside"));
+    }
+
+    private PersistenceAttribute.Running servingSince(long lastAlive, long since) {
+        return new PersistenceAttribute.Running(true, List.of(), lastAlive, since, 0);
+    }
+
+    @Test
+    void rejectedCopiesAreDeletedWhenTheOthersNeverStopped() throws IOException {
+        try (var journal = withBaseline(a, List.of(a, b, c))) {
+            long before = now[0] - 2 * HOUR;
+            assertEquals(List.of(), setAsideAfterAnHour(journal, b, servingSince(0, before), servingSince(0, before)));
+        }
+    }
+
+    @Test
+    void rejectedCopiesAreSetAsideWhenAnotherHolderStoppedToo() throws IOException {
+        try (var journal = withBaseline(a, List.of(a, b, c))) {
+            // c restarted: its dates do not tell whether it held what a and it alone had
+            List<Path> aside = setAsideAfterAnHour(
+                    journal, b, servingSince(0, now[0] - 2 * HOUR), servingSince(now[0] - 60_000, now[0] - 30_000));
+            assertEquals(1, aside.size());
+        }
+    }
+
+    @Test
+    void rejectedCopiesAreSetAsideWhenThisMemberRanWithoutTheOnesThatServe() throws IOException {
+        try (var journal = withBaseline(a, List.of(a))) {
+            // b and c served all along on the other side of a network cut, or joined since
+            long before = now[0] - 2 * HOUR;
+            List<Path> aside = setAsideAfterAnHour(journal, b, servingSince(0, before), servingSince(0, before));
+            assertEquals(1, aside.size());
+            try (var kept = PersistenceProvider.load()
+                    .openJournal(
+                            new InMemoryPartitionStore(PARTITIONS),
+                            disk,
+                            new MapJournal.Settings(aside.getFirst(), MapJournal.Sync.ALWAYS, 1 << 20),
+                            PARTITIONS,
+                            map -> map.equals("orders"),
+                            Runnable::run,
+                            () -> now[0])) {
+                kept.recover();
+                assertEquals(42, kept.get(0, "orders", new byte[] {1}).value()[0]);
+                assertEquals(List.of(), kept.readBaseline(), "a member started on it alone waits for nobody");
+            }
+        }
+    }
+
     @Test
     void aMemberWithDataDoesNotJoinABlankMemberThatJustStarted() throws IOException {
         MapJournal journal = withBaseline(a, List.of(a, b, c));
