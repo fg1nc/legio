@@ -9,7 +9,7 @@ pour écrire, tester et essayer une application. Faites tourner un cluster de pr
 
 ## Ce qui fonctionne
 
-- **Un cluster sur une ou plusieurs machines**, avec l’API HTTP et la console. Les paquets x64 incluent Java.
+- **Un cluster**, avec l’API HTTP et la console. Les paquets x64 incluent Java.
   [Le premier cluster sans Docker](../guides/getting-started.fr.md#sans-docker) montre comment en démarrer un.
 - **Le build et les commandes de développement**, décrits dans
   [Contribuer](../../CONTRIBUTING.fr.md#sous-windows).
@@ -30,5 +30,5 @@ suite complète tourne sous Linux.
 
 ## Lancer les tests
 
-`.\gradlew.bat build` ignore les tests qui ne s’appliquent pas à Windows et donne la raison dans le rapport. Quelques tests
+`.\gradlew.bat build` ignore les tests qui ne s’appliquent pas à Windows. Chacun donne sa raison dans son code. Quelques tests
 créent des liens symboliques : activez le mode développeur de Windows, ou lancez-les en administrateur.

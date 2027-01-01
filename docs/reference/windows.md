@@ -9,7 +9,7 @@ try an application. Run a production cluster on Linux.
 
 ## What works
 
-- **A cluster on one or more machines**, with the HTTP API and the console. The x64 packages include Java.
+- **A cluster**, with the HTTP API and the console. The x64 packages include Java.
   [The first cluster without Docker](../guides/getting-started.md#without-docker) shows how to start one.
 - **The build and the development commands**, described in
   [Contributing](../../CONTRIBUTING.md#on-windows).
@@ -30,5 +30,5 @@ suite runs on Linux.
 
 ## Run the tests
 
-`.\gradlew.bat build` skips the tests that do not apply to Windows and gives the reason in the report. A few tests create
-symbolic links: turn on the Developer Mode of Windows, or run them as an administrator.
+`.\gradlew.bat build` skips the tests that do not apply to Windows. Each one gives its reason in its source. A few tests
+create symbolic links: turn on the Developer Mode of Windows, or run them as an administrator.

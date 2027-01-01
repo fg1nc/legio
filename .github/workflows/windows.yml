@@ -122,7 +122,7 @@ jobs:
               "  - Skipped: $($case.classname).$($case.name)"
             }
             ""
-            "The reason of each skipped test is in the log of the tests and in docs/reference/windows.md."
+            "Each skipped test gives its reason in its source. See docs/reference/windows.md."
           ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
           $expected = @(
             'newStorageIsPrivateAndExistingParentsKeepTheirPermissions(Path)',
