@@ -196,6 +196,7 @@ public final class PartitionService implements MembershipListener {
     private final Member self;
     private final Membership membership;
     private final PartitionStore store;
+    private final Clock clock;
     private final Scheduler scheduler;
     private final Messenger messenger;
     private final Slot[] slots;
@@ -228,6 +229,7 @@ public final class PartitionService implements MembershipListener {
         this.self = membership.self();
         this.membership = membership;
         this.store = store;
+        this.clock = clock;
         this.floors = new Floors(store, clock::millis, config.tombstoneTtl().toMillis());
         this.scheduler = scheduler;
         this.messenger = messenger;
@@ -846,7 +848,8 @@ public final class PartitionService implements MembershipListener {
     public synchronized void memberChanged(MemberRecord record) {
         Topology topology = TopologyAttribute.of(record).orElse(null);
         String uuid = record.uuid();
-        origins.put(uuid, new Origin(EntryAttribute.process(record), EntryAttribute.of(record)));
+        Origin origin = new Origin(EntryAttribute.process(record), EntryAttribute.of(record));
+        boolean tells = !origin.equals(origins.put(uuid, origin));
         if (record.state() == MemberState.DEAD || record.state() == MemberState.LEFT) {
             departed.add(uuid);
         } else {
@@ -884,6 +887,12 @@ public final class PartitionService implements MembershipListener {
             } else {
                 topologies.put(uuid, topology);
             }
+            placementChanged = true;
+        }
+        if (tells && currentView.contains(uuid) && !isSelf(record.member()) && enteredApart(origin)) {
+            // It never left this view, which therefore does not change: a restart sooner than its death was
+            // declared, or a join whose answer was lost.
+            outsiders.add(uuid);
             placementChanged = true;
         }
         boolean placed = (placementChanged
@@ -987,11 +996,19 @@ public final class PartitionService implements MembershipListener {
     private final Set<String> met = new HashSet<>();
 
     /**
-     * Members that were in service apart from this node when they came into the view, and are not
-     * placed yet: from a cluster that formed on its own, or back from a network cut. Their copies may
-     * hold entries that this side lacks. Guarded by this.
+     * Members that were in service apart from this node, whose copies are not pulled yet: from a cluster
+     * that formed on its own, back from a network cut, or restarted alone. Their copies may hold entries
+     * that this side lacks. Guarded by this.
      */
     private final Set<String> outsiders = new HashSet<>();
+
+    /**
+     * The outsiders pulled lately, by uuid, with when they stop counting as such ({@link #nanos}). Until
+     * then the rest of their side may be unknown here, and their copies may be on their way to the
+     * owners: a member that entered through one is an outsider too, and a new owner pulls from them as
+     * well. Guarded by this.
+     */
+    private final Map<String, Long> settling = new HashMap<>();
 
     /**
      * Tells, among the members that come into the view, the {@link #outsiders} from those that joined
@@ -1000,10 +1017,10 @@ public final class PartitionService implements MembershipListener {
      */
     private void noteOutsiders(ClusterView before, ClusterView view) {
         outsiders.removeIf(uuid -> !view.contains(uuid));
+        settling.keySet().removeIf(uuid -> !view.contains(uuid));
         if (!before.members().isEmpty()) {
-            Set<String> ours = new HashSet<>();
-            before.members().forEach(m -> processOf(m).ifPresent(ours::add));
-            met.addAll(ours);
+            before.members().forEach(m -> processOf(m).ifPresent(met::add));
+            Set<String> ours = ours();
             List<Member> apart = new ArrayList<>(view.members());
             apart.removeIf(m -> before.contains(m.uuid()) || entryOf(m).isEmpty());
             boolean found = true;
@@ -1022,6 +1039,26 @@ public final class PartitionService implements MembershipListener {
             apart.forEach(m -> outsiders.add(m.uuid()));
         }
         view.members().forEach(m -> processOf(m).ifPresent(met::add));
+    }
+
+    /** The processes of this node's side: those of its view but the outsiders, even pulled lately. */
+    private Set<String> ours() {
+        long now = clock.nanos();
+        settling.values().removeIf(until -> now - until >= 0);
+        Set<String> ours = new HashSet<>();
+        for (Member m : currentView.members()) {
+            if (!outsiders.contains(m.uuid()) && !settling.containsKey(m.uuid())) {
+                processOf(m).ifPresent(ours::add);
+            }
+        }
+        return ours;
+    }
+
+    /** Whether a member of the view says that it entered its cluster through none of this side. */
+    private boolean enteredApart(Origin origin) {
+        return origin.entry()
+                .filter(entry -> entry.equals(origin.process()) || !ours().contains(entry))
+                .isPresent();
     }
 
     private Optional<String> processOf(Member m) {
@@ -1139,6 +1176,14 @@ public final class PartitionService implements MembershipListener {
         }
         Set<String> seenBefore = Set.copyOf(seen);
         view.members().forEach(m -> seen.add(m.uuid()));
+        // Any member of another side may hold entries of any partition: it keeps the copies it no longer owns
+        // until their owners have them.
+        List<Member> arrived = others(placedMembers).stream()
+                .filter(m -> outsiders.contains(m.uuid()))
+                .toList();
+        List<Member> lately = others(placedMembers).stream()
+                .filter(m -> settling.containsKey(m.uuid()))
+                .toList();
         boolean leaving = false;
         for (int p = 0; p < slots.length; p++) {
             int partition = p;
@@ -1169,15 +1214,17 @@ public final class PartitionService implements MembershipListener {
                     List<Member> newcomers = others(newReplicas).stream()
                             .filter(m -> !placedBefore.contains(m.uuid())
                                     && (restarting != null
-                                            || seenBefore.contains(m.uuid())
-                                            || outsiders.contains(m.uuid())))
+                                            || seenBefore.contains(m.uuid())))
                             .toList();
-                    if (stays && newcomers.isEmpty()) {
+                    if (stays && newcomers.isEmpty() && arrived.isEmpty()) {
                         Claim claim = claimStaying(slot, partition);
                         List<Member> backups = others(newReplicas);
                         syncs.add(() -> backups.forEach(b -> messenger.send(b.address(), claim)));
                     } else if (joins || primaryOfChangedSet || syncingSetChanged) {
-                        List<Member> sources = stays ? newcomers : others(union(oldReplicas, newReplicas, view));
+                        List<Member> sources = union(
+                                stays ? newcomers : others(union(oldReplicas, newReplicas, view)),
+                                stays ? arrived : union(arrived, lately, view),
+                                view);
                         if (restarting != null && slot.state == ReplicaState.SYNCING) {
                             // A member that is no replica may hold recovered copies the round still waits for.
                             sources = union(slot.sources, sources, view);
@@ -1185,15 +1232,12 @@ public final class PartitionService implements MembershipListener {
                         List<Member> asked = sources;
                         long round = startSync(slot, asked);
                         syncs.add(() -> pull(partition, round, asked));
-                    } else {
-                        // A backup of one side counts as a copy only with the entries of the other too.
-                        List<Member> apart = others(newReplicas).stream()
-                                .filter(m -> !placedBefore.contains(m.uuid()) && outsiders.contains(m.uuid()))
-                                .toList();
-                        if (!apart.isEmpty()) {
-                            long round = startSync(slot, apart);
-                            syncs.add(() -> pull(partition, round, apart));
-                        }
+                    } else if (!arrived.isEmpty()) {
+                        // A copy of one side is served, or counts as one, only with the entries of the other.
+                        List<Member> asked =
+                                slot.state == ReplicaState.SYNCING ? union(slot.sources, arrived, view) : arrived;
+                        long round = startSync(slot, asked);
+                        syncs.add(() -> pull(partition, round, asked));
                     }
                 } else if (store.isEmpty(p)) {
                     Runnable notice = epochNotice(p, slot, next);
@@ -1215,7 +1259,11 @@ public final class PartitionService implements MembershipListener {
         // then, so it serves no write before it claimed its epoch (writes of the unclaimed epoch would
         // escape the fencing of the backups and the numbering of the events).
         table = next;
-        placedMembers.forEach(m -> outsiders.remove(m.uuid()));
+        long settled = clock.nanos() + config.suspicionTimeout().multipliedBy(2).toNanos();
+        for (Member m : arrived) {
+            outsiders.remove(m.uuid());
+            settling.put(m.uuid(), settled);
+        }
         if (!syncs.isEmpty()) {
             scheduler.execute("partition-sync", () -> syncs.forEach(Runnable::run));
         }
