@@ -15,6 +15,9 @@
 
 ### Compatibility of the Java APIs since 0.10.0
 
+- `StreamJob.status()` and `awaitTermination(...)` return `UNKNOWN` when the cluster
+  has forgotten the stream. Handle this case in exhaustive `switch` statements on `StreamJob.Status`.
+  `CANCELLED` stays reserved for recorded cancellations.
 - `CsvSource` adds the components `multiline` and `partBytes`, and `CsvSource.FileSplit`
   adds `from` and `to`. Adapt the deconstruction patterns of these records. The old
   constructors are still available and read each file whole.
