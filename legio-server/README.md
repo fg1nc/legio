@@ -199,7 +199,7 @@ after a restart until you explicitly bring the node back.
 | `GET /api/observatory/streams` | [Stream counters of the member](#continuous-streams-and-cdc-lag), if the console is enabled | operator |
 | `POST /api/observatory/streams/cursor` | [CDC lag of a partition](#continuous-streams-and-cdc-lag), read-only, if the console is enabled | operator |
 | `POST /api/network?peers=west,east` | [Direct test from this member](#network-diagnosis) | operator |
-| `/info` | cluster state in JSON (`?format=text`: text) | operator |
+| `/info` | cluster state in JSON (`?format=text`: text; `?shared=true`: [shared reading](../docs/reference/observability.md#web-console) for a page that refreshes) | operator |
 | `/members` | members | operator |
 | `/metrics` | Prometheus gauges of this node | operator, or [`metrics` right](../docs/guides/metrics-grafana.md#allow-prometheus-to-read-the-metrics) |
 | `/cluster/state` | `GET` or `PUT ?value=ACTIVE\|FROZEN\|PASSIVE` | operator; `PUT`: see [administration without a token](#without-a-token) |

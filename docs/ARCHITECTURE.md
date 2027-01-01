@@ -337,7 +337,7 @@ that were compiled for other contracts.
 the read-only JSON API (`MapsApi`: `/api/maps`, `FilesApi`: `/api/files`, `DatasetsApi`: `/api/datasets/jobs`), the applications
 deployed for the operator (`ApplicationsApi`: `GET /applications`, `DELETE /applications/{id}`) and the page
 (`WebUi`: static HTML, CSS and JavaScript embedded in the jar, without a framework or a CDN), which
-queries these routes every 2 s. It goes only through the public API: `clusterInfo()`,
+queries these routes every 2 s, on a reading of the cluster shared by the open pages (`SharedClusterInfo`). It goes only through the public API: `clusterInfo()`,
 `LegioMap.stats()`, `LegioMap.describePage()`, `LegioFiles.on(legio, name)`, `LegioFiles.fileSystem(legio)` and `Datasets.on(legio).jobs()`. A server node
 has neither the classes of the applications nor their keys: `Serializer.describe` renders a value as text
 through the `ValueRenderer` provider of `legio-reports`. The default reader

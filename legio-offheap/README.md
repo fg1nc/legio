@@ -83,7 +83,8 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
   exception instead of reading memory that was given back.
 - **Copies.** A read copies the key and the value into the heap; key comparisons, counts,
   statistics, accesses and compaction work on the native memory. `forEach` copies the entries
-  of the partition under the lock, then calls the action outside the lock.
+  in slices of 1 MiB under the lock, then calls the action outside the lock: the whole partition is in
+  the heap only if the action keeps it.
 
 ## Measurements
 
