@@ -513,8 +513,8 @@ les traitements longs, les flux et les files. Les erreurs réseau de Python, don
 remontent directement hors reprise des flux. Les clients ne suivent aucune redirection
 et ne relancent aucune écriture. Seule une lecture (`GET`) est renvoyée, une fois, si le serveur a
 fermé la connexion gardée ouverte. Après une coupure, un délai
-dépassé ou une erreur 503, relisez la clé avant de décider de réécrire. La modification peut déjà
-avoir pris effet.
+dépassé ou une erreur 5xx, relisez la clé avant de décider de réécrire. La modification peut déjà
+avoir pris effet. Une seule erreur 503 d’une map fait exception : avec le code `unavailable`, rien n’a été écrit.
 
 ## Bascule entre serveurs
 

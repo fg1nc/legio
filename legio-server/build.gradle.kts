@@ -49,6 +49,7 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.archunit.junit5)
+    testImplementation(libs.snakeyaml.engine)
     testRuntimeOnly(libs.junit.launcher)
 }
 
@@ -110,6 +111,7 @@ tasks.check { dependsOn(providerSmoke) }
 tasks.test {
     val runtime = files(tasks.jar, configurations.runtimeClasspath)
     inputs.files(runtime).withNormalizer(ClasspathNormalizer::class).withPropertyName("serverRuntime")
+    inputs.file(rootProject.file("clients/openapi.yaml")).withPathSensitivity(PathSensitivity.NONE)
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dlegio.server.test.runtime=" + runtime.asPath)
     })

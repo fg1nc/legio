@@ -932,6 +932,9 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     /** The only map operation that answers 201: there was no previous value, not an empty one. */
     private static final String PUT_MAX_IDLE = "putMaxIdle/";
 
+    /** The body of a 503 that wrote nothing. After any other 5xx, a write may have been applied. */
+    private static final String NOT_WRITTEN = "{\"error\":\"unavailable\"}";
+
     /** Operations common to partitioned and replicated maps. */
     private class MapView implements LegioEntries<String, String> {
         private final String name;
@@ -1063,8 +1066,11 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
         private LegioException failure(String method, Exception error) {
             if (error instanceof InterruptedException) Thread.currentThread().interrupt();
-            if (!method.equals("GET") && (!(error instanceof HttpStatusException status) || status.statusCode() >= 500))
-                return new UnknownOutcomeException(name, method, error);
+            boolean certain = error instanceof HttpStatusException status
+                    && (status.statusCode() < 500
+                            || status.statusCode() == 503
+                                    && NOT_WRITTEN.equals(status.body().strip()));
+            if (!method.equals("GET") && !certain) return new UnknownOutcomeException(name, method, error);
             return new LegioException(error.getMessage(), error);
         }
 

@@ -3,6 +3,7 @@ package io.fginc.legio.server;
 import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.ServiceMaps;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.reports.Observatory;
@@ -65,11 +66,22 @@ record ClientApi(LegioNode legio, HttpKeyLimit keys, Observatory observatory) {
             Http.sendError(ex, 409, "not_a_string");
         } catch (CharacterCodingException | IllegalArgumentException e) {
             Http.sendError(ex, 400, "invalid_request");
-        } catch (UnknownOutcomeException e) {
-            Http.sendError(ex, 503, "unknown_outcome");
         } catch (LegioException e) {
-            Http.sendError(ex, 503, "unavailable");
+            sendUnavailable(ex, e, false);
         }
+    }
+
+    /**
+     * The 503 of a map operation: {@code unknown_outcome} when a write may have been applied, even in part,
+     * {@code unavailable} when nothing was written.
+     *
+     * @param several whether it writes several entries: some may be written when another one is refused
+     */
+    static void sendUnavailable(HttpExchange ex, LegioException failure, boolean several) throws IOException {
+        boolean unknown = several
+                || failure instanceof UnknownOutcomeException
+                || ServiceMaps.classify(failure) == ServiceMaps.Failure.PARTIAL;
+        Http.sendError(ex, 503, unknown ? "unknown_outcome" : "unavailable");
     }
 
     private static void reply(HttpExchange ex, String value, boolean put) throws IOException {

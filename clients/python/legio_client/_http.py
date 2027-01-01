@@ -26,7 +26,11 @@ class _Unavailable(ConnectionError):
 
 
 class LegioError(Exception):
-    """Unexpected HTTP response. A failed write may already have taken effect."""
+    """Unexpected HTTP response.
+
+    A failed write may already have taken effect. Map writes tell it in `code`: after `unavailable`
+    nothing was written, after `unknown_outcome` read the entry before writing again.
+    """
 
     def __init__(self, status: int, code: str | None = None, body: bytes = b""):
         self.body = body.decode("utf-8", errors="replace")

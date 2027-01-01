@@ -17,9 +17,6 @@ import org.slf4j.LoggerFactory;
 record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
     private static final Logger log = LoggerFactory.getLogger(MapOperationsApi.class);
 
-    /** The 409 of a single-key route on a value that is not text, or that the server cannot read. */
-    static final String NOT_TEXT = "The value is not a string, or its class is unknown to the server: left unchanged";
-
     private static final String TTL = "X-Legio-Ttl-Millis";
     private static final String MAX_IDLE = "X-Legio-Max-Idle-Millis";
 
@@ -31,16 +28,18 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
         var parts = ex.getRequestURI().getRawPath().split("/", -1);
         String method = ex.getRequestMethod();
         if (parts.length < 4 || parts.length > 5 || !parts[1].equals(replicated ? "replicated" : "map-ops")) {
-            Http.sendError(ex, 404, "Unknown resource");
+            Http.sendError(ex, 404, "unknown_resource");
             return;
         }
+        String action = parts[3];
+        boolean several = false;
         try {
             String name = Http.decode(parts[2]);
-            String action = parts[3];
             boolean batch = !replicated && method.equals("POST") && parts.length == 4 && MapBatchApi.accepts(action);
             boolean matching =
                     !replicated && method.equals("POST") && parts.length == 4 && MatchingEntriesApi.accepts(action);
             boolean reading = method.equals("GET") || (batch && (action.equals("getAll") || action.equals("page")));
+            several = !replicated && !reading && parts.length == 4;
             if (!MapAccess.allow(ex, name, !reading)) return;
             if (name.isBlank() || name.startsWith(LegioConfig.RESERVED_MAP_PREFIX))
                 throw new IllegalArgumentException();
@@ -181,14 +180,14 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                         Http.send(ex, 200, "");
                     }
                     case "DELETE evictAll", "POST flush" -> {
-                        if (replicated) Http.sendError(ex, 405, "Unsupported map operation");
+                        if (replicated) Http.sendError(ex, 405, "method_not_allowed");
                         else if (action.equals("flush")) flush(ex, partitioned);
                         else {
                             partitioned.evictAll();
                             Http.send(ex, 200, "");
                         }
                     }
-                    default -> Http.sendError(ex, 405, "Unsupported map operation");
+                    default -> Http.sendError(ex, 405, "method_not_allowed");
                 }
                 return;
             }
@@ -246,21 +245,21 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
                         String value = method.equals("GET") ? map.get(key) : map.remove(key);
                         Http.send(ex, value == null ? 404 : 200, Objects.requireNonNullElse(value, ""));
                     }
-                    default -> Http.sendError(ex, 405, "Expected GET, PUT or DELETE");
+                    default -> Http.sendError(ex, 405, "method_not_allowed");
                 }
-            } else Http.sendError(ex, 405, "Unsupported map operation");
+            } else Http.sendError(ex, 405, "method_not_allowed");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            Http.sendError(ex, 503, "Interrupted");
+            Http.sendError(ex, 503, several ? "unknown_outcome" : "unavailable");
         } catch (IllegalArgumentException | CharacterCodingException e) {
-            Http.sendError(ex, 400, "Invalid map operation");
+            Http.sendError(ex, 400, "invalid_request");
         } catch (LegioException e) {
-            Http.sendError(ex, 503, "Unavailable");
+            ClientApi.sendUnavailable(ex, e, several);
         } catch (ClassCastException e) {
-            Http.sendError(ex, 409, NOT_TEXT);
+            Http.sendError(ex, 409, "not_a_string");
         } catch (RuntimeException e) {
             log.warn("HTTP map operation failed", e);
-            Http.sendError(ex, 500, "Map operation failed");
+            Http.sendError(ex, 500, "internal_error");
         }
     }
 
@@ -270,7 +269,7 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
             map.flush();
         } catch (LegioException e) {
             log.warn("Flush requested over HTTP not confirmed", e);
-            Http.sendError(ex, 503, "Flush not confirmed: writes may still wait for the external store");
+            Http.sendError(ex, 503, "unavailable"); // the writes still wait for the external store
             return;
         }
         Http.send(ex, 200, "");
@@ -299,7 +298,7 @@ record MapOperationsApi(LegioNode node, boolean replicated, HttpKeyLimit keys) {
     private static String body(HttpExchange ex) throws IOException {
         byte[] bytes = ex.getRequestBody().readNBytes(ClientApi.MAX_BYTES + 1);
         if (bytes.length > ClientApi.MAX_BYTES) {
-            Http.sendError(ex, 413, "Value too large");
+            Http.sendError(ex, 413, "value_too_large");
             return null;
         }
         return StandardCharsets.UTF_8

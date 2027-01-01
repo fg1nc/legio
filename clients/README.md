@@ -86,11 +86,12 @@ ou une URI mal formée peut produire une réponse sans JSON.
 | 409 | `not_a_string` | GET, PUT ou DELETE sur une valeur d’un autre type, ou d’une classe inconnue du serveur |
 | 413 | `value_too_large` | Limite de PUT dépassée |
 | 414 | `key_too_large` | Clé décodée trop longue, entrée inchangée |
-| 503 | `unknown_outcome` | Résultat de la mutation inconnu, ne pas rejouer automatiquement |
-| 503 | `unavailable` | Opération de cluster indisponible |
+| 500 | `internal_error` | Échec inattendu du serveur, résultat d’une mutation inconnu |
+| 503 | `unknown_outcome` | Mutation peut-être appliquée, ne pas rejouer automatiquement |
+| 503 | `unavailable` | Opération refusée, rien n’a été écrit : elle peut être refaite |
 
-Après une coupure, un délai dépassé ou un 503, une écriture peut déjà
-avoir pris effet. Relire la clé avant de décider de réémettre une mutation,
+Après une coupure, un délai dépassé, un 500 ou un 503 `unknown_outcome`, une
+écriture peut déjà avoir pris effet. Relire la clé avant de décider de réémettre une mutation,
 surtout si plusieurs clients écrivent. La v1 conserve les garanties de la
 map distribuée et ne fournit aucun identifiant de déduplication.
 
@@ -98,3 +99,6 @@ Les ajouts compatibles restent sous `/v1/`. Ignorer les en-têtes et champs
 JSON inconnus et traiter un statut inconnu comme une réponse inattendue.
 Une rupture du contrat nécessite un autre préfixe de version. Les routes
 historiques de Nuntius et celles de la console restent indépendantes.
+`/map-ops/`, `/maps/` et `/replicated/` renvoient toutefois ces mêmes codes
+d’erreur. Une écriture de plusieurs entrées, comme `/map-ops/<map>/putAll`, répond
+`unknown_outcome` dès qu’elle échoue en route, car une partie a pu être écrite.

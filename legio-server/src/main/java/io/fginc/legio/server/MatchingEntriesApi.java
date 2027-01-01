@@ -38,7 +38,7 @@ record MatchingEntriesApi(LegioMap<String, String> map) {
             }
             Http.send(ex, 200, Long.toString(entries));
         } catch (ClassCastException e) {
-            Http.sendError(ex, 409, "Some matching entries are not text: left unchanged, unlike the others");
+            Http.sendError(ex, 409, "not_a_string");
         }
     }
 

@@ -2393,6 +2393,24 @@ components:
       required: [error]
       properties:
         error: {type: string}
+    MapError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum:
+            - invalid_request
+            - Forbidden
+            - unknown_resource
+            - method_not_allowed
+            - not_a_string
+            - value_too_large
+            - request_too_large
+            - key_too_large
+            - internal_error
+            - unavailable
+            - unknown_outcome
   responses:
     WorkflowFaults:
       description: Le fichier ou une valeur est à corriger, rien n’est lancé.
@@ -2493,8 +2511,13 @@ components:
       description: |
         400 invalid_request, 401 jeton absent ou invalide (sans JSON),
         403 Forbidden, 404 unknown_resource, 405 method_not_allowed,
-        409 valeur incompatible, 413 corps trop grand, 414 clé trop grande,
-        503 unavailable ou unknown_outcome. Ne pas rejouer une écriture dont le résultat est inconnu. Une erreur HTTP peut arriver sans corps JSON.
+        409 not_a_string, 413 value_too_large ou request_too_large, 414 key_too_large,
+        500 internal_error, 503 unavailable ou unknown_outcome.
+        Après unavailable, rien n’a été écrit : la requête peut être refaite. Après
+        unknown_outcome ou un 500, une écriture a pu être appliquée, même en partie : relire
+        avant de décider. Une écriture de plusieurs entrées qui échoue en route répond
+        unknown_outcome, même si aucune n’a été écrite. Une erreur HTTP peut arriver sans
+        corps JSON.
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/Error'}
+          schema: {$ref: '#/components/schemas/MapError'}

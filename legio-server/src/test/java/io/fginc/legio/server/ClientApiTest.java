@@ -344,7 +344,7 @@ class ClientApiTest {
             String[] parts = route.split(" ");
             var response = request(parts[0], parts[1], "changed");
             assertEquals(409, response.statusCode(), route);
-            assertTrue(response.body().contains("unknown to the server"), response.body());
+            assertEquals("{\"error\":\"not_a_string\"}\n", response.body(), route);
             assertEquals(stored, map.describe("sample").orElseThrow().value(), route);
             assertThrows(
                     io.fginc.legio.api.LegioException.class,
