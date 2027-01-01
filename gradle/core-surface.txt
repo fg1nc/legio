@@ -996,6 +996,7 @@ io.fginc.legio.spi.MapJournal.lastAlive(): long
 io.fginc.legio.spi.MapJournal.markAlive(long): void
 io.fginc.legio.spi.MapJournal.readBaseline(): java.util.List<java.lang.String>
 io.fginc.legio.spi.MapJournal.recover(): io.fginc.legio.spi.MapJournal$Recovery
+io.fginc.legio.spi.MapJournal.setAside(): java.nio.file.Path
 io.fginc.legio.spi.MapJournal.stats(): io.fginc.legio.spi.MapJournal$Stats
 io.fginc.legio.spi.MapJournal.syncDirty(): boolean
 io.fginc.legio.spi.MapJournal.writeBaseline(java.util.List<java.lang.String>): void
