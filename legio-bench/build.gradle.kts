@@ -17,6 +17,9 @@ tasks.register<JavaExec>("jmh") {
     args("-f", "1", "-wi", "2", "-i", "3", "-w", "1s", "-r", "1s", "-jvmArgs", "-Xmx3g")
 }
 
+// A change of API that breaks a benchmark shows at the build, not at the next measure.
+tasks.check { dependsOn(jmh.classesTaskName) }
+
 // JMH has a dedicated source set and no main classes to distribute.
 tasks.jar { enabled = false }
 
