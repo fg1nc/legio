@@ -33,6 +33,7 @@ class OpenApiContextsTest {
             "/",
             "/api/network",
             "/api/observatory",
+            "/api/observatory/about",
             "/api/observatory/batches",
             "/api/observatory/compute",
             "/api/observatory/cp",
