@@ -1,6 +1,9 @@
 package io.fginc.legio.workflow.yaml;
 
+import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.MissingArtifactException;
+import io.fginc.legio.batch.Snapshot;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.workflow.Output;
 import io.fginc.legio.workflow.Workflow;
@@ -26,7 +29,7 @@ import java.util.regex.Pattern;
 ///
 /// The steps of the file are not all steps of the workflow. The rows go through the light ones, such as a filter,
 /// without being kept. The workflow has one step for each result that needs an exchange between the members or that
-/// several steps read, and one for each writer.
+/// several steps read, and one for each writer. A map to read is an input of the workflow.
 final class Compiler {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     /// Keeps small the depth of what a workflow holds.
@@ -171,45 +174,128 @@ final class Compiler {
 
     // --- declaration
 
+    /// {@return the maps to freeze, each with the first step that reads it}
+    private Map<String, Step> read() {
+        var maps = new LinkedHashMap<String, Step>();
+        for (var step : checked.values()) {
+            if (step.shape().frozen()) maps.putIfAbsent(step.shape().map(), step);
+        }
+        return maps;
+    }
+
+    private static String copy(String id, String map) {
+        return id + "/" + map;
+    }
+
+    /// Copies the maps the file reads, after [#check]. Asking again for the same workflow gives the same
+    /// copies, even if the maps have changed since.
+    ///
+    /// @param id identifier of the workflow
+    Map<String, Snapshot> copies(String id, DurableBatches objects) throws InterruptedException {
+        for (var step : checked.values()) {
+            String map = step.shape().map();
+            if (map == null || !objects.keeps(map)) continue;
+            throw new WorkflowFileException(
+                    step.line(),
+                    step.name(),
+                    "'" + map + "' keeps the frozen objects of the workflows: name another map");
+        }
+        var copies = new HashMap<String, Snapshot>();
+        for (var one : read().entrySet()) {
+            String map = one.getKey();
+            copies.put(map, copy(copy(id, map), map, one.getValue(), objects));
+        }
+        return copies;
+    }
+
+    private static Snapshot copy(String name, String map, Step step, DurableBatches objects)
+            throws InterruptedException {
+        try {
+            return objects.snapshot(name);
+        } catch (MissingArtifactException none) {
+            // made below
+        }
+        try {
+            return objects.freeze(name, map);
+        } catch (IllegalArgumentException | IllegalStateException refused) {
+            var wrong = new WorkflowFileException(step.line(), step.name(), refused.getMessage());
+            wrong.initCause(refused);
+            throw wrong;
+        }
+    }
+
+    /// Copies that do not exist, to check a file without a cluster.
+    Map<String, Snapshot> supposed(String id) {
+        var copies = new HashMap<String, Snapshot>();
+        for (String map : read().keySet()) copies.put(map, new Snapshot(copy(id, map), map, 1, "0".repeat(64)));
+        return copies;
+    }
+
+    /// Outputs that one step of the workflow reads.
+    private record Reads(List<Output<Row, Stored>> steps, List<Output<Object, Row>> maps) {
+        Reads() {
+            this(new ArrayList<>(), new ArrayList<>());
+        }
+    }
+
+    /// What is declared so far.
+    private record Declared(
+            Workflow.Builder builder,
+            Map<String, Snapshot> copies,
+            Map<Port, Output<Row, Stored>> steps,
+            Map<Port, Output<Object, Row>> maps) {}
+
     /// After [#check].
-    Workflow workflow(String id, FrozenCode code) {
-        var builder = Workflow.named(id, code);
-        var kept = new HashMap<Port, Output<Row, Stored>>();
+    ///
+    /// @param copies one for each map that the file reads
+    Workflow workflow(String id, FrozenCode code, Map<String, Snapshot> copies) {
+        var declared = new Declared(Workflow.named(id, code), copies, new HashMap<>(), new HashMap<>());
         for (var step : checked.values()) {
             var target = step.shape().target();
             if (target == null) continue;
-            var from = new ArrayList<Output<Row, Stored>>();
-            var plan = step.shape().planner().plan(null, plans(step, from, kept, builder));
-            builder.export(step.name(), new Write(plan, from), target.destination(), target.target());
+            var reads = new Reads();
+            var plan = step.shape().planner().plan(null, plans(step, reads, declared));
+            var write = new Write(plan, reads.steps(), reads.maps());
+            declared.builder().export(step.name(), write, target.destination(), target.target());
         }
-        return builder.build();
+        return declared.builder().build();
     }
 
-    private List<Plan> plans(
-            Step step, List<Output<Row, Stored>> from, Map<Port, Output<Row, Stored>> kept, Workflow.Builder builder) {
-        return step.inputs().stream()
-                .map(input -> plan(input, from, kept, builder))
-                .toList();
+    private List<Plan> plans(Step step, Reads reads, Declared declared) {
+        return step.inputs().stream().map(input -> plan(input, reads, declared)).toList();
     }
 
-    /// {@return the rows of an output, for a step of the workflow that reads `from`}
-    private Plan plan(
-            Port port, List<Output<Row, Stored>> from, Map<Port, Output<Row, Stored>> kept, Workflow.Builder builder) {
+    /// {@return the rows of an output, for a step of the workflow that adds to `reads` what it needs}
+    private Plan plan(Port port, Reads reads, Declared declared) {
         var step = checked.get(port.step());
-        var planner = step.shape().planner();
-        if (!step.shape().exchanged() && readers.get(port) == 1) {
-            return planner.plan(port.name(), plans(step, from, kept, builder));
+        var shape = step.shape();
+        if (shape.frozen()) {
+            var input = declared.maps()
+                    .computeIfAbsent(
+                            port,
+                            first -> declared.builder()
+                                    .input(step.name(), declared.copies().get(shape.map()), Object.class, Row.class));
+            return new Plan.Frozen(place(input, reads.maps()), shape.map(), columns(port));
         }
-        var output = kept.get(port);
+        if (!shape.exchanged() && readers.get(port) == 1) {
+            return shape.planner().plan(port.name(), plans(step, reads, declared));
+        }
+        var output = declared.steps().get(port);
         if (output == null) {
-            var read = new ArrayList<Output<Row, Stored>>();
-            var plan = planner.plan(port.name(), plans(step, read, kept, builder));
-            output = builder.dataset(name(port), new Compute(plan, read));
-            kept.put(port, output);
+            var own = new Reads();
+            var plan = shape.planner().plan(port.name(), plans(step, own, declared));
+            output = declared.builder().dataset(name(port), new Compute(plan, own.steps(), own.maps()));
+            declared.steps().put(port, output);
         }
-        if (!from.contains(output)) from.add(output);
         return new Plan.Kept(
-                from.indexOf(output), columns(port).stream().map(Column::name).toList());
+                place(output, reads.steps()),
+                columns(port).stream().map(Column::name).toList());
+    }
+
+    /// {@return the place of an output among those a step reads, where it is added if needed}
+    private static <T> int place(T output, List<T> read) {
+        if (!read.contains(output)) read.add(output);
+        return read.indexOf(output);
     }
 
     /// The first output of a step has its name.

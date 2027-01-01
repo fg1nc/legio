@@ -8,14 +8,10 @@ import io.fginc.legio.dataset.jdbc.JdbcSource;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
 import java.io.IOException;
 import java.io.Serializable;
-import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.sql.SQLException;
-import java.time.LocalDate;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /// The columns a step declares, read from a table of a [Database].
 ///
@@ -94,7 +90,7 @@ public record JdbcRows(Database database, String table, List<Column> columns, Ra
         }
 
         private Object value(Object value, Column column) {
-            Object converted = value == null ? null : JdbcRows.value(value, column.type());
+            Object converted = value == null ? null : column.type().of(value);
             if (converted != null || value == null) return converted;
             throw new IllegalArgumentException("table '" + table + "', column '" + column.name() + "' holds a "
                     + value.getClass().getSimpleName() + ", not a " + column.type());
@@ -108,36 +104,5 @@ public record JdbcRows(Database database, String table, List<Column> columns, Ra
                 throw new IOException(database.explain(failure));
             }
         }
-    }
-
-    /// {@return the same value in the type of the column, or null if it would lose something}
-    private static Object value(Object value, Type type) {
-        return switch (type) {
-            case STRING -> value instanceof String ? value : value instanceof UUID ? value.toString() : null;
-            case BOOLEAN -> value instanceof Boolean ? value : null;
-            case DATE -> value instanceof LocalDate ? value : null;
-            case DOUBLE -> value instanceof Double || value instanceof Float ? ((Number) value).doubleValue() : null;
-            case DECIMAL -> decimal(value);
-            case LONG -> {
-                var number = decimal(value);
-                try {
-                    yield number == null ? null : (Object) number.longValueExact();
-                } catch (ArithmeticException notALong) {
-                    yield null;
-                }
-            }
-        };
-    }
-
-    private static BigDecimal decimal(Object value) {
-        return switch (value) {
-            case BigDecimal number -> number;
-            case BigInteger number -> new BigDecimal(number);
-            case Long number -> BigDecimal.valueOf(number);
-            case Integer number -> BigDecimal.valueOf(number);
-            case Short number -> BigDecimal.valueOf(number);
-            case Byte number -> BigDecimal.valueOf(number);
-            default -> null;
-        };
     }
 }

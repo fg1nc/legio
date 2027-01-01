@@ -160,10 +160,17 @@ public final class DurableBatches {
     /// @throws LegioException if the cluster cannot keep the copy on disk
     public Snapshot freeze(String name, String map) throws InterruptedException {
         if (name.isBlank()) throw new IllegalArgumentException("Empty snapshot name");
-        if (map.startsWith(objects)) throw new IllegalArgumentException("'" + map + "' belongs to the frozen objects");
+        if (keeps(map)) throw new IllegalArgumentException("'" + map + "' belongs to the frozen objects");
         new ClusterJobs.MapOutput(map, 1);
         requireDurable(null, ObjectStore.maps(objects));
         return Blobs.soonConfirmed(() -> store.freeze(name, map));
+    }
+
+    /// {@return whether a map keeps frozen objects: applications neither write nor freeze it}
+    ///
+    /// @param map name of a map
+    public boolean keeps(String map) {
+        return map.startsWith(objects);
     }
 
     /// Finds a snapshot made earlier.

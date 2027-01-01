@@ -17,5 +17,6 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
     testRuntimeOnly(libs.h2)
     testRuntimeOnly(project(":legio-persistence"))
+    testRuntimeOnly(project(":legio-crypto"))
     testRuntimeOnly(project(":legio-dataset"))
 }

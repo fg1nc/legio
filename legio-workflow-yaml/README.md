@@ -1,8 +1,8 @@
 # legio-workflow-yaml
 
 Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire du CSV, du Parquet ou une base, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène ensuite
-le workflow comme un autre, avec les mêmes reprises.
+lire du CSV, du Parquet, une base ou une map, préparer les colonnes, filtrer, croiser, totaliser, écrire. Le cluster mène
+ensuite le workflow comme un autre, avec les mêmes reprises.
 
 Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
 en première version et peut encore changer.
@@ -41,6 +41,11 @@ minuscules, chiffres ou `_`, et commence par une lettre.
 **Qui soumet un fichier peut lire et remplir toutes les tables ouvertes à ce compte.** Prenez un compte limité aux
 tables utiles.
 
+### Protéger les maps
+
+**Qui soumet un fichier peut lire et modifier toutes les maps de l’application**, sauf les maps chiffrées, que les
+membres ne peuvent ni lire ni remplir. Les maps internes de Legio et celles des objets figés sont refusées.
+
 ## Vérifier et soumettre
 
 ```java
@@ -60,6 +65,9 @@ line 20, step 'grosses': in 'montnat > ${seuil}', unknown column 'montnat': did 
 ```
 
 Le même fichier avec les mêmes valeurs donne le même workflow, quel que soit le membre qui le soumet.
+
+`workflow` copie aussi les maps lues par le fichier. Une map vide, inconnue, chiffrée ou modifiée pendant la copie donne
+une `WorkflowFileException`.
 
 ## Le fichier
 
@@ -122,6 +130,22 @@ virgule. Les heures et les horodatages ne se lisent pas encore. Pour choisir des
 `RowFilter` s’applique après la lecture.
 
 Si la base ne répond pas pendant la lecture, l’étape échoue.
+
+### MapReader
+
+Lit les valeurs d’une map du cluster. Ces valeurs sont des `Row`, comme pour [`legio-sql`](../legio-sql/README.md).
+
+| Réglage | Sens |
+| --- | --- |
+| `map` | Le nom de la map |
+| `columns` | Les colonnes à lire et leur type. Les autres sont ignorées |
+
+La clé n’est pas une colonne : mettez-la aussi dans la ligne si vous en avez besoin. Un nombre entier se lit en `long`
+ou en `decimal`. Une valeur d’un autre type, ou une ligne sans la colonne, fait échouer l’étape.
+
+La map est copiée à la soumission : arrêtez de la modifier pendant ce temps. Le workflow lit cette copie jusqu’au bout,
+même si la map change ensuite. **La copie est faite une seule fois par identifiant de workflow.** Pour lire la map à
+nouveau, changez l’identifiant, par exemple avec un paramètre : `workflow: stock-${version}`.
 
 ### RowFilter
 
@@ -255,6 +279,24 @@ apparaissent par parties, et la table est complète quand l’étape est finie.
 Si la base ne répond pas, l’étape attend et recommence. Si elle refuse une ligne, une colonne ou la table, l’étape
 échoue. L’erreur ne montre ni adresse ni mot de passe. Le détail est dans le journal du membre.
 
+### MapWriter
+
+Range chaque ligne dans une map du cluster.
+
+| Réglage | Sens |
+| --- | --- |
+| `map` | Le nom de la map. Elle est créée au besoin |
+| `key` | La colonne qui donne la clé, de type `string`, `long` ou `date` |
+
+La valeur est un `Row` avec toutes les colonnes, clé comprise. Une ligne remplace celle qui a la même clé dans la map. Les
+autres entrées restent.
+
+L’étape échoue si une clé est nulle ou vient deux fois. Gardez alors une ligne par clé avec `Distinct` ou `Aggregate`.
+Les lignes apparaissent par parties, et la map est complète quand l’étape est finie. Une étape reprise écrit les mêmes
+lignes à nouveau : ne modifiez pas ces entrées avant la fin.
+
+Pour lire la map en Java : `node.<String, Row>memberMap("stocks").get("stylo")`.
+
 ## Formules
 
 Une formule s’écrit comme en SQL.
@@ -280,6 +322,23 @@ demande aussi des guillemets : `folder: "rapport-${version}"`.
 Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre, un croisement et les étapes sur
 les colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un
 total, un `Distinct`, et des lignes lues par plusieurs étapes. Le suivi montre donc `par-ville` et `sortie`, pas
-`ventes` ni `grosses`.
+`ventes` ni `grosses`. Il montre aussi chaque `MapReader`, comme une entrée du workflow.
+
+### Répartir une grosse source
+
+Les membres se partagent la lecture par morceaux. Le découpage dépend de la source :
+
+| Source | Un morceau |
+| --- | --- |
+| `CsvReader` | Un fichier. Un gros fichier unique est lu par un seul membre : coupez-le en plusieurs dans un répertoire |
+| `ParquetReader` | Un « row group » d’un fichier |
+| `JdbcReader` | Une part de `ranges`. Sans `ranges`, un seul membre lit toute la table |
+| `MapReader` | Une partition de la map |
+
+`Aggregate`, `Distinct`, `Join` et `MapWriter` répartissent ensuite les lignes selon leur clé. Les autres étapes
+calculent chaque ligne là où elle a été lue. Un seul membre écrit le résultat final, en un seul fichier pour le CSV et le
+Parquet.
+
+### Changer de version
 
 Les classes des étapes viennent des membres. Un workflow en cours se termine avec la version de Legio qui l’a commencé.

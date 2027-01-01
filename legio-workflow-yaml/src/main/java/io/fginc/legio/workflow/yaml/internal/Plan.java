@@ -3,13 +3,12 @@ package io.fginc.legio.workflow.yaml.internal;
 import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.KeyedDataset;
 import io.fginc.legio.dataset.api.Row;
-import io.fginc.legio.workflow.DatasetInputs;
-import io.fginc.legio.workflow.Output;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 
 /// Rows that one step computes at once. A plan holds the light steps of a file that need nothing kept between
@@ -22,18 +21,19 @@ public sealed interface Plan extends Serializable
                 Plan.Each,
                 Plan.Grouped,
                 Plan.Jdbc,
+                Plan.Frozen,
                 Plan.Kept,
+                Plan.Keyed,
                 Plan.Parquet,
                 Plan.Plain,
                 Plan.Unique,
                 Plan.Where {
-    /// @param from outputs of the step that computes this plan
-    Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from);
+    /// @param in what the step that computes this plan reads
+    Dataset<Row> rows(Inputs in);
 
     /// The same rows, each key once.
-    default KeyedDataset<Row, Stored> stored(DatasetInputs in, List<Output<Row, Stored>> from) {
-        return rows(in, from)
-                .toKeyed(row -> row, row -> new Stored(1, List.of()))
+    default KeyedDataset<Row, Stored> stored(Inputs in) {
+        return rows(in).toKeyed(row -> row, row -> new Stored(1, List.of()))
                 .reduceByKey((a, b) -> new Stored(Math.addExact(a.copies(), b.copies()), a.rest()));
     }
 
@@ -46,9 +46,10 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public Dataset<Row> rows(Inputs in) {
             var names = columns;
-            return in.dataset(from.get(index))
+            return in.data()
+                    .dataset(in.steps().get(index))
                     .entries()
                     .flatMap(entry -> Collections.nCopies(
                             Math.toIntExact(entry.getValue().copies()),
@@ -63,8 +64,8 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
-            return in.read(new CsvFiles(path, delimiter, header, columns));
+        public Dataset<Row> rows(Inputs in) {
+            return in.data().read(new CsvFiles(path, delimiter, header, columns));
         }
     }
 
@@ -75,8 +76,8 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
-            return in.read(new ParquetFiles(path, columns));
+        public Dataset<Row> rows(Inputs in) {
+            return in.data().read(new ParquetFiles(path, columns));
         }
     }
 
@@ -87,8 +88,75 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
-            return in.read(new JdbcRows(database, table, columns, ranges));
+        public Dataset<Row> rows(Inputs in) {
+            return in.data().read(new JdbcRows(database, table, columns, ranges));
+        }
+    }
+
+    /// The columns a step declares, read from the frozen copy of a map whose values are rows.
+    ///
+    /// @param index its place among those the step reads
+    /// @param map name of the map, for the messages
+    record Frozen(int index, String map, List<Column> columns) implements Plan {
+        public Frozen {
+            columns = List.copyOf(columns);
+        }
+
+        @Override
+        public Dataset<Row> rows(Inputs in) {
+            String from = map;
+            var read = columns;
+            var names = columns.stream().map(Column::name).toList();
+            return in.data().dataset(in.maps().get(index)).entries().map(entry -> row(from, entry, read, names));
+        }
+
+        private static Row row(String map, Map.Entry<?, ?> entry, List<Column> columns, List<String> names) {
+            // Whatever the map holds: its type is not checked before.
+            Object value = entry.getValue();
+            if (!(value instanceof Row row)) {
+                throw new IllegalArgumentException("map '" + map + "' holds a "
+                        + value.getClass().getSimpleName() + ", not a Row: a MapReader reads maps of rows");
+            }
+            var values = new Object[columns.size()];
+            for (int i = 0; i < values.length; i++) {
+                var column = columns.get(i);
+                int place = row.columns().indexOf(column.name());
+                if (place < 0) {
+                    throw new IllegalArgumentException("map '" + map + "' has a row without a column '" + column.name()
+                            + "'. Its columns: " + String.join(", ", row.columns()));
+                }
+                Object found = row.get(place);
+                values[i] = found == null ? null : column.type().of(found);
+                if (values[i] != null || found == null) continue;
+                throw new IllegalArgumentException("map '" + map + "', column '" + column.name() + "' holds a "
+                        + found.getClass().getSimpleName() + ", not a " + column.type());
+            }
+            return Row.of(names, values);
+        }
+    }
+
+    /// The same rows, refused when a key is null or comes twice, so that each one has its own entry in a map.
+    ///
+    /// @param key index of the column
+    record Keyed(Plan input, int key, String column) implements Plan {
+        @Override
+        public Dataset<Row> rows(Inputs in) {
+            int place = key;
+            String name = column;
+            return input.rows(in)
+                    .toKeyed(
+                            row -> {
+                                if (row.get(place) != null) return row.get(place);
+                                throw new IllegalArgumentException("a row has no value in the key column '" + name
+                                        + "': leave it out before with a RowFilter");
+                            },
+                            row -> row)
+                    .reduceByKey((a, b) -> {
+                        throw new IllegalArgumentException("several rows have the key " + a.get(place) + " in '" + name
+                                + "': keep one of them before with Distinct or Aggregate");
+                    })
+                    .entries()
+                    .map(Map.Entry::getValue);
         }
     }
 
@@ -96,10 +164,10 @@ public sealed interface Plan extends Serializable
     ///     unknown
     record Where(Plan input, Expr condition, boolean on) implements Plan {
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public Dataset<Row> rows(Inputs in) {
             var test = condition;
             boolean kept = on;
-            return input.rows(in, from).filter(row -> Boolean.TRUE.equals(test.value(row)) == kept);
+            return input.rows(in).filter(row -> Boolean.TRUE.equals(test.value(row)) == kept);
         }
     }
 
@@ -110,8 +178,8 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
-            var parts = inputs.stream().map(input -> input.rows(in, from)).toList();
+        public Dataset<Row> rows(Inputs in) {
+            var parts = inputs.stream().map(input -> input.rows(in)).toList();
             // By halves: the rows can move at each union, so the fewest unions on the way of each row.
             while (parts.size() > 1) {
                 var halves = new ArrayList<Dataset<Row>>();
@@ -135,10 +203,10 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public Dataset<Row> rows(Inputs in) {
             var computed = values;
             var names = columns;
-            return input.rows(in, from)
+            return input.rows(in)
                     .map(row -> new Row(
                             names,
                             computed.stream().map(value -> value.value(row)).toList()));
@@ -148,8 +216,8 @@ public sealed interface Plan extends Serializable
     /// The same rows, whose decimal numbers are written without an exponent, for a text file.
     record Plain(Plan input) implements Plan {
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
-            return input.rows(in, from)
+        public Dataset<Row> rows(Inputs in) {
+            return input.rows(in)
                     .map(row -> new Row(
                             row.columns(),
                             row.values().stream().map(Plain::text).toList()));
@@ -172,17 +240,17 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public Dataset<Row> rows(Inputs in) {
             var names = columns;
-            return stored(in, from).entries().map(entry -> entry.getValue().row(names, entry.getKey()));
+            return stored(in).entries().map(entry -> entry.getValue().row(names, entry.getKey()));
         }
 
         @Override
-        public KeyedDataset<Row, Stored> stored(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public KeyedDataset<Row, Stored> stored(Inputs in) {
             var indices = keys;
             var computed = totals;
             var names = columns.subList(0, keys.size()).stream().toList();
-            return input.rows(in, from)
+            return input.rows(in)
                     .toKeyed(
                             row -> new Row(
                                     names,
@@ -215,20 +283,20 @@ public sealed interface Plan extends Serializable
         }
 
         @Override
-        public Dataset<Row> rows(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public Dataset<Row> rows(Inputs in) {
             var names = columns;
-            return stored(in, from).entries().map(entry -> entry.getValue().row(names, entry.getKey()));
+            return stored(in).entries().map(entry -> entry.getValue().row(names, entry.getKey()));
         }
 
         @Override
-        public KeyedDataset<Row, Stored> stored(DatasetInputs in, List<Output<Row, Stored>> from) {
+        public KeyedDataset<Row, Stored> stored(Inputs in) {
             var indices = keys;
             var names = keys.stream().map(columns::get).toList();
             var others = IntStream.range(0, columns.size())
                     .filter(i -> !keys.contains(i))
                     .boxed()
                     .toList();
-            return input.rows(in, from)
+            return input.rows(in)
                     .toKeyed(
                             row -> new Row(
                                     names,
