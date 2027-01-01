@@ -116,6 +116,17 @@ pushes the image to your registry (see [Kubernetes](REFERENCE.md#kubernetes)).
 current system in `build/package`. The JDK that runs Gradle is the one that goes into the package,
 with all its modules except `jdk.jlink` and `jdk.jpackage`, so a deployed application can use all of Java.
 
+## How Legio is written
+
+Most of the code, tests and documentation is written with AI agents, mainly Claude Code. Vincent Wiencek directs this
+work and decides what is built, merged and released. A commit written with an agent names it in a `Co-Authored-By` line.
+
+Judge Legio on what you can run again:
+
+- `./gradlew build` compiles everything, tests real clusters and plays simulated failures on fixed seeds;
+- every night, [more simulations](#replay-a-simulation) run on `main`, and a failure gives the seed that replays it;
+- the [changelog](CHANGELOG.md) (in French) names the defects found, data losses included.
+
 ## Propose a change
 
 1. Create a branch from `main`.

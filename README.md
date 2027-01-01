@@ -178,7 +178,9 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 | look up an option or a command | [Reference](REFERENCE.md) |
 | understand the design | [Architecture](ARCHITECTURE.md) |
 | see what changed and what comes next | [Changelog](CHANGELOG.md) and [Roadmap](ROADMAP.md) |
+| know what is free and what is paid | [Legio Community](docs/COMMUNITY.md) |
 | build from source and contribute | [Contributing](CONTRIBUTING.md) |
 | report a security problem | [Security policy](SECURITY.md) |
 
-Legio is released under the [Apache 2.0 licence](LICENSE).
+Legio is released under the [Apache 2.0 licence](LICENSE). Most of it is written with AI agents:
+[how, and what you can check](CONTRIBUTING.md#how-legio-is-written).

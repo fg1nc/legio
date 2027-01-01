@@ -116,6 +116,18 @@ pousse l’image vers votre registre (voir [Kubernetes](REFERENCE.fr.md#kubernet
 courant dans `build/package`. Le JDK qui lance Gradle est celui du paquet, avec tous ses modules sauf `jdk.jlink`
 et `jdk.jpackage` : une application déployée peut ainsi utiliser tout Java.
 
+## Comment Legio est écrit
+
+La plus grande partie du code, des tests et de la documentation est écrite avec des agents d’IA, surtout Claude Code.
+Vincent Wiencek dirige ce travail et décide de ce qui est construit, fusionné et publié. Un commit écrit avec un agent
+le cite dans une ligne `Co-Authored-By`.
+
+Jugez Legio sur ce que vous pouvez relancer :
+
+- `./gradlew build` compile tout, teste de vrais clusters et joue des pannes simulées sur des graines fixes ;
+- chaque nuit, [d’autres simulations](#rejouer-une-simulation) tournent sur `main`, et un échec donne la graine qui le rejoue ;
+- le [journal des versions](CHANGELOG.md) cite les défauts trouvés, pertes de données comprises.
+
 ## Proposer un changement
 
 1. Créez une branche depuis `main`.
@@ -194,7 +206,7 @@ les mises à jour chaque semaine, sauf celle de l’image de base (commande en c
 ### Community sans rien de privé
 
 `./gradlew checkCommunity`, lancé par `check`, refuse une dépendance prise ailleurs que sur un dépôt public et un
-module absent de [Community](docs/COMMUNITY.md#modules). Après un changement du build ou avant une livraison,
+module absent de [Community](docs/COMMUNITY.fr.md#modules). Après un changement du build ou avant une livraison,
 `python3 -B scripts/ci/community.py` refait la preuve entière depuis un dossier vierge, puis sans réseau. Comptez
 quelques minutes et l’espace de toutes les dépendances, libéré à la fin.
 

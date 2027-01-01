@@ -14,7 +14,7 @@ These guides and the reference by topic are also published on **[docs.getlegio.d
 | --- | --- | --- |
 | start a cluster and see where a key goes | [First cluster](guides/getting-started.md) | The second server reads `world` after the first one stops |
 | know which modules to add | [Choose your modules](guides/modules.md) | My application ships only the features it uses |
-| know what is free and check it | [Legio Community](COMMUNITY.md) | The build passes from an empty folder, with no account and no key |
+| know what is free, what is paid, and check it | [Legio Community](COMMUNITY.md) | The build passes from an empty folder, with no account and no key |
 | decide when to accept a write | [Data and consistency](guides/data.md) | I know how many copies must answer during a network partition |
 | process orders in Java | [Compute and streaming](guides/compute.md) | A Dataset counts two orders for Paris and one for Lyon |
 | chain computations up to an export | [Workflows](guides/workflows.md) | After all the members stopped, the table receives the report only once |
