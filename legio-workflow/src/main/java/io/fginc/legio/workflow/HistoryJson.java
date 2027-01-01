@@ -25,6 +25,13 @@ final class HistoryJson {
         json.open('{').number("now", now).number("total", total).open("workflows", '[');
         for (var line : lines) {
             json.open('{').head(line.history()).number("takeovers", line.takeovers());
+            var source = line.history().source();
+            if (source != null) {
+                json.open("file", '{')
+                        .named(source)
+                        .number("steps", source.steps().size())
+                        .close('}');
+            }
             json.open("steps", '{');
             line.steps().forEach((state, count) -> json.number(state.name(), count));
             json.close('}').close('}');
@@ -39,15 +46,14 @@ final class HistoryJson {
                 .head(history)
                 .text("code", history.code())
                 .number("dropped", history.dropped());
+        if (history.source() != null) json.source(history.source());
         json.open("steps", '[');
         for (var step : history.steps()) {
             json.open('{')
                     .text("name", step.name())
                     .text("key", step.key())
                     .text("kind", step.kind().name());
-            json.open("dependsOn", '[');
-            for (String upstream : step.dependsOn()) json.element().quoted(upstream);
-            json.close(']')
+            json.texts("dependsOn", step.dependsOn())
                     .text("state", step.state().name())
                     .text("child", step.child())
                     .number("attempts", step.attempts())
@@ -94,6 +100,45 @@ final class HistoryJson {
                 .text("conductor", history.conductor())
                 .time("decidedAt", history.decidedAt())
                 .addresses(history.addresses());
+    }
+
+    private HistoryJson named(WorkflowSource source) {
+        text("name", source.name()).open("values", '[');
+        for (var value : source.values()) {
+            open('{')
+                    .text("name", value.name())
+                    .text("text", value.text())
+                    .flag("given", value.given())
+                    .close('}');
+        }
+        return close(']');
+    }
+
+    private void source(WorkflowSource source) {
+        open("file", '{').named(source).text("text", source.text()).open("steps", '[');
+        for (var step : source.steps()) {
+            open('{')
+                    .text("name", step.name())
+                    .text("type", step.type())
+                    .number("line", step.line())
+                    .number("lastLine", step.lastLine())
+                    .texts("reads", step.reads())
+                    .texts("computedBy", step.computedBy())
+                    .close('}');
+        }
+        close(']').close('}');
+    }
+
+    private HistoryJson texts(String name, List<String> texts) {
+        open(name, '[');
+        for (String text : texts) element().quoted(text);
+        return close(']');
+    }
+
+    private HistoryJson flag(String name, boolean value) {
+        name(name);
+        out.append(value);
+        return this;
     }
 
     private HistoryJson addresses(Map<String, String> addresses) {

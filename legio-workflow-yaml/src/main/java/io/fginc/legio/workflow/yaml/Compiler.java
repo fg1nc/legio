@@ -7,6 +7,7 @@ import io.fginc.legio.batch.Snapshot;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.workflow.Output;
 import io.fginc.legio.workflow.Workflow;
+import io.fginc.legio.workflow.WorkflowSource;
 import io.fginc.legio.workflow.yaml.Component.Input;
 import io.fginc.legio.workflow.yaml.Component.Shape;
 import io.fginc.legio.workflow.yaml.Component.Source;
@@ -23,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /// Checks the steps of a file, then declares them in a [Workflow].
@@ -248,8 +250,9 @@ final class Compiler {
     /// After [#check].
     ///
     /// @param copies one for each map that the file reads
-    Workflow workflow(String id, FrozenCode code, Map<String, Snapshot> copies) {
-        var declared = new Declared(Workflow.named(id, code), copies, new HashMap<>(), new HashMap<>());
+    Workflow workflow(String id, FrozenCode code, Map<String, Snapshot> copies, WorkflowSource source) {
+        var builder = Workflow.named(id, code).source(source);
+        var declared = new Declared(builder, copies, new HashMap<>(), new HashMap<>());
         for (var step : checked.values()) {
             var target = step.shape().target();
             if (target == null) continue;
@@ -277,7 +280,7 @@ final class Compiler {
                                     .input(step.name(), declared.copies().get(shape.map()), Object.class, Row.class));
             return new Plan.Frozen(place(input, reads.maps()), shape.map(), columns(port));
         }
-        if (!shape.exchanged() && readers.get(port) == 1) {
+        if (light(port)) {
             return shape.planner().plan(port.name(), plans(step, reads, declared));
         }
         var output = declared.steps().get(port);
@@ -290,6 +293,53 @@ final class Compiler {
         return new Plan.Kept(
                 place(output, reads.steps()),
                 columns(port).stream().map(Column::name).toList());
+    }
+
+    /// Whether the rows of an output are computed with the step that reads them.
+    private boolean light(Port port) {
+        return !checked.get(port.step()).shape().exchanged() && readers.get(port) == 1;
+    }
+
+    // --- description
+
+    /// {@return the text of a parameter in this run}
+    String value(String parameter) {
+        return values.text(parameter);
+    }
+
+    /// {@return the steps of the file, with the steps of [#workflow] that compute each one} After [#check].
+    List<WorkflowSource.Step> places() {
+        var places = new HashMap<String, TreeSet<String>>();
+        for (var step : checked.values()) {
+            if (step.shape().target() != null) place(step, step.name(), places);
+        }
+        return steps.names().stream()
+                .map(name -> {
+                    var step = checked.get(name);
+                    return new WorkflowSource.Step(
+                            name,
+                            steps.step(name).raw("type"),
+                            step.line(),
+                            steps.lastLine(name),
+                            step.inputs().stream().map(this::written).toList(),
+                            List.copyOf(places.getOrDefault(name, new TreeSet<>())));
+                })
+                .toList();
+    }
+
+    /// @param host step of the workflow that computes this one
+    private void place(Step step, String host, Map<String, TreeSet<String>> places) {
+        if (!places.computeIfAbsent(step.name(), name -> new TreeSet<>()).add(host)) return;
+        for (var input : step.inputs()) {
+            var read = checked.get(input.step());
+            if (!read.shape().frozen()) place(read, light(input) ? host : name(input), places);
+        }
+    }
+
+    /// {@return the output as a file names it}
+    private String written(Port port) {
+        boolean alone = checked.get(port.step()).shape().ports().size() == 1;
+        return alone ? port.step() : port.step() + "." + port.name();
     }
 
     /// {@return the place of an output among those a step reads, where it is added if needed}

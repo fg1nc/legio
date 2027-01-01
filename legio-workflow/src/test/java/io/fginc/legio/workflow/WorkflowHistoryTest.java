@@ -145,6 +145,44 @@ class WorkflowHistoryTest extends WorkflowCluster {
         assertNull(Workflows.on(next, "objects2").history("close"), "the objects of another application");
     }
 
+    /// The first file accepted is the one shown, until the workflow is forgotten.
+    @Test
+    void theFileStaysWithTheWorkflow() throws Exception {
+        var node = startAll();
+        load(node);
+        var frozen = DurableBatches.on(node, "objects").freeze("today", "positions");
+        var builder = Workflow.named("close", code(node, "1"));
+        var input = builder.input("positions", frozen, String.class, Position.class);
+        builder.batch("base", 0, 10, new Amount(calls, "base", NEVER, 0, input), CREDITS);
+        var source = WorkflowSourceTest.source("steps: \"é\"");
+        assertTrue(workflows(node).submit(builder.source(source).build()).created());
+        assertFalse(workflows(node)
+                .submit(builder.source(WorkflowSourceTest.source("# other")).build())
+                .created());
+        awaitState(node, "close", State.SUCCEEDED);
+
+        crashAll();
+        node = startAll();
+        assertEquals(State.SUCCEEDED, status(node, "close").state());
+        assertEquals(source, workflows(node).history("close").source());
+        String json = asked(node, WorkflowProvider.HISTORY, "close");
+        assertTrue(
+                json.contains("\"file\":{\"name\":\"close-${day}\",\"values\":[{\"name\":\"day\","
+                        + "\"text\":\"2026-12-24\",\"given\":true},"),
+                json);
+        assertTrue(json.contains("\"text\":\"steps: \\\"\\u00e9\\\"\",\"steps\":["), json);
+        assertTrue(json.contains("\"reads\":[\"read.left\"],\"computedBy\":[\"sum\"]}"), json);
+        for (int i = 0; i < 2; i++) {
+            String list = asked(node, WorkflowProvider.LIST, "");
+            assertTrue(list.contains("\"given\":false}],\"steps\":2},\"steps\":{\"SUCCEEDED\":1}}"), list);
+        }
+
+        assertTrue(workflows(node).forget("close"));
+        assertNull(workflows(node).history("close"));
+        assertTrue(workflows(node).submit(builder.source(null).build()).created());
+        assertNull(workflows(node).history("close").source());
+    }
+
     @Test
     void theStopOfEveryMemberKeepsTheHistoryAndLeavesItsMark() throws Exception {
         var node = startAll();

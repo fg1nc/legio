@@ -18,6 +18,7 @@ import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.Row;
 import io.fginc.legio.spi.KeyProvider;
 import io.fginc.legio.workflow.Workflow;
+import io.fginc.legio.workflow.WorkflowSource;
 import io.fginc.legio.workflow.WorkflowStatus;
 import io.fginc.legio.workflow.Workflows;
 import io.fginc.legio.workflow.yaml.internal.Column;
@@ -247,6 +248,16 @@ class WorkflowFileRunTest {
         assertEquals(
                 List.of("lignes", "non", "oui", "par-x", "totaux"),
                 status.steps().stream().map(WorkflowStatus.Step::name).sorted().toList());
+        var source = Workflows.on(nodes.getLast(), "objects")
+                .history("deux-branches")
+                .source();
+        assertTrue(source.text().startsWith("format: 1\nworkflow: deux-branches\n"), source.text());
+        assertEquals(
+                List.of(List.of("lignes"), List.of("non", "oui"), List.of("oui"), List.of("non")),
+                source.steps().stream()
+                        .limit(4)
+                        .map(WorkflowSource.Step::computedBy)
+                        .toList());
         assertEquals(List.of("x,n", "a,1", "a,1", "c,1.5", "c,1.50"), read("oui"));
         assertEquals(List.of("x,n", ",7", "b,", "b,5"), read("non"));
         var totals = Files.readAllLines(files.resolve("totaux/part-00000.csv")).stream()

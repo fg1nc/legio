@@ -28,10 +28,16 @@ import java.util.Objects;
 /// The parameters of a task are copied when its step is declared.
 public final class Workflow {
     private final Definition definition;
+    private final WorkflowSource source;
     private final List<Step> steps;
 
     Workflow(Definition definition) {
+        this(definition, null);
+    }
+
+    private Workflow(Definition definition, WorkflowSource source) {
         this.definition = definition;
+        this.source = source;
         var keys = definition.keys();
         steps = definition.nodes().stream()
                 .map(node -> new Step(node.name(), node.kind(), node.dependsOn(), keys.get(node.name())))
@@ -55,6 +61,11 @@ public final class Workflow {
     /// Inputs and steps, each one after those it depends on.
     public List<Step> steps() {
         return steps;
+    }
+
+    /// {@return the file it comes from, or null if the application wrote it in Java}
+    public WorkflowSource source() {
+        return source;
     }
 
     Definition definition() {
@@ -97,6 +108,7 @@ public final class Workflow {
         private final String code;
         private final Map<String, Definition.Node> nodes = new HashMap<>();
         private final Map<String, Types.Entry> outputs = new HashMap<>();
+        private WorkflowSource source;
 
         private Builder(String id, FrozenCode code) {
             this.id = Definition.checkedId(id);
@@ -196,6 +208,17 @@ public final class Workflow {
             add(new Definition.ExportStep(step, checked.task(), checked.dependsOn(), destination, target));
         }
 
+        /// Keeps the file this workflow comes from, for the operator pages. It changes neither the steps nor their
+        /// keys.
+        ///
+        /// @param source what the pages show, or null for nothing. Never put a password in it
+        /// @throws IllegalArgumentException if it is too large
+        public Builder source(WorkflowSource source) {
+            if (source != null) source.encode();
+            this.source = source;
+            return this;
+        }
+
         private void add(Definition.Node node) {
             if (nodes.putIfAbsent(node.name(), node) != null) throw Definition.duplicate(node.name());
         }
@@ -211,7 +234,7 @@ public final class Workflow {
         public Workflow build() {
             var definition = new Definition(id, code, new ArrayList<>(nodes.values()));
             definition.encode();
-            return new Workflow(definition);
+            return new Workflow(definition, source);
         }
     }
 }

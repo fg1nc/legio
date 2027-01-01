@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.fginc.legio.workflow.WorkflowSource;
 import io.fginc.legio.workflow.yaml.WorkflowFile.Parameter;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,76 @@ class WorkflowFileTest {
                   "a": {"type": "CsvReader", "path": "a.csv", "columns": {"x": "int"}},
                   "b": {"type": "CsvWriter", "from": "a", "folder": "b"}}}
                 """).check(Map.of());
+    }
+
+    private static WorkflowSource source(String text, Map<String, String> values) {
+        var file = WorkflowFile.parse(text);
+        return file.source(file.compiled(values), values);
+    }
+
+    @Test
+    void describesItsStepsAndTheirLines() {
+        var source = source(SALES, DAY);
+        assertEquals("ventes-${day}", source.name());
+        assertEquals(SALES, source.text());
+        assertEquals(
+                List.of(
+                        new WorkflowSource.Value("day", "2026-12-31", true),
+                        new WorkflowSource.Value("seuil", "100", false)),
+                source.values());
+        var computed = List.of("par-ville");
+        assertEquals(
+                List.of(
+                        new WorkflowSource.Step("ventes", "CsvReader", 7, 10, List.of(), computed),
+                        new WorkflowSource.Step("grosses", "RowFilter", 11, 11, List.of("ventes"), computed),
+                        new WorkflowSource.Step(
+                                "par-ville", "Aggregate", 12, 18, List.of("grosses.filter_on"), computed),
+                        new WorkflowSource.Step(
+                                "sortie", "CsvWriter", 19, 19, List.of("par-ville"), List.of("sortie"))),
+                source.steps());
+    }
+
+    /// A light step is computed with each step that reads it, and a frozen map by none.
+    @Test
+    void saysWhereEachStepIsComputed() {
+        var source = source("""
+                steps:
+                  # Dans l'ordre du fichier, pas dans celui du calcul.
+                  petites: { type: CsvWriter, from: tri.filter_off, folder: petites }
+
+                  grosses:
+                    type: MapWriter
+                    from: tri.filter_on
+                    map: grosses
+                    key: ville
+
+                  # La copie de la map.
+                  ventes:
+                    type: MapReader
+                    map: ventes
+                    columns:
+                      ville: string
+                      montant: decimal
+
+                  tri:
+                    type: RowFilter
+                    from: ventes
+                    filter: >
+                      montant
+                      > 100
+                format: 1
+                workflow: tri
+                """, Map.of());
+        assertEquals(
+                List.of(
+                        new WorkflowSource.Step(
+                                "petites", "CsvWriter", 3, 3, List.of("tri.filter_off"), List.of("petites")),
+                        new WorkflowSource.Step(
+                                "grosses", "MapWriter", 5, 9, List.of("tri.filter_on"), List.of("grosses")),
+                        new WorkflowSource.Step("ventes", "MapReader", 12, 17, List.of(), List.of()),
+                        new WorkflowSource.Step(
+                                "tri", "RowFilter", 19, 24, List.of("ventes"), List.of("grosses", "petites"))),
+                source.steps());
     }
 
     /// Each line of the table changes one text of the file, and gives the line and the message expected.
