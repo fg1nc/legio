@@ -44,6 +44,8 @@ public final class Floors {
     public static final String MAP = LegioConfig.RESERVED_MAP_PREFIX + ".destroyed";
 
     private static final byte[] WHOLE_MAP = {};
+    /** Bound the number of keys an off-heap store brings to the heap at once. */
+    private static final int PAGE = 1_000;
 
     /** Lists the floors before the entries they may cover. */
     static final Comparator<EntryVersion> FIRST =
@@ -194,21 +196,37 @@ public final class Floors {
 
     private void purge(int partition, byte[] key, long floor) {
         String map = map(key);
-        if (!applies(map, floor)) return;
+        if (!applies(map, floor) || !store.maps(partition).contains(map)) return;
         byte[] object =
                 Arrays.copyOfRange(key, Integer.BYTES + ByteBuffer.wrap(key).getInt(), key.length);
-        int[] kept = {0};
-        List<byte[]> covered = new ArrayList<>();
-        for (EntryVersion v : entries(partition, map, object)) {
-            if (covered(map, floor, v.timestamp(), v.writer(), v.removed())) covered.add(v.key());
-            else kept[0]++;
+        // A whole map normally goes in one operation. Even a late floor must keep
+        // writes made after it, possibly already received by this copy.
+        if (object.length == 0 && !declared(map)) {
+            boolean[] newer = {false};
+            forEach(partition, map, (owner, v) -> {
+                if (v.timestamp() > floor) newer[0] = true;
+            });
+            if (!newer[0]) {
+                store.removeMap(partition, map);
+                return;
+            }
         }
-        if (covered.isEmpty()) return;
-        if (kept[0] == 0 && object.length == 0) {
-            store.removeMap(partition, map);
-            return;
-        }
-        for (byte[] k : covered) store.remove(partition, map, k);
+        // Remove after visiting each page. A deletion can move an entry past the cursor.
+        List<byte[]> keys = new ArrayList<>();
+        boolean removed;
+        do {
+            removed = false;
+            long cursor = 0;
+            do {
+                cursor = store.forEachVersion(partition, map, cursor, PAGE, v -> {
+                    if (Arrays.equals(object, objectOf(map, v.key()))
+                            && covered(map, floor, v.timestamp(), v.writer(), v.removed())) keys.add(v.key());
+                });
+                for (byte[] k : keys) store.remove(partition, map, k);
+                removed |= !keys.isEmpty();
+                keys.clear();
+            } while (cursor != 0);
+        } while (removed);
     }
 
     /** Each version of {@code map} with the object it belongs to, removal markers included. */
@@ -216,17 +234,7 @@ public final class Floors {
         if (!store.maps(partition).contains(map)) return;
         long cursor = 0;
         do {
-            cursor = store.forEachVersion(
-                    partition, map, cursor, Integer.MAX_VALUE, v -> action.accept(objectOf(map, v.key()), v));
+            cursor = store.forEachVersion(partition, map, cursor, PAGE, v -> action.accept(objectOf(map, v.key()), v));
         } while (cursor != 0);
-    }
-
-    /** The versions of an object's entries, removal markers included. */
-    public List<EntryVersion> entries(int partition, String map, byte[] object) {
-        List<EntryVersion> entries = new ArrayList<>();
-        forEach(partition, map, (owner, v) -> {
-            if (Arrays.equals(owner, object)) entries.add(v);
-        });
-        return entries;
     }
 }

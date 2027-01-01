@@ -101,6 +101,8 @@
 
 ### Corrections
 
+- **`clear()` sur une map non persistante.** Une sauvegarde retardée pouvait faire revenir une
+  entrée après le vidage. Chaque partition conserve désormais une marque pendant `tombstoneTtl`.
 - **`putAll` sur une map persistante.** Avec `persistenceSync=always`, `putAll` attendait le disque et les copies à
   chaque entrée. Il les attend maintenant une fois par partition et par envoi. Avec un niveau de cohérence, un `putAll`
   de plus de 5 secondes ne ralentit plus en cours de route. Un workflow dont deux étapes lisent la même sortie n’est

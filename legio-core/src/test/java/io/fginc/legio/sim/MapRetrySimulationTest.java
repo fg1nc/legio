@@ -485,6 +485,51 @@ class MapRetrySimulationTest {
     }
 
     @Test
+    void aBackupSentBeforeClearCannotBringAnEntryBack() {
+        Seeds.check(SHORT_CALLS, sim -> {
+            var c = new Cluster(sim);
+            var map = c.primary.<String, String>map("m");
+            // set returns after waiting 50 ms for its backup. Clear overtakes that copy.
+            sim.network().latency(Duration.ofMillis(80), Duration.ofMillis(80));
+            map.set("before", "old");
+            sim.network().latency(Duration.ofMillis(1), Duration.ofMillis(1));
+            assertEquals("old", map.get("before"));
+            var backup = c.backup.<String, String>map("m");
+            assertEquals(0, backup.localStats().backupEntries(), "the copy is in flight");
+            c.client.map("m").clear();
+            assertNull(map.get("before"));
+            assertEquals(1, map.localStats().puts(), "clear keeps the counters");
+            sim.runFor(Duration.ofMillis(100));
+            assertEquals(0, backup.localStats().backupEntries(), "the late copy was discarded");
+            map.set("after", "new");
+            sim.runFor(Duration.ofSeconds(65)); // two comparisons of the copies
+            assertNull(map.get("before"));
+            assertEquals("new", map.get("after"));
+            c.primary.crash();
+            sim.awaitMembers(2, c.client, c.backup);
+            assertNull(backup.get("before"));
+            assertEquals("new", backup.get("after"));
+            backup.set("before", "again");
+            assertEquals("again", c.client.map("m").get("before"));
+        });
+    }
+
+    @Test
+    void clearAllowsOneRoundTripToThePrimaryAndOneToItsBackup() {
+        Seeds.check(SHORT_CALLS, sim -> {
+            var c = new Cluster(sim);
+            var map = c.client.<String, String>map("m");
+            map.set("before", "old");
+            // 70 ms round-trip to the backup, longer than the primary's 50 ms wait.
+            // A single request fits the 100 ms timeout, two round-trips do not.
+            sim.network().latency(Duration.ofMillis(35), Duration.ofMillis(35));
+            map.clear();
+            assertEquals(0, c.backup.map("m").localStats().backupEntries());
+            assertNull(map.get("before"));
+        });
+    }
+
+    @Test
     void clearingTheMapDoesNotForgetTheReceiptOfAnUnansweredSet() {
         Seeds.check(SHORT_CALLS, sim -> {
             var c = new Cluster(sim);

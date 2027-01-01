@@ -1162,7 +1162,15 @@ repeated without risk: if a member does not answer, its partitions are simply re
 An old cursor, or that of another map, is refused. You must start again from the first page.
 The map also provides its views `entrySet`, `keySet`, `values`, whose iterator reads growing pages (100, then ×4
 up to 10,000). `entries(map)`, which returns the whole map, goes through the queries (`QueryRequest`); `Scan`
-is now used only for `size` and `clear`.
+handles `size` and clears persistent and reserved maps.
+
+**Clearing a non-persistent application map.** Each primary uses the existing `Destroy` request
+and replicates one removal marker per partition in `Floors.MAP`, even if the partition is empty.
+The call waits for the current copies to confirm the marker. It retains the map's counters.
+A delayed backup, hand-off, pull or repair cannot restore an entry at or below this timestamp
+while the marker remains. The next write uses a later timestamp. The store scans versions
+in pages of 1,000, without loading the values. A copy with no newer writes drops the map in
+one operation. A copy with newer writes removes only the older keys.
 
 **Key order.** A store does not sort its keys: finding the next ones would require a pass over the whole
 map for each page. The first read of a map in a partition therefore sorts its live keys
@@ -1697,7 +1705,7 @@ per partition, replicates them and decides on the recovery from the report of th
   a more recent tombstone (journaled, purged after `tombstoneTtl` like
   those of `remove`) instead of `DropMap`: a member that was absent during the `clear()` and comes back
   within the delay keeps its copies, and only tombstones prevent their entries from coming back. Cost:
-  one record per entry. The other maps keep `removeMap`.
+  one record per entry. When journaling is enabled, it also records the partition markers of non-persistent maps.
 - **Abandoned partition** (`clear` after a migration): the directory is renamed `<p>.dropped`, the
   root synced, then it is deleted; a `.dropped` directory found at startup is deleted.
 - **Replay.** For each partition: the most recent readable snapshot whose following journals
