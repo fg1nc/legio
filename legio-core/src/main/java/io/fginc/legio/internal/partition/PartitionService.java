@@ -2242,9 +2242,9 @@ public final class PartitionService implements MembershipListener {
                     }
                     List<StoredEntry> kept = new ArrayList<>();
                     if (slots[partition].state != null) {
-                        store.forEach(partition, e -> {
-                            if (maps.test(e.map())) kept.add(e);
-                        });
+                        for (String map : store.maps(partition)) {
+                            if (maps.test(map)) store.forEach(partition, map, kept::add);
+                        }
                     }
                     copies.add(CompletableFuture.completedFuture(kept));
                 }

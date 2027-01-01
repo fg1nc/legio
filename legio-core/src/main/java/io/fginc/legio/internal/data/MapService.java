@@ -2506,11 +2506,7 @@ public final class MapService implements Maps, LocalPartitions {
             }
             primarySince(p, now);
             List<byte[]> keys = new ArrayList<>();
-            store.forEach(p, map, e -> {
-                if (!e.value().removed() && !isExpired(p, map, e.key(), e.value(), now)) {
-                    keys.add(e.key());
-                }
-            });
+            forEachLive(p, map, now, v -> keys.add(v.key()));
             return keys;
         });
     }
@@ -3586,12 +3582,7 @@ public final class MapService implements Maps, LocalPartitions {
                     count[0] += store.liveCount(partition, scan.map());
                     return false;
                 }
-                store.forEach(partition, scan.map(), e -> {
-                    if (e.value().removed() || isExpired(partition, scan.map(), e.key(), e.value(), now)) {
-                        return;
-                    }
-                    count[0]++;
-                });
+                forEachLive(partition, scan.map(), now, v -> count[0]++);
                 return false;
             });
             if (lacks) {
@@ -3610,10 +3601,10 @@ public final class MapService implements Maps, LocalPartitions {
      * Caller holds the partition lock.
      */
     private void markRemoved(int partition, String map) {
-        List<StoredEntry> live = new ArrayList<>();
-        store.forEach(partition, map, e -> {
-            if (!e.value().removed()) {
-                live.add(e);
+        List<EntryVersion> live = new ArrayList<>();
+        forEachVersion(partition, map, v -> {
+            if (!v.removed()) {
+                live.add(v);
             }
         });
         // The keys this copy could not store get a marker too: an older version pulled later
@@ -3632,12 +3623,8 @@ public final class MapService implements Maps, LocalPartitions {
         long now = hybridClock.now();
         String writer = membership.self().uuid();
         store.inBatch(partition, () -> {
-            for (StoredEntry e : live) {
-                store.put(
-                        partition,
-                        map,
-                        e.key(),
-                        new Versioned(null, Math.max(now, e.value().timestamp() + 1), writer));
+            for (EntryVersion v : live) {
+                store.put(partition, map, v.key(), new Versioned(null, Math.max(now, v.timestamp() + 1), writer));
             }
             for (byte[] key : lacking) {
                 store.put(partition, map, key, new Versioned(null, now, writer));
@@ -3664,11 +3651,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (partitions.isPrimary(partition)) {
                     long now = clock.millis();
                     primarySince(partition, now);
-                    store.forEach(partition, map, e -> {
-                        if (!e.value().removed() && !isExpired(partition, map, e.key(), e.value(), now)) {
-                            keys.add(e.key());
-                        }
-                    });
+                    forEachLive(partition, map, now, v -> keys.add(v.key()));
                 }
             });
         }
@@ -3702,10 +3685,27 @@ public final class MapService implements Maps, LocalPartitions {
     public boolean primaryVersions(String map, int partition, java.util.function.Consumer<EntryVersion> visitor) {
         return partitions.withLock(partition, () -> {
             if (!partitions.serves(partition, map) || partitions.lacks(partition, map)) return false;
-            long cursor = 0;
-            do cursor = store.forEachVersion(partition, map, cursor, MAX_PAGE, visitor);
-            while (cursor != 0);
+            forEachVersion(partition, map, visitor);
             return true;
+        });
+    }
+
+    /**
+     * The version of every entry of the map in the partition, removal markers included, a page at a time:
+     * a scan that needs no value must not have the store copy them. Caller holds the lock all along.
+     */
+    private void forEachVersion(int partition, String map, java.util.function.Consumer<EntryVersion> visitor) {
+        long cursor = 0;
+        do cursor = store.forEachVersion(partition, map, cursor, MAX_PAGE, visitor);
+        while (cursor != 0);
+    }
+
+    /** {@link #forEachVersion}, for the entries neither removed nor expired at {@code now}. */
+    private void forEachLive(int partition, String map, long now, java.util.function.Consumer<EntryVersion> visitor) {
+        forEachVersion(partition, map, v -> {
+            if (!v.removed() && !isExpired(partition, map, v.key(), v.expiry(), v.writeMillis(), now)) {
+                visitor.accept(v);
+            }
         });
     }
 

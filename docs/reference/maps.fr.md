@@ -859,7 +859,7 @@ LegioConfig.builder()
 Les autres maps restent dans le tas. Le cœur trouve le store par `ServiceLoader` ; sans le module, un
 nœud à qui l’on demande des maps hors tas refuse de démarrer en disant ce qui manque.
 Donnez le même réglage à tous les membres de données. Les lectures copient la valeur dans le tas,
-comme d’habitude ; une map hors tas peut aussi être [persistante](#maps-persistantes).
+comme d’habitude ; ce qui n’a besoin que des clés (`size()`, `localKeySet()`, `clear()`) ne copie aucune valeur. Une map hors tas peut aussi être [persistante](#maps-persistantes).
 
 **Limite.** `LEGIO_OFFHEAP_MAX_BYTES` borne la mémoire native de ces maps sur un membre (copies
 primaires et de secours). **Par défaut il n’y a pas de limite** : cette mémoire n’est pas dans le tas,

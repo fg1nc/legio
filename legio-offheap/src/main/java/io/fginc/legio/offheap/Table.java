@@ -346,14 +346,22 @@ final class Table {
         return matched > 0;
     }
 
-    /** Every entry, copied to the heap. */
-    void forEach(Consumer<StoredEntry> action) {
-        for (long slot = 0; slot <= mask; slot++) {
-            long ref = ref(slot);
+    /**
+     * Part of a pass over the entries, copied to the heap: adds those from the slot below {@code cursor}
+     * down until their records reach {@code bytes}, at least one. The cursor is that of {@link
+     * #forEachVersion(long, int, Consumer)}.
+     */
+    long entries(long cursor, long bytes, List<StoredEntry> copied) {
+        long slot = cursor == 0 ? mask + 1 : Math.min(cursor, mask + 1);
+        long left = bytes;
+        while (slot > 0 && left > 0) {
+            long ref = ref(--slot);
             if (ref != 0) {
-                action.accept(entry(ref));
+                copied.add(entry(ref));
+                left -= chunk(ref).get(INT, offset(ref) + CAPACITY);
             }
         }
+        return slot;
     }
 
     /** The version of every entry, without its value. */
