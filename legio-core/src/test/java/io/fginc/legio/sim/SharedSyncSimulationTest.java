@@ -100,8 +100,9 @@ class SharedSyncSimulationTest {
 
         /** The only writer of {@code key}: 1, 2, 3... */
         void write(SimNode node, LegioMap<String, Integer> map, String key, SplittableRandom random) {
-            for (int i = 1; !stop; i++) {
-                node.sleep(Duration.ofNanos(random.nextLong(100_000))); // without syncs or backups, nothing else takes time
+            for (int i = sent.getOrDefault(key, 0) + 1; !stop; i++) {
+                node.sleep(Duration.ofNanos(
+                        random.nextLong(100_000))); // without syncs or backups, nothing else takes time
                 sent.put(key, i);
                 int value = i;
                 switch (random.nextInt(4)) {
@@ -300,7 +301,10 @@ class SharedSyncSimulationTest {
         });
     }
 
-    /** A member that leaves in the middle of the writes hands over what it confirmed. */
+    /**
+     * A member that leaves in the middle of the writes hands over what it confirmed. The simulated network does not
+     * wait for its last answers, as the real one does: the outcome of a write may be unknown.
+     */
     @Test
     void aGracefulLeaveLosesNothingConfirmed() {
         Seeds.check(synced(c -> c.persistenceLogBytes(4_096)), sim -> {
@@ -308,11 +312,19 @@ class SharedSyncSimulationTest {
             SimNode client = nodes.getFirst();
             Known known = new Known();
             int[] ended = {0};
+            int[] unknown = {0};
             for (int i = 0; i < 6; i++) {
                 String key = "k" + i;
                 long seed = sim.seed() * 31 + i;
                 client.run("writer-" + i, () -> {
-                    known.write(client, client.map(MAP), key, new SplittableRandom(seed));
+                    SplittableRandom random = new SplittableRandom(seed);
+                    while (!known.stop) {
+                        try {
+                            known.write(client, client.map(MAP), key, random);
+                        } catch (LegioException unknownOutcome) {
+                            unknown[0]++;
+                        }
+                    }
                     ended[0]++;
                 });
             }
@@ -330,6 +342,7 @@ class SharedSyncSimulationTest {
             SimulatedClusterTest.awaitRedundancy(sim, client, Redundancy.SAFE);
             known.check(client.map(MAP));
             assertEquals(List.of(), known.wrong);
+            assertTrue(unknown[0] <= 6, "at most the write each client was waiting for: " + unknown[0]);
         });
     }
 }

@@ -12,6 +12,7 @@ import io.fginc.legio.spi.RequestHandler;
 import io.fginc.legio.spi.Transport;
 import io.fginc.legio.spi.TransportFactory;
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Real members that shut down while others, or their own threads, write through them. */
 class ShutdownAnswerTest {
@@ -37,6 +39,8 @@ class ShutdownAnswerTest {
 
     private final List<LegioNode> started = new CopyOnWriteArrayList<>();
     private final String cluster = "shutdown-" + UUID.randomUUID();
+    /** Where the members keep "counts" on disk, each write synced before its answer; {@code null}: in memory only. */
+    private Path data;
 
     @AfterEach
     void stopAll() {
@@ -103,6 +107,17 @@ class ShutdownAnswerTest {
      */
     @Test
     void repeatedShutdownsUnderLoadLoseAndRepeatNothing() throws Exception {
+        shutDownUnderLoad();
+    }
+
+    /** The leaving member answers the writes that wait for a sync of its disk too. */
+    @Test
+    void repeatedShutdownsLoseAndRepeatNothingWhenEachWriteIsSynced(@TempDir Path directory) throws Exception {
+        data = directory;
+        shutDownUnderLoad();
+    }
+
+    private void shutDownUnderLoad() throws Exception {
         int[] ports = TestPorts.free(3);
         LegioNode a = start(0, ports, null);
         LegioNode b = start(1, ports, null);
@@ -235,6 +250,12 @@ class ShutdownAnswerTest {
                 .syncInterval(Duration.ofMillis(300))
                 .joinWait(Duration.ofMillis(200));
         if (transport != null) builder.transportFactory(transport);
+        if (data != null) {
+            builder.dataDir(data.resolve("member-" + started.size())) // an empty one at each start
+                    .persistIdentity(true)
+                    .persistentMaps("counts")
+                    .persistenceSync(LegioConfig.PersistenceSync.ALWAYS);
+        }
         for (int port : ports) {
             if (port != ports[member]) builder.seeds("127.0.0.1:" + port);
         }
