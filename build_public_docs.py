@@ -107,7 +107,7 @@ Legio est une grille de données et de calcul distribuée pour la JVM. Pour l’
 - **Vérifier un réglage ou une garantie** — La référence, par exemple la [configuration](reference/configuration.md) ou les [maps](reference/maps.md).
 - **Voir Legio à l’œuvre** — [Lancer une démo par fonction](examples/demos.md) ou [appeler un serveur en HTTP depuis six langages](examples/http-clients.md).
 
-[Site de Legio](https://getlegio.dev/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/CHANGELOG.md)
+[Site de Legio](https://getlegio.dev/fr/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/CHANGELOG.md)
 """
 
 

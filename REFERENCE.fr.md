@@ -118,7 +118,7 @@ Déclarez-le avec `try (LegioNode legio = LegioNode.start())` pour accéder à c
 
 `legio-server` et `legio-console` incluent déjà les modules courants. Pour une application Java, le guide
 [Choisir ses modules](docs/guides/modules.fr.md) indique lesquels ajouter, sur quels membres, et comment les activer.
-Tous sont dans [Legio Community](docs/COMMUNITY.md), qui se construit et fonctionne sans compte ni clé.
+Tous sont dans [Legio Community](docs/COMMUNITY.fr.md), qui se construit et fonctionne sans compte ni clé.
 Les README des modules détaillent leurs dépendances, leur utilisation et leur configuration.
 
 | Module | Rôle |

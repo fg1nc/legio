@@ -14,7 +14,7 @@ Ces guides et la référence par sujet sont aussi publiés sur **[docs.getlegio.
 | --- | --- | --- |
 | lancer un cluster et voir où va une clé | [Premier cluster](guides/getting-started.fr.md) | Le second serveur lit `monde` après l’arrêt du premier |
 | savoir quels modules ajouter | [Choisir ses modules](guides/modules.fr.md) | Mon application n’embarque que les fonctions qu’elle utilise |
-| savoir ce qui est gratuit et le vérifier | [Legio Community](COMMUNITY.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
+| savoir ce qui est gratuit, ce qui est payant, et le vérifier | [Legio Community](COMMUNITY.fr.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
 | décider quand accepter une écriture | [Données et cohérence](guides/data.fr.md) | Je sais combien de copies doivent répondre pendant une coupure |
 | traiter des commandes en Java | [Calcul et streaming](guides/compute.fr.md) | Un Dataset compte deux commandes pour Paris et une pour Lyon |
 | enchaîner des calculs jusqu’à un export | [Workflows](guides/workflows.fr.md) | Après l’arrêt de tous les membres, la table reçoit le rapport une seule fois |

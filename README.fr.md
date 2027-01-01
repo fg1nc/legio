@@ -180,7 +180,9 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | retrouver une option ou une commande | [Référence](REFERENCE.fr.md) |
 | comprendre la conception | [Architecture](ARCHITECTURE.md) |
 | voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
+| savoir ce qui est gratuit et ce qui est payant | [Legio Community](docs/COMMUNITY.fr.md) |
 | construire depuis les sources et contribuer | [Contribuer](CONTRIBUTING.fr.md) |
 | signaler un problème de sécurité | [Politique de sécurité](SECURITY.fr.md) |
 
-Legio est publié sous [licence Apache 2.0](LICENSE).
+Legio est publié sous [licence Apache 2.0](LICENSE). Il est écrit en grande partie avec des agents d’IA :
+[comment, et ce que vous pouvez vérifier](CONTRIBUTING.fr.md#comment-legio-est-écrit).
