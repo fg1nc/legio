@@ -142,8 +142,11 @@ class SharedSyncSimulationTest {
         }
     }
 
-    /** Clients write and read the same few keys; then every machine loses power at the same instant. */
-    private static Known crash(Simulation sim, int members, Consistency level) {
+    /**
+     * Clients write and read the same few keys; then every machine loses power at the same instant, and with
+     * {@code machineLost} one of them never finds its disk again.
+     */
+    private static Known crash(Simulation sim, int members, Consistency level, boolean machineLost) {
         List<SimNode> nodes = start(sim, members);
         Known known = new Known();
         for (int i = 0; i < 6; i++) {
@@ -159,6 +162,7 @@ class SharedSyncSimulationTest {
         known.stop = true;
         nodes.forEach(SimNode::crash);
         nodes.forEach(node -> sim.powerLoss(node.host()));
+        if (machineLost) sim.replaceDisk(nodes.getFirst().host());
         List<SimNode> back = new ArrayList<>();
         for (SimNode node : nodes) back.add(sim.start(node.host()));
         sim.awaitMembers(members, back.toArray(SimNode[]::new));
@@ -175,9 +179,17 @@ class SharedSyncSimulationTest {
                 if (members == 1 && level != null) continue;
                 Seeds.check(
                         synced(c -> c.persistenceLogBytes(4_096).backupCount(members == 1 ? 0 : 1)),
-                        sim -> assertEquals(List.of(), crash(sim, members, level).wrong));
+                        sim -> assertEquals(List.of(), crash(sim, members, level, false).wrong));
             }
         }
+    }
+
+    /** Two copies confirmed it, or answered the read: either is enough. */
+    @Test
+    void whatTwoCopiesConfirmedOutlivesOneMachine() {
+        Seeds.check(
+                synced(c -> c.persistenceLogBytes(4_096)),
+                sim -> assertEquals(List.of(), crash(sim, 2, Consistency.QUORUM, true).wrong));
     }
 
     /** Counter-proof: the same clients, with a journal the system writes when it wants. */
@@ -189,7 +201,7 @@ class SharedSyncSimulationTest {
             Seeds.runOne(
                     seed,
                     synced(c -> c.persistenceSync(PersistenceSync.NONE).backupCount(0)),
-                    sim -> runs.add(crash(sim, 1, null)));
+                    sim -> runs.add(crash(sim, 1, null, false)));
             if (!runs.getFirst().wrong.isEmpty()) losses++;
         }
         assertTrue(losses > 0, "no seed lost anything");

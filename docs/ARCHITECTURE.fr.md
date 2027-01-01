@@ -1653,8 +1653,8 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   journal et la valeur publiée ; le verrou est rendu ; l'appelant attend un `CompletableFuture`. Une tâche par
   partition (`shareSyncs`) force le journal hors de tout verrou ; les groupes finis pendant ce `fsync` partagent
   le suivant. Le primaire n'envoie rien aux secours et ne répond rien avant son propre `fsync` ; un secours
-  n'acquitte qu'après le sien. Un `fsync` couvre tout ce qui précède dans le journal : une coupure garde
-  un préfixe des changements. Ce qui force sous le verrou (changement seul, lot, rotation vers un
+  n'acquitte, et ne donne sa valeur à une lecture avec niveau (`Probe`), qu'après le sien. Un `fsync` couvre
+  tout ce qui précède dans le journal : une coupure garde un préfixe des changements. Ce qui force sous le verrou (changement seul, lot, rotation vers un
   instantané, abandon ou `clear` d'une partition, arrêt propre) satisfait aussi ceux qui attendent.
   **Lecteurs.** Une opération sur une clé qui ne change rien (`get`, `putIfAbsent` refusé, tentative renvoyée)
   attend le dernier changement non synchronisé de cette clé (`unsynced`) : sa réponse serait sinon reprise par une
