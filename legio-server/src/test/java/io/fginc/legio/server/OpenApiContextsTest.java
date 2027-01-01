@@ -9,6 +9,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.TestPorts;
+import io.fginc.legio.reports.WebTheme;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Map;
