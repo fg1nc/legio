@@ -20,7 +20,9 @@ To try it with a ready-made dashboard, see [the full example](traces-grafana.md#
 
 ## Allow Prometheus to read the metrics
 
-Without a token on the server, `GET /metrics` is open and this section is not needed. With tokens, declare a client that
+Without a token, `GET /metrics` is open to the machine of the server only, unless
+[`LEGIO_HTTP_BIND_ADDRESS`](../reference/configuration.md#configuration) opens the API.
+Prometheus on another machine needs a token. With tokens, declare a client that
 has the `metrics` right alone: it reads the metrics of each server and nothing else.
 
 Put this line, with a token from `openssl rand -hex 32`, in a file read by every server:

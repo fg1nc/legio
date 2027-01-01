@@ -44,13 +44,14 @@ legio-server --cluster-name=demo --http-port=8080
 ```
 
 Sans Docker, plusieurs nœuds sur une machine se trouvent par multicast ; sans secret de cluster ni
-TLS, ils écoutent sur `127.0.0.1` et restent sur la machine (voir
-[Sécurité](../docs/reference/security.fr.md#sécurité)) ; les ports (5701, 5702…
-pour le cluster, 8080, 8081… pour l'API) se décalent tout seuls. Le démarrage écrit l'URL publiée et
-celle de la console :
+TLS, leur port de cluster écoute sur `127.0.0.1` et ils restent sur la machine (voir
+[Sécurité](../docs/reference/security.fr.md#sécurité)) ; l’API HTTP a [sa propre adresse](#adresse-découte) ;
+les ports (5701, 5702… pour le cluster, 8080, 8081… pour l'API) se décalent tout seuls. Le démarrage écrit
+l'URL publiée et celle de la console :
 
 ```
 Legio server 127.0.0.1:5701 (43afb993) ready, HTTP API on port 8080, published as http://127.0.0.1:8080/
+HTTP API for this machine only, since it asks for no token. To open it to the other machines, set LEGIO_HTTP_TOKEN, or LEGIO_HTTP_BIND_ADDRESS=0.0.0.0 to open it without access control
 Web console: http://localhost:8080/
 ```
 
@@ -61,7 +62,8 @@ curl localhost:8080/maps/demo/bonjour
 
 L'image Jib part de `eclipse-temurin:25-jre`, épinglée par empreinte, expose les ports 5701 et 8080, règle
 `-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError` et met `LEGIO_MULTICAST=false` : donnez-lui
-`LEGIO_SEEDS` (un nom DNS qui désigne tous les nœuds). Sur `SIGTERM`, le serveur tente de transmettre ses
+`LEGIO_SEEDS` (un nom DNS qui désigne tous les nœuds). Elle met aussi `LEGIO_HTTP_BIND_ADDRESS=0.0.0.0` : les ports
+publiés du conteneur décident alors de qui atteint l’API. Sur `SIGTERM`, le serveur tente de transmettre ses
 données avant de quitter, sans garantie de réussite. Pour Kubernetes, utilisez le [chart Helm](../charts/legio/README.md).
 
 Lancé par `./gradlew :legio-server:run` ou par le script de la distribution, le serveur a aussi
@@ -261,11 +263,27 @@ refuse de démarrer. Une variable de jeton (ou sa forme `_FILE`) définie mais v
 serveur : un Secret pas encore rempli ne laisse jamais l'API ouverte. Une réponse 500 ne donne jamais le message de l'exception : le journal du
 serveur le donne.
 
+### Adresse d’écoute
+
+`LEGIO_HTTP_BIND_ADDRESS` (`--http-bind-address`) donne l’adresse où l’API écoute : une adresse IPv4 ou IPv6 de la
+machine, ou un nom qui la désigne, sans port. Une adresse invalide arrête le serveur avant qu’il rejoigne le cluster.
+
+| Contrôle d’accès HTTP | Réglage absent | Adresse hors boucle locale demandée |
+|---|---|---|
+| Aucun | `127.0.0.1`. Le log dit comment ouvrir | Acceptée, avec un avertissement au démarrage |
+| `LEGIO_HTTP_TOKEN`, `LEGIO_HTTP_CLIENTS` ou extension qui connecte des utilisateurs | Toutes les interfaces | Acceptée |
+| Extension nommée mais écartée, sans jeton | Toutes les interfaces, 401 à chaque appel | Acceptée, 401 à chaque appel |
+
+`0.0.0.0` ouvre toutes les interfaces, IPv4 et IPv6. L’image Docker et le chart Helm la règlent, avec ou sans jeton.
+Les sondes `/health` suivent la même adresse. Quand l’API n’écoute que sur la boucle locale et que le membre est
+annoncé à une autre adresse, le serveur ne publie pas son URL : elle mènerait les autres machines à elles-mêmes.
+
 ### Sans jeton
 
 Sans `LEGIO_HTTP_TOKEN` ni `LEGIO_HTTP_CLIENTS`, l'API n'a pas de contrôle d'accès : réservez ce
-mode à un poste de développement ou à un réseau de confiance. Trois protections restent, car le
-navigateur de quiconque atteint le serveur pourrait sinon servir de relais à un autre site :
+mode à un poste de développement ou à un réseau de confiance. Par défaut, seule la machine du serveur
+l’atteint. Trois protections restent, car le navigateur de quiconque atteint
+le serveur pourrait sinon servir de relais à un autre site :
 
 - `Host` doit nommer ce serveur : une adresse IP, `localhost`, l'hôte de son URL publiée
   (`LEGIO_HTTP_ADVERTISE`) ou de son membre, ou un nom de `LEGIO_HTTP_ALLOWED_HOSTS` (liste séparée
@@ -409,6 +427,7 @@ décrit chaque réglage, ceux du serveur compris (ports, HTTPS, jetons, limites 
 | Variable | Défaut | Effet |
 |---|---|---|
 | `LEGIO_HTTP_PORT` | 8080, ou le suivant libre | Défini, ce port exactement ou le serveur s'arrête |
+| `LEGIO_HTTP_BIND_ADDRESS` | `127.0.0.1` sans contrôle d’accès, sinon toutes les interfaces | [Adresse d’écoute](#adresse-découte) de l’API |
 | `LEGIO_HTTP_TOKEN` | aucun | Jeton opérateur, accès complet ; 16 caractères au moins |
 | `LEGIO_HTTP_CLIENTS` | aucun | Un client par ligne : `nom:jeton:read=map,rw=autre`, `nom:jeton:workflow` pour lancer des workflows, ou `nom:jeton:metrics` pour lire seulement `/metrics` ([droits](../docs/reference/security.fr.md#sécurité)) |
 | `LEGIO_HTTP_TLS` | `true` si le nœud utilise TLS | API en HTTPS (TLS 1.3) |

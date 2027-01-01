@@ -29,8 +29,12 @@ anciennes ne reçoivent pas de correctif.
 - **Les membres d’un cluster se font confiance.** Un membre peut exécuter du code chez ses pairs. Celui
   qui détient le secret du cluster, ou un profil Trusted Nodes approuvé, a accès à toutes les données.
   Un signalement qui part d’un membre légitime n’est donc pas une vulnérabilité.
-- **Un nœud écoute sur `127.0.0.1` par défaut.** Au-delà d’une machine, configurez le même
+- **Le port du cluster écoute sur `127.0.0.1` par défaut.** Au-delà d’une machine, configurez le même
   `LEGIO_CLUSTER_SECRET` sur chaque membre et activez TLS. Sans TLS, le trafic entre membres n’est pas chiffré.
+- **L’API HTTP de `legio-server` a sa propre adresse.** Sans contrôle d’accès HTTP, elle écoute sur `127.0.0.1`.
+  Avec un jeton, ou une extension qui connecte des utilisateurs, elle écoute sur toutes les interfaces.
+  `LEGIO_HTTP_BIND_ADDRESS` choisit une autre adresse. L’image Docker et le chart Helm la règlent sur `0.0.0.0` :
+  donnez-leur un jeton, ou contrôlez qui atteint le port.
 - **`docker/quickstart.yaml` sert à un essai local.** Son secret de cluster par défaut est public et son
   API HTTP ne demande aucun jeton. N’exposez pas ses ports à une autre machine en l’état.
 - **Les clients HTTP** sont limités par des jetons et des droits par map quand le serveur est configuré avec.

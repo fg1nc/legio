@@ -41,7 +41,8 @@ the member has stopped.
 ## Upgrade
 
 1. Stop every member, consoles included, and check that no process is left.
-2. Install 0.11.0. Keep the settings, the member identities and the data directories.
+2. Install 0.11.0. Keep the settings, the member identities and the data directories. A server without an HTTP token
+   may need [one more setting](#the-http-api-without-access-control).
 3. Start every member. The persistent maps are served once all of them are back.
 4. Check the version, the redundancy and the number of members. The redundancy must be `SAFE`.
 
@@ -61,6 +62,33 @@ commands get out of an upgrade that waits on its first pod.
 kubectl delete statefulset <release>-legio --cascade=foreground
 helm upgrade <release> charts/legio --reset-then-reuse-values --set-string image.tag=0.11.0
 ```
+
+## The HTTP API without access control
+
+In 0.10.0, the HTTP API of `legio-server` listened on every interface, even without a token. In 0.11.0, a server without a token,
+without `LEGIO_HTTP_CLIENTS` and without an extension that signs users in listens on `127.0.0.1` only.
+
+| Your server | After the upgrade |
+| --- | --- |
+| With a token, `LEGIO_HTTP_CLIENTS` or an extension that signs users in | No change |
+| Docker image, `docker/compose.yaml`, `docker/quickstart.yaml` or Helm chart, without a token | The API stays reachable. A warning at startup says that it is open |
+| Archive, `legio-server` command, Gradle or your own image without a token, called from the same machine | No change through `127.0.0.1` or `localhost`. The machine’s own network address no longer answers |
+| The same, called from another machine or a container (client, browser, Prometheus, load balancer, probe) | Connection refused until you choose a setting below |
+
+To keep the calls of other machines, set a token on every server. Clients then send it, and the probes of `/health` need none.
+
+```bash
+export LEGIO_HTTP_TOKEN_FILE=/etc/legio/http.token
+```
+
+On a network where every host is trusted, you can open the API without access control instead, as in 0.10.0.
+
+```bash
+export LEGIO_HTTP_BIND_ADDRESS=0.0.0.0
+```
+
+Version 0.10.0 ignores this variable, but refuses the `--http-bind-address` option. Without this setting, a member announced on
+the network no longer publishes its address in Observatory, so the other members show no link to its page.
 
 ## Clients of the other version
 

@@ -18,8 +18,8 @@ Python contre un cluster local, avec ou sans jeton.
 Un client envoie son jeton dans `Authorization: Bearer <jeton>`. Côté serveur, `LEGIO_HTTP_TOKEN` désigne le jeton opérateur avec accès
 complet. Garder les environnements séparés. Déclarer les comptes limités avec
 `LEGIO_HTTP_CLIENTS`. Sans ces deux réglages, le serveur autorise les accès
-anonymes. Une autorisation `read=cities` suffit pour GET, `rw=cities` couvre
-les trois méthodes. Le serveur compare le nom décodé aux droits du compte.
+anonymes, mais depuis sa propre machine seulement, sauf si `LEGIO_HTTP_BIND_ADDRESS`
+l’ouvre. Une autorisation `read=cities` suffit pour GET, `rw=cities` couvre les trois méthodes. Le serveur compare le nom décodé aux droits du compte.
 
 ## Cohérence par requête
 

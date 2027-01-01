@@ -65,6 +65,7 @@ expect "multicast off" "$out" $'LEGIO_MULTICAST\n              value: "false"'
 expect "public address from the pod IP" "$out" "fieldPath: status.podIP"
 expect "console URL from the pod's DNS name" "$out" 'value: "$(LEGIO_POD_NAME).t-legio-headless.data.svc.cluster.local:8080"'
 expect "pod name for the console URL" "$out" "fieldPath: metadata.name"
+expect "the probes and the Service reach the API without a token" "$out" $'LEGIO_HTTP_BIND_ADDRESS\n              value: "0.0.0.0"'
 expect "service names allowed as Host" "$out" $'LEGIO_HTTP_ALLOWED_HOSTS\n              value: "t-legio,t-legio.data,t-legio.data.svc,t-legio.data.svc.cluster.local"'
 expect "extra allowed host" "$(helm template t . --namespace data --set 'legio.httpAllowedHosts={legio.example.com}')" \
   't-legio.data.svc.cluster.local,legio.example.com"'

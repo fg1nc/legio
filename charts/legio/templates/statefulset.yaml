@@ -125,6 +125,9 @@ spec:
               value: {{ .Values.legio.clusterPort | quote }}
             - name: LEGIO_HTTP_PORT
               value: {{ .Values.legio.httpPort | quote }}
+            # The probes and the Service reach the pod by its address, with or without a token.
+            - name: LEGIO_HTTP_BIND_ADDRESS
+              value: "0.0.0.0"
             - name: LEGIO_HTTP_ADVERTISE
               value: {{ include "legio.httpAdvertise" . | quote }}
             # Without an HTTP token, the host names a request may address besides the pod's own.

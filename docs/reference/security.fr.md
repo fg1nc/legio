@@ -122,8 +122,9 @@ D'où la règle de démarrage :
   tout hôte qui atteint le port peut exécuter du code.
 
 La règle vaut pour le transport TCP intégré ; un `TransportFactory` personnalisé choisit lui-même où
-il écoute. L'API HTTP de `legio-server` garde son port sur toutes les interfaces : protégez-la par
-ses jetons (plus bas).
+il écoute. L'API HTTP de `legio-server` suit sa propre règle :
+elle écoute sur `127.0.0.1` sans contrôle d’accès HTTP, et sur toutes les interfaces avec un jeton (plus bas). Voir
+[`LEGIO_HTTP_BIND_ADDRESS`](configuration.fr.md#configuration).
 
 Pour la production, deux protections indépendantes, à donner **à tous les nœuds** du cluster :
 
@@ -241,7 +242,9 @@ dernier échec est le plus ancien. L’adresse est celle de la connexion. Les cl
 un même proxy partagent le délai, même avec un jeton valide. Limitez aussi les tentatives
 par client sur le proxy. Les en-têtes de transfert ne changent pas l’adresse retenue par Legio.
 
-**Sans jeton**, l'API n'a pas de contrôle d'accès ; elle refuse pourtant ce qu'un navigateur
+**Sans jeton**, l'API n'a pas de contrôle d'accès et n’écoute que sur `127.0.0.1`. Si
+`LEGIO_HTTP_BIND_ADDRESS` l’ouvre aux autres machines, tout hôte qui atteint le port lit et modifie
+les données, et le serveur écrit un avertissement au démarrage. Elle refuse toujours ce qu'un navigateur
 pourrait relayer pour un autre site : un `Host` qui ne nomme pas le serveur (adresse IP,
 `localhost`, ses noms, ou `LEGIO_HTTP_ALLOWED_HOSTS`), une écriture dont l'`Origin` est un autre
 site, et les écritures d'administration venues d'une autre machine (état, attributs, persistance,

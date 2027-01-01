@@ -122,8 +122,9 @@ Hence the startup rule:
   any host that reaches the port can run code.
 
 The rule applies to the built-in TCP transport; a custom `TransportFactory` chooses by itself where
-it listens. The HTTP API of `legio-server` keeps its port on all interfaces: protect it with
-its tokens (below).
+it listens. The HTTP API of `legio-server` follows its own rule:
+it listens on `127.0.0.1` without HTTP access control, and on all interfaces with a token (below). See
+[`LEGIO_HTTP_BIND_ADDRESS`](configuration.md#configuration).
 
 For production, two independent protections, to give **to all the nodes** of the cluster:
 
@@ -241,7 +242,9 @@ The address comes from the connection. Clients behind the same proxy share the d
 with a valid token. Apply per-client limits at the proxy too. Forwarded headers do not change
 the address used by Legio.
 
-**Without a token**, the API has no access control; yet it refuses what a browser
+**Without a token**, the API has no access control and listens on `127.0.0.1` only. If
+`LEGIO_HTTP_BIND_ADDRESS` opens it to other machines, any host that reaches the port reads and modifies
+the data, and the server writes a warning at startup. It still refuses what a browser
 could relay for another site: a `Host` that does not name the server (IP address,
 `localhost`, its names, or `LEGIO_HTTP_ALLOWED_HOSTS`), a write whose `Origin` is another
 site, and the administration writes that come from another machine (state, attributes, persistence,

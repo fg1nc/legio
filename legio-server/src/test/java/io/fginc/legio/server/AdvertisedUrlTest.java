@@ -1,7 +1,9 @@
 package io.fginc.legio.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.InetSocketAddress;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,18 @@ class AdvertisedUrlTest {
         assertEquals(
                 "http://127.0.0.1:41234/",
                 AdvertisedUrl.of(null, "http", new InetSocketAddress("127.0.0.1", 41234), "10.0.0.11"));
+    }
+
+    @Test
+    void aLoopbackUrlIsOnlyForMembersOfThisMachine() {
+        var local = new InetSocketAddress("127.0.0.1", 41234);
+        assertTrue(AdvertisedUrl.reachable(null, local, "127.0.0.1"));
+        assertTrue(AdvertisedUrl.reachable(null, local, "::1"));
+        assertTrue(AdvertisedUrl.reachable(null, local, "localhost"));
+        assertFalse(AdvertisedUrl.reachable(" ", local, "10.0.0.11"));
+        assertFalse(AdvertisedUrl.reachable(null, local, "node-1.example"));
+        assertTrue(AdvertisedUrl.reachable("https://legio.example", local, "10.0.0.11"));
+        assertTrue(AdvertisedUrl.reachable(null, ALL_INTERFACES, "10.0.0.11"));
     }
 
     @Test

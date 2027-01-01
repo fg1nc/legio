@@ -216,6 +216,18 @@ class ExtensionsTest {
         assertEquals(tokens.authenticator(), none.protect(tokens).authenticator());
     }
 
+    /** An API that an extension protects, or should have protected, answers 401: it can keep every interface. */
+    @Test
+    void onlyAnExtensionThatSignsInOpensTheAddress() {
+        try (var signing = extensions("ldap", signsIn("ldap", "Person alice", reader("alice")));
+                var lost = extensions("ldap");
+                var auditing = extensions("audit", new Sample("audit"))) {
+            assertEquals(HttpAddress.ALL, HttpAddress.choose(null, signing.protect(HttpSecurity.NONE)));
+            assertEquals(HttpAddress.ALL, HttpAddress.choose(null, lost.protect(HttpSecurity.NONE)));
+            assertEquals(HttpAddress.LOOPBACK, HttpAddress.choose(null, auditing.protect(HttpSecurity.NONE)));
+        }
+    }
+
     @Test
     void aSignedInCallerHasOnlyTheRightsOfItsAccess() throws Exception {
         serve(extensions("ldap", signsIn("ldap", "Person alice", reader("alice"))), Map.of(), api -> {

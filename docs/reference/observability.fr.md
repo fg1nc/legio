@@ -10,6 +10,7 @@ Ce qu’un membre expose pour être observé.
 
 Chaque `legio-server` expose `GET /metrics` sur son port HTTP, au format texte Prometheus 0.0.4.
 Pour un serveur local sans authentification, essayez `curl http://localhost:8080/metrics`.
+Depuis une autre machine, réglez un jeton ou [`LEGIO_HTTP_BIND_ADDRESS`](configuration.fr.md#configuration).
 Si les jetons sont activés, donnez à Prometheus un client [avec le seul droit `metrics`](../guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques),
 dans l’en-tête `Authorization: Bearer …` sur HTTPS. Le jeton opérateur convient aussi, pas les jetons limités à des maps. Un nœud peut aussi
 [envoyer ces mesures par OTLP](../guides/metrics-grafana.fr.md).
@@ -234,6 +235,7 @@ Le nœud courant porte la mention « ce nœud ». Les membres morts ou partis n�
 - `legio-server` publie son adresse web dans l’attribut `http.url` une fois le port HTTP lié.
   Il utilise son adresse annoncée (`LEGIO_PUBLIC_ADDRESS` ou détectée) et le port réellement pris,
   ou `LEGIO_HTTP_ADVERTISE` derrière un proxy, un NAT ou dans Kubernetes.
+  Un serveur dont l’API écoute sur la boucle locale ne donne aucune adresse aux membres des autres machines : son nom n’a pas de lien.
 - [`legio-console --ui`](../../legio-console/README.md#interface-web) publie l’adresse de sa page
   dans `legio.console.url`, sans jeton, même en mode lite. Ouvrez d’abord la session dans le
   même navigateur avec le lien de lancement. Sans `--ui`, le membre n’a pas de page web.
