@@ -457,7 +457,11 @@ final class WebConsole implements AutoCloseable {
                                 ex,
                                 200,
                                 MapExplorer.overview(
-                                        legio, name -> true, parameter(ex, "group"), parameter(ex, "offset")));
+                                        legio,
+                                        legio.clusterInfo().join(),
+                                        name -> true,
+                                        parameter(ex, "group"),
+                                        parameter(ex, "offset")));
                 }
                 case SqlStudio.TABLES -> {
                     if (allow(ex, "GET")) files(ex, () -> sendJson(ex, 200, sql.tables()));

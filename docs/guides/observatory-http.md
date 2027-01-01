@@ -102,7 +102,7 @@ java -cp "build/bench:$cp" io.fginc.legio.server.ObservatoryProbe 30
 The probe uses a single local node, two loopback ports and 75% GETs
 for 25% PUTs on one key. After warm-up, it alternates the console
 turned off (`off`), the collection with no visitor (`closed`) and the collection with
-a read of `/info`, `/api/observatory` and `/api/observatory/traffic` every two seconds (`open`), then
+a read of `/info?shared=true`, `/api/observatory` and `/api/observatory/traffic` every two seconds (`open`), then
 reverses the order. The throughput and the CPU per operation include these reads. The p99
 in microseconds covers only the HTTP map round trips, at most the
 last million. The CPU includes the client in the same JVM. The probe measures

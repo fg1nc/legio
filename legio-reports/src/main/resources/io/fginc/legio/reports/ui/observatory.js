@@ -40,7 +40,7 @@ const observatory = (() => {
   }
 
   function record(info) {
-    partitionSample = primaryLoads(info, partitionSample, performance.now());
+    partitionSample = primaryLoads(info, partitionSample, performance.now() - (info.ageMillis || 0));
     const now = Date.now();
     const members = new Map(info.members.map(m => [m.uuid, m]));
     const identity = JSON.stringify([info.cluster, info.localMember, members.get(info.localMember)?.generation]);
@@ -729,6 +729,7 @@ const observatory = (() => {
     input.value = "";
     search();
     finder.showModal();
+    if (server) loadMaps().then(search);
   }
   input.oninput = search;
   input.onkeydown = e => { if (e.key === "Enter") finder.querySelector("a")?.click(); };

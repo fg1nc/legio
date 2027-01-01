@@ -37,7 +37,7 @@ public final class ObservatoryProbe {
         Duration timeout = Duration.ofSeconds(5);
         var read = HttpRequest.newBuilder(entry).timeout(timeout).build();
         var write = HttpRequest.newBuilder(entry).timeout(timeout).PUT(HttpRequest.BodyPublishers.ofString("v")).build();
-        var info = HttpRequest.newBuilder(URI.create(url + "/info")).timeout(timeout).build();
+        var info = HttpRequest.newBuilder(URI.create(url + "/info?shared=true")).timeout(timeout).build();
         var metrics = HttpRequest.newBuilder(URI.create(url + "/api/observatory")).timeout(timeout).build();
         var traffic = HttpRequest.newBuilder(URI.create(url + "/api/observatory/traffic")).timeout(timeout).build();
         long[] samples = new long[1000000];

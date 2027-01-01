@@ -4,10 +4,13 @@ import com.sun.net.httpserver.HttpExchange;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.api.Consistency;
 import io.fginc.legio.reports.Json;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.zip.GZIPOutputStream;
 
 /** Request parsing and response writing shared by the handlers of {@link HttpApi}. */
 final class Http {
@@ -86,6 +89,28 @@ final class Http {
     static void send(HttpExchange ex, int status, String body, String mediaType) throws IOException {
         byte[] bytes = (body.isEmpty() ? body : body + "\n").getBytes(StandardCharsets.UTF_8);
         sendBytes(ex, status, bytes, mediaType + "; charset=utf-8");
+    }
+
+    /** A large JSON document that a page asks for over and over: gzip, when the client accepts it. */
+    static void sendPolled(HttpExchange ex, String json) throws IOException {
+        ex.getResponseHeaders().set("Vary", "Accept-Encoding");
+        if (!acceptsGzip(ex)) {
+            send(ex, 200, json, "application/json");
+            return;
+        }
+        var bytes = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(bytes)) {
+            gzip.write(json.getBytes(StandardCharsets.UTF_8));
+        }
+        ex.getResponseHeaders().set("Content-Encoding", "gzip");
+        sendBytes(ex, 200, bytes.toByteArray(), "application/json; charset=utf-8");
+    }
+
+    /** As browsers say it: a {@code gzip} with a weight, which may be zero, counts as a refusal. */
+    private static boolean acceptsGzip(HttpExchange ex) {
+        String accepted = ex.getRequestHeaders().getFirst("Accept-Encoding");
+        return accepted != null
+                && Arrays.stream(accepted.split(",")).map(String::trim).anyMatch("gzip"::equalsIgnoreCase);
     }
 
     static void sendJson(HttpExchange ex, int status, Json json) throws IOException {
