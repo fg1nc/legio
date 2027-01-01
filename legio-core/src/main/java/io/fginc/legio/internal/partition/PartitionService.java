@@ -1059,8 +1059,12 @@ public final class PartitionService implements MembershipListener {
      * holds this.
      */
     private boolean settleUnsure() {
+        // This node joined the member it entered through, whoever that one entered through itself.
+        Origin own = origins.get(self.uuid());
+        String joined = own == null ? "" : own.entry().orElse("");
         unsure.removeIf(uuid -> !currentView.contains(uuid)
-                || origins.get(uuid).entry().isEmpty());
+                || origins.get(uuid).entry().isEmpty()
+                || origins.get(uuid).process().equals(joined));
         if (unsure.isEmpty()) {
             return false;
         }
