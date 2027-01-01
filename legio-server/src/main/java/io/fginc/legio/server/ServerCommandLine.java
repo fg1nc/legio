@@ -105,7 +105,11 @@ final class ServerCommandLine {
                     "LOG_COLOR",
                     "auto|always|never",
                     Setting.OUTPUT,
-                    "Colors of the logs and of the banner (default: logs colored, banner on a terminal only)"));
+                    "Colors of the logs and of the banner (default: logs colored, banner on a terminal only)"),
+            Setting.bool(
+                    "UPDATE_CHECK",
+                    Setting.OUTPUT,
+                    "Log that a new version is out, asking maven.getlegio.dev at start (default: false)"));
 
     static final Launcher LAUNCHER = new Launcher(
             PROGRAM,

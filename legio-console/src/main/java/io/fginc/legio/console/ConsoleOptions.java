@@ -39,6 +39,12 @@ record ConsoleOptions(LauncherOptions options, boolean data, WebOptions web) {
                     .shown(),
             Setting.choice("LOG_COLOR", "auto|always|never", Setting.OUTPUT, "Colors of the screen (default: auto)")
                     .shown(),
+            Setting.bool(
+                            "UPDATE_CHECK",
+                            Setting.OUTPUT,
+                            "Say in an interactive shell that a new version is out, asking"
+                                    + " maven.getlegio.dev once a day (default: true)")
+                    .shown(),
             Setting.text("FILE_TREE", "<name>", Setting.OUTPUT, "Tree of the file commands (default: demo)"));
 
     static final Launcher LAUNCHER = new Launcher(

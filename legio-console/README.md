@@ -473,6 +473,7 @@ membre de données, `LEGIO_BANNER`…
 |---|---|---|
 | `LEGIO_CONSOLE_LOG` | `legio-console.log` du dossier courant | Fichier des logs du nœud (ajouté à la fin, tous les niveaux depuis INFO) |
 | `LEGIO_LOG_COLOR` | `auto` | Couleurs de l'écran : `auto` (terminal, sans `NO_COLOR`), `always`, `never` |
+| `LEGIO_UPDATE_CHECK` | `true` | Signale une [nouvelle version](../docs/reference/configuration.fr.md#nouvelle-version-disponible) de Legio dans un terminal interactif |
 | `LEGIO_UI_THEME` | `neutre` | Couleurs, polices et icône de la page de `--ui`. Un nom inconnu arrête la console |
 
 Le lanceur passe `--enable-native-access=ALL-UNNAMED` à la JVM, pour le fournisseur de terminal FFM de

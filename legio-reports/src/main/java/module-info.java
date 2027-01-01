@@ -7,6 +7,7 @@ module io.fginc.legio.reports {
     requires io.fginc.legio.files;
     requires io.fginc.legio.dataset.client;
     requires io.fginc.legio.metrics;
+    requires java.net.http;
     requires jdk.httpserver;
     requires info.picocli;
 

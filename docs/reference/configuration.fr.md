@@ -135,8 +135,29 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | aucune | Avec le même module : destination des traces par OTLP ([guide](../guides/traces-grafana.fr.md)) |
 | `LEGIO_FILE_TREE` | `demo` | Arborescence par défaut des commandes de fichiers |
 | `LEGIO_CONSOLE_LOG` | `legio-console.log` du dossier courant | `legio-console` seulement : fichier des logs du nœud (l'écran ne montre que les avertissements, `logs on` pour tout) |
+| `LEGIO_UPDATE_CHECK` | `true` pour `legio-console`, `false` pour `legio-server` | Signale une [nouvelle version](#nouvelle-version-disponible) de Legio |
 
 Par code : `LegioNode.start(LegioConfig.builder().clusterName("prod").seeds("10.0.0.5").build())`.
+
+## Nouvelle version disponible
+
+Dans un terminal interactif, `legio-console` affiche une ligne quand une version finale plus récente est
+publiée :
+
+```
+A new version of Legio is available: 0.11.0 (you have 0.10.0). https://github.com/fg1nc/legio/releases/tag/v0.11.0
+```
+
+- `legio-server` ne fait pas cette vérification par défaut. Avec `LEGIO_UPDATE_CHECK=true`, il écrit la même ligne dans ses
+  logs (INFO) au démarrage.
+- `LEGIO_UPDATE_CHECK=false` coupe la vérification dans la console. Elle n'a jamais lieu dans un script, pour une
+  commande seule, en plein écran (`tui`), ni dans une application qui embarque Legio.
+- La requête lit l'index public de `maven.getlegio.dev` en HTTPS, en arrière-plan et pendant deux secondes au plus.
+  Elle n'envoie ni votre version, ni le nom du cluster, ni un identifiant. L'hébergeur du dépôt, Cloudflare, voit
+  l'adresse IP, comme pour toute requête.
+- Le résultat est gardé un jour dans `~/.legio_update_check`. Si ce fichier ne peut pas être écrit, chaque démarrage
+  refait la requête.
+- Sans accès à Internet, rien ne s'affiche. Legio n'installe jamais la nouvelle version.
 
 ## Logs
 
