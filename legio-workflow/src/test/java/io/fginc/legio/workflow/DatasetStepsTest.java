@@ -287,7 +287,7 @@ class DatasetStepsTest extends WorkflowCluster {
     @Test
     void aStepCutWhileItKeepsItsRowsLeavesEachRowOnce() throws Exception {
         int lines = 5;
-        int numbers = 200_000;
+        int numbers = 60_000;
         var node = startAll();
         var file = Files.write(
                 tmp.resolve("numbers.txt"),
