@@ -1243,19 +1243,37 @@ loading the provider. Indexes configured at startup require the module.
 
 ### Periodic reconciliation of partitions
 
-Each active primary takes a snapshot of the references under the partition lock.
-The snapshot contains only the versions (`PartitionStore.forEachVersion`) and, for the
-values whose digest the storage does not keep, a reference to the bytes: a file block
-on disk is never read again to compare copies. Outside the lock, the primary spreads the
-entries over 64 ranges by the hash of the map name and the key, then sorts each range by name and
-key bytes. A leaf is the SHA-256 of its entries: map, key, timestamp, author,
-expiration, deletion, and SHA-256 of the value. The root is the SHA-256 of the 64 ordered
-hashes. The entries of the divergent ranges are read again, bytes included, at the time of the exchange.
+The entries of a partition are spread over 64 ranges by the hash of the map name and the key. Each copy keeps one
+digest per range (`RangeDigests`): the 64-bit sum of a hash of each entry (map, key, timestamp, author, expiration,
+deletion). A write takes away the hash of the entry that it replaces and adds that of the new one: it reads only this
+version (`PartitionStore.version`, without the value). Comparing two copies therefore reads nothing, whatever
+the number of writes since the previous round. Cost: 512 bytes per partition, nothing per entry.
 
-The primary sends the root to each backup. A backup that knows a higher epoch
+**A wrong digest would hide a difference for ever.** Three safeguards:
+
+- every change of a partition goes through `TrackedStore`, and the digest changes there in one place only
+  (`changed`, or `forget` when many entries change at once: the digest is then forgotten, and computed again in the
+  next round). At the end of each scenario, the simulations compare the digest kept with one computed again entry
+  by entry;
+- at each round, the number of entries counted in the digest must be that of the store;
+- one partition in ten is read in full at each round, on both sides (`Compare.verify`): the digests kept are replaced
+  by those of this read (a difference gives a `WARNING`), and the copies are compared by the leaves of a Merkle tree that
+  also covers the values. A leaf is the SHA-256 of the entries of the range sorted by name and key bytes: map, key,
+  timestamp, author, expiration, deletion, and SHA-256 of the value, or the digest that the storage keeps of it (a file
+  block is never read again). A value damaged under the same version is therefore found within ten rounds.
+
+The read of a whole partition (`PartitionScan`) never holds the lock for more than 1,000 versions or 1 MiB of values,
+and hashes outside the lock. Between two slices, `TrackedStore` tells it which keys change; it reads them again at the
+end, under a single lock for the last ones, and so ends on the state of the partition at one instant. A store that moves its
+entries between two slices (an off-heap index that grows) can make it miss some: the number of entries tells, and the
+read starts again. After three passes, or if the writes are faster than the read, a last one is made in one go. A store that does
+not count its entries (`removedCount` at -1) is always read in one go.
+
+The primary sends its 64 digests to each backup. A backup that knows a higher epoch
 answers with a `Claim` of this epoch: another primary served it, and may have left
 entries on it. The primary then synchronizes again. If there is a difference, the backup sends back
-the hashes of the leaves. For each divergent leaf, the two members merge
+its own. The versions of the divergent ranges are then looked up, in slices too, then read again, bytes included, at
+the time of the exchange. For each divergent range, the two members merge
 their entries under the lock and check the role and the epoch. The most recent version
 wins. At an identical version, the deletion wins, and the bytes of the primary decide between
 two live values. A concurrent change or an unavailable link can
@@ -1264,15 +1282,9 @@ its own (`Exchange`, acknowledged one by one), then reads those of the backup pa
 continuing after the last entry received (map then key, in the order of the range); a range
 larger than a message can therefore be repaired too.
 
-The heap store does not keep the SHA-256 of each value (computed at write time, it would avoid
-hashing the values of the modified ranges at each round): measured under continuous writes (2 members,
-500,000 entries, 2,000 writes per second spread over all the keys, one round per second), a
-round that hashes no value does not cost less for values of 100 bytes (the cost is in
-the header of each entry, the sort and the snapshot), and about 100 to 170 ms of processor time per
-second less for values of 1 KiB, that is 3 to 6 ms per second with the default interval
-of 30 s. On the other side: 32 more bytes per entry (320 MB for 10 million entries, about 10% of
-the memory of a 100-byte entry) and one more SHA-256 at each write, on each copy.
-File blocks, for their part, keep their digest in their reference (`BlockPartitionStore`).
+The heap store does not keep the SHA-256 of each value: only the read of one partition in ten per round needs it.
+Keeping it would cost 32 more bytes per entry (320 MB for 10 million entries) and one more SHA-256 at each write, on
+each copy. File blocks, for their part, keep their digest in their reference (`BlockPartitionStore`).
 
 ### Map events (listeners)
 
@@ -1585,7 +1597,7 @@ filters and listeners do not have to travel or to be serializable.
 | A node comes back | Recognized by its identity (more recent generation); its copies become `SYNCING`, pull those of the other owners, then become `ACTIVE`. The periodic comparisons resume on the active copies |
 | Clean shutdown | Transfer of each copy to the owners in the view without this node (in chunks, a few partitions at a time, each owner receiving only the Merkle ranges where its copy differs: an owner that already had everything receives almost nothing), then `LEFT` is spread; these copies, kept `LEAVING` by a receiver that is not yet an owner, are never lost. From the start of the transfer, the departing node refuses the `HandOff` messages (`Failure`): the receiver keeps its copy `LEAVING` and gives it again when its view no longer counts this node, instead of returning it to this node. The node no longer takes writes as primary (the caller asks again, then turns to the new owner); reads are still served. So an acknowledged write survives the departure, even with `backupCount=0` |
 | Network partition | Each side declares the other `DEAD` and continues with its own primaries. On return, push-pull to the addresses of `Discovery` that are absent from the view puts the two sides back in contact; each one refutes the death that the other attributes to it (incarnation +1) and the view grows. The new owners and the primaries whose copies change pull the copies (`SYNCING`); the former holders become `LEAVING` and transmit until each owner acknowledges; each entry merges by "last write wins" (HLC, deletions included). Guaranteed: every version written and acknowledged on one side or the other survives, unless a more recent version (HLC, then writer) of the same key exists. A deletion of a key that is absent on that side writes nothing. During the reconciliation, a read can still see the old value. A map protected by `minClusterSize` serves its protected operations only on the side that sees enough members (below) |
-| Silently diverging copy | Background **anti-entropy**: the copies compare the Merkle trees of each partition and exchange only the branches that differ. `TrackedStore`, under the block store, counts the changes of each of the 64 ranges per partition; `AntiEntropy` keeps the leaves of its last tree with these counters and hashes again only the ranges whose counter has moved (nothing is read without a write). One partition in ten is hashed in full at each round, on both sides (`Compare.verify`), for what changed in the storage without going through the store. The round runs on its own thread, never two at a time |
+| Silently diverging copy | Background **anti-entropy**: the copies compare the digest of each of the 64 ranges of each partition, kept up to date by each write (`TrackedStore`, under the block store), and exchange only the ranges that differ: nothing is read as long as the copies match. One partition in ten is read and hashed in full at each round, values included, on both sides (`Compare.verify`), for what changed in the storage without going through the store, and to put the digests right. The round runs on its own thread, never two at a time |
 
 There is no longer any "cluster merge": a cluster cut in two remains a single cluster whose
 nodes lost sight of one another for a while.
@@ -1824,7 +1836,8 @@ The node owns the store that it created and closes it at shutdown when it is `Au
   A future group commit will have to keep the rule "reserve before you journal": the space is
   reserved, or the refusal decided, before the record enters a commit buffer.
 - **Digests.** `forEachVersion` gives no SHA-256: the reconciliation (Merkle) reads the
-  value through `get`, as for the heap store, for the changed ranges only.
+  value through `get`, as for the heap store, for the partitions that a round reads in full. `version`, called
+  before each write to keep the digest of the range, copies only the header of the entry.
 - **Counters.** Each table keeps the number of live entries, their key and value bytes
   and the number of entries with a time to live: `size()` of a map without a time to live and the storage
   report (`info()`, `/metrics`) read them without going through the entries. The block store
@@ -3409,4 +3422,4 @@ criteria at each step.
 5. ✅ **Primaries with epochs** and partition states (`SYNCING`, `ACTIVE`, `LEAVING`), stable identity.
 6. ✅ **Tunable consistency**, hinted handoff, read repair.
 7. **Anti-entropy** with Merkle trees.
-    - [x] Comparison of the roots and repair of only the diverging ranges (`merkle` demo).
+    - [x] Comparison of the digests per range and repair of only the diverging ranges (`merkle` demo).
