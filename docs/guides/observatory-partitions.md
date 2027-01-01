@@ -71,6 +71,9 @@ The counters of the buttons relate to the selected member, number and
 event, before intersection. The final counter follows the refreshes.
 **Tout afficher** (Show all) restores the whole grid.
 
+With the keyboard, the grid is one stop of the Tab key. The arrows, `Home` and `End` move from one partition to another.
+`Enter` opens the detail of the partition. Press it again to close the detail.
+
 In a partial view, a member that was not queried is not enough to establish a
 risk. The grid uses the total of the collector to tell this situation
 from a queried member that no longer answers.

@@ -558,7 +558,7 @@ const observatory = (() => {
   function refreshDoctor() {
     const info = state.info;
     if (!doctor || !info) return;
-    const focus = doctor.contains(document.activeElement) && document.activeElement.id;
+    const refocus = heldFocus(doctor);
     const observer = info.members.find(peer => peer.uuid === info.localMember);
     const report = diagnosis?.report;
     const labels = { OK: "Sain", INCOMPLETE: "Incomplet", DEGRADED: "Dégradé", UNAVAILABLE: "Indisponible" };
@@ -593,7 +593,7 @@ const observatory = (() => {
         h("button", { id: "close-doctor", type: "button", onclick: () => doctor.close() }, "Fermer"),
         !server && h("button", { id: "run-doctor", type: "button", class: "main", disabled: !state.live || state.quit || diagnosis?.pending,
           onclick: diagnose }, diagnosis?.pending ? "Collecte…" : "Lancer les contrôles"))].filter(Boolean));
-    if (focus) document.getElementById(focus)?.focus();
+    refocus();
   }
 
   const several = (n, one, many) => num(n) + " " + (n > 1 ? many : one);
@@ -673,8 +673,7 @@ const observatory = (() => {
     let panel = own || inspector();
     const main = document.getElementById("view"), body = document.getElementById("body");
     const old = body.querySelector(":scope > aside");
-    const active = document.activeElement;
-    const focus = body.contains(active) && active.id, caret = focus && active.matches("input:not([type]), [type=search]") && active.selectionStart;
+    const refocus = heldFocus(body);
     const top = main.scrollTop, scrolls = [...main.querySelectorAll(".table-scroll")].map(el => el.scrollLeft);
     if (content.parentNode !== main) for (const canvas of main.querySelectorAll("canvas")) sizing.unobserve(canvas);
     content = graft(main.lastElementChild, content);
@@ -691,11 +690,7 @@ const observatory = (() => {
       old?.remove();
       if (panel) { body.append(panel); panel.scrollTop = asideTop; }
     }
-    if (focus && document.activeElement !== active) {
-      const next = document.getElementById(focus);
-      next?.focus({ preventScroll: true });
-      if (typeof caret === "number") next?.setSelectionRange?.(caret, caret);
-    }
+    refocus();
     markSection();
     refreshDoctor();
   }

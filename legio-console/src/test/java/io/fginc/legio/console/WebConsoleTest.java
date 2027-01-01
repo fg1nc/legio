@@ -807,6 +807,89 @@ class WebConsoleTest {
         }
     }
 
+    @Test
+    void theKeyboardKeepsItsPlaceWhileThePageIsDrawnAgain(@TempDir Path dir) throws Exception {
+        var executable = HeadlessBrowser.find();
+        Assumptions.assumeTrue(executable.isPresent(), "Headless browser unavailable");
+        var node = started.getFirst();
+        var rows = node.<String, String>memberMap("keyboard");
+        for (String key : List.of("k1", "k2", "k3")) rows.put(key, "v");
+        String screenshots = System.getenv("LEGIO_TEST_SCREENSHOTS");
+        try (var browser = HeadlessBrowser.start(executable.get(), dir.resolve("profile"));
+                var server = io.fginc.legio.server.HttpApi.local(node)) {
+            browser.navigate(web().url());
+            for (String root : List.of("http://127.0.0.1:" + server.port(), base(web()))) {
+                // A link whose text changes at each refresh.
+                browser.navigate(root + "/#cluster");
+                browser.await("document.querySelectorAll('.kpis a').length", "4"::equals);
+                use(browser, ".kpis a[href=\"#maps\"]");
+                redrawn(browser, ".kpis");
+                assertEquals("true", browser.eval("document.activeElement.matches('.kpis a[href=\"#maps\"]')"));
+
+                // The grid is one stop: the arrows move inside, Tab comes back to the last cell.
+                browser.navigate(root + "/#partitions");
+                browser.await("document.querySelectorAll('.pgrid .cell').length", "271"::equals);
+                String stops = "[...document.querySelectorAll('.pgrid [tabindex=\"0\"]')].map(c => c.id).join()";
+                String active = "document.activeElement.id";
+                assertEquals("partition-0", browser.eval(stops));
+                use(browser, "#partition-0");
+                int columns = Integer.parseInt(browser.eval(
+                        "getComputedStyle(document.querySelector('.pgrid')).gridTemplateColumns.split(' ').length"));
+                press(browser, "ArrowRight", 39, 0);
+                press(browser, "ArrowDown", 40, 0);
+                String cell = "partition-" + (1 + columns);
+                assertEquals(cell, browser.eval(active));
+                redrawn(browser, ".pgrid");
+                assertEquals(cell, browser.eval(active));
+                assertEquals(cell, browser.eval(stops));
+                screenshot(
+                        browser,
+                        screenshots,
+                        root.endsWith(":" + server.port()) ? "grid-focus-server" : "grid-focus-console");
+                press(browser, "Tab", 9, 8);
+                assertEquals("partition-numbers", browser.eval(active));
+                press(browser, "Tab", 9, 0);
+                assertEquals(cell, browser.eval(active));
+                press(browser, "End", 35, 0);
+                assertEquals("partition-270", browser.eval(active));
+                browser.eval("document.activeElement.click()");
+                assertEquals(
+                        "true partition-270",
+                        browser.eval("!!document.querySelector('#body > aside') + ' ' + document.activeElement.id"));
+                browser.eval("document.activeElement.click()");
+
+                // Enter on an entry draws the table again around it.
+                browser.navigate(root + "/#maps/keyboard");
+                browser.await("document.querySelectorAll('.map-entries tbody tr').length", "3"::equals);
+                String second =
+                        browser.eval("document.querySelectorAll('.map-entries tbody td:first-child')[1].innerText");
+                use(browser, ".map-entries tbody tr:nth-child(2)");
+                press(browser, "Enter", 13, 0);
+                assertEquals(
+                        "true " + second,
+                        browser.eval("document.activeElement.matches('tr.selected') + ' '"
+                                + " + document.activeElement.cells?.[0].innerText"));
+            }
+            // A button found in several rows: the focus follows its row, and goes nowhere when the row has left.
+            assertEquals("b,b,none", browser.eval("""
+                    (() => {
+                      const box = document.querySelector('#body').appendChild(h('div'));
+                      const draw = (...names) => box.replaceChildren(h('table', {}, names.map(name =>
+                        h('tr', {}, h('td', {}, name), h('td', {}, h('button', {}, 'Retirer'))))));
+                      draw('a', 'b');
+                      box.querySelectorAll('button')[1].focus();
+                      const found = [['a', 'b'], ['new', 'a', 'b'], ['new', 'a']].map(names => {
+                        const refocus = heldFocus(box);
+                        draw(...names);
+                        refocus();
+                        return document.activeElement.closest('tr')?.cells[0].innerText ?? 'none';
+                      });
+                      box.remove();
+                      return found.join();
+                    })()"""));
+        }
+    }
+
     /** Puts the focus in the field that selector finds and remembers it. */
     private static void use(HeadlessBrowser browser, String selector) {
         browser.eval("(window.field = document.querySelector('" + selector + "')).focus()");

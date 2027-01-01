@@ -162,7 +162,9 @@ function createMapExplorer(read, choose, quoted) {
     const children = [dataTable(["Clé", ...(field ? [field] : []), "Valeur", ...(quoted ? [">Taille"] : [])], cells)];
     if (page.encrypted) children.unshift(h("div", { class: "notice" },
       "Map chiffrée côté client. Les valeurs sont illisibles sur ce nœud. Les clés peuvent être des empreintes HMAC."));
+    const refocus = heldFocus(result);
     result.replaceChildren(...children);
+    refocus();
     if (!selected || !visible.some(row => row.entry === selected.entry)) { detail.replaceChildren(); return; }
     const x = selected.entry;
     detail.replaceChildren(h("p", { class: "muted" }, "Clé ", h("b", { class: "mono" }, x.key),

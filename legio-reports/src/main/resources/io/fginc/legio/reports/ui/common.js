@@ -68,6 +68,38 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
+/** What an element without an id is, to find it again once redrawn: data-key, else its link or its name, and its row. */
+function landmark(el) {
+  const row = el.closest("tr, li");
+  return [el.localName, el.closest("aside") ? "aside" : "", row ? row.id || row.firstElementChild?.textContent : "",
+    el === row ? "" : el.getAttribute("data-key") ?? el.getAttribute("href") ?? el.getAttribute("aria-label") ?? el.textContent].join("\n");
+}
+
+/**
+ * The focus of the keyboard around a redraw: call it before root is redrawn, then call the function it returns. The element in
+ * use is found again by its id, else by its landmark and its rank among equal ones. A button whose text changes needs an id or
+ * a data-key. When nothing surely replaces the element, nothing is focused: a key never acts on another row.
+ */
+function heldFocus(root) {
+  const held = document.activeElement;
+  if (!held || held === root || !root.contains(held)) return () => {};
+  const caret = held.matches("input:not([type]), [type=search]") && held.selectionStart;
+  const mark = !held.id && landmark(held);
+  const alike = () => [...root.querySelectorAll(held.localName)].filter(el => !el.id && landmark(el) === mark);
+  const before = mark ? alike() : [];
+  return () => {
+    if (document.activeElement === held) return;
+    let next;
+    if (held.id) next = root.querySelector("#" + CSS.escape(held.id));
+    else {
+      const after = alike();
+      if (after.length === before.length || held.hasAttribute("href")) next = after[Math.min(before.indexOf(held), after.length - 1)];
+    }
+    next?.focus({ preventScroll: true });
+    if (typeof caret === "number") next?.setSelectionRange?.(caret, caret);
+  };
+}
+
 /**
  * The element to show in place of shown: next, a new version of the same page or panel. When the field in use, found by its
  * id, is at the same place in both, shown stays and takes everything around the field from next. The field never leaves the
@@ -433,7 +465,7 @@ function loadOverview(sample, members, onSelect) {
         h("span", { class: "num" }, loadValue(field, r[field])))),
       rows.length > shown && h("p", { class: "note" }, "Les " + shown + " plus chargés sur " + num(rows.length) + "."),
       hot.length > 0 && h("div", { class: "hot-partitions" }, "Partitions chargées ", hot.map(p => h("button", {
-        type: "button", title: loadValue(field, p[field]) + " · " + memberLabel(sample.members.get(p.owner).member),
+        type: "button", "data-key": field + "-" + p.id, title: loadValue(field, p[field]) + " · " + memberLabel(sample.members.get(p.owner).member),
         onclick: () => onSelect(p.id) }, "#" + p.id, " · ", loadValue(field, p[field])))));
   }
   return h("div", { class: "load-overview" }, Object.keys(loadLabels).map(column));
@@ -519,6 +551,36 @@ function partitionGrid(info, members, member, params) {
   return { visible, scope, moving, risk, event };
 }
 
+/** The index that an arrow, Home or End reaches from a cell of a grid of count cells; undefined for another key. */
+function gridMove(key, index, count, columns) {
+  const to = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - columns, ArrowDown: index + columns,
+    Home: 0, End: count - 1 }[key];
+  if (to === undefined) return;
+  // The last row may be shorter than the one above.
+  if (key === "ArrowDown" && to >= count && Math.floor(index / columns) < Math.floor((count - 1) / columns)) return count - 1;
+  return to < 0 || to >= count ? index : to;
+}
+
+// The grid is one stop of the Tab key: this partition, the last one used or selected.
+const partitionStop = { id: null, selected: null };
+
+function moveInGrid(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const grid = e.currentTarget, cells = [...grid.children];
+  const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+  const to = gridMove(e.key, cells.indexOf(e.target), cells.length, columns);
+  if (to === undefined) return;
+  e.preventDefault();
+  cells[to].focus();
+}
+
+/** The cell that takes the focus becomes the only stop. */
+function stopInGrid(e) {
+  e.currentTarget.querySelector("[tabindex='0']")?.setAttribute("tabindex", "-1");
+  e.target.setAttribute("tabindex", "0");
+  partitionStop.id = Number(e.target.id.slice("partition-".length));
+}
+
 /** The partition grid, colored by primary; onSelect(id) when a cell is clicked. */
 function partitionsView(info, selected, onSelect, member) {
   const members = memberIndex(info);
@@ -534,6 +596,11 @@ function partitionsView(info, selected, onSelect, member) {
   const toggle = (key, label, set) => chip("filter-" + key, params.has(key), () => filter(key, !params.has(key)),
     label, h("span", { class: "muted" }, num(scope.filter(p => set.has(p.id)).length)));
   if (!visible.some(p => p.id === selected)) selected = null;
+  if (selected !== partitionStop.selected) {
+    partitionStop.selected = selected;
+    partitionStop.id = selected ?? partitionStop.id;
+  }
+  const stop = (visible.find(p => p.id === partitionStop.id) ?? visible[0])?.id;
   const cells = visible.map(p => {
     const primary = p.replicas[0];
     const cls = ["cell", primary ? "" : "none", risk.has(p.id) ? "risk" : "", moving.has(p.id) ? "moving" : "",
@@ -543,7 +610,7 @@ function partitionsView(info, selected, onSelect, member) {
       + "\nVolume primaire : " + loadValue("bytes", p.load?.bytes)
       + (risk.has(p.id) ? "\nCopie manquante" : "")
       + (moving.has(p.id) ? "\nEn transfert" : "");
-    return h("button", { id: "partition-" + p.id, type: "button", "aria-label": tip,
+    return h("button", { id: "partition-" + p.id, type: "button", tabindex: p.id === stop ? "0" : "-1", "aria-label": tip,
       class: cls, title: tip, style: primary ? `background-color:${members.get(primary)?.color ?? "var(--off)"};`
         + `color:${members.get(primary)?.ink ?? "var(--panel)"}` : null,
       onclick: () => onSelect(selected === p.id ? null : p.id) }, state.partitionNumbers && p.id);
@@ -574,7 +641,8 @@ function partitionsView(info, selected, onSelect, member) {
         } }),
       h("label", { class: "check" }, h("input", { id: "partition-numbers", type: "checkbox", checked: state.partitionNumbers,
         onchange: e => { state.partitionNumbers = e.target.checked; render(); } }), "Numéros")),
-    cells.length ? h("div", { class: "pgrid" + (state.partitionNumbers ? " numbers" : "") }, cells)
+    cells.length ? h("div", { class: "pgrid" + (state.partitionNumbers ? " numbers" : ""), role: "group",
+      "aria-label": "Partitions, flèches pour changer de case", onkeydown: moveInGrid, onfocusin: stopInGrid }, cells)
       : h("div", { class: "empty" }, "Aucune partition ne correspond aux filtres."),
     h("p", { class: "note", role: "status" },
       visible.length === info.partitions.length ? num(visible.length) + " partitions, une case chacune. "
@@ -642,7 +710,7 @@ function mapOverview(request, opener) {
   const all = state.allColumns;
   const view = page([columnsButton(), action("Actualiser", group, offset, !data && !error)],
     h("div", { class: "toolbar" }, data && h("div", { class: "seg" },
-      [["apps", "Applicatives"], ["system", "Internes"]].map(([key, label]) => h("button", { type: "button",
+      [["apps", "Applicatives"], ["system", "Internes"]].map(([key, label]) => h("button", { type: "button", "data-key": key,
         "aria-pressed": String(group === key), onclick: () => { if (group !== key) { load(key, 0); render(); } } },
         label, " ", h("span", { class: "muted" }, num(data[key]))))),
       h("span", { class: "grow" }), opener),
@@ -890,7 +958,7 @@ function stageGraph(job) {
   const edges = job.stages.filter(s => s.parents?.length);
   function node(id) {
     const s = job.stages[id];
-    return h("button", { type: "button", title: s.explanation || s.description,
+    return h("button", { type: "button", "data-key": "stage-" + id, title: s.explanation || s.description,
       onclick: () => {
         state.selectedStage = { job: job.id, id };
         render();

@@ -71,6 +71,9 @@ Les compteurs des boutons se rapportent au membre, au numéro et à l’événem
 sélectionnés, avant intersection. Le compteur final suit les rafraîchissements.
 **Tout afficher** rétablit la grille entière.
 
+Au clavier, la grille est un seul arrêt de la touche Tab. Les flèches, `Début` et `Fin` passent d’une partition à l’autre.
+`Entrée` ouvre le détail de la partition. Appuyer à nouveau pour le fermer.
+
 Dans une vue partielle, un membre non interrogé ne suffit pas à établir un
 risque. La grille utilise le total du collecteur pour distinguer cette situation
 d’un membre interrogé qui ne répond plus.

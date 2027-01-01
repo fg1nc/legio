@@ -54,3 +54,16 @@ test("distinguish unpolled peers from unreachable peers, including insufficient 
   info.members = info.members.slice(1, 2);
   assert.equal(grid(info, "").risk.size, 4);
 });
+
+test("the arrows stay inside the grid, whatever the length of its last row", () => {
+  // Ten cells on rows of four: 0-3, 4-7, 8-9.
+  const reach = (key, index) => context.gridMove(key, index, 10, 4);
+  assert.deepEqual(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].map(key => reach(key, 5)), [4, 6, 1, 9, 0, 9]);
+  assert.equal(reach("ArrowDown", 7), 9, "nothing under the cell: the last one");
+  assert.equal(reach("ArrowDown", 8), 8);
+  assert.equal(reach("ArrowUp", 2), 2);
+  assert.equal(reach("ArrowLeft", 0), 0);
+  assert.equal(reach("ArrowRight", 9), 9);
+  assert.equal(reach("Tab", 5), undefined);
+  assert.equal(reach("Enter", 5), undefined);
+});
