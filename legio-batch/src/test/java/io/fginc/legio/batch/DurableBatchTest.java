@@ -371,12 +371,20 @@ class DurableBatchTest extends DurableCluster {
         assertEquals(receipt.definition(), again.definition());
         assertEquals(receipt.acceptedAt(), again.acceptedAt());
 
+        // Members go through the batches by name: once the witness is back, "job" has been looked at.
+        var witness = tmp.resolve("witness");
+        batches.submit(
+                "witness",
+                new DurableBatch<>(0, 10, new Scenario(1, witness.toString(), 0), code, CREDITS, "results-witness")
+                        .reading(positions));
+        await("witness", () -> Files.exists(witness));
         nodes.forEach(TestCrash::crash);
         nodes.clear();
         node = startAll();
-        Thread.sleep(3_000);
+        awaitJob("witness");
         assertNull(node.jobs().status("job"), "a finished batch has nothing left to do");
         assertResults(node, 0, 270, 1);
+        Files.createFile(Path.of(witness + ".open"));
     }
 
     @Test
