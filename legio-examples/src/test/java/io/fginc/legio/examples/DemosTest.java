@@ -7,10 +7,13 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -119,5 +122,33 @@ class DemosTest {
                     lines.stream().anyMatch(l -> l.contains(" " + demo.name() + " ") && l.endsWith(demo.description())),
                     demo.name() + " in " + lines);
         }
+    }
+
+    @Test
+    void theListShowsEachThemeOnceInOrder() {
+        Demos.list(new DemoOutput());
+        var titles = Stream.of(DemoTheme.values()).map(DemoTheme::title).toList();
+        assertEquals(
+                titles,
+                lines.stream()
+                        .map(l -> l.replaceFirst("^INFO ", ""))
+                        .filter(titles::contains)
+                        .toList());
+    }
+
+    /** The same demos under the same themes, in the same order, in the catalogue as in the list. */
+    @Test
+    void theCatalogueFollowsTheList() throws Exception {
+        var expected = new ArrayList<String>();
+        for (DemoTheme theme : DemoTheme.values()) {
+            expected.add(theme.frenchTitle());
+            Demos.ALL.stream().filter(d -> d.theme() == theme).map(Demo::name).forEach(expected::add);
+        }
+        var page = Pattern.compile("^(?:### (.+)|\\| `([a-z0-9-]+)` \\|.*)$", Pattern.MULTILINE)
+                .matcher(DemoCatalog.resource("demos.fr.md"))
+                .results()
+                .map(m -> m.group(1) != null ? m.group(1) : m.group(2))
+                .toList();
+        assertEquals(expected, page);
     }
 }

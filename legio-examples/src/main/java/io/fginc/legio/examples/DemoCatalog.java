@@ -12,7 +12,7 @@ final class DemoCatalog {
     private static final Pattern ROW =
             Pattern.compile("^\\| `([a-z0-9-]+)` \\| `(\\w+\\.\\w+)` \\| (.+) \\| ([^|]+) \\|$", Pattern.MULTILINE);
 
-    record Entry(String id, String type, String summary, String duration) {
+    record Entry(String id, String theme, String type, String summary, String duration) {
         String source() throws IOException {
             return resource("sources/" + type.replace('.', '/') + ".java");
         }
@@ -24,7 +24,10 @@ final class DemoCatalog {
         var entries = new LinkedHashMap<String, Entry>();
         var rows = ROW.matcher(resource("demos.fr.md"));
         while (rows.find()) {
-            var entry = new Entry(rows.group(1), rows.group(2), rows.group(3).replace("\\|", "|"), rows.group(4));
+            String id = rows.group(1);
+            String theme =
+                    Demos.find(id).map(demo -> demo.theme().frenchTitle()).orElse("");
+            var entry = new Entry(id, theme, rows.group(2), rows.group(3).replace("\\|", "|"), rows.group(4));
             if (entries.put(entry.id(), entry) != null) {
                 throw new IOException("Duplicate demo: " + entry.id());
             }
