@@ -520,6 +520,16 @@ public record MapChangeSource<K, V>(String map, int capacity)
         return batch.messages();
     }
 
+    // The log can start again between the look at the boundary and this read: the records are then those of
+    // another image, past its start. Two captures can also mix their records for a moment, in an unchanged
+    // image. Only the boundary tells them apart.
+    private boolean outdated(
+            List<Entry<K, V>> entries, Offset at, int number, Offset image, LegioMap<String, Offset> images) {
+        if (entries.isEmpty()) return false;
+        var first = entries.getFirst();
+        return !first.starts() && !first.image().equals(at.image()) && !Objects.equals(image, images.get(key(number)));
+    }
+
     // To a reader sent to an image that it did not choose, the first image of a log is a reset.
     private static <K, V> Change<K, V> change(Entry<K, V> entry, boolean moved) {
         var change = entry.change();
@@ -567,6 +577,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
     /// Processes a batch and acknowledges it only after every callback returns. The name
     /// identifies a replicated cursor per partition. Give it one active consumer. An interrupted
     /// batch or a failed acknowledgement can cause redelivery. A new name starts with the latest image.
+    /// Nothing is processed when a new image is published during the call: the next one reads it.
     /// @param node consumer member
     /// @param name subscriber name
     /// @param number logical partition
@@ -579,10 +590,12 @@ public record MapChangeSource<K, V>(String map, int capacity)
         var image = image(node, number);
         var cursors = node.<Cursor, Offset>memberMap(PREFIX + "cursors");
         var cursor = new Cursor(map, number, name);
-        return deliver(cursors, cursor, cursors.get(cursor), image, topic(node, image.log()), limit, consumer);
+        LegioMap<String, Offset> images = node.memberMap(PREFIX + "images");
+        return deliver(images, cursors, cursor, cursors.get(cursor), image, topic(node, image.log()), limit, consumer);
     }
 
     private int deliver(
+            LegioMap<String, Offset> images,
             LegioMap<Cursor, Offset> cursors,
             Cursor cursor,
             Offset before,
@@ -597,6 +610,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         var at = resume(log, before, image);
         boolean moved = at != before;
         var batch = read(log, at.next(), limit);
+        if (outdated(batch, at, cursor.partition(), image, images)) return 0;
         for (var entry : batch) {
             consumer.accept(change(entry, moved));
             at = entry.next(at);
@@ -660,7 +674,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
                     handle = new Handle<>(image.log(), topic(node, image.log()));
                     logs.put(p, handle);
                 }
-                count += deliver(cursors, cursor, positions.get(cursor), image, handle.log(), limit, consumer);
+                count += deliver(images, cursors, cursor, positions.get(cursor), image, handle.log(), limit, consumer);
             }
             return count;
         }
@@ -715,7 +729,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private final MemberContext member;
         private final LegioNode node;
         private final LegioMap<String, Offset> images;
-        private final String key;
+        private final int number;
         private Offset at;
         private UUID opened;
         private ReliableTopic<Entry<K, V>> log;
@@ -724,7 +738,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
             this.node = node;
             member = MemberContext.of(node);
             images = node.memberMap(PREFIX + "images");
-            key = key(number);
+            this.number = number;
             at = start;
         }
 
@@ -732,7 +746,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         @Override
         public boolean poll(Duration wait, Emitter<Change<K, V>> out) throws InterruptedException {
             long deadline = member.clock().nanos() + wait.toNanos();
-            var image = images.get(key);
+            var image = images.get(key(number));
             var current = image == null ? at : image;
             if (!current.log().equals(opened)) {
                 log = topic(node, current.log());
@@ -742,6 +756,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
             boolean moved = from != at;
             while (true) {
                 var entries = read(log, from.next(), 256);
+                if (outdated(entries, from, number, image, images)) return true;
                 for (var entry : entries) {
                     out.emit(change(entry, moved));
                     from = entry.next(from);

@@ -8,6 +8,7 @@ import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.Member;
 import io.fginc.legio.MemberContext;
+import io.fginc.legio.ServiceMaps;
 import io.fginc.legio.TaskContext;
 import io.fginc.legio.TestPorts;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
@@ -413,6 +414,98 @@ class MapChangeSourceTest {
                 assertEquals(7, source.progress(a, "named", p).end());
                 readers.assertRebuilt(data);
             }
+        }
+    }
+
+    /** Two lives of the log of a partition, with the boundary of each: 5 records, then more. */
+    private static final class Lives {
+        final LegioMap<String, Object> images;
+        final ServiceMaps topics;
+        final String partition;
+        final byte[] log;
+        final byte[][] records = new byte[2][];
+        final Object[] boundaries = new Object[2];
+
+        Lives(MapChangeSource<Integer, Integer> source, LegioNode node, int p) throws Exception {
+            images = node.memberMap("__legio.cdc.images");
+            topics = MemberContext.of(node).maps(new Capability("collections", 1));
+            partition = p + "/orders";
+            log = ("__legio.cdc." + source.splits(new Context(node)).get(p).log()).getBytes(StandardCharsets.UTF_8);
+        }
+
+        void keep(int life) {
+            records[life] = topics.readData("topics", log);
+            boundaries[life] = images.get(partition);
+        }
+
+        void show(int life) {
+            images.put(partition, boundaries[life]);
+            assertTrue(topics.compareData("topics", log, topics.readData("topics", log), records[life]));
+        }
+    }
+
+    /** The log is lost and grows past the readers after they looked up the boundary, and before they read. */
+    @Test
+    void aLogLostDuringAReadResetsItsReader() throws Exception {
+        int port = TestPorts.free(1)[0];
+        try (var a = member(UUID.randomUUID().toString(), port, port)) {
+            await(a::isReady);
+            var source = new MapChangeSource<Integer, Integer>("orders", 32);
+            var data = a.<Integer, Integer>memberMap("orders");
+            int p = MemberContext.of(a).partitionCount() - 1;
+            var keys = keys(data, p, 9);
+            Readers readers;
+            Lives lives;
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                for (int i = 0; i < 3; i++) data.put(keys.get(i), 1);
+                readers = new Readers(source, a, p);
+                lives = new Lives(source, a, p);
+                lives.keep(0);
+            }
+            loseLogs(a);
+            try (var capture = source.capture(a)) {
+                capture.ready().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                for (int i = 3; i < 9; i++) data.put(keys.get(i), 2);
+                await(() -> source.progress(a, "named", p).end() == 11);
+                lives.keep(1);
+            }
+
+            // A subscriber busy with another partition.
+            lives.show(0);
+            var grouped = new ArrayList<Change<Integer, Integer>>();
+            var shown = new boolean[1];
+            readers.grouped.poll(20, e -> {
+                if (!shown[0]) lives.show(1);
+                shown[0] = true;
+                if (e.partition() == p) grouped.add(e);
+            });
+            assertTrue(shown[0]);
+            readers.grouped.poll(20, e -> {
+                if (e.partition() == p) grouped.add(e);
+            });
+            assertEquals(RESET, grouped.getFirst().kind());
+            assertEquals(11, grouped.size());
+
+            // A stream that waits for the next record.
+            lives.show(0);
+            var out = new Output(new ArrayList<>());
+            try (var reader = source.openFromSavepoint(readers.split, readers.saved, new Context(a))) {
+                var waiting = Thread.ofVirtual().start(() -> {
+                    try {
+                        reader.poll(Duration.ofSeconds(30), out);
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+                Thread.sleep(200);
+                assertTrue(waiting.isAlive());
+                lives.show(1);
+                waiting.join();
+                if (out.values.isEmpty()) reader.poll(Duration.ZERO, out);
+            }
+            assertEquals(RESET, out.values.getFirst().kind());
+            assertEquals(11, out.values.size());
         }
     }
 
