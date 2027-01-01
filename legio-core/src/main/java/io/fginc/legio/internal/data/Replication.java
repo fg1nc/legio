@@ -4,6 +4,7 @@ import io.fginc.legio.Member;
 import io.fginc.legio.ReplicaState;
 import io.fginc.legio.internal.data.DataMessages.Backup;
 import io.fginc.legio.internal.data.DataMessages.BackupAck;
+import io.fginc.legio.internal.data.DataMessages.Backups;
 import io.fginc.legio.internal.data.DataMessages.Copy;
 import io.fginc.legio.internal.data.DataMessages.Probe;
 import io.fginc.legio.internal.data.Hints.Hint;
@@ -234,7 +235,47 @@ final class Replication {
         return replies.ready.thenApply(accepted -> accepted.size() == backups);
     }
 
-    /** Waits until every future completed, at most {@code patience} in all. */
+    /** The copies of a group of writes, on their way to the backups. */
+    static final class Sending {
+        private final Replies<Message> replies;
+
+        private Sending(Replies<Message> replies) {
+            this.replies = replies;
+        }
+
+        /** Completes once enough backups hold the group, or every backup answered or failed. */
+        CompletableFuture<?> ready() {
+            return replies.ready;
+        }
+
+        /** The copies that hold the whole group so far. */
+        Acknowledged acknowledged() {
+            return new Acknowledged(replies.acceptedSoFar().size() + 1, replies.refusal());
+        }
+    }
+
+    /**
+     * Sends a group of writes without waiting for it. A backup that fails to keep one of them, or does
+     * not answer, leaves a hint to replay for each, as with {@link #write}.
+     *
+     * @param wanted copies to wait for, primary included
+     */
+    Sending send(List<Member> replicas, Backups group, int wanted) {
+        Replies<Message> replies = new Replies<>(replicas.size() - 1, wanted - 1);
+        Message message = group;
+        if (group.writes().size() == 1) {
+            Backups.Write w = group.writes().getFirst();
+            message = new Backup(
+                    group.map(), group.partition(), group.epoch(), w.key(), w.value(), w.event(), w.receipt());
+        }
+        List<byte[]> keys = group.writes().stream().map(Backups.Write::key).toList();
+        for (Member m : replicas.subList(1, replicas.size())) {
+            send(m, message, group.map(), group.partition(), group.epoch(), keys, replies);
+        }
+        return new Sending(replies);
+    }
+
+    /** Waits until every future completed, at most {@code patience} in all ({@code null}: no limit). */
     void await(Collection<? extends CompletableFuture<?>> sent, Duration patience) {
         if (!sent.isEmpty()) await(CompletableFuture.allOf(sent.toArray(CompletableFuture[]::new)), patience);
     }
@@ -245,12 +286,22 @@ final class Replication {
     }
 
     private void send(Member m, Backup backup, Replies<Message> replies) {
-        messenger.request(m.address(), backup).whenComplete((answer, error) -> {
+        send(m, backup, backup.map(), backup.partition(), backup.epoch(), List.of(backup.key()), replies);
+    }
+
+    private void send(
+            Member m,
+            Message copies,
+            String map,
+            int partition,
+            long epoch,
+            List<byte[]> keys,
+            Replies<Message> replies) {
+        messenger.request(m.address(), copies).whenComplete((answer, error) -> {
             boolean ok = answer instanceof BackupAck ack && ack.verdict() == BackupVerdict.ACCEPTED;
             if (!ok) {
-                if (answer instanceof BackupAck ack && ack.verdict() == BackupVerdict.STALE)
-                    stale(backup.partition(), backup.epoch());
-                hints.add(new Hint(m.uuid(), backup.partition(), backup.map(), ByteBuffer.wrap(backup.key())));
+                if (answer instanceof BackupAck ack && ack.verdict() == BackupVerdict.STALE) stale(partition, epoch);
+                for (byte[] key : keys) hints.add(new Hint(m.uuid(), partition, map, ByteBuffer.wrap(key)));
             }
             if (replies != null) replies.receive(answer, ok ? answer : null);
         });

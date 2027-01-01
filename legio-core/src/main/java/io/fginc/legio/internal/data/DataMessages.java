@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Messages of the map service (ids 50–69, 74, 75, 85–88, 95 and 96). */
+/** Messages of the map service (ids 50–69, 74, 75, 84–88, 95 and 96). */
 public final class DataMessages {
 
     private DataMessages() {}
@@ -489,7 +489,49 @@ public final class DataMessages {
         }
     }
 
-    /** What a backup did with a {@link Backup}, and the highest epoch it knows for the partition. */
+    /**
+     * Writes of one map in one partition that the primary copies to a backup together: the backup
+     * makes them durable at once, then answers for all of them, by a {@link BackupAck}, or by a {@link
+     * io.fginc.legio.internal.net.Failure} when it could not keep one of them.
+     */
+    public record Backups(String map, int partition, long epoch, List<Write> writes) implements Message {
+
+        /** One write of the group; the fields of {@link Backup}. */
+        public record Write(byte[] key, Versioned value, EventStamp event, WriteReceipt receipt) {}
+
+        public static final MessageType<Backups> TYPE = new MessageType<>(84, Backups.class, in -> {
+            String map = in.readUTF();
+            int partition = in.readInt();
+            long epoch = in.readLong();
+            int n = BoundedInput.count(in, 1);
+            List<Write> writes = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                byte[] key = Wire.readBytes(in);
+                Versioned value = Wire.readVersioned(in);
+                EventStamp event = EventStamp.of(EventMark.read(in)).with(EventStamp.readFiltered(in));
+                writes.add(new Write(key, value, event, in.readBoolean() ? WriteReceipt.read(in) : null));
+            }
+            return new Backups(map, partition, epoch, writes);
+        });
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeUTF(map);
+            out.writeInt(partition);
+            out.writeLong(epoch);
+            out.writeInt(writes.size());
+            for (Write w : writes) {
+                Wire.writeBytes(out, w.key);
+                Wire.writeVersioned(out, w.value);
+                w.event.mark().write(out);
+                w.event.writeFiltered(out);
+                out.writeBoolean(w.receipt != null);
+                if (w.receipt != null) w.receipt.write(out);
+            }
+        }
+    }
+
+    /** What a backup did with a {@link Backup} or a {@link Backups}, and the highest epoch it knows for the partition. */
     public record BackupAck(BackupVerdict verdict, long epoch) implements Message {
         public static final MessageType<BackupAck> TYPE = new MessageType<>(
                 59, BackupAck.class, in -> new BackupAck(BackupVerdict.values()[in.readByte()], in.readLong()));
