@@ -1184,8 +1184,8 @@ like a single `set`, but in groups from one partition (`MapService.BatchRun.grou
 at most): the partition lock is taken once, the journal is forced once (`inBatch`), then the group leaves for
 each copy in one `Backups` message, which the copy applies and forces in the same way. The copies of all the groups are
 waited for together at the end, with or without a level. A key of the group is confirmed only if the whole group is on
-disk on the requested number of copies. If the `fsync` of the group fails, no key is confirmed and no receipt is kept, but
-their values stay in memory: the outcome is uncertain. A listener can receive the event before the `fsync`.
+disk on the requested number of copies. If the `fsync` of the group fails, no key is confirmed, but their values and
+receipts stay in memory: the outcome is uncertain. A listener can receive the event before the `fsync`.
 A map in front of a database and a request read `callTimeout` late are still processed key by key, because they call the
 database or the copies during the write. If a response is lost without an explicit level, only the keys of
 the request concerned are sent again, with the date of that request (`resentSince`) and the sender
@@ -1645,12 +1645,26 @@ per partition, replicates them and decides on the recovery from the report of th
   the value. A full store refuses before any journaling: a refused write is never
   replayed. `Forget` and `DropMap` need no space: append to the journal, then change in
   memory. An append that fails changes nothing in memory, throws an `UncheckedIOException` and closes
-  the journal (the next one opens a new journal). `always` forces the file at each change, or
-  once at the end of an `inBatch` (`putAll`, migration, merge, expiration sweep, `HandOff`). A failed
-  append in the middle of a batch closes the journal: the store first forces what the batch wrote there, and the end
+  the journal (the next one opens a new journal). `always` forces the file at each change, once at the end of an
+  `inBatch` (migration, merge, expiration sweep, `HandOff`), or outside the lock for an `inGroup` (see "Shared
+  `fsync`"). A failed append closes the journal: the store first forces what is already written there, and the end
   of the batch fails if this `fsync` failed;
   `interval` lets `syncDirty` force all the changed journals in parallel at each period,
   then the directories of the journals created; `none` forces nothing.
+- **Shared `fsync` (`always`).** A write, a group of `putAll` and their copy on a backup go through
+  `PartitionStore.inGroup` (`MapService.durably`): under the partition lock, the record is appended to the journal and
+  the value published; the lock is released; the caller waits for a `CompletableFuture`. One task per partition
+  (`shareSyncs`) forces the journal outside any lock; the groups that end during this `fsync` share the next one.
+  The primary sends nothing to the backups and answers nothing before its own `fsync`; a backup acknowledges only after
+  its own. An `fsync` covers everything that comes before it in the journal: a power cut keeps a prefix of the changes. What
+  forces under the lock (single change, batch, rotation to a snapshot, abandonment or `clear` of a partition, clean
+  shutdown) also satisfies those that wait.
+  **Readers.** An operation on a key that changes nothing (`get`, refused `putIfAbsent`, attempt sent again) waits for
+  the last unsynced change of this key (`unsynced`): a power cut could otherwise take its answer back. Scans, queries,
+  counters and listeners do not wait. **Failure.** All those covered by the `fsync`, and those after, receive the
+  failure: `UnknownOutcomeException` for a write, `Superseded` for a `set` without a level, refusal of a backup. The value stays
+  in memory (undoing it would also involve the indexes, the counters and the blocks), the read of its key is refused, and
+  the `doubt` marker brings the old value back at the restart.
 - **During the periodic `fsync`.** The system blocks the writes to a file during its
   `fsync` (macOS: `F_FULLFSYNC`). `syncDirty` therefore marks each journal that it forces (`forcing`):
   a change of this partition goes into a buffer of the partition (`pending`, in memory), without a
@@ -1663,12 +1677,12 @@ per partition, replicates them and decides on the recovery from the report of th
   the cause (`failure()`, logged as `ERROR`) and from then on refuses every change of a persistent
   map (`UncheckedIOException`, `Refused` for the caller) until the member restarts;
   reads continue on the memory, which contains only accepted changes, except those of the
-  batch (`inBatch`) whose `fsync` failed: they stay there until the restart, without having been confirmed. With
-  `always`, the records written since the last successful `fsync` were refused: the store
+  batch or of the groups whose `fsync` failed: they stay there until the restart, without having been confirmed. With
+  `always`, the records written since the last successful `fsync` were not confirmed: the store
   writes `doubt-<g>` (bytes of journal `g` covered by that `fsync`, written separately, synced,
   renamed); the replay stops at that byte, sets the rest aside like a damaged part,
   rewrites the replayed state as a snapshot, then erases the marker. If the disk refuses the marker too,
-  an error says so: the refused write can then come back. Choice: refuse the whole store rather
+  an error says so: the unconfirmed write can then come back. Choice: refuse the whole store rather
   than only the partition, because a failed `fsync` signals a fault of the disk or of the file
   system, not of one file.
 - **Snapshot.** Beyond `max(persistenceLogBytes, size of the last snapshot)`, the journal is
@@ -1767,13 +1781,16 @@ per partition, replicates them and decides on the recovery from the report of th
   backup is done in a new cluster.
 - **Verification.** `DurablePartitionStoreTest` makes the disk fail at each of its operations
   (30 seeds × each operation), cuts the power (`SimDisk`) and checks: with `always`, the replayed
-  state is that of a step between the last confirmed one and the one in progress; with `interval`, each
+  state is that of a step between the last confirmed one and the one in progress, a change or a group being
+  confirmed only once its `fsync` has returned; with `interval`, each
   partition is at a step between the last successful `syncDirty` and the one in progress. Counter-checks:
   `none`, or erased journals, lose writes. `PersistenceSimulationTest` cuts the power
   of a whole cluster of 3 nodes while clients write; restarts
   first the member with the oldest copies of a cluster of 4 while a reader queries it
   (no read older than a confirmed write, 200 seeds; counter-check without
   the wait); brings back only one member out of three (lost partitions, approval of the operator).
+  `SharedSyncSimulationTest` gives the `fsync` a duration and cuts the power while clients write and read the same
+  keys: neither a confirmed write nor a value read disappears.
   `RestartTest` covers the decisions one by one. `DurablePartitionStoreTest` also checks that a
   write refused by a failed `fsync` does not come back at restart, that the writes made
   during a periodic `fsync` do not reach the file before it ends, that the snapshots of
@@ -1854,11 +1871,9 @@ The node owns the store that it created and closes it at shutdown when it is `Au
   partition, the lock makes the store safe for any caller. Every release is made under the
   write lock; `forEach` copies under the read lock and calls the action outside the lock.
   For a persistent map, the append to the journal is made under the write lock of the store, which
-  keeps the space reserved until the publication. With `persistenceSync=always`, this lock is therefore
-  held during one `fsync` per write: the readers of the same partition that take the read
-  lock (`get`, `forEach`, `sample`, statistics such as `liveCount`) wait for this `fsync`.
-  A future group commit will have to keep the rule "reserve before you journal": the space is
-  reserved, or the refusal decided, before the record enters a commit buffer.
+  keeps the space reserved until the publication: the space is reserved, or the refusal decided, before the record
+  enters the journal. With `persistenceSync=always`, the `fsync` of a write takes place outside this lock (`inGroup`);
+  that of a change made outside a group or a batch keeps it.
 - **Digests.** `forEachVersion` gives no SHA-256: the reconciliation (Merkle) reads the
   value through `get`, as for the heap store, for the partitions that a round reads in full. `version`, called
   before each write to keep the digest of the range, copies only the header of the entry.

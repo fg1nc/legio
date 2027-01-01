@@ -30,11 +30,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -56,15 +59,21 @@ import java.util.random.RandomGenerator;
  * <p><b>Durability</b> ({@link Sync}): {@code ALWAYS} returns from a change once its record is on
  * the disk; {@code INTERVAL} hands the record to the operating system at once and syncs every
  * interval ({@link #syncDirty}); {@code NONE} leaves syncing to the operating system. A batch of
- * changes ({@link #inBatch}: a {@code putAll}, a migrated copy, an expiry sweep) is synced once, at its end. A killed
+ * changes ({@link #inBatch}: a migrated copy, an expiry sweep) is synced once, at its end. A killed
  * process loses nothing that was applied, its records being in the operating system's hands,
  * except with {@code INTERVAL} the changes of a partition made while its journal was being synced:
  * they wait in memory meanwhile, so as not to stall behind the sync, and are written when it ends.
  *
+ * <p><b>Shared syncs.</b> With {@code ALWAYS}, the changes of a group ({@link #inGroup}: a write, a {@code putAll},
+ * the copy of one on a backup) go to the journal and to the wrapped store under the lock of the partition; the sync
+ * runs without it, in a background task. The groups that end during a sync share the next one. Every record before
+ * the one a group waits for is synced with it, so that a power loss keeps a prefix of the changes. A change made
+ * outside a group, and a journal that closes, sync what the groups still wait for.
+ *
  * <p><b>Failed sync.</b> After a sync fails, the operating system may have dropped what it held of
  * the journals, and a later sync may succeed without writing it: every later change of a persistent
  * map is refused until the node restarts ({@link #failure}). With {@code ALWAYS} the records written
- * since the last successful sync were refused to their callers: a {@code doubt-<generation>} marker
+ * since the last successful sync were never confirmed to their callers: a {@code doubt-<generation>} marker
  * says where the journal stops being trusted, and the recovery replays it up to there only.
  *
  * <p><b>Snapshots.</b> When the journals of a partition outgrow both the configured size and its
@@ -159,6 +168,24 @@ final class DurablePartitionStore implements MapJournal {
          * stall behind the sync, and are written as soon as it ends.
          */
         boolean forcing;
+        /** Changes appended since the store opened; counts them for {@link #forced}. */
+        long appended;
+        /** With {@code ALWAYS}, how many of the first {@link #appended} changes are on the disk. */
+        long forced;
+        /** With {@code ALWAYS}, a sync failed: the changes after {@link #forced} never reach the disk. */
+        boolean lost;
+        /** In a group: its changes are synced after it. */
+        boolean grouped;
+        /** The last change, as {@link #appended} counts them, of each entry a group changed after {@link #forced}; in order. */
+        final LinkedHashMap<EntryId, Long> unsynced = new LinkedHashMap<>();
+        /** A task runs {@link #shareSyncs} for the partition. */
+        boolean sharing;
+        /** What the groups that the shared sync under way covers wait for; {@code null} when none runs. */
+        CompletableFuture<Void> syncing;
+        /** The last change that {@link #syncing} covers. */
+        long syncingTo;
+        /** What the groups of the next shared sync wait for; {@code null} while there is none. */
+        CompletableFuture<Void> nextSync;
         /** Records appended while {@link #forcing}, not yet written to the journal. */
         byte[] pending = new byte[0];
 
@@ -192,6 +219,19 @@ final class DurablePartitionStore implements MapJournal {
         Part(int id, Path dir) {
             this.id = id;
             this.dir = dir;
+        }
+    }
+
+    /** An entry of a partition. */
+    private record EntryId(String map, ByteBuffer key) {
+        /** The entry a record changes; {@code null} for a whole map. */
+        static EntryId of(Change change) {
+            return switch (change) {
+                case Put put -> new EntryId(put.map(), ByteBuffer.wrap(put.key()));
+                case Forget forget -> new EntryId(forget.map(), ByteBuffer.wrap(forget.key()));
+                case DropMap drop -> null;
+                case End end -> null;
+            };
         }
     }
 
@@ -638,10 +678,9 @@ final class DurablePartitionStore implements MapJournal {
                     part.log.append(record);
                 }
             } catch (IOException e) {
-                // A torn append retires this journal. The next periodic sync will see only
-                // its successor, so first force the earlier acknowledged records here. So must a
-                // batch, whose end forces the successor only.
-                if (sync == Sync.INTERVAL || sync == Sync.ALWAYS && part.batch > 0) {
+                // A torn append retires this journal. The next sync, periodic, shared or at the end
+                // of a batch, will see only its successor: force the earlier records here.
+                if (sync != Sync.NONE) {
                     try {
                         forceLocked(part);
                     } catch (UncheckedIOException failedSync) {
@@ -657,9 +696,14 @@ final class DurablePartitionStore implements MapJournal {
             part.logBytes += size;
             part.logLength += size;
             part.dirty = true;
+            part.appended++;
             records.incrementAndGet();
             appended.addAndGet(size);
-            if (sync == Sync.ALWAYS && part.batch == 0) {
+            EntryId entry = part.grouped ? EntryId.of(change) : null;
+            if (entry != null) {
+                part.unsynced.remove(entry); // in the order of the changes
+                part.unsynced.put(entry, part.appended);
+            } else if (sync == Sync.ALWAYS && (part.batch == 0 || part.grouped)) {
                 forceLocked(part);
             }
         }
@@ -728,18 +772,124 @@ final class DurablePartitionStore implements MapJournal {
             part.writePending();
             part.log.force();
         } catch (IOException e) {
-            if (sync == Sync.ALWAYS) {
-                recordDoubt(part);
-                part.batchLost |= part.batch > 0;
-            }
-            abandonLog(part);
-            syncFailed(part.id, e);
+            lose(part, e);
             throw new UncheckedIOException(
                     "Cannot sync the journal of partition " + part.id + " in " + root + ": " + e.getMessage(), e);
         }
-        part.dirty = false;
-        part.forcedLength = part.logLength;
+        forced(part, part.appended, part.logLength);
         countSync(System.nanoTime() - start);
+    }
+
+    /** Caller holds the part. Its changes up to {@code change}, the first {@code length} bytes of the journal, are on the disk. */
+    private static void forced(Part part, long change, long length) {
+        part.forced = Math.max(part.forced, change);
+        part.forcedLength = Math.max(part.forcedLength, length);
+        part.dirty = part.appended > part.forced;
+        Iterator<Long> oldest = part.unsynced.values().iterator();
+        while (oldest.hasNext() && oldest.next() <= part.forced) {
+            oldest.remove();
+        }
+    }
+
+    /** Caller holds the part, whose open journal failed a sync. */
+    private void lose(Part part, IOException e) {
+        if (sync == Sync.ALWAYS) {
+            recordDoubt(part);
+            part.lost = true;
+            part.batchLost |= part.batch > 0;
+        }
+        abandonLog(part);
+        syncFailed(part.id, e);
+    }
+
+    /** Caller holds the part. What to wait for until the change {@code at} is on the disk; {@code null} when it is. */
+    private CompletableFuture<Void> shared(Part part, long at) {
+        if (at <= part.forced) {
+            return null;
+        }
+        if (part.lost) {
+            return CompletableFuture.failedFuture(notKept(part));
+        }
+        if (part.syncing != null && at <= part.syncingTo) {
+            return part.syncing;
+        }
+        if (part.nextSync != null) {
+            return part.nextSync;
+        }
+        CompletableFuture<Void> next = new CompletableFuture<>();
+        part.nextSync = next;
+        if (!part.sharing) {
+            part.sharing = true;
+            try {
+                background.accept(() -> shareSyncs(part));
+            } catch (RuntimeException | Error e) {
+                part.sharing = false;
+                part.nextSync = null;
+                throw e;
+            }
+        }
+        return next;
+    }
+
+    /** Syncs the journal of the partition once for all the groups that wait, as long as there are some. */
+    private void shareSyncs(Part part) {
+        while (true) {
+            CompletableFuture<Void> waiting;
+            StorageDisk.AppendFile log;
+            long to;
+            long length;
+            synchronized (part) {
+                waiting = part.nextSync;
+                part.nextSync = null;
+                if (waiting == null) {
+                    part.sharing = false;
+                    return;
+                }
+                to = part.appended;
+                part.syncing = waiting;
+                part.syncingTo = to;
+                log = part.dirty ? part.log : null;
+                length = part.logLength;
+            }
+            long start = System.nanoTime();
+            IOException failed = null;
+            if (log != null) {
+                try {
+                    log.force();
+                } catch (IOException e) {
+                    failed = e;
+                } catch (RuntimeException | Error e) {
+                    failed = new IOException(e); // nobody may wait for ever
+                }
+            }
+            UncheckedIOException lost;
+            synchronized (part) {
+                // Otherwise the journal was closed meanwhile: synced first, or lost.
+                if (log != null && part.log == log) {
+                    if (failed == null) {
+                        forced(part, to, length);
+                        countSync(System.nanoTime() - start);
+                    } else {
+                        lose(part, failed);
+                    }
+                }
+                part.syncing = null;
+                lost = to <= part.forced ? null : notKept(part);
+            }
+            if (lost == null) {
+                waiting.complete(null);
+            } else {
+                waiting.completeExceptionally(lost);
+            }
+        }
+    }
+
+    /** Why changes that a group made are not on the disk. */
+    private UncheckedIOException notKept(Part part) {
+        String why = failure != null ? failure : "the journal is closed";
+        return new UncheckedIOException(
+                "The journal of partition " + part.id + " in " + root + " did not keep the last changes: " + why,
+                new IOException(why));
     }
 
     /**
@@ -771,7 +921,7 @@ final class DurablePartitionStore implements MapJournal {
 
     /**
      * Caller holds the part, whose journal just failed its sync with {@code ALWAYS}: its records
-     * after the last successful sync were refused, and must not come back at the next recovery.
+     * after the last successful sync were never confirmed, and must not come back at the next recovery.
      * Records, durably if the disk still allows, where the journal stops being trusted.
      */
     private void recordDoubt(Part part) {
@@ -801,7 +951,8 @@ final class DurablePartitionStore implements MapJournal {
      * Syncs the journals changed since their last sync, several at once, then the directories of
      * the journals created meanwhile: what {@link Sync#INTERVAL} runs every interval, and a graceful
      * stop once. Changes go on meanwhile: those of a journal being synced wait in memory, and are
-     * written to it as soon as its sync ends, so that no writer stalls behind a sync.
+     * written to it as soon as its sync ends, so that no writer stalls behind a sync. With
+     * {@link Sync#ALWAYS}, syncs what the groups still wait for, one journal after the other.
      *
      * @return whether every change made before the call is now on the disk. A failed sync is logged,
      *     and the store refuses every later change of a persistent map ({@link #failure()})
@@ -815,6 +966,18 @@ final class DurablePartitionStore implements MapJournal {
     private boolean syncDirtyLocked() {
         if (failure != null) {
             return false;
+        }
+        if (sync == Sync.ALWAYS) {
+            try {
+                for (Part part : parts) {
+                    synchronized (part) {
+                        forceLocked(part);
+                    }
+                }
+                return true;
+            } catch (UncheckedIOException logged) {
+                return false;
+            }
         }
         List<StorageDisk.AppendFile> logs = new ArrayList<>();
         Map<StorageDisk.AppendFile, Part> owners = new java.util.IdentityHashMap<>();
@@ -946,6 +1109,9 @@ final class DurablePartitionStore implements MapJournal {
                 LOG.log(System.Logger.Level.WARNING, "Cannot close the journal of partition " + partition, e);
             } catch (UncheckedIOException syncFailed) {
                 snapshotsRunning.decrementAndGet();
+                if (part.grouped) {
+                    return; // the change is made: what its group waits for tells of the failure
+                }
                 throw syncFailed; // the change that called is refused
             } finally {
                 part.log = null;
@@ -1339,9 +1505,17 @@ final class DurablePartitionStore implements MapJournal {
 
     /**
      * Caller holds the part. Renames its directory, if any, to {@code target}, and starts its journal again from
-     * nothing; changes nothing when the rename fails.
+     * nothing; changes nothing when the rename fails. Syncs first what groups still wait for: the copy they
+     * changed may have gone to another member since.
      */
     private void detach(Part part, Path target) throws IOException {
+        if (sync == Sync.ALWAYS) {
+            try {
+                forceLocked(part);
+            } catch (UncheckedIOException logged) {
+                // the groups hear of it
+            }
+        }
         if (disk.isDirectory(part.dir)) {
             disk.move(part.dir, target);
         }
@@ -1358,6 +1532,7 @@ final class DurablePartitionStore implements MapJournal {
         part.dirty = false;
         part.pendingLength = 0;
         part.forcing = false;
+        part.unsynced.clear();
     }
 
     /** The writes of a batch are synced once, when the outermost batch ends. */
@@ -1386,6 +1561,46 @@ final class DurablePartitionStore implements MapJournal {
                     }
                 }
             }
+        }
+    }
+
+    /** With {@code ALWAYS}, the writes of a group share a sync with those of others, after the group. */
+    @Override
+    public CompletableFuture<Void> inGroup(int partition, String map, byte[] key, Runnable writes) {
+        Part part = parts[partition];
+        long before;
+        boolean groups;
+        synchronized (part) {
+            before = part.appended;
+            groups = sync == Sync.ALWAYS && part.batch == 0;
+            if (groups) {
+                part.batch++;
+                part.grouped = true;
+            }
+        }
+        if (!groups) {
+            inBatch(partition, writes);
+            return null;
+        }
+        boolean ended = false;
+        try {
+            writes.run();
+            ended = true;
+        } finally {
+            synchronized (part) {
+                part.batch--;
+                part.grouped = false;
+                part.batchLost = false; // what the group waits for says so
+                if (!ended) {
+                    forceLocked(part); // nobody will wait for what it changed before it failed
+                }
+            }
+        }
+        synchronized (part) {
+            Long last = key == null || part.appended > before
+                    ? Long.valueOf(part.appended)
+                    : part.unsynced.get(new EntryId(map, ByteBuffer.wrap(key)));
+            return last == null ? null : shared(part, last);
         }
     }
 

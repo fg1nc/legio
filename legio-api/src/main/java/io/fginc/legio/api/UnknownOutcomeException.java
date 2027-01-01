@@ -10,6 +10,10 @@ package io.fginc.legio.api;
  * ends this way only when no copy can tell any more whether the lost attempt ran (receipt
  * forgotten, copy back from disk alone). Reads can always be sent again.
  *
+ * <p>A write of a persistent map synced before its answer ends this way too when the disk of its primary fails
+ * that sync: the primary has the write in memory, and a restart may bring back what was there before. It refuses
+ * to read the entry until then.
+ *
  * <p>A task ends this way when its caller lost track of it while the member running it stays in the
  * cluster: that member no longer knows the task (it restarted or dropped it) and its result never
  * came, or it has not answered for {@code operationTimeout}. The task may have run, once, or not at

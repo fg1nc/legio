@@ -470,7 +470,7 @@ public final class Node {
                             new MapJournal.Settings(dir, sync, config.persistenceLogBytes()),
                             config.partitionCount(),
                             this::persistent,
-                            task -> scheduler.execute("persistence-snapshot", task),
+                            task -> scheduler.execute("persistence", task),
                             clock::millis);
         } catch (IOException | IllegalStateException e) {
             throw new LegioException("Cannot keep the persistent maps in " + dir + ": " + e.getMessage(), e);

@@ -73,6 +73,7 @@ public final class SimDisk implements StorageDisk {
     private long failAt = Long.MAX_VALUE;
     private long forces;
     private boolean failNextForce;
+    private Runnable onForce;
 
     public SimDisk() {
         Path root = key(Path.of("/"));
@@ -96,6 +97,11 @@ public final class SimDisk implements StorageDisk {
      */
     public synchronized void failNextForce() {
         failNextForce = true;
+    }
+
+    /** Runs {@code action} at the start of each file sync, without the lock of this disk; {@code null}: nothing. */
+    public synchronized void onForce(Runnable action) {
+        onForce = action;
     }
 
     /** Changes made so far: what {@link #failAfter} counts. */
@@ -374,6 +380,14 @@ public final class SimDisk implements StorageDisk {
 
         @Override
         public void force() throws IOException {
+            Runnable started;
+            int covered;
+            synchronized (SimDisk.this) {
+                open();
+                started = onForce;
+                covered = inode.length;
+            }
+            if (started != null) started.run();
             synchronized (SimDisk.this) {
                 open();
                 change("force " + path + " " + inode.length);
@@ -382,7 +396,7 @@ public final class SimDisk implements StorageDisk {
                     throw new IOException("write-back failed (simulated)");
                 }
                 forces++;
-                inode.synced = inode.length;
+                inode.synced = Math.max(inode.synced, started == null ? inode.length : covered);
             }
         }
 

@@ -1128,6 +1128,7 @@ io.fginc.legio.spi.PartitionStore.forEachVersion(int, java.lang.String, long, in
 io.fginc.legio.spi.PartitionStore.forEachVersion(int, java.util.function.Consumer<io.fginc.legio.spi.EntryVersion>): void
 io.fginc.legio.spi.PartitionStore.get(int, java.lang.String, [B): io.fginc.legio.spi.Versioned
 io.fginc.legio.spi.PartitionStore.inBatch(int, java.lang.Runnable): void
+io.fginc.legio.spi.PartitionStore.inGroup(int, java.lang.String, [B, java.lang.Runnable): java.util.concurrent.CompletableFuture<java.lang.Void>
 io.fginc.legio.spi.PartitionStore.isEmpty(int): boolean
 io.fginc.legio.spi.PartitionStore.liveBytes(int, java.lang.String): long
 io.fginc.legio.spi.PartitionStore.liveCount(int, java.lang.String): int

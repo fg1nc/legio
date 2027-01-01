@@ -1844,7 +1844,8 @@ public final class LegioConfig {
         ///
         /// - `ALWAYS`: a write is acknowledged once synced (`fsync`) on every copy
         ///       that took it. Nothing acknowledged is lost, even if every machine loses power at
-        ///       once. Each write waits for a sync of its partition's journal; a migrated copy or an
+        ///       once. Each write waits for a sync of its partition's journal, shared by the
+        ///       writes of the partition that wait at the same time; a migrated copy or an
         ///       expiry sweep is synced once.
         /// - `INTERVAL`: synced every [#persistenceSyncInterval] (default 100 ms).
         ///       Machines losing power together lose at most the writes of their last interval; a

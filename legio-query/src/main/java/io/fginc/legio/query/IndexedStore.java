@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -335,6 +336,11 @@ final class IndexedStore implements QueryStore<IndexType> {
     @Override
     public void inBatch(int partition, Runnable writes) {
         store.inBatch(partition, writes);
+    }
+
+    @Override
+    public CompletableFuture<Void> inGroup(int partition, String map, byte[] key, Runnable writes) {
+        return store.inGroup(partition, map, key, writes);
     }
 
     @Override

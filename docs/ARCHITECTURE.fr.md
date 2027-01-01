@@ -1184,8 +1184,8 @@ comme un `set` seul, mais par groupes d'une partition (`MapService.BatchRun.grou
 au plus) : le verrou de la partition est pris une fois, le journal forcé une fois (`inBatch`), puis le groupe part vers
 chaque copie en un message `Backups`, que la copie applique et force de même. Les copies de tous les groupes sont
 attendues ensemble à la fin, avec ou sans niveau. Une clé du groupe n'est confirmée que si tout le groupe est sur le
-disque du nombre de copies demandé. Si le `fsync` du groupe échoue, aucune ne l'est et aucun reçu n'est gardé, mais
-leurs valeurs restent en mémoire : le résultat est incertain. Un écouteur peut recevoir l'événement avant le `fsync`.
+disque du nombre de copies demandé. Si le `fsync` du groupe échoue, aucune ne l'est, mais leurs valeurs et leurs
+reçus restent en mémoire : le résultat est incertain. Un écouteur peut recevoir l'événement avant le `fsync`.
 Une map devant une base et une requête lue avec `callTimeout` de retard restent clé par clé, car elles appellent la
 base ou les copies pendant l'écriture. En cas de réponse perdue sans niveau explicite, seules les clés de
 la requête concernée sont renvoyées avec la date de cette requête (`resentSince`) et l'émetteur
@@ -1649,12 +1649,27 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   la valeur. Un store plein refuse avant toute journalisation : une écriture refusée n'est jamais
   rejouée. `Forget` et `DropMap` ne demandent pas de place : ajout au journal, puis changement en
   mémoire. Un ajout qui échoue ne change rien en mémoire, lève une `UncheckedIOException` et ferme
-  le journal (le suivant en ouvre un nouveau). `always` force le fichier à chaque changement, ou
-  une fois à la fin d'un `inBatch` (`putAll`, migration, fusion, balayage d'expiration, `HandOff`). Un
-  ajout raté au milieu d'un lot ferme le journal : le store force d'abord ce que le lot y a écrit, et la fin
-  du lot échoue si ce `fsync` a échoué ;
+  le journal (le suivant en ouvre un nouveau). `always` force le fichier à chaque changement,
+  une fois à la fin d'un `inBatch` (migration, fusion, balayage d'expiration, `HandOff`), ou hors du verrou
+  pour un `inGroup` (voir « `fsync` partagé »). Un ajout raté ferme le journal : le store force d'abord ce
+  qui y est déjà écrit, et la fin du lot échoue si ce `fsync` a échoué ;
   `interval` laisse `syncDirty` forcer tous les journaux changés en parallèle à chaque période,
   puis les répertoires des journaux créés ; `none` ne force rien.
+- **`fsync` partagé (`always`).** Une écriture, un groupe de `putAll` et leur copie sur un secours passent par
+  `PartitionStore.inGroup` (`MapService.durably`) : sous le verrou de la partition, l'enregistrement est ajouté au
+  journal et la valeur publiée ; le verrou est rendu ; l'appelant attend un `CompletableFuture`. Une tâche par
+  partition (`shareSyncs`) force le journal hors de tout verrou ; les groupes finis pendant ce `fsync` partagent
+  le suivant. Le primaire n'envoie rien aux secours et ne répond rien avant son propre `fsync` ; un secours
+  n'acquitte qu'après le sien. Un `fsync` couvre tout ce qui précède dans le journal : une coupure garde
+  un préfixe des changements. Ce qui force sous le verrou (changement seul, lot, rotation vers un
+  instantané, abandon ou `clear` d'une partition, arrêt propre) satisfait aussi ceux qui attendent.
+  **Lecteurs.** Une opération sur une clé qui ne change rien (`get`, `putIfAbsent` refusé, tentative renvoyée)
+  attend le dernier changement non synchronisé de cette clé (`unsynced`) : sa réponse serait sinon reprise par une
+  coupure. Les parcours, les requêtes, les compteurs et les écouteurs n'attendent pas. **Échec.** Tous ceux
+  que couvre le `fsync`, et ceux d'après, reçoivent l'échec : `UnknownOutcomeException` pour une écriture,
+  `Superseded` pour un `set` sans niveau, refus d'un secours. La valeur reste en mémoire (la défaire toucherait
+  aussi les index, les compteurs et les blocs), la lecture de sa clé est refusée, et le marqueur `doubt`
+  ramène l'ancienne valeur au redémarrage.
 - **Pendant le `fsync` périodique.** Le système bloque les écritures d'un fichier pendant son
   `fsync` (macOS : `F_FULLFSYNC`). `syncDirty` marque donc chaque journal qu'il force (`forcing`) :
   un changement de cette partition va dans un tampon de la partition (`pending`, en mémoire), sans
@@ -1667,12 +1682,12 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   la cause (`failure()`, journalisée en `ERROR`) et refuse dès lors tout changement d'une map
   persistante (`UncheckedIOException`, `Refused` pour l'appelant) jusqu'au redémarrage du membre ;
   les lectures continuent sur la mémoire, qui ne contient que des changements acceptés, sauf ceux du
-  lot (`inBatch`) dont le `fsync` a échoué : ils y restent jusqu'au redémarrage, sans avoir été confirmés. En
-  `always`, les enregistrements écrits depuis le dernier `fsync` réussi ont été refusés : le store
+  lot ou des groupes dont le `fsync` a échoué : ils y restent jusqu'au redémarrage, sans avoir été confirmés. En
+  `always`, les enregistrements écrits depuis le dernier `fsync` réussi n'ont pas été confirmés : le store
   écrit `doubt-<g>` (octets du journal `g` couverts par ce `fsync`, écrit à part, synchronisé,
   renommé) ; la relecture s'arrête à cet octet, met la suite de côté comme une partie abîmée,
   réécrit l'état relu en instantané puis efface le marqueur. Si le disque refuse aussi le marqueur,
-  une erreur le dit : l'écriture refusée peut alors revenir. Choix : refuser tout le store plutôt
+  une erreur le dit : l'écriture non confirmée peut alors revenir. Choix : refuser tout le store plutôt
   que la seule partition, car un `fsync` raté signale un défaut du disque ou du système de
   fichiers, pas d'un fichier.
 - **Instantané.** Au-delà de `max(persistenceLogBytes, taille du dernier instantané)`, le journal est
@@ -1771,13 +1786,16 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   sauvegarde se fait dans un cluster neuf.
 - **Vérification.** `DurablePartitionStoreTest` fait échouer le disque à chacune de ses opérations
   (30 graines × chaque opération), coupe le courant (`SimDisk`) et vérifie : en `always`, l'état
-  relu est celui d'une étape entre la dernière confirmée et celle en cours ; en `interval`, chaque
+  relu est celui d'une étape entre la dernière confirmée et celle en cours, un changement ou un groupe n'étant
+  confirmé qu'une fois son `fsync` rendu ; en `interval`, chaque
   partition est à une étape entre le dernier `syncDirty` réussi et celle en cours. Contre-preuves :
   `none`, ou journaux effacés, perdent des écritures. `PersistenceSimulationTest` coupe le courant
   de tout un cluster de 3 nœuds pendant que des clients écrivent ; fait redémarrer
   d'abord le membre aux copies les plus anciennes d'un cluster de 4 pendant qu'un lecteur l'interroge
   (aucune lecture plus ancienne qu'une écriture confirmée, 200 graines ; contre-preuve sans
   attente) ; ne fait revenir qu'un membre sur trois (partitions perdues, accord de l'opérateur).
+  `SharedSyncSimulationTest` donne une durée aux `fsync` et coupe le courant pendant que des clients écrivent et
+  lisent les mêmes clés : ni une écriture confirmée ni une valeur lue ne disparaît.
   `RestartTest` couvre les décisions une à une. `DurablePartitionStoreTest` vérifie aussi qu'une
   écriture refusée par un `fsync` raté ne revient pas au redémarrage, que les écritures faites
   pendant un `fsync` périodique n'atteignent pas le fichier avant sa fin, que les instantanés de
@@ -1858,11 +1876,9 @@ Le nœud possède le store qu'il a créé et le ferme à son arrêt quand il est
   partition, le verrou rend le store sûr pour tout appelant. Toute libération se fait sous le
   verrou d'écriture ; `forEach` copie sous le verrou de lecture et appelle l'action hors verrou.
   Pour une map persistante, l'ajout au journal se fait sous le verrou d'écriture du store, qui
-  garde la place réservée jusqu'à la publication. En `persistenceSync=always`, ce verrou est donc
-  tenu pendant un `fsync` par écriture : les lecteurs de la même partition qui prennent le verrou
-  de lecture (`get`, `forEach`, `sample`, statistiques comme `liveCount`) attendent ce `fsync`.
-  Un futur commit groupé devra garder la règle « réserver avant de journaliser » : la place est
-  réservée, ou le refus décidé, avant que l'enregistrement entre dans un tampon de commit.
+  garde la place réservée jusqu'à la publication : la place est réservée, ou le refus décidé, avant que
+  l'enregistrement entre dans le journal. En `persistenceSync=always`, le `fsync` d'une écriture se fait
+  hors de ce verrou (`inGroup`) ; celui d'un changement fait hors d'un groupe ou d'un lot le garde.
 - **Empreintes.** `forEachVersion` ne donne pas de SHA-256 : la réconciliation (Merkle) lit la
   valeur par `get`, comme pour le store sur le tas, pour les partitions qu'un tour lit en entier. `version`,
   appelée avant chaque écriture pour tenir l'empreinte de la plage, ne copie que l'en-tête de l'entrée.

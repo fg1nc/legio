@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
@@ -179,6 +180,29 @@ public interface PartitionStore {
     /// @param writes group of updates to perform in the same partition
     default void inBatch(int partition, Runnable writes) {
         writes.run();
+    }
+
+    /// Like [#inBatch], for writes to confirm outside the lock of the partition: returns what to wait for
+    /// before telling anyone that the changes of `writes` are made, or what the entry holds. A store that
+    /// syncs each change lets the next callers of the partition go on meanwhile, and syncs their changes
+    /// together.
+    ///
+    /// The changes are in memory at once, ahead of the disk. The result covers them or, when `writes`
+    /// changed nothing, the last change of the entry, which another caller may still be waiting for. It
+    /// completes with an `UncheckedIOException` when the disk did not keep them; they stay in memory, and
+    /// every later call about the same entry gives a failed result too.
+    ///
+    /// Called inside a batch or another group, the outer one answers for the changes. The default is
+    /// [#inBatch], after which there is nothing to wait for.
+    ///
+    /// @param partition zero-based partition holding the data
+    /// @param map name of the map of the entry, ignored without a key
+    /// @param key serialized key of the entry `writes` reads or changes; `null` for any entry of the partition
+    /// @param writes group of updates to perform in the same partition
+    /// @return what to wait for once the lock is released, or `null` when everything is on the disk
+    default CompletableFuture<Void> inGroup(int partition, String map, byte[] key, Runnable writes) {
+        inBatch(partition, writes);
+        return null;
     }
 
     /// Forgets the entry entirely, leaving no removal marker.

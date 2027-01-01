@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -381,6 +382,11 @@ public final class BlockPartitionStore implements PartitionStore {
     @Override
     public void inBatch(int partition, Runnable writes) {
         entries.inBatch(partition, writes);
+    }
+
+    @Override
+    public CompletableFuture<Void> inGroup(int partition, String map, byte[] key, Runnable writes) {
+        return entries.inGroup(partition, map, key, writes);
     }
 
     @Override

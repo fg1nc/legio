@@ -72,7 +72,7 @@ public final class Simulation implements AutoCloseable {
         this.defaultService = builder.defaultService;
         this.seed = builder.seed;
         this.random = new SplittableRandom(seed);
-        this.scheduler = new SimScheduler(random.split());
+        this.scheduler = new SimScheduler(random.split(), builder.diskTime);
         this.network = new SimNetwork(scheduler, random.split());
         this.network.latency(builder.minLatency, builder.maxLatency);
         this.network.lossRate(builder.lossRate);
@@ -388,6 +388,7 @@ public final class Simulation implements AutoCloseable {
         private Duration maxLatency = Duration.ofMillis(2);
         private double lossRate;
         private long bandwidth;
+        private Duration diskTime = Duration.ZERO;
         private Capability defaultService = io.fginc.legio.dataset.api.Datasets.SERVICE;
 
         /** Run stream scenarios without making storage and dataset scenarios depend on the stream jar. */
@@ -426,6 +427,15 @@ public final class Simulation implements AutoCloseable {
         /** Bytes per second of each one-way link between two hosts; default 0, no limit. */
         public Builder bandwidth(long bytesPerSecond) {
             bandwidth = bytesPerSecond;
+            return this;
+        }
+
+        /**
+         * Shared syncs and snapshots of the persistent maps take a random time up to {@code max}, during which
+         * the node goes on and may crash; default 0.
+         */
+        public Builder diskTime(Duration max) {
+            diskTime = Objects.requireNonNull(max);
             return this;
         }
 
