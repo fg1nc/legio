@@ -6,30 +6,34 @@
     <title>Legio — Grille de données et de calcul pour la JVM</title>
     <meta
       name="description"
-      content="Legio répartit vos données entre plusieurs serveurs, en garde des copies et exécute vos calculs Java au plus près d’elles. Open source, un premier cluster en cinq minutes avec Docker."
+      content="Legio répartit les données de votre application Java entre plusieurs serveurs et garde une copie de chaque entrée. Si un serveur s’arrête, la copie prend le relais. Open source, licence Apache 2.0."
     />
     <link rel="canonical" href="https://getlegio.dev/" />
+    <link rel="alternate" hreflang="fr" href="https://getlegio.dev/" />
+    <link rel="alternate" hreflang="en" href="https://getlegio.dev/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://getlegio.dev/en/" />
     <link rel="icon" type="image/svg+xml" href="./casque.svg" />
     <meta name="theme-color" content="#101831" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Legio" />
     <meta property="og:locale" content="fr_FR" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:url" content="https://getlegio.dev/" />
-    <meta property="og:title" content="Legio — Le calcul au plus près des données" />
+    <meta property="og:title" content="Legio — Perdez un serveur, pas vos données" />
     <meta
       property="og:description"
-      content="Une grille de données et de calcul distribuée pour la JVM. Open source, un premier cluster en cinq minutes avec Docker."
+      content="Vos données Java sur plusieurs serveurs, avec une copie de secours. Open source, un premier cluster en cinq minutes avec Docker."
     />
-    <meta property="og:image" content="https://getlegio.dev/apercu.png" />
+    <meta property="og:image" content="https://getlegio.dev/apercu.png?v=20270101" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Legio, le calcul au plus près des données. Un Colisée bleu relié à sept serveurs."
+      content="Legio. Perdez un serveur, pas vos données. Un Colisée bleu relié à sept serveurs."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <!-- The edge cache keeps a stylesheet or a script for hours: change the number when the file changes. -->
-    <link rel="stylesheet" href="./site.css?v=20261230" />
+    <link rel="stylesheet" href="./site.css?v=20270101" />
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -68,9 +72,12 @@
         ><a href="#fonctions">Fonctionnalités</a><a class="wide" href="#java">Java</a
         ><a href="https://docs.getlegio.dev/">Documentation</a>
       </nav>
-      <a class="repo" href="https://github.com/fg1nc/legio"
-        ><svg aria-hidden="true"><use href="#github" /></svg>GitHub</a
-      >
+      <div class="side">
+        <a class="lang" href="./en/" hreflang="en" lang="en">English</a>
+        <a class="repo" href="https://github.com/fg1nc/legio"
+          ><svg aria-hidden="true"><use href="#github" /></svg>GitHub</a
+        >
+      </div>
       </div>
     </header>
 
@@ -82,10 +89,11 @@
             Divide et impera
             <svg aria-hidden="true"><use href="#laurier" /></svg>
           </div>
-          <h1>Le calcul<br />au plus près<br /><em>des données.</em></h1>
+          <h1>Perdez un<br />serveur, pas<br /><em>vos données.</em></h1>
           <p>
-            Legio est une grille de données et de calcul distribuée pour la JVM. Elle répartit vos données
-            entre plusieurs serveurs, en garde des copies et exécute vos traitements là où elles se trouvent.
+            Legio répartit les données de votre application Java entre plusieurs serveurs et garde une copie
+            de chaque entrée. Si un serveur s’arrête, la copie prend le relais. Partagez un cache entre vos
+            instances Spring Boot, ou lancez vos calculs au plus près des données.
           </p>
           <div class="actions">
             <a class="btn primary" href="#demarrage"
@@ -93,8 +101,8 @@
             ></a>
             <a class="btn secondary" href="https://docs.getlegio.dev/">Lire la documentation</a>
           </div>
-          <a class="release" href="https://github.com/fg1nc/legio/releases/tag/v0.9.0"
-            ><b>Bêta publique 0.9.0</b><span>Open source, licence Apache 2.0</span></a
+          <a class="release" href="https://github.com/fg1nc/legio/releases/tag/v0.10.0"
+            ><b>Bêta publique 0.10.0</b><span>Open source, licence Apache 2.0</span></a
           >
         </div>
         <div class="art">
@@ -521,7 +529,7 @@
               <code>monde</code>.
             </p>
             <p>
-              La version 0.9.0 vient du dépôt Maven public <code>maven.getlegio.dev</code>, sans compte ni
+              La version 0.10.0 vient du dépôt Maven public <code>maven.getlegio.dev</code>, sans compte ni
               jeton.
             </p>
             <a class="link" href="https://docs.getlegio.dev/modules/"
@@ -570,7 +578,7 @@ public class Demo {
                 </div>
                 <pre tabindex="0"><code>plugins { application }
 repositories { maven { url = uri("https://maven.getlegio.dev") } }
-dependencies { implementation("io.fginc.legio:legio-nuntius:0.9.0") }
+dependencies { implementation("io.fginc.legio:legio-nuntius:0.10.0") }
 application { mainClass.set("Demo") }</code></pre>
               </div>
             </div>
@@ -600,7 +608,7 @@ application { mainClass.set("Demo") }</code></pre>
     &lt;dependency&gt;
       &lt;groupId&gt;io.fginc.legio&lt;/groupId&gt;
       &lt;artifactId&gt;legio-nuntius&lt;/artifactId&gt;
-      &lt;version&gt;0.9.0&lt;/version&gt;
+      &lt;version&gt;0.10.0&lt;/version&gt;
     &lt;/dependency&gt;
   &lt;/dependencies&gt;
 &lt;/project&gt;</code></pre>
@@ -739,6 +747,6 @@ application { mainClass.set("Demo") }</code></pre>
         <a href="https://github.com/fg1nc/legio/blob/main/LICENSE">Licence</a>
       </nav>
     </footer>
-    <script src="./site.js?v=20261230"></script>
+    <script src="./site.js?v=20270101"></script>
   </body>
 </html>
