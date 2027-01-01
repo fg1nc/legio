@@ -14,15 +14,15 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Messages of map events (ids 90–99): subscriptions, and the events primaries send to subscribers. */
+/** Messages of map events (ids 89–94, 99): subscriptions, and the events primaries send to subscribers. */
 public final class EventMessages {
 
     private EventMessages() {}
 
     /**
      * Asks a data member to send the events of {@code map} to {@code subscriber}; answered by an
-     * {@link io.fginc.legio.internal.net.Ack}. Sent again periodically: a member that already has the
-     * subscription changes nothing.
+     * {@link io.fginc.legio.internal.net.Ack}. Sent again to a member that lost it ({@link Renew}): one that
+     * already has the subscription changes nothing.
      *
      * @param resets the subscriber reads {@link Item#CLEARED} and {@link Item#RESET} items; a
      *               subscriber of the previous generation (field absent, false) gets a
@@ -98,6 +98,56 @@ public final class EventMessages {
         @Override
         public void write(DataOutput out) throws IOException {
             out.writeUTF(Wire.refusal(reason));
+        }
+    }
+
+    /**
+     * The subscriptions a member counts on a data member to have, sent every second; answered by the
+     * {@link Unknown} ones, which the subscriber then sends again.
+     */
+    public record Renew(List<Renewal> subscriptions) implements Message {
+        /** Most subscriptions in a message, for about 400 KB. */
+        static final int LIMIT = 10_000;
+
+        /** @param established see {@link Subscribe#established} */
+        public record Renewal(String id, boolean established) {}
+
+        public static final MessageType<Renew> TYPE = new MessageType<>(99, Renew.class, in -> {
+            int n = BoundedInput.count(in, 3);
+            List<Renewal> subscriptions = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                subscriptions.add(new Renewal(in.readUTF(), in.readBoolean()));
+            }
+            return new Renew(subscriptions);
+        });
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeInt(subscriptions.size());
+            for (Renewal subscription : subscriptions) {
+                out.writeUTF(subscription.id());
+                out.writeBoolean(subscription.established());
+            }
+        }
+    }
+
+    /** Answers a {@link Renew}: the ids this member has no subscription for. */
+    public record Unknown(List<String> ids) implements Message {
+        public static final MessageType<Unknown> TYPE = new MessageType<>(89, Unknown.class, in -> {
+            int n = BoundedInput.count(in, 2);
+            List<String> ids = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                ids.add(in.readUTF());
+            }
+            return new Unknown(ids);
+        });
+
+        @Override
+        public void write(DataOutput out) throws IOException {
+            out.writeInt(ids.size());
+            for (String id : ids) {
+                out.writeUTF(id);
+            }
         }
     }
 

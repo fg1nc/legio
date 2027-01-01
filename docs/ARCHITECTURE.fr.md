@@ -1276,8 +1276,8 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
 
 ### Événements de map (écouteurs)
 
-`internal.data.MapEvents` porte les deux bouts. Messages 90–94 (`EventMessages`) : `Subscribe`,
-`Unsubscribe`, `Events` (un lot), `EventsAck`, `SubscribeRefused`.
+`internal.data.MapEvents` porte les deux bouts. Messages 89–94 et 99 (`EventMessages`) : `Subscribe`,
+`Unsubscribe`, `Events` (un lot), `EventsAck`, `SubscribeRefused`, `Renew` et sa réponse `Unknown`.
 
 - **Numérotation.** Chaque changement fait par un primaire (écriture, suppression, expiration,
   éviction) reçoit, sous le verrou de partition, une place `EventMark(époque, numéro)` dans le flux
@@ -1303,12 +1303,15 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   sinon il retient les événements (triés par place) pendant `callTimeout` pour laisser arriver les
   derniers de l'époque précédente, puis signale l'écart. Un événement d'une époque déjà dépassée,
   au-delà de ce qui a été vu, est signalé perdu (le livrer casserait l'ordre de sa clé).
-- **Enregistrement.** L'abonnement part vers chaque membre de données, puis est renvoyé chaque
-  seconde (membre arrivé, redémarré, ou qui a cru l'abonné parti). Le membre l'ouvre partition par
+- **Enregistrement.** L'abonnement part vers chaque membre de données. Chaque seconde, l'abonné nomme tous
+  ses abonnements à chacun dans un seul message (`Renew`, 10 000 au plus par message) et ne renvoie que ceux
+  que le membre ne connaît pas (membre arrivé, redémarré, ou qui a cru l'abonné parti). Le membre l'ouvre partition par
   partition sous verrou et met en file un repère (`Item.MARK`) avec la place du flux. Un membre qui
   donne une copie y joint ses abonnements (`partition.Handover`, items opaques pour la couche
   partition) : un membre qui arrive les a avant de servir. Un membre qui part en douceur envoie ses
   derniers événements après l'annonce de son départ, avant de fermer (`MapEvents.drain`).
+- **Coût par écriture.** Le primaire range par clé les abonnements d'une seule clé (`Outbounds`) : une écriture ne
+  coûte rien pour ceux des autres clés. Elle coûte une mise en file par abonnement à toute la map, et un test par prédicat.
 - **Filtres.** `Subscribe.filter` (`Maps.EventFilter`) porte une clé stockée ou un prédicat sérialisé. Le primaire
   choisit sous le verrou de partition, avant la file : `Outbound.transition` compare l'ancienne et la nouvelle valeur au
   prédicat et donne `ADDED`, `UPDATED`, `REMOVED` ou rien. Les places du flux général auraient des trous pour un

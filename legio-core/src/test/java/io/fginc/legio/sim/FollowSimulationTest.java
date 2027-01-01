@@ -45,6 +45,7 @@ import org.junit.jupiter.api.Test;
 class FollowSimulationTest {
 
     private static final short SUBSCRIBE = 90;
+    private static final short RENEW = 99;
     private static final short EVENTS = 92;
     private static final short EVENTS_ACK = 93;
     private static final short LOAD = 122;
@@ -799,7 +800,7 @@ class FollowSimulationTest {
             AtomicInteger sent = new AtomicInteger();
             sim.network().observeRequests(bytes -> {
                 short type = type(bytes);
-                if (type == EVENTS || type == LOAD || type == SUBSCRIBE) sent.incrementAndGet();
+                if (type == EVENTS || type == LOAD || type == SUBSCRIBE || type == RENEW) sent.incrementAndGet();
             });
             for (int i = 0; i < 30; i++)
                 c.data().getFirst().<String, Integer>map("m").put("k-" + i, 1);

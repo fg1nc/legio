@@ -3055,7 +3055,7 @@ public final class MapService implements Maps, LocalPartitions {
                 if (!written.removed()) {
                     var type = before == null ? EventType.ADDED : EventType.UPDATED;
                     byte[] after = written.value();
-                    if (operation instanceof MapOperation.Extension extension && events.listened(map)) {
+                    if (operation instanceof MapOperation.Extension extension && events.listened(map, key)) {
                         var change = extension.command().change(before, after);
                         before = change.before();
                         after = change.after();
