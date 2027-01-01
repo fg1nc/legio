@@ -627,6 +627,17 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
         return node.tcpLink(source, sourceGeneration, target, targetGeneration);
     }
 
+    /// Longest time an expired entry may now wait on this member before the background purge frees its
+    /// memory: what its last round over the local entries took, or the current one once it has taken
+    /// longer. An expired entry is invisible at once in any case. A backup copy that missed the word of
+    /// its primary waits one minute more. Local value, no network calls.
+    ///
+    /// @return about a second per 10,000 entries in the maps where some can expire, up to about 30
+    ///     seconds, a minute when the writes renew these maps faster; more past 30 million entries
+    public Duration expiryLag() {
+        return node.expiryLag();
+    }
+
     /// How long the last comparison of the copies with the backups took on this member, or the current one
     /// once it has taken longer ([LegioConfig.Builder#antiEntropyInterval]). A round only looks for the
     /// entries where two copies differ, and reads a tenth of the partitions whole: it grows with the local

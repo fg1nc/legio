@@ -60,8 +60,9 @@ public final class NodeMetrics {
      * one was (milliseconds since the epoch, 0 for none), and how long reading the journal took at
      * start, in milliseconds. Last, the native memory of the off-heap maps ({@link
      * io.fginc.legio.MemberInfo.OffHeap}), all 0 when this member keeps none: bytes used by the entries,
-     * bytes held, and the limit (0 for none). Then the duration of a round of the comparison of copies, in
-     * microseconds ({@link LegioNode#antiEntropyRound}).
+     * bytes held, and the limit (0 for none). Then how long an expired entry may wait for the background
+     * purge, in milliseconds ({@link LegioNode#expiryLag}), and the duration of a
+     * round of the comparison of copies, in microseconds ({@link LegioNode#antiEntropyRound}).
      */
     public record Snapshot(
             boolean ready,
@@ -100,6 +101,7 @@ public final class NodeMetrics {
             long offHeapUsedBytes,
             long offHeapReservedBytes,
             long offHeapMaxBytes,
+            long expiryLagMillis,
             long antiEntropyRoundMicros) {}
 
     /// Only the local member's storage is counted, never remote copies.
@@ -155,6 +157,7 @@ public final class NodeMetrics {
                 offHeap.usedBytes(),
                 offHeap.reservedBytes(),
                 offHeap.maxBytes() == Long.MAX_VALUE ? 0 : offHeap.maxBytes(),
+                node.expiryLag().toMillis(),
                 node.antiEntropyRound().toNanos() / 1000);
     }
 
@@ -250,6 +253,11 @@ public final class NodeMetrics {
         gauge(out, "primary_bytes", "Primary storage on this member in bytes.", s.bytes());
         gauge(out, "backup_entries", "Backup entries on this member.", s.backupEntries());
         gauge(out, "backup_bytes", "Backup storage on this member in bytes.", s.backupBytes());
+        gauge(
+                out,
+                "expiry_lag_seconds",
+                "Longest time an expired entry may now wait for the background purge on this member.",
+                s.expiryLagMillis() / 1e3);
         gauge(
                 out,
                 "anti_entropy_round_seconds",

@@ -8,9 +8,11 @@ import io.fginc.legio.Redundancy;
 import io.fginc.legio.internal.store.InMemoryPartitionStore;
 import io.fginc.legio.spi.EntryAccess;
 import io.fginc.legio.spi.EntryVersion;
+import io.fginc.legio.spi.Expiry;
 import io.fginc.legio.spi.PartitionStore;
 import io.fginc.legio.spi.StoredEntry;
 import io.fginc.legio.spi.Versioned;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -136,6 +138,90 @@ class ExpirySweepSimulationTest {
                 assertEquals(0, markers, "seed " + seed + ": most removal markers seen at once");
             }
         }
+    }
+
+    /**
+     * A million entries that stay, a hundred that expire halfway through a round of the purge: those it
+     * has already passed go in the next round, no more than a round after their end.
+     */
+    @Test
+    void aFewExpiredEntriesOfALargeMapGoWithinOneRound() {
+        List<PartitionStore> stores = new CopyOnWriteArrayList<>();
+        try (var sim = oneLargeMember(stores)) {
+            SimNode a = sim.start();
+            sim.awaitMembers(1, a);
+            PartitionStore store = stores.getFirst();
+            int stay = 1_000_000;
+            Versioned value = new Versioned(new byte[1], sim.scheduler().clock().millis() << 16, "writer");
+            for (int k = 0; k < stay; k++) {
+                store.put(k % PARTITIONS, "large", key(k), value);
+            }
+            var large = a.<String, String>map("large");
+            for (int k = 0; k < 100; k++) large.set("short-" + k, "short", Duration.ofSeconds(15));
+
+            sim.runFor(Duration.ofSeconds(10));
+            long lag = a.memberApi().expiryLag().toMillis();
+            assertTrue(lag >= 8_000, "the lag grows with the round: " + lag);
+
+            sim.runFor(Duration.ofSeconds(24));
+            lag = a.memberApi().expiryLag().toMillis();
+            assertTrue(lag >= 25_000 && lag <= ROUND_MILLIS, "lag after a whole round: " + lag);
+
+            sim.runFor(Duration.ofMillis(15_000 + ROUND_MILLIS).minusSeconds(34));
+            assertEquals(stay, live(stores, PARTITIONS, "large"), "only the entries that stay are left");
+            assertEquals(0, removed(stores, PARTITIONS, "large"));
+        }
+    }
+
+    /** New keys that live a second come at twice the pace of a small member's purge: they do not pile up. */
+    @Test
+    void expiredEntriesDoNotPileUpWhateverTheRateOfTheWrites() {
+        List<PartitionStore> stores = new CopyOnWriteArrayList<>();
+        try (var sim = oneLargeMember(stores)) {
+            SimNode a = sim.start();
+            sim.awaitMembers(1, a);
+            PartitionStore store = stores.getFirst();
+            int rate = 20_000;
+            int most = 0;
+            for (int second = 0; second < 120; second++) {
+                long now = sim.scheduler().clock().millis();
+                Versioned value = new Versioned(new byte[1], now << 16, "writer", new Expiry(now + 1_000, 0));
+                for (int k = 0; k < rate; k++) {
+                    store.put(k % PARTITIONS, "pass", key(second * rate + k), value);
+                }
+                sim.runFor(Duration.ofSeconds(1));
+                most = Math.max(most, live(stores, PARTITIONS, "pass") + removed(stores, PARTITIONS, "pass"));
+            }
+            // everything expires between two visits: a round lasts twice as long, half full on average
+            assertTrue(most <= rate * 40, "most entries held at once, of " + 120 * rate + " written: " + most);
+
+            sim.runFor(Duration.ofMillis(2 * ROUND_MILLIS));
+            assertEquals(0, live(stores, PARTITIONS, "pass"));
+            assertEquals(0, removed(stores, PARTITIONS, "pass"));
+            long lag = a.memberApi().expiryLag().toMillis();
+            assertTrue(lag <= 2_000, "the lag goes back down once nothing is left: " + lag);
+        }
+    }
+
+    private static final int PARTITIONS = 8;
+
+    /** Longest round of the purge: what it aims at ({@code MapService.EXPIRY_ROUND_MILLIS}) and a tenth more. */
+    private static final int ROUND_MILLIS = 33_000;
+
+    private static Simulation oneLargeMember(List<PartitionStore> stores) {
+        return Simulation.builder(1)
+                .nodes(b -> b.partitionCount(PARTITIONS)
+                        .tombstoneTtl(Duration.ofSeconds(1))
+                        .partitionStore(n -> {
+                            PartitionStore store = new InMemoryPartitionStore(n);
+                            stores.add(store);
+                            return store;
+                        }))
+                .build();
+    }
+
+    private static byte[] key(int k) {
+        return ByteBuffer.allocate(Integer.BYTES).putInt(k).array();
     }
 
     /** The removal markers of {@code map} in every store, over {@code partitions} partitions. */

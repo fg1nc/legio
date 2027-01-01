@@ -93,6 +93,7 @@ io.fginc.legio.LegioNode.cp(): io.fginc.legio.CpSubsystem
 io.fginc.legio.LegioNode.crdtSet(java.lang.String): io.fginc.legio.api.Services$StringSet
 io.fginc.legio.LegioNode.executor(): io.fginc.legio.ClusterExecutor
 io.fginc.legio.LegioNode.executorService(): java.util.concurrent.ExecutorService
+io.fginc.legio.LegioNode.expiryLag(): java.time.Duration
 io.fginc.legio.LegioNode.followTls(io.fginc.legio.TlsConfig): javax.net.ssl.SSLContext
 io.fginc.legio.LegioNode.inMaintenance(): boolean
 io.fginc.legio.LegioNode.indexes(java.lang.String): java.util.Map<java.lang.String, io.fginc.legio.MapConfig$IndexType>

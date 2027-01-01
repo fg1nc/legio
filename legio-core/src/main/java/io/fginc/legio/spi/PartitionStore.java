@@ -18,8 +18,8 @@ import java.util.random.RandomGenerator;
  * <p>The default methods are correct but scan the partition; a store meant for large maps
  * overrides them ({@link #liveCount} and {@link #sample} run on writes to a map with a maximum size;
  * {@link #maps}, {@link #liveCount} and {@link #liveBytes} on every statistics report; {@link #maps},
- * {@link #expiringCount}, {@link #removedCount} and the pass of {@link #forEachVersion(int, String,
- * long, int, Consumer)} every second, for the background purge).
+ * {@link #expiringCount}, {@link #removedCount}, {@link #liveCount} and the pass of {@link
+ * #forEachVersion(int, String, long, int, Consumer)} every second or more often, for the background purge).
  */
 public interface PartitionStore {
 

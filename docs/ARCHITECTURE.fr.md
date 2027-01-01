@@ -1584,12 +1584,19 @@ filtres et écouteurs n'ont pas à voyager ni à être sérialisables.
   avec la version, donc primaire et copies jugent le TTL de la même façon. Une entrée expirée est
   invisible tout de suite ; elle devient la pierre tombale de sa propre version (une copie plus
   ancienne de la clé ne peut pas revenir) et le primaire prévient les copies (`Discard`). Une purge
-  de fond retire le reste : chaque seconde, elle reprend où elle s'était arrêtée (partition, map,
+  de fond retire le reste : à chaque passage, elle reprend où elle s'était arrêtée (partition, map,
   curseur du store) et examine au plus 10 000 entrées, 1 000 au plus par prise du verrou d'une
-  partition (`PartitionStore.forEachVersion` par morceaux). La purge saute les maps qui respectent
+  partition (`PartitionStore.forEachVersion` par morceaux). Les passages sont espacés d'une seconde, et
+  se rapprochent jusqu'à 10 ms quand les entrées à examiner sont nombreuses (`MapService.expiryPause`) ; un
+  passage en retard examine jusqu'à dix fois plus d'entrées pour rattraper son allure :
+  un tour des partitions vise 30 s quel que soit leur nombre, jusqu'à 30 millions par membre. Les entrées
+  expirées en attente sont donc bornées par ce qui s'écrit en un tour. Si presque tout est écrit
+  après le décompte, le tour dure jusqu'au double. `LegioNode.expiryLag` et la mesure
+  `legio_expiry_lag_seconds` donnent la durée du tour. Un index des échéances éviterait ce parcours, mais coûterait
+  de la mémoire pour chaque entrée, sur le tas même pour une map hors tas, et devrait suivre chaque écriture, la reprise
+  du journal et les changements de primaire. La purge saute les maps qui respectent
   leur limite de taille et n’ont ni entrée à durée de vie ni marque de suppression
-  (`expiringCount` et `removedCount` à 0). Un tour complet sur un million d’entrées à durée de vie
-  prend ainsi une centaine de secondes. Une entrée expirée reste invisible pendant ce temps. Une entrée écrite ou déplacée par le store pendant un tour peut n'être vue qu'au tour
+  (`expiringCount` et `removedCount` à 0). Une entrée expirée reste invisible pendant ce temps. Une entrée écrite ou déplacée par le store pendant un tour peut n'être vue qu'au tour
   suivant. L'inactivité est jugée par le primaire
   seul : il note les lectures qu'il sert (`PartitionStore.touch`) ; après une reprise, le nouveau
   primaire compte l'inactivité à partir du moment où il a pris la partition, donc une entrée

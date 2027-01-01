@@ -188,6 +188,25 @@ public final class MapService implements Maps, LocalPartitions {
 
     private String expiryMap;
     private long expiryCursor;
+    /** Whether the last run of {@link #expire()} stopped before it had visited every partition. */
+    private boolean expiryBehind;
+    /**
+     * Most entries to examine counted in the current round, and in the one before. The pace follows the
+     * larger: falling as the purge moves on, it would make the last partitions wait for several rounds.
+     */
+    private long expiryEntries;
+
+    private long expiryLastEntries;
+    /** When the last run began, and the time it asked for before the next one. */
+    private long expiryRanAt;
+
+    private long expiryPauseMillis;
+    /** Runs left before the entries to examine are counted again. */
+    private long expiryRuns;
+    /** When the current round of {@link #expire()} over all partitions began (0: none yet), and how long the last one took. */
+    private volatile long expiryRoundBegan;
+
+    private volatile long expiryRoundMillis;
 
     private volatile boolean running = true;
     /** Turns entry processors into code; installed by the API before the node starts. */
@@ -215,11 +234,20 @@ public final class MapService implements Maps, LocalPartitions {
      */
     static final long BACKUP_EXPIRY_DELAY_MILLIS = 60_000;
 
-    /** Entries {@link #expire()} examines per run. */
+    /** Entries {@link #expire()} examines per run, up to ten times as many when it comes late. */
     static final int EXPIRY_BUDGET = 10_000;
 
     /** Entries {@link #expire()} examines per hold of a partition lock. */
     static final int EXPIRY_CHUNK = 1_000;
+
+    /** Longest time between two runs of {@link #expire()}. */
+    public static final Duration EXPIRY_PERIOD = Duration.ofSeconds(1);
+
+    /** Shortest time between two runs: they examine at most a million entries per second. */
+    private static final long EXPIRY_MIN_PAUSE_MILLIS = 10;
+
+    /** Time in which the runs of {@link #expire()} aim to go round every partition, however many entries they hold. */
+    static final long EXPIRY_ROUND_MILLIS = 30_000;
 
     /** What this member knows of one partition's ownership; guarded by the partition lock. */
     private static final class Ownership {
@@ -3710,9 +3738,12 @@ public final class MapService implements Maps, LocalPartitions {
     }
 
     /**
-     * Background purge, meant to run every second. Goes on where the previous run stopped, map by map
-     * and partition by partition, until {@link #EXPIRY_BUDGET} entries were examined or every
-     * partition was visited once; a partition lock is held for at most {@link #EXPIRY_CHUNK} entries.
+     * Background purge: returns how long to wait before the next run. Goes on where the previous run
+     * stopped, map by map and partition by partition, until {@link #EXPIRY_BUDGET} entries were examined
+     * or every partition was visited once; a partition lock is held for at most {@link #EXPIRY_CHUNK}
+     * entries. The more entries there are to examine, the closer the runs ({@link #expiryPause}): an
+     * expired entry waits for one round over the partitions, so the length of a round bounds the memory
+     * of the expired entries, whatever the number of entries and the rate of the writes.
      * A map within its size limit with neither entries that can expire nor removal markers ({@link
      * PartitionStore#expiringCount}, {@link PartitionStore#removedCount}) is skipped without reading
      * its entries. Drops removal markers older than {@code tombstoneTtl} (judged by the physical part of their
@@ -3720,28 +3751,46 @@ public final class MapService implements Maps, LocalPartitions {
      * {@code tombstoneTtl}). On a backup, only a time to live over for {@link #BACKUP_EXPIRY_DELAY_MILLIS} is
      * judged here; the primary counts the expirations and tells the backups.
      */
-    public void expire() {
-        keyMeter.expire();
-        orders.dropIdle(clock.nanos());
+    public Duration expire() {
         long now = clock.millis();
         long tombstoneLimit = now - config.tombstoneTtl().toMillis();
         int count = partitions.partitionCount();
-        for (int p = 0; p < count; p++) {
-            int partition = p;
-            partitions.withLock(p, () -> {
-                primarySince(partition, now);
-                ownership[partition].receipts.expire(now);
-            });
+        if (expiryRoundBegan == 0) {
+            expiryRoundBegan = now;
         }
-        expiryPartition %= count;
+        // A run that comes late, on a busy machine, makes up for the delay: the round keeps its length.
+        long late = EXPIRY_BUDGET * (now - expiryRanAt) / Math.max(1, expiryPauseMillis);
+        int budget = (int) Math.clamp(late, EXPIRY_BUDGET, 10L * EXPIRY_BUDGET);
+        expiryRanAt = now;
+        long runs = expiryRuns;
+        expiryRuns = 0; // a run that fails has the next one count again
+        if (runs == 0) { // about every second, however close the runs are
+            keyMeter.expire();
+            orders.dropIdle(clock.nanos());
+            long[] entries = {0};
+            for (int p = 0; p < count; p++) {
+                int partition = p;
+                partitions.withLock(p, () -> {
+                    primarySince(partition, now);
+                    ownership[partition].receipts.expire(now);
+                    if (expiryBehind) {
+                        entries[0] += entriesToExamine(partition);
+                    }
+                });
+            }
+            expiryEntries = Math.max(expiryEntries, entries[0]);
+            expiryPauseMillis = expiryPause(Math.max(expiryEntries, expiryLastEntries));
+            runs = EXPIRY_PERIOD.toMillis() / expiryPauseMillis;
+        }
         int examined = 0;
         int visited = 0;
-        while (examined < EXPIRY_BUDGET && visited < count) {
+        while (examined < budget && visited < count) {
             int p = expiryPartition;
-            int limit = Math.min(EXPIRY_CHUNK, EXPIRY_BUDGET - examined);
+            int limit = Math.min(EXPIRY_CHUNK, budget - examined);
             List<Dropped> dropped = new ArrayList<>(0);
             long[] epoch = {0};
             int seen = partitions.withLock(p, () -> {
+                primarySince(p, now);
                 epoch[0] = partitions.epoch(p);
                 int[] n = {0};
                 store.inBatch(p, () -> n[0] = expireStep(p, limit, now, tombstoneLimit, dropped));
@@ -3752,8 +3801,50 @@ public final class MapService implements Maps, LocalPartitions {
             if (expiryMap == null) { // the partition is done
                 expiryPartition = (p + 1) % count;
                 visited++;
+                if (expiryPartition == 0) {
+                    long end = clock.millis();
+                    expiryRoundMillis = end - expiryRoundBegan;
+                    expiryRoundBegan = end;
+                    expiryLastEntries = expiryEntries;
+                    expiryEntries = 0;
+                }
             }
         }
+        expiryBehind = visited < count;
+        expiryRuns = runs - 1;
+        return Duration.ofMillis(expiryPauseMillis);
+    }
+
+    /**
+     * Milliseconds between two runs that examine {@link #EXPIRY_BUDGET} of {@code entries} each, for a
+     * round of {@link #EXPIRY_ROUND_MILLIS}. A round takes longer past 30 million entries, and up to twice
+     * as long when the writes add most of the entries after the count.
+     */
+    static long expiryPause(long entries) {
+        long pause = EXPIRY_BUDGET * EXPIRY_ROUND_MILLIS / Math.max(1, entries);
+        return Math.clamp(pause, EXPIRY_MIN_PAUSE_MILLIS, EXPIRY_PERIOD.toMillis());
+    }
+
+    /** Entries {@link #expire()} reads in a partition, removal markers included. Caller holds the lock. */
+    private long entriesToExamine(int p) {
+        long entries = 0;
+        for (String map : store.maps(p)) {
+            int removed = store.removedCount(p, map);
+            if (removed != 0 || store.expiringCount(p, map) != 0) {
+                entries += store.liveCount(p, map) + Math.max(0, removed);
+            }
+        }
+        return entries;
+    }
+
+    /**
+     * Longest time an expired entry may now wait for {@link #expire()}: the last round over all
+     * partitions, or the current one once it has taken longer. Zero before the first run.
+     */
+    public Duration expiryLag() {
+        long began = expiryRoundBegan;
+        long current = began == 0 ? 0 : clock.millis() - began;
+        return Duration.ofMillis(Math.max(0, Math.max(expiryRoundMillis, current)));
     }
 
     /**

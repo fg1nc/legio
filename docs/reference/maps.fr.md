@@ -351,8 +351,11 @@ fichiers.
   départ), le nouveau primaire compte l'inactivité à partir de sa reprise : une entrée inactive peut
   alors vivre jusqu'à `maxIdle` de plus, jamais de moins.
 - Une entrée expirée est invisible tout de suite pour toutes les opérations (`get`, `size`,
-  `putIfAbsent`…) ; une purge de fond la retire ensuite, au rythme de 10 000 entrées par seconde et
-  par membre au plus (quelques secondes pour une petite map). Elle saute les maps qui respectent
+  `putIfAbsent`…) ; une purge de fond libère ensuite sa mémoire. Sur chaque membre, la purge fait le tour de toutes
+  les entrées des maps concernées, 10 000 par seconde. Au-delà de 300 000 entrées, elle accélère pour qu'un tour dure
+  toujours environ 30 secondes (une minute au plus quand de nouvelles entrées arrivent sans cesse). Elle ne dépasse pas
+  un million d'entrées par seconde : au-delà de 30 millions d'entrées par membre, un tour dure plus longtemps. La
+  [mesure](observability.fr.md) `legio_expiry_lag_seconds` donne ce temps. La purge saute les maps qui respectent
   leur limite de taille et n’ont ni entrée qui puisse expirer ni suppression récente.
 - **Éviction** : approximative, comme Redis ou Hazelcast. Le primaire tire 15 entrées au hasard et
   évince celle que désigne la politique. La limite est tenue par partition (`maxSize` divisé par le
