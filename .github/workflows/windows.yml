@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/windows.yml
       - build.gradle.kts
+      - gradle/gradle-daemon-jvm.properties
+      - gradle/launch-java.gradle.kts
 
 permissions:
   contents: read
@@ -68,6 +70,20 @@ jobs:
             & $command --version
             if ($LASTEXITCODE) { throw "Failed to run $command" }
           }
+
+          # With an older Java around, the commands keep the JDK of the build. Without it, they refuse.
+          $java = $env:JAVA_HOME
+          $buildJava = 'legio-cli\build\install\legio\java-home'
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          legio --version
+          if ($LASTEXITCODE) { throw 'legio did not use the JDK of the build' }
+          Rename-Item $buildJava java-home.away
+          $refusal = cmd /d /c 'legio --version 2>&1' | Out-String
+          if (!$LASTEXITCODE -or $refusal -notmatch 'needs Java 25 or later.* is Java 17') { throw "No refusal: $refusal" }
+          $env:JAVA_HOME = $java
+          legio --version
+          if ($LASTEXITCODE) { throw 'legio refused JAVA_HOME' }
+          Rename-Item "$buildJava.away" java-home
 
           # Even a generated wrapper belongs to the user once edited.
           Add-Content "$bin\legio.cmd" 'rem local changes'

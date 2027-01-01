@@ -8,7 +8,7 @@ Une démo courte et lisible par fonction clé de Legio. Chaque démo démarre el
 (le plus souvent 2 ou 3 dans la même JVM, parfois plus ou dans des JVM filles, sur des ports libres de 127.0.0.1, dans un cluster à elle), montre une
 fonction, vérifie ce qu'elle affiche, puis arrête ses nœuds.
 
-Les démos se lancent depuis une copie du dépôt, avec un JDK 25. Le wrapper Gradle télécharge le reste.
+Les démos se lancent depuis une copie du dépôt, avec un Java 8 ou plus récent pour démarrer Gradle, qui télécharge le reste, JDK 25 compris.
 
 ```bash
 git clone https://github.com/fg1nc/legio.git
