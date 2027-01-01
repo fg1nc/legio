@@ -190,8 +190,13 @@ public final class MapService implements Maps, LocalPartitions {
     private long expiryCursor;
     /** Whether the last run of {@link #expire()} stopped before it had visited every partition. */
     private boolean expiryBehind;
-    /** Most entries to examine counted in the current round: its pace does not fall as they are purged. */
+    /**
+     * Most entries to examine counted in the current round, and in the one before. The pace follows the
+     * larger: falling as the purge moves on, it would make the last partitions wait for several rounds.
+     */
     private long expiryEntries;
+
+    private long expiryLastEntries;
     /** Time to the next run. */
     private long expiryPauseMillis;
     /** Runs left before the entries to examine are counted again. */
@@ -3768,7 +3773,7 @@ public final class MapService implements Maps, LocalPartitions {
                 });
             }
             expiryEntries = Math.max(expiryEntries, entries[0]);
-            expiryPauseMillis = expiryPause(expiryEntries);
+            expiryPauseMillis = expiryPause(Math.max(expiryEntries, expiryLastEntries));
             runs = EXPIRY_PERIOD.toMillis() / expiryPauseMillis;
         }
         int examined = 0;
@@ -3794,6 +3799,7 @@ public final class MapService implements Maps, LocalPartitions {
                     long end = clock.millis();
                     expiryRoundMillis = end - expiryRoundBegan;
                     expiryRoundBegan = end;
+                    expiryLastEntries = expiryEntries;
                     expiryEntries = 0;
                 }
             }
