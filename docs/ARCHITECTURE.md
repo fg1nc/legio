@@ -1580,12 +1580,18 @@ filters and listeners do not have to travel or to be serializable.
   with the version, so the primary and the copies judge the TTL in the same way. An expired entry is
   invisible at once; it becomes the tombstone of its own version (an older copy
   of the key cannot come back) and the primary notifies the copies (`Discard`). A background
-  purge removes the rest: every second, it resumes where it had stopped (partition, map,
+  purge removes the rest: on each run, it resumes where it had stopped (partition, map,
   cursor of the store) and examines at most 10,000 entries, at most 1,000 each time it takes the lock of a
-  partition (`PartitionStore.forEachVersion` in chunks). The purge skips the maps that respect
+  partition (`PartitionStore.forEachVersion` in chunks). The runs are one second apart, and get as close as
+  10 ms when there are many entries to examine (`MapService.expiryPause`); a late run examines up to ten times
+  more entries to catch up with its pace: a round over the partitions aims at 30 s whatever their number, up to
+  30 million entries per member. The expired entries that wait are therefore bounded by what is written in one round.
+  If almost everything is written after the count, the round takes up to twice as long. `LegioNode.expiryLag` and the
+  `legio_expiry_lag_seconds` metric give the length of the round. An index of the deadlines would avoid this walk, but it
+  would cost memory for each entry, on the heap even for an off-heap map, and it would have to follow each write, the
+  replay of the journal and the changes of primary. The purge skips the maps that respect
   their size limit and have neither an entry with a time to live nor a tombstone
-  (`expiringCount` and `removedCount` at 0). A full round over one million entries with a time to live
-  thus takes about a hundred seconds. An expired entry stays invisible during that time. An entry written or moved by
+  (`expiringCount` and `removedCount` at 0). An expired entry stays invisible during that time. An entry written or moved by
   the store during a round may be seen only in the next
   round. Idleness is judged by the primary
   alone: it records the reads that it serves (`PartitionStore.touch`); after a takeover, the new
