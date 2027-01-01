@@ -74,6 +74,7 @@ io.fginc.legio.LegioNode.acceptDataLoss(): void
 io.fginc.legio.LegioNode.addQueueListener(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
 io.fginc.legio.LegioNode.addSetListener(java.lang.String, io.fginc.legio.api.ItemListener<E>, boolean): io.fginc.legio.api.Registration
 io.fginc.legio.LegioNode.admin(): io.fginc.legio.api.Administration
+io.fginc.legio.LegioNode.antiEntropyRound(): java.time.Duration
 io.fginc.legio.LegioNode.applications(): io.fginc.legio.Applications
 io.fginc.legio.LegioNode.atomicReference(java.lang.String): io.fginc.legio.api.LegioReference<java.lang.String>
 io.fginc.legio.LegioNode.backupMaps(java.lang.String): io.fginc.legio.BackupInfo
@@ -1136,6 +1137,7 @@ io.fginc.legio.spi.PartitionStore.removeMap(int, java.lang.String): void
 io.fginc.legio.spi.PartitionStore.removedCount(int, java.lang.String): int
 io.fginc.legio.spi.PartitionStore.sample(int, java.lang.String, int, java.util.random.RandomGenerator): java.util.List<io.fginc.legio.spi.StoredEntry>
 io.fginc.legio.spi.PartitionStore.touch(int, java.lang.String, [B, long): void
+io.fginc.legio.spi.PartitionStore.version(int, java.lang.String, [B): io.fginc.legio.spi.EntryVersion
 io.fginc.legio.spi.PeerDirectoryProvider
 io.fginc.legio.spi.PeerDirectoryProvider$Directory
 io.fginc.legio.spi.PeerDirectoryProvider$Directory.allows(java.lang.String): boolean
