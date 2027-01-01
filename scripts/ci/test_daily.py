@@ -1,10 +1,13 @@
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
-from daily import docs_only, extra_checks, not_run, timings
+from daily import LOTS, docs_only, extra_checks, lot_tasks, not_run, timings
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class DailyTest(unittest.TestCase):
@@ -118,3 +121,31 @@ class DailyTest(unittest.TestCase):
             '<testsuite><testcase classname="A" name="sample()" time="2.5"/></testsuite>'
         )
         self.assertEqual([(2.5, "core", "A.sample()")], list(timings(Path.cwd())))
+
+
+class LotsTest(unittest.TestCase):
+    def test_the_workflow_starts_every_lot(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text()
+        self.assertEqual([", ".join(LOTS)], re.findall(r"^ +lot: \[(.*)\]$", workflow, re.M))
+
+    def test_no_other_job_is_named_like_the_required_check(self):
+        # Green before the tests end, it would let the pull request merge without them.
+        found = []
+        for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            for job in re.split(r"^  (?=[\w-]+:$)", path.read_text().partition("\njobs:\n")[2], flags=re.M)[1:]:
+                name = re.search(r"^    name: (.*)$", job, re.M)
+                if (name[1] if name else job.partition(":")[0]) == "build":
+                    found.append(path.name)
+        self.assertEqual(["build.yml"], found)
+
+    def test_every_test_task_runs_in_exactly_one_lot(self):
+        tasks = [task for lot in LOTS for task in LOTS[lot]]
+        self.assertEqual(len(tasks), len(set(tasks)))
+        rest = lot_tasks("rest")
+        self.assertEqual("build", rest[0])
+        self.assertEqual({"simTest", "tck", ":legio-examples:test", *tasks}, set(rest[2::2]))
+        for task in tasks:
+            self.assertTrue((ROOT / task.split(":")[1] / "build.gradle.kts").is_file(), task)
+
+    def test_the_tck_runs_when_asked(self):
+        self.assertNotIn("tck", lot_tasks("rest", jcache=True))

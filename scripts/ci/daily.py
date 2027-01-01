@@ -19,6 +19,25 @@ EXTRA_CHECKS = {
     "jcache": ("legio-jcache",),
 }
 
+# The machines that share the tests of build.yml, and the test tasks each one runs. The lot `rest` runs the
+# whole build without these tasks: a new module is tested there until it deserves a lot of its own.
+LOTS = {
+    "core": (":legio-core:test",),
+    "workflow": (":legio-workflow:test",),
+    "server": (":legio-server:test",),
+    "batch": (":legio-batch:test", ":legio-console:test"),
+    "rest": (),
+}
+
+
+def lot_tasks(lot, jcache=False):
+    """The Gradle arguments of a lot. The simulations and the demos run at night, the TCK only with `jcache`."""
+    if lot != "rest":
+        return list(LOTS[lot])
+    excluded = ["simTest", ":legio-examples:test"] + ([] if jcache else ["tck"])
+    excluded += [task for tasks in LOTS.values() for task in tasks]
+    return ["build"] + [word for task in excluded for word in ("-x", task)]
+
 
 def docs_only(base):
     # Compare the checked-out merge result with the exact base from the event.
@@ -78,6 +97,9 @@ if __name__ == "__main__":
     elif sys.argv[1] == "extra":
         for check in extra_checks():
             print(f"{check}=true")
+    elif sys.argv[1] == "tasks":
+        # daily.py tasks <lot>
+        print(*lot_tasks(sys.argv[2], os.environ.get("JCACHE") == "true"))
     elif sys.argv[1] == "ran":
         # daily.py ran <module>:<task> <test class>
         sys.exit(not_run(Path.cwd(), *sys.argv[2:]))
