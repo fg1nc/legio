@@ -77,7 +77,7 @@ public final class Comparison {
     }
 
     /** Waits for five seconds during which the other programs are quiet. */
-    private static void awaitQuiet() throws InterruptedException, IOException {
+    static void awaitQuiet() throws InterruptedException, IOException {
         double quiet = Double.parseDouble(System.getProperty("benchmark.quiet", "1.5"));
         long minutes = Long.getLong("benchmark.wait", 10);
         if (minutes == 0) return;

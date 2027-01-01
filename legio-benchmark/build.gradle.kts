@@ -4,6 +4,7 @@ plugins { java }
 dependencies {
     implementation(project(":legio-core"))
     runtimeOnly(project(":legio-collections"))
+    runtimeOnly(project(":legio-compute"))
     implementation("com.hazelcast:hazelcast:5.7.0")
     implementation(project(":legio-spring-boot-starter"))
     // Spring Boot chooses the versions of Spring and Caffeine, as in an application.
@@ -51,6 +52,28 @@ fun comparison(family: String, about: String, rival: String) = tasks.register<Ja
 val maps = comparison("Map", "Compares the maps with Hazelcast", "HAZELCAST")
 val collections = comparison("Collection", "Compares queues, journals, sets, counters and replicated maps with Hazelcast", "HAZELCAST")
 val local = comparison("Local", "Compares the Spring cache of a single JVM with Caffeine", "CAFFEINE")
+
+tasks.register<JavaExec>("benchmarkCollectors") {
+    group = "benchmark"
+    description = "Compares Serial, G1 and ZGC on the data members, at the same rate of operations"
+    usesService(machine)
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("io.fginc.legio.benchmark.Collectors")
+    // The pauses of the load process would be counted as waits of the members.
+    jvmArgs("-Xmx6g", "-XX:+UseZGC")
+    systemProperty("benchmark.results", layout.projectDirectory.dir("results").asFile.path)
+    providers.gradlePropertiesPrefixedBy("benchmark.").get().forEach { (name, value) -> systemProperty(name, value) }
+    providers.gradlePropertiesPrefixedBy("collector.").get().forEach { (name, value) -> systemProperty(name, value) }
+    val measured = revision
+    doFirst { systemProperty("benchmark.revision", measured.get()) }
+}
+
+tasks.register<Sync>("collectorsFiles") {
+    description = "The files chart.sh gives to its container"
+    into(layout.buildDirectory.dir("collectors"))
+    from(sourceSets.main.get().output) { into("classes") }
+    from(configurations.runtimeClasspath) { into("lib") }
+}
 
 tasks.register("benchmark") {
     group = "benchmark"

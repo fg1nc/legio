@@ -131,7 +131,7 @@ public final class Cluster implements AutoCloseable {
     }
 
     /** The first of {@link Grid#MEMBERS} + 1 consecutive free ports. */
-    private static int freePorts() throws IOException {
+    static int freePorts() throws IOException {
         for (int first = 21_000; first < 30_000; first += 10) {
             boolean free = true;
             for (int i = 0; i <= Grid.MEMBERS && free; i++) {
