@@ -156,8 +156,8 @@ class SnapshotWriterTest {
         for (int i = 0; i < MOST * 3; i++) {
             writer.write(new byte[CHUNK]);
         }
-        ExecutionException failure =
-                assertThrows(ExecutionException.class, () -> writer.acknowledge().get());
+        ExecutionException failure = assertThrows(
+                ExecutionException.class, () -> writer.acknowledge().get());
         assertSame(full, failure.getCause());
     }
 
@@ -192,13 +192,15 @@ class SnapshotWriterTest {
         writer.acknowledge();
         for (int missing = 0; missing < 3; missing++) {
             int gone = missing;
-            assertThrows(IllegalStateException.class, () -> new SnapshotReader(index -> {
-                        if (index == gone) {
-                            throw new IllegalStateException("missing");
-                        }
-                        return stored.get(index);
-                    })
-                    .readAllBytes());
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> new SnapshotReader(index -> {
+                                if (index == gone) {
+                                    throw new IllegalStateException("missing");
+                                }
+                                return stored.get(index);
+                            })
+                            .readAllBytes());
         }
     }
 

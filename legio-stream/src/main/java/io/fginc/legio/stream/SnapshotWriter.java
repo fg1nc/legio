@@ -38,8 +38,7 @@ public final class SnapshotWriter extends OutputStream {
      * Pieces of one snapshot kept in memory until they are stored, besides the {@value #WRITERS} under
      * way: an eighth of the heap, and 64 MiB at least.
      */
-    static final int WAITING =
-            (int) Math.clamp(Runtime.getRuntime().maxMemory() / 8 / CHUNK, 256, Integer.MAX_VALUE);
+    static final int WAITING = (int) Math.clamp(Runtime.getRuntime().maxMemory() / 8 / CHUNK, 256, Integer.MAX_VALUE);
 
     static final byte MORE = 0;
     static final byte LAST = 1;

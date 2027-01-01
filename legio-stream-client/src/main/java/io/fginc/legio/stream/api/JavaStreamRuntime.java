@@ -59,7 +59,8 @@ final class JavaStreamRuntime implements StreamRuntime, TaskContext {
     }
 
     @Override
-    public Logic open(SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, InputStream state)
+    public Logic open(
+            SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, InputStream state)
             throws Exception {
         StreamPlan decoded = decode(plan);
         if (state == null && decoded.seed() != null) {

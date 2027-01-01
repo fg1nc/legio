@@ -317,6 +317,44 @@ class SimulatedCheckpointsTest {
         });
     }
 
+    /** A subtask slower than the checkpoint timeout stops writing once the next checkpoint has begun. */
+    @Test
+    void aSnapshotOfAnAbortedCheckpointIsDropped() {
+        Seeds.check(CHECKPOINTS, sim -> {
+            SimNode a = sim.start();
+            SimNode b = sim.start();
+            sim.awaitStreamWorkers(2, a, b);
+            String id = "slow-" + sim.seed();
+            SubtaskId only = new SubtaskId(id, 0, 0);
+            Listened onA = listen(a, id);
+            call(sim, a, () -> checkpoints(a).begin(id, List.of(only)));
+            AtomicLong next = new AtomicLong(Checkpoints.NONE);
+            CompletableFuture<Integer> late = new CompletableFuture<>();
+            b.run("slow source", () -> {
+                try {
+                    SnapshotWriter slow = checkpoints(b).snapshot(only, awaitBarrier(b, only), () -> true);
+                    slow.write(new byte[CheckpointServiceSizes.CHUNK + 1]);
+                    next.set(awaitBarrier(b, only));
+                    slow.acknowledge().whenComplete((pieces, failure) -> {
+                        if (failure == null) {
+                            late.complete(pieces);
+                        } else {
+                            late.complete(null);
+                        }
+                    });
+                    acknowledge(checkpoints(b), only, next.get(), new byte[] {1});
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+            assertNull(sim.result(late, Duration.ofMinutes(1)), "the aborted snapshot was stored whole");
+            sim.await("the next checkpoint", () -> onA.last() != Checkpoints.NONE, Duration.ofMinutes(1));
+            assertEquals(next.get(), onA.numbers().getFirst());
+        });
+    }
+
     private static long awaitBarrier(SimNode node, SubtaskId source) throws InterruptedException {
         while (true) {
             long checkpoint = checkpoints(node).barrier(source);

@@ -227,8 +227,8 @@ public final class CheckpointService implements Checkpoints {
         }
         SnapshotWriter writer = new SnapshotWriter(
                 scheduler,
-                (index, piece) -> maps.set(
-                        STATES, stateKey(subtask, checkpoint, index), format.toBytes(piece), registry != null),
+                (index, piece) ->
+                        maps.set(STATES, stateKey(subtask, checkpoint, index), format.toBytes(piece), registry != null),
                 () -> running && open.getAsBoolean() && !over(subtask, checkpoint));
         writer.written().whenComplete((chunks, failure) -> {
             if (failure == null) {

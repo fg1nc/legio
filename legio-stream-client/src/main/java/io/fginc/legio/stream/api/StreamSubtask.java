@@ -552,10 +552,7 @@ final class StreamSubtask implements StreamRuntime.Logic {
      * @param keyed whether that state follows in {@code in}
      */
     private record Restored(
-            Map<String, SplitState> splits,
-            List<TreeMap<Long, byte[]>> prepared,
-            boolean keyed,
-            DataInputStream in) {
+            Map<String, SplitState> splits, List<TreeMap<Long, byte[]>> prepared, boolean keyed, DataInputStream in) {
 
         static Restored read(InputStream state, int sinks) throws IOException {
             DataInputStream in = new DataInputStream(state);
