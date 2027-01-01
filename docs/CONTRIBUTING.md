@@ -74,6 +74,8 @@ describes the console and its commands.
 
 ### On Windows
 
+Windows is supported [for development, not for production](reference/windows.md).
+
 The `.cmd` files run the `installDist` batch files from cmd or PowerShell without administrator
 rights or Developer Mode. To try them in the current PowerShell session, run
 

@@ -36,6 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** What a replacement must be to be used, and what a refused one leaves behind. */
@@ -222,6 +224,10 @@ class LiveTlsTest {
 
     /** Stores behind a directory link that changes, as Kubernetes mounts a Secret. */
     @Test
+    @DisabledOnOs(
+            value = OS.WINDOWS,
+            disabledReason =
+                    "Windows cannot replace a link to a directory in one step, as Kubernetes does for a Secret")
     void filesBehindASymbolicLinkAreNeverReadAsAMixOfTwoVersions() throws Exception {
         Path[][] versions = {
             {first, TestAuthority.trust(certificates, authority)},

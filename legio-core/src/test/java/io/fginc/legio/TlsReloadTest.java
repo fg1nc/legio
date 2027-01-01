@@ -25,6 +25,8 @@ import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Members that change certificate and authority while they serve. */
@@ -253,6 +255,10 @@ class TlsReloadTest {
 
     /** One Secret of cert-manager for two members, beside a member that has PKCS12 stores. */
     @Test
+    @DisabledOnOs(
+            value = OS.WINDOWS,
+            disabledReason =
+                    "Windows cannot replace a link to a directory in one step, as Kubernetes does for a Secret")
     void aMountedPemSecretIsReplacedUnderTraffic() throws Exception {
         int[] ports = TestPorts.free(3);
         Path secret = Files.createDirectories(stores.resolve("secret"));

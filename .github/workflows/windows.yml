@@ -28,7 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - name: Exercise Windows sockets, storage, paths and line endings
+      - name: Exercise Windows sockets, storage, TLS files, extensions, paths and line endings
         timeout-minutes: 12
         env:
           LEGIO_TEST_TCP_SOAK: 'true'
@@ -41,12 +41,17 @@ jobs:
           --tests io.fginc.legio.internal.store.PrivateStorageTest
           --tests io.fginc.legio.internal.node.NodeIdentityTest
           --tests io.fginc.legio.ShuffleReadMemoryTest
+          --tests io.fginc.legio.TlsPemTest
+          --tests io.fginc.legio.internal.net.LiveTlsTest
           :legio-core:simTest --tests io.fginc.legio.sim.SimDiskTest
           :legio-dataset:test --tests io.fginc.legio.dataset.SortedShuffleStoreTest
           :legio-reports:test --tests io.fginc.legio.reports.LocalMaintenanceWindowsTest
           :legio-console:test
           --tests io.fginc.legio.console.CapturedTest
           --tests io.fginc.legio.console.PersistenceCommandsTest
+          :legio-server:test
+          --tests io.fginc.legio.server.ExtensionProcessTest
+          --tests io.fginc.legio.server.SupervisorStopTest
           :legio-workflow-yaml:test --tests io.fginc.legio.workflow.yaml.internal.FolderTest
       - name: Install, run and remove the development commands
         shell: pwsh
@@ -116,12 +121,14 @@ jobs:
               "  - Skipped: $($case.classname).$($case.name)"
             }
             ""
-            "The POSIX permission checks require a file system with POSIX attributes."
+            "Each skipped test gives its reason in its source. See docs/reference/windows.md."
           ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
           $expected = @(
             'newStorageIsPrivateAndExistingParentsKeepTheirPermissions(Path)',
             'theIdentityDirectoryAndFilesAreReadableByTheNodeUserOnly()',
-            'spilledPassesAndOutputsAreReadableByTheNodeUserOnly()'
+            'spilledPassesAndOutputsAreReadableByTheNodeUserOnly()',
+            'aSecretThatChangesWhileItIsReadIsNeverAMixOfTwoVersions()',
+            'filesBehindASymbolicLinkAreNeverReadAsAMixOfTwoVersions()'
           )
           if ($skipped | Where-Object { $_.name -notin $expected }) {
             throw 'Unexpected skipped tests. See the job summary.'

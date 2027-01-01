@@ -43,7 +43,7 @@ class NodeIdentityTest {
 
     @Test
     void theIdentityDirectoryAndFilesAreReadableByTheNodeUserOnly() throws Exception {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         try (NodeIdentity identity = NodeIdentity.open(LegioConfig.builder().build(), newUuid, dir.resolve("home"))) {
             assertEquals(dir.resolve("home").resolve("node-0"), identity.directory());
         }

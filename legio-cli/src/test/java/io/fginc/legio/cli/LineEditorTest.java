@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -41,7 +42,8 @@ class LineEditorTest {
 
     @Test
     void anUnsafeHistoryIsReportedOnceAndAPrivateOneSilently() throws IOException {
-        if (!home.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
+        assumeTrue(
+                home.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         Path history = home.resolve(".legio_history");
         try (var editor = editor("use cities\r")) {
             assertEquals("use cities", editor.readLine(""));
@@ -72,7 +74,8 @@ class LineEditorTest {
 
     @Test
     void historyIsPrivateAndAnExistingSharedFileIsLeftAlone() throws IOException {
-        if (!home.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
+        assumeTrue(
+                home.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         Path history = home.resolve(".legio_history");
         try (var editor = editor("use cities\r")) {
             assertEquals("use cities", editor.readLine(""));
@@ -89,7 +92,8 @@ class LineEditorTest {
 
     @Test
     void historyDoesNotFollowASymbolicLinkEvenWhenChangedBeforeClose() throws IOException {
-        if (!home.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
+        assumeTrue(
+                home.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         Path history = home.resolve(".legio_history");
         Path other = Files.createTempFile(home, "other", ".txt");
         try (var editor = editor("put cities FR Paris\r")) {

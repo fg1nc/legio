@@ -18,7 +18,8 @@ class LocalMaintenanceFilesTest {
 
     @Test
     void rechecksPermissionsAndContentOnEveryRead(@TempDir Path home) throws IOException {
-        assumeTrue(home.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                home.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         String before = System.setProperty("user.home", home.toString());
         try (var local = LocalMaintenance.open("cluster", "node", 1, URL)) {
             assertTrue(local.accepts(LocalMaintenance.credential("cluster", "node", 1, URL)));

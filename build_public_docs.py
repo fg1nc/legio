@@ -83,7 +83,8 @@ SECTIONS = {
         "Datasets": "reference/datasets.md",
         "Streaming": "reference/streaming.md",
         "Fichiers": "reference/files.md",
-        "Capacités des membres": "reference/member-capabilities.md"
+        "Capacités des membres": "reference/member-capabilities.md",
+        "Windows": "reference/windows.md"
     }
 }
 # Source path under docs/ -> address of the page on the site.

@@ -66,7 +66,9 @@ class ExtensionProcessTest {
         }
         server.destroy();
         assertTrue(server.waitFor(30, TimeUnit.SECONDS), this::log);
-        assertEquals("good:root state.active accepted\nclosed\n", Files.readString(audit));
+        // On Windows, destroy() ends the process at once: nothing is closed.
+        String closed = server.supportsNormalTermination() ? "closed\n" : "";
+        assertEquals("good:root state.active accepted\n" + closed, Files.readString(audit));
     }
 
     /** The accounts of the JDBC service, then the sign-in of the extension, both audited. */

@@ -71,6 +71,7 @@ Les réglages, les garanties et les limites de chaque fonction, sans parcours gu
 | lire, transformer et écrire des données en parallèle | [Datasets](reference/datasets.fr.md) |
 | fenêtres, sources, destinations, checkpoints | [Streaming](reference/streaming.fr.md) |
 | fichiers répartis en blocs | [Fichiers](reference/files.fr.md) |
+| à quoi sert Windows et ce qui n’y est pas garanti | [Legio sous Windows](reference/windows.fr.md) |
 | services activés par membre, contrats et reprise d’un travail | [Services et capacités des membres](reference/member-capabilities.fr.md) |
 
 La [référence du projet](REFERENCE.fr.md) garde la vue d’ensemble : fonctionnalités, modules, installation et limites connues.

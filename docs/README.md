@@ -71,6 +71,7 @@ The settings, the guarantees and the limits of each feature, with no guided path
 | read, transform and write data in parallel | [Datasets](reference/datasets.md) |
 | windows, sources, sinks, checkpoints | [Streaming](reference/streaming.md) |
 | files split into blocks | [Files](reference/files.md) |
+| what Windows is supported for, and its limits | [Legio on Windows](reference/windows.md) |
 | services enabled per member, contracts and resuming a piece of work | [Services and member capabilities](reference/member-capabilities.md) |
 
 The [project reference](REFERENCE.md) keeps the overview: features, modules, installation and known limits.

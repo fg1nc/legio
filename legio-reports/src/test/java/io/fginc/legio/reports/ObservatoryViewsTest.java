@@ -9,6 +9,8 @@ import java.net.http.*;
 import java.nio.file.*;
 import java.util.jar.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class ObservatoryViewsTest {
@@ -40,6 +42,9 @@ class ObservatoryViewsTest {
     }
 
     @Test
+    @DisabledOnOs(
+            value = OS.WINDOWS,
+            disabledReason = "Windows cannot delete the JAR of a view while its class loader keeps it open")
     void onlyExplicitModulesAreServedAndFailuresAreIsolated(@TempDir Path temp) throws Exception {
         var one = module(temp.resolve("one.jar"), "sample");
         var bad = module(temp.resolve("bad.jar"), "../other");

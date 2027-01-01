@@ -25,6 +25,8 @@ import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -200,6 +202,10 @@ class TlsPemTest {
     }
 
     @Test
+    @DisabledOnOs(
+            value = OS.WINDOWS,
+            disabledReason =
+                    "Windows cannot replace a link to a directory in one step, as Kubernetes does for a Secret")
     void aSecretThatChangesWhileItIsReadIsNeverAMixOfTwoVersions() throws Exception {
         Trio a = Trio.of(first, trust);
         Trio b = Trio.of(other.issue("b"), TestAuthority.trust(certificates, other));

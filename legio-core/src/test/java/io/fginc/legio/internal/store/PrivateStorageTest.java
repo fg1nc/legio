@@ -48,7 +48,8 @@ class PrivateStorageTest {
 
     @Test
     void newStorageIsPrivateAndExistingParentsKeepTheirPermissions(@TempDir Path temp) throws Exception {
-        assumeTrue(temp.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                temp.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         Path parent = Files.createDirectory(temp.resolve("existing"));
         var permissions = PosixFilePermissions.fromString("rwxr-x---");
         Files.setPosixFilePermissions(parent, permissions);
