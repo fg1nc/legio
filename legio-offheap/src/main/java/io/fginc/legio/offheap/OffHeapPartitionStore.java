@@ -134,6 +134,11 @@ public final class OffHeapPartitionStore implements OffHeapStore {
     }
 
     @Override
+    public EntryVersion version(int partition, String map, byte[] key) {
+        return read(partition, map, t -> t.version(key), null);
+    }
+
+    @Override
     public void put(int partition, String map, byte[] key, Versioned value) {
         putAfter(partition, map, key, value, () -> {});
     }

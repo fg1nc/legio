@@ -373,6 +373,7 @@ class MigrationSimulationTest {
                     SimNode a = sim.start();
                     sim.awaitMembers(1, a);
                     sim.runFor(Duration.ofSeconds(1));
+                    sim.storesChangedByTheTest();
                     LargeValueStore source = stores.getFirst();
                     for (int k = 0; k < entries; k++) {
                         byte[] key = a.node().serializer().toBytes(k);

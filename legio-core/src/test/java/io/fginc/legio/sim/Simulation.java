@@ -6,6 +6,7 @@ import io.fginc.legio.LegioNode;
 import io.fginc.legio.Member;
 import io.fginc.legio.internal.node.Machine;
 import io.fginc.legio.internal.node.Node;
+import io.fginc.legio.internal.partition.DigestChecks;
 import io.fginc.legio.internal.store.MemoryBlockStore;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.ServiceDirectory.Capability;
@@ -47,6 +48,7 @@ import java.util.function.UnaryOperator;
  */
 public final class Simulation implements AutoCloseable {
 
+    private volatile boolean checkDigests = true;
     private final long seed;
     private final SplittableRandom random;
     private final SimScheduler scheduler;
@@ -126,6 +128,7 @@ public final class Simulation implements AutoCloseable {
         SimScheduler.Group group = scheduler.group(host);
         Node node = new Node(
                 config(host, id, group), new Machine(group, random.split(), disk(host)), LegioAccess.queries());
+        DigestChecks.follow(node.tracked(), node.partitions().partitionCount());
         LegioNode legio = LegioAccess.start(node);
         SimNode started = new SimNode(host, node, legio, group);
         synchronized (nodes) {
@@ -294,14 +297,29 @@ public final class Simulation implements AutoCloseable {
     }
 
     /**
+     * For a scenario that changes entries in a store behind the back of its node: {@link #close} then does not
+     * check the digests of the nodes, wrong until the next comparison that reads the partition whole.
+     */
+    public void storesChangedByTheTest() {
+        checkDigests = false;
+    }
+
+    /**
      * Ends the tasks still alive; the nodes are not shut down, the whole simulation just stops. Their
-     * file systems are detached, so that {@code legio:} URIs no longer find these nodes.
+     * file systems are detached, so that {@code legio:} URIs no longer find these nodes. Fails when the
+     * digests a running node keeps for the comparison of copies are not those of its entries, however the writes,
+     * migrations, expirations and restarts of the scenario followed one another.
      */
     @Override
     public void close() {
         scheduler.halt();
         synchronized (nodes) {
             nodes.forEach(SimNode::detachFileSystem);
+            if (!checkDigests) return;
+            for (SimNode n : nodes) {
+                if (n.stopped()) continue;
+                DigestChecks.check(n.node().tracked(), n.node().partitions().partitionCount(), n + ", seed " + seed);
+            }
         }
     }
 

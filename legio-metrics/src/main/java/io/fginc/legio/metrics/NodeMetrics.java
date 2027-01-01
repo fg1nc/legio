@@ -60,7 +60,8 @@ public final class NodeMetrics {
      * one was (milliseconds since the epoch, 0 for none), and how long reading the journal took at
      * start, in milliseconds. Last, the native memory of the off-heap maps ({@link
      * io.fginc.legio.MemberInfo.OffHeap}), all 0 when this member keeps none: bytes used by the entries,
-     * bytes held, and the limit (0 for none).
+     * bytes held, and the limit (0 for none). Then the duration of a round of the comparison of copies, in
+     * microseconds ({@link LegioNode#antiEntropyRound}).
      */
     public record Snapshot(
             boolean ready,
@@ -98,7 +99,8 @@ public final class NodeMetrics {
             boolean offHeap,
             long offHeapUsedBytes,
             long offHeapReservedBytes,
-            long offHeapMaxBytes) {}
+            long offHeapMaxBytes,
+            long antiEntropyRoundMicros) {}
 
     /// Only the local member's storage is counted, never remote copies.
     ///
@@ -152,7 +154,8 @@ public final class NodeMetrics {
                 offHeap.present(),
                 offHeap.usedBytes(),
                 offHeap.reservedBytes(),
-                offHeap.maxBytes() == Long.MAX_VALUE ? 0 : offHeap.maxBytes());
+                offHeap.maxBytes() == Long.MAX_VALUE ? 0 : offHeap.maxBytes(),
+                node.antiEntropyRound().toNanos() / 1000);
     }
 
     /// Registers on the JVM's platform MBean server. Close the handle before stopping the node.
@@ -247,6 +250,11 @@ public final class NodeMetrics {
         gauge(out, "primary_bytes", "Primary storage on this member in bytes.", s.bytes());
         gauge(out, "backup_entries", "Backup entries on this member.", s.backupEntries());
         gauge(out, "backup_bytes", "Backup storage on this member in bytes.", s.backupBytes());
+        gauge(
+                out,
+                "anti_entropy_round_seconds",
+                "Duration of the last comparison of the copies with the backups on this member.",
+                s.antiEntropyRoundMicros() / 1e6);
         gauge(out, "file_blocks", "File blocks kept by this member, primary and backup copies.", s.blocks());
         gauge(out, "file_block_bytes", "Size of the file blocks kept by this member in bytes.", s.blockBytes());
         gauge(out, "quorum_protected", "Map settings with a minimum cluster size.", s.quorumProtected());

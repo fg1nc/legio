@@ -308,6 +308,11 @@ final class IndexedStore implements QueryStore<IndexType> {
     }
 
     @Override
+    public EntryVersion version(int partition, String map, byte[] key) {
+        return store.version(partition, map, key);
+    }
+
+    @Override
     public void forEach(int partition, Consumer<StoredEntry> action) {
         store.forEach(partition, action);
     }

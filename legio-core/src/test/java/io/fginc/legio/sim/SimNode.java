@@ -184,6 +184,11 @@ public final class SimNode {
         node.crash();
     }
 
+    /** Whether it crashed or left: its store may be closed. */
+    boolean stopped() {
+        return group.isClosed();
+    }
+
     /** Hands its data over and leaves, then stops. */
     public void shutdown() {
         legio.shutdown();

@@ -16,8 +16,7 @@ import java.util.List;
  * entries, sorted by map and key, each written as map, key, version (timestamp, writer, expiry,
  * removed) and the SHA-256 of its value: a value is hashed once, or not at all when the store keeps
  * its digest (blocks on disk are never read to compare copies). Snapshot entries are immutable;
- * sorting and hashing take place outside the partition lock. A tree can keep the leaves of an
- * earlier one for the ranges that did not change, and hash only the others.
+ * sorting and hashing take place outside the partition lock.
  */
 final class MerkleTree {
     static final int FANOUT = 64;
@@ -35,7 +34,6 @@ final class MerkleTree {
 
     private final List<List<Item>> ranges = new ArrayList<>(FANOUT);
     private final byte[] leaves = new byte[FANOUT * WIDTH];
-    private final byte[] root;
 
     static int range(StoredEntry e) {
         return range(e.map(), e.key());
@@ -50,18 +48,9 @@ final class MerkleTree {
     }
 
     MerkleTree(List<Item> items) {
-        this(items, null, new boolean[FANOUT]);
-    }
-
-    /**
-     * A tree whose leaves {@code i} with {@code kept[i]} are copied from {@code known}, the leaves of
-     * an earlier tree, the other leaves hashed from {@code items}; items of a kept range are ignored.
-     */
-    MerkleTree(List<Item> items, byte[] known, boolean[] kept) {
         for (int i = 0; i < FANOUT; i++) ranges.add(new ArrayList<>());
         for (Item item : items) {
-            int i = range(item.version().map(), item.version().key());
-            if (!kept[i]) ranges.get(i).add(item);
+            ranges.get(range(item.version().map(), item.version().key())).add(item);
         }
         MessageDigest digest = sha256();
         MessageDigest values = sha256();
@@ -69,10 +58,6 @@ final class MerkleTree {
                 .thenComparing(i -> i.version().key(), Arrays::compareUnsigned);
         byte[] empty = digest.digest();
         for (int i = 0; i < FANOUT; i++) {
-            if (kept[i]) {
-                System.arraycopy(known, i * WIDTH, leaves, i * WIDTH, WIDTH);
-                continue;
-            }
             var range = ranges.get(i);
             if (range.isEmpty()) {
                 System.arraycopy(empty, 0, leaves, i * WIDTH, WIDTH);
@@ -84,7 +69,6 @@ final class MerkleTree {
             }
             System.arraycopy(digest.digest(), 0, leaves, i * WIDTH, WIDTH);
         }
-        root = digest.digest(leaves);
     }
 
     private static void write(MessageDigest digest, MessageDigest values, Item item) {
@@ -102,7 +86,7 @@ final class MerkleTree {
         }
     }
 
-    private static MessageDigest sha256() {
+    static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
@@ -110,25 +94,22 @@ final class MerkleTree {
         }
     }
 
-    byte[] root() {
-        return root;
-    }
-
     byte[] leaves() {
         return leaves.clone();
     }
 
-    /** The entries of range {@code i}, as snapshotted; none for a kept range. */
-    List<EntryVersion> versions(int i) {
-        return ranges.get(i).stream().map(Item::version).toList();
+    List<Integer> differences(byte[] remote) {
+        return differences(leaves, remote);
     }
 
-    List<Integer> differences(byte[] remote) {
-        if (remote.length != leaves.length) throw new IllegalArgumentException("Invalid leaf digest count");
+    /** The ranges where two copies differ, given the digests of each range one after the other. */
+    static List<Integer> differences(byte[] local, byte[] remote) {
+        if (remote.length != local.length) throw new IllegalArgumentException("Invalid leaf digest count");
+        int width = local.length / FANOUT;
         List<Integer> diff = new ArrayList<>();
         for (int i = 0; i < FANOUT; i++) {
-            int start = i * WIDTH, end = start + WIDTH;
-            if (!Arrays.equals(leaves, start, end, remote, start, end)) diff.add(i);
+            int start = i * width, end = start + width;
+            if (!Arrays.equals(local, start, end, remote, start, end)) diff.add(i);
         }
         return diff;
     }

@@ -4,6 +4,7 @@ import io.fginc.legio.api.Consistency;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.internal.node.Node;
 import io.fginc.legio.spi.ServiceDirectory;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -624,6 +625,16 @@ public final class LegioNode implements io.fginc.legio.api.Legio {
     public CompletableFuture<TcpLinkStats> tcpLink(
             String source, long sourceGeneration, String target, long targetGeneration) {
         return node.tcpLink(source, sourceGeneration, target, targetGeneration);
+    }
+
+    /// How long the last comparison of the copies with the backups took on this member, or the current one
+    /// once it has taken longer ([LegioConfig.Builder#antiEntropyInterval]). A round only looks for the
+    /// entries where two copies differ, and reads a tenth of the partitions whole: it grows with the local
+    /// data, not with the writes. Local value, no network calls.
+    ///
+    /// @return zero before the first round, and while the comparison is turned off
+    public Duration antiEntropyRound() {
+        return node.antiEntropyRound();
     }
 
     /// Local TCP activity, or empty when the node uses a different transport. No network calls.

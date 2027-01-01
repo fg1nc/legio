@@ -103,7 +103,8 @@ class AntiEntropySimulationTest {
                     .nodes(b -> b.partitionCount(4)
                             .backupCount(1)
                             .antiEntropyInterval(Duration.ofSeconds(1))
-                            .partitionStore(n -> new ReadCounting(new InMemoryPartitionStore(n), reads)))
+                            .partitionStore(n -> new ReadCounting(
+                                    new InMemoryPartitionStore(n), reads, new AtomicInteger(), new AtomicInteger())))
                     .build()) {
                 SimNode a = sim.start(), b = sim.start();
                 sim.awaitMembers(2, a, b);
@@ -124,16 +125,106 @@ class AntiEntropySimulationTest {
         }
     }
 
-    /** A store counting the values the comparison of copies reads from it. */
-    private record ReadCounting(PartitionStore inner, AtomicInteger reads) implements PartitionStore {
+    /** Writes spread over every range cost a round nothing: only the partitions it reads whole are visited. */
+    @Test
+    void aRoundAfterWritesEverywhereVisitsNoEntry() {
+        for (long seed : new long[] {3, 4, 5}) {
+            var visits = new AtomicInteger();
+            var compared = new AtomicInteger();
+            try (var sim = Simulation.builder(seed)
+                    .nodes(b -> b.partitionCount(20)
+                            .backupCount(1)
+                            .antiEntropyInterval(Duration.ofSeconds(1))
+                            .partitionStore(n -> new ReadCounting(
+                                    new InMemoryPartitionStore(n), new AtomicInteger(), visits, new AtomicInteger())))
+                    .build()) {
+                SimNode a = sim.start(), b = sim.start();
+                sim.awaitMembers(2, a, b);
+                SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+                var map = a.<Integer, String>map("m");
+                int entries = 2000;
+                for (int k = 0; k < entries; k++) map.set(k, "value-" + k);
+                sim.runFor(Duration.ofSeconds(3));
+                sim.network().observeRequests(bytes -> {
+                    if (ByteBuffer.wrap(bytes).getShort() == 34) compared.incrementAndGet();
+                });
+                visits.set(0);
+                for (int round = 0; round < 10; round++) {
+                    for (int k = 0; k < entries; k += 2) map.set(k, "round-" + round + "-" + k);
+                    sim.runFor(Duration.ofSeconds(1));
+                }
+                // A round compares the twenty partitions, and reads a tenth of them whole, on both copies.
+                int rounds = compared.get() / 20;
+                assertTrue(rounds >= 10, rounds + " rounds");
+                assertTrue(
+                        visits.get() <= 2 * rounds * 2 * entries / 10,
+                        "seed " + seed + ": " + visits.get() + " entries visited in " + rounds + " rounds, for twice "
+                                + entries + " entries with writes everywhere");
+            }
+        }
+    }
+
+    /** The reads and writes of a partition wait for a slice of it, not for the whole comparison. */
+    @Test
+    void theComparisonNeverVisitsAWholeLargePartitionAtOnce() {
+        var visits = new AtomicInteger();
+        var largest = new AtomicInteger();
+        try (var sim = Simulation.builder(8)
+                .nodes(b -> b.partitionCount(1)
+                        .backupCount(1)
+                        .antiEntropyInterval(Duration.ofSeconds(1))
+                        .partitionStore(n ->
+                                new ReadCounting(new InMemoryPartitionStore(n), new AtomicInteger(), visits, largest)))
+                .build()) {
+            SimNode a = sim.start(), b = sim.start();
+            sim.awaitMembers(2, a, b);
+            SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
+            var map = a.<Integer, String>map("m");
+            for (int k = 0; k < 5_000; k++) map.set(k, "value-" + k);
+            visits.set(0);
+            largest.set(0);
+            sim.runFor(Duration.ofSeconds(12)); // at least one round that reads the partition whole
+            assertTrue(visits.get() >= 2 * 5_000, "both copies were read: " + visits.get());
+            assertTrue(largest.get() <= 1_000, largest.get() + " entries visited in one go");
+        }
+    }
+
+    /**
+     * A store counting what the comparison of copies reads from it: values, entries visited, and the most
+     * entries visited in one call.
+     */
+    private record ReadCounting(PartitionStore inner, AtomicInteger reads, AtomicInteger visits, AtomicInteger largest)
+            implements PartitionStore {
         private static final StackWalker WALKER = StackWalker.getInstance();
+
+        private static boolean comparing() {
+            return WALKER.walk(frames -> frames.anyMatch(f -> f.getClassName().endsWith(".AntiEntropy")));
+        }
+
+        private Consumer<EntryVersion> counting(Consumer<EntryVersion> action) {
+            if (!comparing()) return action;
+            var visited = new AtomicInteger();
+            return v -> {
+                visits.incrementAndGet();
+                largest.accumulateAndGet(visited.incrementAndGet(), Math::max);
+                action.accept(v);
+            };
+        }
 
         @Override
         public Versioned get(int partition, String map, byte[] key) {
-            if (WALKER.walk(frames -> frames.anyMatch(f -> f.getClassName().endsWith(".AntiEntropy")))) {
-                reads.incrementAndGet();
-            }
+            if (comparing()) reads.incrementAndGet();
             return inner.get(partition, map, key);
+        }
+
+        @Override
+        public long forEachVersion(int partition, String map, long cursor, int limit, Consumer<EntryVersion> action) {
+            return inner.forEachVersion(partition, map, cursor, limit, counting(action));
+        }
+
+        @Override
+        public int removedCount(int partition, String map) {
+            return inner.removedCount(partition, map);
         }
 
         @Override
@@ -158,7 +249,7 @@ class AntiEntropySimulationTest {
 
         @Override
         public void forEachVersion(int partition, Consumer<EntryVersion> action) {
-            inner.forEachVersion(partition, action);
+            inner.forEachVersion(partition, counting(action));
         }
 
         @Override

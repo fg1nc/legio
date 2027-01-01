@@ -9,19 +9,21 @@ Ce que fait le cluster quand un membre manque ou revient : réparation, coupure 
 ## Réparation en arrière-plan
 
 Le primaire compare périodiquement sa copie de chaque partition aux sauvegardes actives.
-Si les racines de Merkle sont identiques, les nœuds ne transfèrent aucune entrée.
-Sinon, ils échangent les données des seules plages dont les empreintes diffèrent,
+Chaque partition est coupée en 64 plages, chacune avec son empreinte. Si les empreintes sont identiques,
+les nœuds ne transfèrent aucune entrée. Sinon, ils échangent les données des seules plages dont les empreintes diffèrent,
 y compris les suppressions encore conservées. Les nœuds travaillent sur les octets
 stockés, même pour les maps chiffrées.
 
 `LegioConfig.builder().antiEntropyInterval(Duration.ofSeconds(30))` règle la pause
 après chaque tour. Utilisez `Duration.ZERO` pour arrêter les comparaisons périodiques.
-Un tour tourne sur son propre fil, jamais deux à la fois. Chaque nœud garde les empreintes de sa
-dernière comparaison : un tour ne relit et ne hache que les plages modifiées depuis, et ne lit
-rien d'une partition sans écriture. Une fois tous les dix tours, chaque partition est hachée en
-entier des deux côtés, ce qui rattrape aussi une entrée changée dans le stockage sans passer par
-Legio (disque abîmé, fichier modifié à la main) : comptez dix intervalles pour cette réparation.
-Sous écritures continues, les plages touchées sont rehachées à chaque tour. Prévoyez un délai
+Un tour tourne sur son propre fil, jamais deux à la fois. Chaque écriture met à jour l'empreinte de sa
+plage : un tour ne lit donc aucune entrée d'une partition dont les copies concordent, quel que soit le
+nombre d'écritures reçues. L'empreinte couvre la version de chaque entrée (date, auteur, expiration), pas
+sa valeur. Une fois tous les dix tours, chaque partition est lue en entier des deux côtés, valeurs
+comprises, ce qui rattrape aussi une entrée changée dans le stockage sans passer par Legio (disque abîmé,
+fichier modifié à la main) : comptez dix intervalles pour cette réparation. Cette lecture avance par
+tranches d'au plus 1 000 entrées, entre lesquelles les lectures et écritures de la partition continuent.
+`legio_anti_entropy_round_seconds` ([métriques](observability.fr.md)) donne la durée d'un tour. Prévoyez un délai
 de conservation des suppressions supérieur aux coupures et au temps de réparation.
 Une valeur dont aucune copie ne subsiste ne peut pas être reconstituée.
 

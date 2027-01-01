@@ -150,7 +150,9 @@ class ConsistencySimulationTest {
             return primary.node().serializer().toBytes(s);
         }
 
+        /** For a test that loses or brings back an entry of one copy. */
         PartitionStore store(SimNode n) {
+            sim.storesChangedByTheTest();
             return stores.get(nodes.indexOf(n));
         }
 

@@ -424,6 +424,11 @@ public final class SimScheduler {
             held.clear();
         }
 
+        /** Whether its node crashed or stopped. */
+        public boolean isClosed() {
+            return closed;
+        }
+
         public boolean isPaused() {
             return paused;
         }

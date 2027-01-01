@@ -28,6 +28,7 @@ nœuds d’un même cluster. Les copies de secours sont comptées séparément.
 | `legio_primary_partitions`, `legio_backup_partitions` | Partitions détenues localement |
 | `legio_primary_entries`, `legio_backup_entries` | Entrées locales |
 | `legio_primary_bytes`, `legio_backup_bytes` | Octets des clés et valeurs sérialisées locales |
+| `legio_anti_entropy_round_seconds` | Durée de la dernière [comparaison des copies](cluster.fr.md#réparation-en-arrière-plan) avec les sauvegardes, ou de celle en cours dès qu'elle a duré plus longtemps ; 0 avant la première. Croît avec les données du nœud, à peine avec les écritures. Au-delà de `antiEntropyInterval`, les tours s'enchaînent presque sans repos : allongez l'intervalle |
 | `legio_placement_topology_aware` | 1 quand le placement des copies suit la [topologie](cluster.fr.md#topologie) (zone, hôte) de tous les membres de données |
 | `legio_placement_degraded_partitions` | Partitions dont deux copies partagent un hôte, un rack ou une zone : pas assez de zones ou d'hôtes |
 | `legio_placement_undeclared_members` | Membres de données sans topologie alors que d'autres en déclarent une : la topologie est ignorée |

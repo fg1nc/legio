@@ -858,6 +858,15 @@ public final class Node {
         return keys.read(map, key);
     }
 
+    public Duration antiEntropyRound() {
+        return antiEntropy.roundTime();
+    }
+
+    /** The store that follows every change of the local entries; the simulations check its digests. */
+    public TrackedStore tracked() {
+        return tracked;
+    }
+
     public Optional<TcpStats> tcpStats() {
         return transport instanceof TcpTransport tcp ? Optional.of(tcp.stats()) : Optional.empty();
     }

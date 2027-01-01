@@ -16,7 +16,7 @@ class MerkleTreeTest {
         var a = new StoredEntry("a", new byte[] {0}, v);
         var b = new StoredEntry("a", new byte[] {1}, v);
         var base = new MerkleTree(items(a, b));
-        assertArrayEquals(base.root(), new MerkleTree(items(b, a)).root());
+        assertArrayEquals(base.leaves(), new MerkleTree(items(b, a)).leaves());
         for (var change : List.of(
                 v.asRemoved(),
                 new Versioned(v.value(), 5, "node"),
@@ -24,7 +24,6 @@ class MerkleTreeTest {
                 new Versioned(v.value(), 4, "node", new Expiry(123, 456)))) {
             var different = new MerkleTree(items(b, new StoredEntry(a.map(), a.key(), change)));
             assertEquals(List.of(MerkleTree.range(a)), base.differences(different.leaves()));
-            assertFalse(java.util.Arrays.equals(base.root(), different.root()));
         }
     }
 
@@ -35,7 +34,7 @@ class MerkleTreeTest {
         var withValue = new MerkleTree(items(e));
         var digest = new EntryVersion("m", e.key(), 4, "node", Expiry.NONE, false, 3, sha256(v.value()));
         var withDigest = new MerkleTree(List.of(new MerkleTree.Item(digest, null)));
-        assertArrayEquals(withValue.root(), withDigest.root());
+        assertArrayEquals(withValue.leaves(), withDigest.leaves());
     }
 
     private static List<MerkleTree.Item> items(StoredEntry... entries) {

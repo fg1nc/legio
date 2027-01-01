@@ -9,19 +9,21 @@ What the cluster does when a member is missing or comes back: repair, network pa
 ## Background repair
 
 The primary periodically compares its copy of each partition with the active backups.
-If the Merkle roots are identical, the nodes transfer no entry.
-Otherwise, they exchange the data of only the ranges whose hashes differ,
+Each partition is cut into 64 ranges, each with a digest. If the digests are identical, the nodes
+transfer no entry. Otherwise, they exchange the data of only the ranges whose digests differ,
 including the deletions that are still retained. The nodes work on the stored
 bytes, even for encrypted maps.
 
 `LegioConfig.builder().antiEntropyInterval(Duration.ofSeconds(30))` sets the pause
 after each round. Use `Duration.ZERO` to stop the periodic comparisons.
-A round runs on its own thread, never two at a time. Each node keeps the hashes of its
-last comparison: a round rereads and hashes only the ranges modified since then, and reads
-nothing from a partition without a write. Once every ten rounds, each partition is hashed in
-full on both sides, which also catches an entry changed in the storage without going through
-Legio (damaged disk, file modified by hand): allow ten intervals for that repair.
-Under continuous writes, the ranges touched are hashed again at each round. Plan a retention
+A round runs on its own thread, never two at a time. Each write updates the digest of its range,
+so a round reads no entry from a partition whose copies match, however many writes it took.
+The digest covers the version of each entry (date, writer, expiration), not its value. Once every
+ten rounds, each partition is read in full on both sides, values included, which also catches an
+entry changed in the storage without going through Legio (damaged disk, file modified by hand):
+allow ten intervals for that repair. That reading goes by slices of at most 1,000 entries, between
+which the reads and writes of the partition go on.
+`legio_anti_entropy_round_seconds` ([metrics](observability.md)) gives the duration of a round. Plan a retention
 period for deletions that is longer than the network cuts and the repair time.
 A value of which no copy remains cannot be rebuilt.
 

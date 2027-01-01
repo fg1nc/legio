@@ -222,10 +222,11 @@ public final class PartitionMessages {
     }
 
     /**
-     * A root match ends the exchange. Only a mismatch needs the leaf digests. With {@code verify},
-     * the primary hashed its copy whole, and the backup does the same.
+     * The digests of the primary's copy, range after range: its {@link RangeDigests}, or with {@code verify}
+     * the leaves of a {@link MerkleTree} of the whole copy. The backup answers its own of the same kind
+     * ({@link Leaves}) when they differ.
      */
-    record Compare(int partition, long epoch, String primary, byte[] root, boolean verify) implements Message {
+    record Compare(int partition, long epoch, String primary, byte[] digests, boolean verify) implements Message {
         static final MessageType<Compare> TYPE = new MessageType<>(
                 34,
                 Compare.class,
@@ -236,7 +237,7 @@ public final class PartitionMessages {
             out.writeInt(partition);
             out.writeLong(epoch);
             out.writeUTF(primary);
-            Wire.writeBytes(out, root);
+            Wire.writeBytes(out, digests);
             out.writeBoolean(verify);
         }
     }
