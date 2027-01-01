@@ -684,7 +684,7 @@ public final class Node {
         // scheduler's virtual threads: tasks that hold every carrier delay it as they delay waiting requests.
         maps.watchPauses();
         scheduler.repeat(MapService.pausePeriod(config.callTimeout()), guard(maps::watchPauses));
-        scheduler.repeat(Duration.ofSeconds(1), guard(maps::expire));
+        scheduler.schedule(MapService.EXPIRY_PERIOD, this::expire);
         if (indexed != null) scheduler.repeat(Duration.ofSeconds(1), guard(maps::maintainIndexes));
         scheduler.repeat(Duration.ofSeconds(1), guard(maps::retryHints));
         if (maps.writesBehind() && !self.lite()) {
@@ -745,6 +745,16 @@ public final class Node {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new LegioException("Interrupted while joining the cluster", e);
+        }
+    }
+
+    /** Runs the purge of expired entries, then again after the delay it asks for. */
+    private void expire() {
+        Duration[] next = {MapService.EXPIRY_PERIOD};
+        try {
+            guard(() -> next[0] = maps.expire()).run();
+        } finally {
+            scheduler.schedule(next[0], this::expire); // even after an Error: the next run may free memory
         }
     }
 
@@ -856,6 +866,10 @@ public final class Node {
 
     public CompletableFuture<io.fginc.legio.KeyActivity> keyActivity(String map, byte[] key) {
         return keys.read(map, key);
+    }
+
+    public Duration expiryLag() {
+        return maps.expiryLag();
     }
 
     public Duration antiEntropyRound() {

@@ -349,8 +349,11 @@ files.
   departure), the new primary counts the idle time from its takeover: an idle entry can
   then live up to `maxIdle` longer, never shorter.
 - An expired entry is invisible at once to all operations (`get`, `size`,
-  `putIfAbsent`…); a background purge then removes it, at a rate of at most 10,000 entries per second and
-  per member (a few seconds for a small map). It skips the maps that stay within
+  `putIfAbsent`…); a background purge then frees its memory. On each member, the purge goes round all the entries
+  of the maps concerned, 10,000 per second. Above 300,000 entries it speeds up, so that a round still takes
+  about 30 seconds (a minute at most when new entries keep pouring in). It never goes over a million entries
+  per second: past 30 million entries per member, a round takes longer. The
+  [metric](observability.md) `legio_expiry_lag_seconds` gives this time. The purge skips the maps that stay within
   their size limit and have neither an entry that can expire nor a recent removal.
 - **Eviction**: approximate, like Redis or Hazelcast. The primary draws 15 entries at random and
   evicts the one that the policy designates. The limit is enforced per partition (`maxSize` divided by the
