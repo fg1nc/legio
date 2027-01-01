@@ -563,10 +563,22 @@ public final class PartitionService implements MembershipListener {
     public EventPosition nextEvent(int partition, String map) {
         Slot slot = slots[partition];
         synchronized (slot) {
+            EventPosition next = nextHint(partition, map);
+            slot.noteEvent(map, next.mark());
+            return next;
+        }
+    }
+
+    /**
+     * A place as {@link #nextEvent} gives, for what no listener is owed: it is not recorded, so that the next
+     * primary does not expect the subscribers to have seen it. Caller holds the lock.
+     */
+    public EventPosition nextHint(int partition, String map) {
+        Slot slot = slots[partition];
+        synchronized (slot) {
             long seq = slot.eventSeqs.merge(map, 1L, Long::sum);
-            EventMark mark = new EventMark(slot.eventEpoch, seq);
-            slot.noteEvent(map, mark);
-            return new EventPosition(mark, slot.eventPriors.getOrDefault(map, EventMark.NONE));
+            return new EventPosition(
+                    new EventMark(slot.eventEpoch, seq), slot.eventPriors.getOrDefault(map, EventMark.NONE));
         }
     }
 

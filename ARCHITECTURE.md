@@ -1261,7 +1261,9 @@ Les blocs de fichiers, eux, gardent leur empreinte dans leur référence (`Block
   numéro repart de 1 à chaque époque prise par un primaire ; le primaire note aussi la dernière place
   connue des époques précédentes (`EventPosition.prior`), tirée de sa copie et des copies tirées.
   La place part avec la valeur vers les copies (`Backup`, `Discard`) et avec les copies
-  (`Copy`, `HandOff`) : un nouveau primaire sait où son prédécesseur en était.
+  (`Copy`, `HandOff`) : un nouveau primaire sait où son prédécesseur en était. Une entrée qui expire plus tôt
+  (`setTtl`) prend aussi une place, pour prévenir les near caches (`Item.SOONER`), mais cette place ne part pas vers les
+  copies : si le primaire tombe avant de l'envoyer, aucun événement n'est compté perdu.
 - **Envoi.** Une file par abonnement sur chaque primaire, vidée par lots de 256 éléments ou de
   1 Mio (le premier atteint ; un élément plus gros part seul), un lot en vol,
   renvoyé jusqu'à l'accusé (au moins une fois, dans l'ordre). Au-delà de 10 000 éléments, le plus

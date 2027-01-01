@@ -3007,7 +3007,7 @@ public final class MapService implements Maps, LocalPartitions {
             }
             EventStamp event = EventStamp.NONE;
             if (written != null && !operation.changesValue()) {
-                if (sooner(written.expiry(), current.expiry())) event = events.sooner(p, map, key);
+                if (sooner(written.expiry(), current.expiry())) events.sooner(p, map, key);
             } else if (written != null) {
                 byte[] before = current == null ? null : current.value();
                 if (!written.removed()) {

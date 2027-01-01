@@ -377,7 +377,7 @@ class SimulatedFilteredListenerTest {
      */
     @Test
     void aShorterLifetimeIsNeitherSentNorCounted() {
-        Seeds.check(withLite(c -> c), sim -> {
+        Seeds.plus(496, 687).check(withLite(c -> c), sim -> {
             Cluster c = cluster(sim);
             LegioMap<String, Integer> map = c.lite().map("m");
             String key = keyOwnedBy(c.data().getLast());
