@@ -113,6 +113,8 @@ class SharedClusterInfoTest {
         // Whoever comes while it is under way waits for it, whoever comes soon after reads it again.
         release.complete(null);
         for (var page : pages) assertEquals(200, page.get(30, TimeUnit.SECONDS).statusCode());
+        assertEquals(1, collections.get());
+
         clock.addAndGet(SharedClusterInfo.MAX_AGE.toNanos());
         assertTrue(get("/info?shared=true", null).contains("\"ageMillis\":1500,"));
         assertEquals(1, collections.get());
