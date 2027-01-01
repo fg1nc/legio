@@ -128,6 +128,16 @@ class LotsTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/build.yml").read_text()
         self.assertEqual([", ".join(LOTS)], re.findall(r"^ +lot: \[(.*)\]$", workflow, re.M))
 
+    def test_no_other_job_is_named_like_the_required_check(self):
+        # Green before the tests end, it would let the pull request merge without them.
+        found = []
+        for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            for job in re.split(r"^  (?=[\w-]+:$)", path.read_text().partition("\njobs:\n")[2], flags=re.M)[1:]:
+                name = re.search(r"^    name: (.*)$", job, re.M)
+                if (name[1] if name else job.partition(":")[0]) == "build":
+                    found.append(path.name)
+        self.assertEqual(["build.yml"], found)
+
     def test_every_test_task_runs_in_exactly_one_lot(self):
         tasks = [task for lot in LOTS for task in LOTS[lot]]
         self.assertEqual(len(tasks), len(set(tasks)))
