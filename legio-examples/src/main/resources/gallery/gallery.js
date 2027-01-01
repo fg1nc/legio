@@ -33,7 +33,12 @@ const titles = {
   service: 'Bascule de service', deploy: 'Déploiement d’applications', python: 'Calcul avec GraalPy', arrow: 'CPython et Arrow',
   'client-v1': 'Protocole HTTP', nuntius: 'Client Nuntius', 'replicated-map': 'Map répliquée', queue: 'File de travaux',
   topic: 'Reprise d’un abonnement', counter: 'Compteur distribué', set: 'Ensemble partagé', ids: 'Identifiants ordonnés',
-  rostra: 'Rostra · chat distribué', 'web-console': 'Console web'
+  rostra: 'Rostra · chat distribué', 'web-console': 'Console web',
+  'spring-cache': 'Cache Spring', jcache: 'Cache JCache (javax.cache)', multimap: 'Plusieurs valeurs par clé',
+  list: 'Liste ordonnée', 'ring-buffer': 'Journal borné', objects: 'Inventaire des objets',
+  'distributed-stream': 'Dataset façon Stream Java', 'durable-batch': 'Clôture durable',
+  'durable-command': 'Clôture en ligne de commande', 'batch-recovery': 'Reprise d’une clôture',
+  workflow: 'Workflow de bout en bout', 'workflow-yaml': 'Workflow en YAML'
 };
 const states = { idle: 'Prête', running: 'En cours', stopping: 'Arrêt…', stopped: 'Arrêtée',
   timeout: 'Délai dépassé', skipped: 'Ignorée', failed: 'Échec', passed: 'Réussie' };

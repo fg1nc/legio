@@ -45,10 +45,15 @@ class DemoWebTest {
         var entries = JsonParser.parseString(get("/api/catalog")).getAsJsonArray();
         Set<String> expected = Demos.ALL.stream().map(Demo::name).collect(Collectors.toSet());
         assertEquals(expected.size(), entries.size());
+        String script = get("/gallery.js");
+        String titles = script.substring(script.indexOf("const titles = {"), script.indexOf("const states = {"));
         for (var element : entries) {
             var entry = element.getAsJsonObject();
             String id = entry.get("id").getAsString();
             assertTrue(expected.remove(id), id);
+            assertTrue(
+                    Pattern.compile("[\\s{,]'?" + id + "'?: '").matcher(titles).find(),
+                    "no title in gallery.js: " + id);
             String summary = entry.get("summary").getAsString();
             assertTrue(!summary.isBlank() && !summary.contains("\\|"), summary);
             assertTrue(!entry.get("duration").getAsString().isBlank(), id);

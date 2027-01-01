@@ -32,7 +32,8 @@ Chaque fonction clé arrive avec sa démo, dans la même pull request :
 3. une ligne dans le tableau de ce thème de [`docs/examples/demos.fr.md`](../docs/examples/demos.fr.md#catalogue), au format
    `` | `nom` | `paquet.Classe` | ce qu'elle montre | durée | ``, et sa traduction dans [`demos.md`](../docs/examples/demos.md#catalogue).
    La galerie lit le tableau français : une démo sans ligne, ou une ligne sans démo, l'empêche de démarrer.
-   Gardez l'ordre de `Demos.ALL` : `DemosTest` compare les deux.
+   Gardez l'ordre de `Demos.ALL` : `DemosTest` compare les deux ;
+4. un titre français court dans `titles` de `src/main/resources/gallery/gallery.js`.
 
 Le test `DemosTest` exécute chaque démo de `Demos.ALL` : rien d'autre à écrire.
 
