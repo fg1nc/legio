@@ -112,6 +112,8 @@ public record MapChangeSource<K, V>(String map, int capacity)
     /// The membership majority is a safeguard for connected clusters, not a consensus lease.
     /// Changes during an outage can be coalesced. The replacement republishes the current image
     /// behind RESET in each existing log, preserving offsets and retention bounds.
+    /// A capture that fails on a cluster access is tried again after 250 ms, then after a pause that
+    /// doubles up to one minute, since each attempt writes a full image in the bounded logs.
     /// @param node running data member
     /// @return local registration, initially waiting for election
     public Candidate autoCapture(LegioNode node) {
@@ -174,6 +176,9 @@ public record MapChangeSource<K, V>(String map, int capacity)
         }
     }
 
+    private static final Duration FIRST_PAUSE = Duration.ofMillis(250);
+    private static final Duration LONGEST_PAUSE = Duration.ofMinutes(1);
+
     private final class Standby implements Candidate {
         private final LegioNode node;
         private final MemberContext context;
@@ -186,6 +191,11 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private RuntimeException failure;
         private volatile Collector current;
         private volatile ServiceScheduler.Cancellable monitor;
+        /** The last collector that ended on a refusal, until check() has taken it into account. */
+        private volatile Collector failed;
+
+        private Duration pause = Duration.ZERO;
+        private long pausedAt;
 
         Standby(LegioNode node) {
             this.node = node;
@@ -239,6 +249,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
                     if (!me.equals(owners.get(map))) stopFollower();
                     return;
                 }
+                if (paused()) return;
                 if (node.inMaintenance() || !claim(node, owners, me)) return;
                 if (!closed) {
                     var next = follow(node, owners, me, this);
@@ -258,6 +269,23 @@ public record MapChangeSource<K, V>(String map, int capacity)
                 }
                 if (closing) release();
             }
+        }
+
+        // Each attempt overwrites part of the bounded logs with a full image. The pause starts over
+        // after a collector that lasted: its failure is a new one.
+        private boolean paused() {
+            long now = context.clock().nanos();
+            var last = failed;
+            if (last != null) {
+                failed = null;
+                boolean lasted = now - last.started > LONGEST_PAUSE.toNanos();
+                var doubled = pause.multipliedBy(2);
+                pause = lasted || doubled.compareTo(FIRST_PAUSE) < 0
+                        ? FIRST_PAUSE
+                        : doubled.compareTo(LONGEST_PAUSE) > 0 ? LONGEST_PAUSE : doubled;
+                pausedAt = now;
+            }
+            return now - pausedAt < pause.toNanos();
         }
 
         private void stopFollower() {
@@ -301,12 +329,16 @@ public record MapChangeSource<K, V>(String map, int capacity)
         private final LegioMap<String, Owner> owners;
         private final Owner owner;
         private final LegioMap<String, Offset> images;
-        private final Map<Integer, ReliableTopic<Change<K, V>>> logs = new HashMap<>();
+        private final Map<Integer, Log<Change<K, V>>> logs = new HashMap<>();
+        private final long started;
         private final CompletableFuture<Void> loaded = new CompletableFuture<>();
         private final CompletableFuture<Void> ended = new CompletableFuture<>();
         private Registration registration;
         private volatile boolean stopped;
         private final Standby candidate;
+
+        /** A partition's log, by its identity, and the lowest sequence that its next record can get. */
+        private record Log<T>(UUID id, ReliableTopic<T> topic, long next) {}
 
         Collector(LegioNode node, LegioMap<String, Owner> owners, Owner owner, Standby candidate) {
             this.candidate = candidate;
@@ -314,6 +346,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
             this.owners = owners;
             this.owner = owner;
             images = node.memberMap(PREFIX + "images");
+            started = MemberContext.of(node).clock().nanos();
         }
 
         synchronized void attach(Registration next) {
@@ -348,6 +381,8 @@ public record MapChangeSource<K, V>(String map, int capacity)
 
         synchronized void finish(RuntimeException failure) {
             if (stopped) return;
+            // Before stopped, so that the candidate never sees the end without its cause.
+            if (candidate != null && failure instanceof LegioException) candidate.failed = this;
             stopped = true;
             try {
                 if (registration != null) registration.close();
@@ -376,18 +411,38 @@ public record MapChangeSource<K, V>(String map, int capacity)
                     return;
                 }
                 var log = logs.get(p);
-                if (log == null || kind == Kind.RESET) {
-                    var previous = images.get(key(p));
-                    var id = previous == null ? UUID.randomUUID() : previous.log();
-                    if (log == null) log = topic(node, id);
-                    long first = log.publish(new Change<>(p, previous == null ? Kind.BEGIN : Kind.RESET, null, null));
-                    images.put(key(p), new Offset(id, first));
-                    logs.put(p, log);
+                if (log == null || kind == Kind.RESET) log = startImage(p, log);
+                if (kind != Kind.RESET) {
+                    long sequence = log.topic().publish(new Change<>(p, kind, k, v));
+                    log = new Log<>(log.id(), log.topic(), sequence + 1);
                 }
-                if (kind != Kind.RESET) log.publish(new Change<>(p, kind, k, v));
+                logs.put(p, log);
             } catch (RuntimeException failure) {
                 finish(failure);
             }
+        }
+
+        // The published boundary always names the log that holds it. Without a boundary, the current log
+        // goes on and keeps its subscribers. Another boundary, left by the other side of a merge, wins:
+        // it is the one that subscribers read. A log that restarts lower has lost its records: a cursor
+        // could later fall in the middle of the new ones, so these go to a log of their own.
+        private Log<Change<K, V>> startImage(int p, Log<Change<K, V>> current) {
+            var stored = images.get(key(p));
+            var log = current;
+            if (log == null || stored != null && !stored.log().equals(log.id()))
+                log = open(stored == null ? UUID.randomUUID() : stored.log());
+            var marker = new Change<K, V>(p, stored == null && current == null ? Kind.BEGIN : Kind.RESET, null, null);
+            long first = log.topic().publish(marker);
+            if (first < log.next()) {
+                log = open(UUID.randomUUID());
+                first = log.topic().publish(marker);
+            }
+            images.put(key(p), new Offset(log.id(), first));
+            return new Log<>(log.id(), log.topic(), first + 1);
+        }
+
+        private Log<Change<K, V>> open(UUID id) {
+            return new Log<>(id, topic(node, id), 0);
         }
 
         @Override

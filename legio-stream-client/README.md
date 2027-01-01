@@ -89,6 +89,8 @@ maintenir une vue par clé. Elle ne distingue pas la cause du retrait ni les com
   entrée de map. Pour reconstruire après expiration, fermez et relancez la capture,
   attendez sa disponibilité, puis utilisez `forget` sur le curseur inactif avant de
   reprendre. Pour un flux, démarrez un nouveau job sur cette nouvelle image.
+- L’erreur `CDC log changed` indique que le journal d’une partition a été remplacé, par exemple
+  après la perte de toutes ses copies. Appelez `forget` sur le curseur : il repart de la dernière image.
 - En mode manuel, surveillez `capture.completion()`. Une erreur de décodage ou de
   publication arrête la capture. Après la perte du membre, attendez son départ de la
   vue du cluster puis relancez la capture. Une coupure peut faire perdre des états intermédiaires. Le contrôle
@@ -147,9 +149,10 @@ candidate.completion().whenComplete((ignored, error) -> {
   membre disponible. Chaque journal existant annonce `RESET`, puis l’image des clés
   courantes, puis `READY`. Une interruption peut regrouper plusieurs écritures en
   un seul état final. La rétention continue de s’appliquer aux curseurs.
-- Une erreur d’accès au cluster interrompt la publication et provoque un nouvel
-  essai. Un refus persistant, par exemple un module absent, exige une correction
-  de la configuration. Une entrée illisible arrête le candidat en erreur.
+- Une erreur d’accès au cluster interrompt la publication. Le candidat réessaie après
+  250 ms, puis attend deux fois plus longtemps à chaque échec, jusqu’à une minute. Chaque
+  essai écrit une image complète dans les journaux bornés. Un refus persistant, par exemple
+  un module absent, exige une correction de la configuration. Une entrée illisible arrête le candidat en erreur.
   À l’arrêt du service, appelez `candidate.close()` avant de fermer le membre.
   Attendez `candidate.completion()` pour confirmer la libération de la capture.
 - La durée de reprise dépend de la détection de panne, de la disponibilité des
