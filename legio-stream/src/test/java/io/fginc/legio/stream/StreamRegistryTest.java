@@ -42,6 +42,30 @@ class StreamRegistryTest {
     }
 
     @Test
+    void aCancelledJobRetainsItsFinalDecisionForTheSweep() {
+        var storage = new StreamStorage();
+        var registry = new StreamRegistry(storage, "C", storage, storage);
+        String id = "orders";
+        var task = new SubtaskId(id, 0, 0, 1);
+        var job = StreamJobState.start(id, "C", "1", 10, 0, Set.of(), new int[] {1}, 300, 5000)
+                .deployed(1, 0, List.of(List.of("C")), Map.of(), Map.of("C", 1L), 1);
+        assertTrue(registry.create(id, new byte[] {1}, job.encode(), KeptSplits.none()));
+        var record = CheckpointRecord.begin("C", List.of(task), 1)
+                .triggered(2)
+                .completed(3)
+                .triggered(4);
+        assertTrue(registry.replaceCheckpoint(id, null, record.encode(id)));
+        assertTrue(registry.replaceState(
+                id,
+                job.encode(),
+                job.withStatus(StreamJobState.Status.CANCELLED, null, 5).encode()));
+        assertEquals(1, registry.lastComplete(id));
+        assertTrue(registry.committed(task, 1, 1));
+        assertFalse(registry.committed(task, 2, 1));
+        assertFalse(registry.committed(task, 1, 2));
+    }
+
+    @Test
     void takeoverBetweenTheLastAcknowledgementAndThePublicationFencesTheOldAttempt() {
         var storage = new StreamStorage();
         var c = new StreamRegistry(storage, "C", storage, storage);

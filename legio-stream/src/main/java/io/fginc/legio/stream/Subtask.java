@@ -76,10 +76,10 @@ final class Subtask {
     private volatile boolean stopped;
     /** Why a message of this subtask can never be delivered; the subtask fails with it. */
     private final AtomicReference<String> undeliverable = new AtomicReference<>();
-    /** Stopped because the job ended for good: what sinks prepared is aborted. */
-    private volatile boolean jobEnded;
-    /** When the job ended, its last complete checkpoint: what sinks prepared up to it is committed. */
-    private volatile long committedAtEnd = Checkpoints.NONE;
+    /** A local sweep may know a completed checkpoint without knowing whether a later one completed. */
+    record End(long committed, boolean definitive) {}
+
+    private volatile End end;
 
     private volatile StreamRuntime.Logic logic;
 
@@ -128,21 +128,22 @@ final class Subtask {
         return id.operator() == 0;
     }
 
-    /**
-     * Stops the loop at its next step. When the job ended for good ({@code jobEnded}), the sinks
-     * commit what they prepared up to checkpoint {@code committed}, the job's last complete one even
-     * if this subtask did not hear of its completion yet, and abort the rest; otherwise all is left to
-     * a later generation.
-     */
-    void stop(boolean jobEnded, long committed) {
-        if (jobEnded) {
-            committedAtEnd = Math.max(committedAtEnd, committed);
-            this.jobEnded = true;
-        }
+    /** Stops at the next step. A restart has no end decision and leaves the output to its successor. */
+    void stop(End decision) {
+        if (decision != null) remember(decision);
         stopped = true;
         inbox.wake();
         for (OutChannel out : outputs) {
             out.wake();
+        }
+    }
+
+    /** A concurrent sweep must not replace the coordinator's decision with a lower bound. */
+    private synchronized void remember(End decision) {
+        if (end == null
+                || decision.committed() > end.committed()
+                || decision.committed() == end.committed() && decision.definitive()) {
+            end = decision;
         }
     }
 
@@ -218,27 +219,7 @@ final class Subtask {
             if (opened != null) {
                 logic = null;
                 service.late(opened.lateElements());
-                if (jobEnded) {
-                    Long complete = acknowledged.floor(committedAtEnd);
-                    if (complete != null) {
-                        try {
-                            if (service.committed(id, complete)) opened.complete(complete);
-                        } catch (Exception e) {
-                            LOG.log(
-                                    System.Logger.Level.WARNING,
-                                    "Stream subtask " + id + " could not commit checkpoint " + complete + " at its end",
-                                    e);
-                        }
-                    }
-                    try {
-                        opened.abort();
-                    } catch (Exception e) {
-                        LOG.log(
-                                System.Logger.Level.DEBUG,
-                                () -> "Aborting what " + id + " prepared: "
-                                        + e.getClass().getSimpleName());
-                    }
-                }
+                if (end != null) finishSinks(opened, end);
                 try {
                     opened.close();
                 } catch (RuntimeException e) {
@@ -252,6 +233,31 @@ final class Subtask {
         }
         if (!stopped && service.running() && !reported && (finished || error != null)) {
             service.report(deployment, id, error);
+        }
+    }
+
+    private void finishSinks(StreamRuntime.Logic opened, End decision) {
+        Long complete = acknowledged.floor(decision.committed());
+        if (complete != null) {
+            try {
+                if (!service.committed(id, complete)) return;
+                opened.complete(complete);
+            } catch (Exception e) {
+                // A failed commit leaves its own files in the writer's pending set. Never abort them.
+                LOG.log(
+                        System.Logger.Level.WARNING,
+                        "Stream subtask " + id + " could not commit checkpoint " + complete + " at its end",
+                        e);
+                return;
+            }
+        }
+        if (!decision.definitive()) return;
+        try {
+            opened.abort();
+        } catch (Exception e) {
+            LOG.log(
+                    System.Logger.Level.DEBUG,
+                    () -> "Aborting what " + id + " prepared: " + e.getClass().getSimpleName());
         }
     }
 
@@ -518,8 +524,8 @@ final class Subtask {
         Long checkpoint;
         while ((checkpoint = inbox.completed.poll()) != null) {
             if (acknowledged.contains(checkpoint) && service.committed(id, checkpoint)) {
-                acknowledged.headSet(checkpoint, true).clear();
                 logic.complete(checkpoint);
+                acknowledged.headSet(checkpoint, true).clear();
                 if (finalCheckpoint != Checkpoints.NONE && checkpoint >= finalCheckpoint) {
                     endCommitted = true;
                 }

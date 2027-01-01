@@ -127,8 +127,7 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // waits for the fir
   windows resume with the watermark of the checkpoint: an element that was late before the failure is
   still late after it, and a window that already fired does not fire a second time. At restart, each sink
   deletes what its dead writers had prepared for a checkpoint that never completed
-  (`Writer.recover`, for example the `.pending` files of `FileStreamSink`); a canceled or
-  failed job abandons (`abort`) what it had prepared without a commit.
+  (`Writer.recover`, for example the `.pending` files of `FileStreamSink`).
 - **End of a bounded stream.** A subtask whose splits (or inputs) are all finished
   commits nothing by itself: what its sinks wrote last is prepared at the next checkpoint
   and committed when it is complete, like the rest. The job goes to `FINISHED` once each
@@ -146,9 +145,11 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // waits for the fir
   that the map has not taken yet wait in memory, up to an eighth of the heap per subtask (64 MiB
   at least); beyond, the subtask also waits for the map. A chunk that cannot be written, or a member that dies meanwhile, leaves the
   last complete checkpoint in use.
-- **Cancellation.** A canceled, finished or failed job first commits, on each subtask, what
-  its last complete checkpoint had prepared (even if the subtask had not yet learned that it was
-  complete), then abandons the rest: an output is never half published.
+- **Cancellation.** When a job ends, each subtask publishes the output of the last known complete
+  checkpoint (`commit`). It discards the rest (`abort`) only if the decision is final and publication
+  succeeded. If publication fails or the member cannot confirm the last checkpoint, some `.pending`
+  files may remain. Check the log and the files already published before reusing the same prefix.
+  Shutdown does not retry publication.
 - **Network partition.** Without CP voters, each side can believe the other is gone and
   redeploy the job. Two generations can then write to the destination.
   To protect the validation of checkpoints, configure the same [CP voters](cluster.md#cp-mode-raft)
