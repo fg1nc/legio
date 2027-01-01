@@ -88,7 +88,11 @@
   attendre le pilote. Dès son arrivée, la connexion est fermée sans lancer la requête. (#51)
 - **Membre démarré seul.** Un membre dont les adresses de départ ne répondaient pas démarrait seul, puis retrouvait
   le cluster et reprenait des partitions vides : environ la moitié des valeurs n’étaient plus lisibles, alors que la
-  redondance était annoncée `SAFE`. Les deux côtés échangent maintenant leurs copies avant de servir. (#191)
+  redondance était annoncée `SAFE`. Les deux côtés échangent maintenant leurs copies avant de servir.
+  C’est aussi le cas d’un membre arrêté net puis relancé seul avant que les autres ne l’aient déclaré mort, et d’un
+  membre resté figé plus longtemps que le délai de détection : les écritures qu’il a acceptées, ou manquées, pendant
+  ce temps restent lisibles de tous. Entre deux clusters de plusieurs membres, une lecture attend cet échange au lieu
+  de répondre un court instant que la valeur est absente. (#191)
 
 ## 0.10.0
 
