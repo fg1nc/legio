@@ -54,9 +54,14 @@ import java.util.random.RandomGenerator;
  * writes are exclusive. Memory is freed only under the write lock of its partition. A block given
  * back to the system throws on any later access ({@link java.lang.foreign.Arena#ofShared() shared
  * arenas}); a block kept in the free list does not, and may by then hold another table's entries. {@link #forEach} and {@link #forEachVersion}
- * copy the entries under the lock and run the action outside it, so the action may call any method.
+ * copy the entries under the lock and run the action outside it, so the action may read the store.
+ * {@link #forEach} copies {@link #SLICE_BYTES} at a time: an action that keeps nothing never has the
+ * partition on the heap. As in the other stores, nothing may change the partition meanwhile.
  */
 public final class OffHeapPartitionStore implements OffHeapStore {
+
+    /** Entries {@link #forEach} copies to the heap at once, in bytes of their records. */
+    static final long SLICE_BYTES = 1 << 20;
 
     /** One partition: its lock and its tables by map. */
     private static final class Partition {
@@ -163,23 +168,20 @@ public final class OffHeapPartitionStore implements OffHeapStore {
 
     @Override
     public void forEach(int partition, Consumer<StoredEntry> action) {
-        List<StoredEntry> entries = new ArrayList<>();
-        read(partition, p -> p.tables.values().forEach(t -> t.forEach(entries::add)));
-        entries.forEach(action);
+        for (String map : maps(partition)) {
+            forEach(partition, map, action);
+        }
     }
 
     @Override
     public void forEach(int partition, String map, Consumer<StoredEntry> action) {
-        List<StoredEntry> entries = new ArrayList<>();
-        read(
-                partition,
-                map,
-                t -> {
-                    t.forEach(entries::add);
-                    return null;
-                },
-                null);
-        entries.forEach(action);
+        long cursor = 0;
+        do {
+            List<StoredEntry> slice = new ArrayList<>();
+            long from = cursor;
+            cursor = read(partition, map, t -> t.entries(from, SLICE_BYTES, slice), 0L);
+            slice.forEach(action);
+        } while (cursor != 0);
     }
 
     @Override

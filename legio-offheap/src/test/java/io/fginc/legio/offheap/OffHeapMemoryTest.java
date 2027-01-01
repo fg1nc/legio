@@ -12,6 +12,7 @@ import io.fginc.legio.spi.EntryAccess;
 import io.fginc.legio.spi.StoreFullException;
 import io.fginc.legio.spi.Versioned;
 import java.lang.foreign.ValueLayout;
+import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -224,6 +225,28 @@ class OffHeapMemoryTest {
         assertThrows(IllegalStateException.class, () -> store.get(0, "m", key(1)));
         assertThrows(IllegalStateException.class, () -> store.put(0, "m", key(1), value(1, 1)));
         store.close();
+    }
+
+    @Test
+    void aScanHoldsASliceOfThePartitionOnTheHeapNotAllOfIt() {
+        var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        try (OffHeapPartitionStore store = new OffHeapPartitionStore(1)) {
+            int entries = 2_000;
+            for (int i = 0; i < entries; i++) {
+                store.put(0, i % 2 == 0 ? "m" : "n", key(i), value(16 << 10, i));
+            }
+            long before = threads.getCurrentThreadAllocatedBytes();
+            long[] seen = {0, 0}; // entries, most bytes copied before an entry is given
+            store.forEach(0, e -> {
+                long ahead = threads.getCurrentThreadAllocatedBytes()
+                        - before
+                        - seen[0] * e.value().value().length;
+                seen[0]++;
+                seen[1] = Math.max(seen[1], ahead);
+            });
+            assertEquals(entries, seen[0]);
+            assertTrue(seen[1] < 3 * OffHeapPartitionStore.SLICE_BYTES, seen[1] + " bytes copied ahead");
+        }
     }
 
     @Test

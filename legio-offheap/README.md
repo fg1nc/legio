@@ -79,7 +79,8 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
   exception au lieu de lire de la mémoire rendue.
 - **Copies.** Une lecture copie la clé et la valeur dans le tas ; comparaisons de clés, comptes,
   statistiques, accès et compaction travaillent sur la mémoire native. `forEach` copie les entrées
-  de la partition sous le verrou puis appelle l’action hors verrou.
+  par tranches de 1 Mio sous le verrou, puis appelle l’action hors verrou : la partition entière n’est dans
+  le tas que si l’action la garde.
 
 ## Mesures
 

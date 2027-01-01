@@ -849,7 +849,7 @@ LegioConfig.builder()
 The other maps stay in the heap. The core finds the store through `ServiceLoader`; without the module, a
 node that is asked for off-heap maps refuses to start and says what is missing.
 Give the same setting to all data members. Reads copy the value into the heap,
-as usual; an off-heap map can also be [persistent](#persistent-maps).
+as usual; what needs only the keys (`size()`, `localKeySet()`, `clear()`) copies no value. An off-heap map can also be [persistent](#persistent-maps).
 
 **Limit.** `LEGIO_OFFHEAP_MAX_BYTES` bounds the native memory of these maps on a member (primary
 and backup copies). **By default there is no limit**: this memory is not in the heap,

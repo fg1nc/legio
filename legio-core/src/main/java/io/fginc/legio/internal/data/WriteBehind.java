@@ -307,9 +307,7 @@ final class WriteBehind {
         partitions.withLock(p, () -> {
             for (String queue : store.maps(p)) {
                 if (queue.startsWith(PREFIX) && delayOf(queue.substring(PREFIX.length())) >= 0) {
-                    store.forEach(p, queue, e -> {
-                        if (!e.value().removed()) writes[0]++;
-                    });
+                    writes[0] += store.liveCount(p, queue);
                 }
             }
         });
