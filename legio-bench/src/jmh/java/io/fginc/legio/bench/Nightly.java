@@ -145,7 +145,11 @@ public class Nightly {
         public void fill() throws Exception {
             start(null);
             write(0, 1, entries);
+            filled();
         }
+
+        /** What a case needs besides the entries. JMH would run a second {@code @Setup} before this one. */
+        void filled() throws Exception {}
 
         /** Goes through the keys in an order that changes partition and member at each call. */
         int key() {
@@ -182,8 +186,8 @@ public class Nightly {
         private Method repair;
         private int changed;
 
-        @Setup
-        public void find() throws Exception {
+        @Override
+        void filled() throws Exception {
             for (LegioNode member : members) {
                 var inner = LegioNode.class.getDeclaredMethod("node");
                 inner.setAccessible(true);
