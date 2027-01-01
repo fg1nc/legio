@@ -18,7 +18,7 @@ class StreamArchiveTest {
     private static StreamSavepoint archive(StreamPlan plan) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
-            out.writeInt(2);
+            out.writeInt(StreamSubtask.VERSION);
             out.writeInt(1);
             out.writeUTF("input");
             out.writeBoolean(false);
@@ -27,7 +27,7 @@ class StreamArchiveTest {
             out.writeLong(123);
             out.writeInt(1);
             out.writeInt(0);
-            out.writeInt(-1);
+            out.writeBoolean(false);
         }
         var state = new StreamEngine.Saved(9, JavaStreamRuntime.encode(plan), List.of(List.of(bytes.toByteArray())));
         return StreamSavepoint.from("original", "v1", state, plan);

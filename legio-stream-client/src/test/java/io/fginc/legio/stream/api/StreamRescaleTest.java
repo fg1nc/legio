@@ -55,7 +55,7 @@ class StreamRescaleTest {
         for (int i = 0; i < 3; i++) {
             var bytes = StreamRescale.restore(SOURCE, 0, i, 3, List.of(left, right));
             try (var in = new BoundedInput(bytes)) {
-                assertEquals(2, in.readInt());
+                assertEquals(StreamSubtask.VERSION, in.readInt());
                 assertEquals(2, in.readInt());
                 assertEquals("left", in.readUTF());
                 assertFalse(in.readBoolean());

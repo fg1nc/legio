@@ -32,6 +32,7 @@ final class StreamSubtask implements StreamRuntime.Logic {
 
     private static final System.Logger LOG = System.getLogger(StreamSubtask.class.getName());
 
+    /** Version of the snapshots, which starts each of them. */
     static final int VERSION = 3;
 
     private final JavaStreamRuntime runtime;

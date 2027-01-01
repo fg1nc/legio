@@ -2365,10 +2365,14 @@ membre. `Checkpoints.begin(job, sous-tâches, intervalle, délai)` reçoit ces v
   qu'elles avaient acquitté jusque-là avant d'abandonner le reste.
 - **Un checkpoint.** `Status(job, propriétaire, version, en cours, dernier complet, génération)` part vers les
   exécuteurs Streaming à chaque changement et chaque seconde ; la version du record ordonne les statuts, quel
-  que soit l'émetteur. `acknowledge` écrit l'état (`CheckpointService.write`, huit morceaux à la fois sur
-des tâches du `Scheduler`) en morceaux de 256 Kio sous
-  `cp:opérateur:index:morceau:génération:job` dans `__legio.service:stream/snapshots` (le premier morceau
-  commence par leur nombre), puis envoie `Acknowledged` au déclencheur. Quand toutes les sous-tâches
+  que soit l'émetteur. La sous-tâche écrit son état dans le `SnapshotWriter` que rend `Checkpoints.snapshot` :
+  il le coupe en morceaux de 256 Kio, rangés au fur et à mesure (huit à la fois sur des tâches du
+  `Scheduler`, un huitième du tas en attente au plus, au-delà la sous-tâche attend) sous
+  `cp:opérateur:index:morceau:génération:job` dans `__legio.service:stream/snapshots`. Le premier octet
+  d'un morceau dit s'il est le dernier, et seul `SnapshotWriter.acknowledge` écrit le dernier : un état
+  coupé en route n'est jamais acquitté, et un morceau manquant à la relecture (`SnapshotReader`, un
+  morceau en mémoire à la fois) est une erreur, jamais une fin. Une fois tous les morceaux rangés,
+  `Acknowledged` part au déclencheur. Quand toutes les sous-tâches
   de `begin` ont acquitté le checkpoint en cours : CAS `lastComplete`, `Status` diffusé, écouteurs
   appelés dans l'ordre sur un fil du `Scheduler` (un numéro sauté = abandonné ou dépassé : un sink
   committe tout ce qu'il a préparé jusqu'au numéro annoncé), états du complet précédent effacés.

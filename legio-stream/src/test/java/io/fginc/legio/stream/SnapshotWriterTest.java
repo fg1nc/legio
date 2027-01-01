@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Timeout;
 class SnapshotWriterTest {
 
     private static final int CHUNK = SnapshotWriter.CHUNK;
+    private static final int MOST = 20;
 
     private final ConcurrentMap<Integer, byte[]> stored = new ConcurrentHashMap<>();
 
@@ -74,7 +75,8 @@ class SnapshotWriterTest {
                         last.set(index);
                     }
                 },
-                () -> true);
+                () -> true,
+                MOST);
         byte[] block = new byte[1 << 20];
         for (long written = 0; written < size; written += block.length) {
             writer.write(block);
@@ -97,7 +99,7 @@ class SnapshotWriterTest {
     /** However slow the store, few pieces wait in memory. */
     @Test
     void aWriterAheadOfTheStoreWaits() throws Exception {
-        int pieces = SnapshotWriter.WAITING * 3;
+        int pieces = MOST * 3;
         AtomicInteger begun = new AtomicInteger();
         AtomicInteger most = new AtomicInteger();
         SnapshotWriter writer = new SnapshotWriter(
@@ -106,7 +108,8 @@ class SnapshotWriterTest {
                     Thread.yield();
                     most.accumulateAndGet(begun.get() - index, Math::max);
                 },
-                () -> true);
+                () -> true,
+                MOST);
         byte[] block = new byte[CHUNK];
         for (int i = 0; i < pieces; i++) {
             begun.incrementAndGet();
@@ -114,7 +117,7 @@ class SnapshotWriterTest {
         }
         assertEquals(pieces, writer.acknowledge().get());
         // Waiting, in the store, and the two the writer has in hand.
-        int bound = SnapshotWriter.WAITING + SnapshotWriter.WRITERS + 2;
+        int bound = MOST + SnapshotWriter.WRITERS + 2;
         assertTrue(most.get() <= bound, most.get() + " pieces in memory");
     }
 
@@ -139,8 +142,9 @@ class SnapshotWriterTest {
                         throw full;
                     }
                 },
-                () -> true);
-        for (int i = 0; i < SnapshotWriter.WAITING * 3; i++) {
+                () -> true,
+                MOST);
+        for (int i = 0; i < MOST * 3; i++) {
             writer.write(new byte[CHUNK]);
         }
         ExecutionException failure =
@@ -168,8 +172,9 @@ class SnapshotWriterTest {
                         Thread.currentThread().interrupt();
                     }
                 },
-                open::get);
-        for (int i = 0; i < SnapshotWriter.WAITING * 3; i++) {
+                open::get,
+                MOST);
+        for (int i = 0; i < MOST * 3; i++) {
             writer.write(new byte[CHUNK]);
         }
         assertFalse(open.get());

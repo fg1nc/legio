@@ -140,8 +140,12 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // waits for the fir
   cluster, eight chunks written at a time): at most two checkpoints kept (the last complete one,
   the one in progress), that is about `2 × (1 + backups) ×` the total state of the job. A short interval makes
   the writes of the sinks visible sooner, at the price of writing the whole state each time.
-  The state of a subtask is serialized on its own thread when the barrier passes: it stops
-  for the time it takes to copy it (on the order of a second per GB).
+  The state of a subtask is serialized on its own thread when the barrier passes, and its chunks
+  are written meanwhile: the state is never copied whole in memory and has no maximum size. The
+  subtask stops for the time it takes to serialize it (on the order of a second per GB). Chunks
+  that the map has not taken yet wait in memory, up to an eighth of the heap per subtask (64 MiB
+  at least); beyond, the subtask also waits for the map. A chunk that cannot be written, or a member that dies meanwhile, leaves the
+  last complete checkpoint in use.
 - **Cancellation.** A canceled, finished or failed job first commits, on each subtask, what
   its last complete checkpoint had prepared (even if the subtask had not yet learned that it was
   complete), then abandons the rest: an output is never half published.

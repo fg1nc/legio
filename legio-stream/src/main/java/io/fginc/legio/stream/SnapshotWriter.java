@@ -17,8 +17,8 @@ import java.util.function.BooleanSupplier;
 /**
  * The snapshot of one subtask, cut in pieces of {@value #CHUNK} bytes stored while the next ones are
  * written, {@value #WRITERS} at a time on tasks of the scheduler: the snapshot is never whole in
- * memory, and can be of any size. A writer ahead of the store by {@value #WAITING} pieces waits for
- * it: a smaller snapshot only costs the time to serialize it.
+ * memory in one array, and can be of any size. A writer ahead of the store by {@link #WAITING} pieces
+ * waits for it: a smaller snapshot only costs the time to serialize it.
  *
  * <p>The first byte of a piece says whether it is the last one. Only {@link #acknowledge} writes the
  * last one, so a snapshot left in the middle is told apart from a whole one.
@@ -34,8 +34,12 @@ public final class SnapshotWriter extends OutputStream {
     /** Pieces of one snapshot stored at the same time. */
     static final int WRITERS = 8;
 
-    /** Pieces of one snapshot kept in memory until they are stored, besides the {@value #WRITERS} under way. */
-    static final int WAITING = 256;
+    /**
+     * Pieces of one snapshot kept in memory until they are stored, besides the {@value #WRITERS} under
+     * way: an eighth of the heap, and 64 MiB at least.
+     */
+    static final int WAITING =
+            (int) Math.clamp(Runtime.getRuntime().maxMemory() / 8 / CHUNK, 256, Integer.MAX_VALUE);
 
     static final byte MORE = 0;
     static final byte LAST = 1;
@@ -51,6 +55,7 @@ public final class SnapshotWriter extends OutputStream {
     private final ServiceScheduler scheduler;
     private final Store store;
     private final BooleanSupplier open;
+    private final int most;
     private final CompletableFuture<Integer> written = new CompletableFuture<>();
 
     /** The piece being filled, of the writing thread. */
@@ -69,9 +74,15 @@ public final class SnapshotWriter extends OutputStream {
 
     /** @param open whether the subtask still runs */
     SnapshotWriter(ServiceScheduler scheduler, Store store, BooleanSupplier open) {
+        this(scheduler, store, open, WAITING);
+    }
+
+    /** @param most how many pieces may wait for the store */
+    SnapshotWriter(ServiceScheduler scheduler, Store store, BooleanSupplier open, int most) {
         this.scheduler = scheduler;
         this.store = store;
         this.open = open;
+        this.most = most;
     }
 
     /** A snapshot nobody needs: what is written is dropped. */
@@ -136,7 +147,7 @@ public final class SnapshotWriter extends OutputStream {
                 if (written.isDone()) {
                     return;
                 }
-                if (waiting.size() < WAITING) {
+                if (waiting.size() < most) {
                     waiting.add(full);
                     cut++;
                     ended = full[0] == LAST;
