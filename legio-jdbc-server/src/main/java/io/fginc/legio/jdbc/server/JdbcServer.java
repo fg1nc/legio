@@ -80,6 +80,7 @@ public final class JdbcServer implements AutoCloseable {
         private int maxRows = 100_000;
         private SSLContext tls;
         private boolean discover;
+        private ReadCursor.Limits limits = ReadCursor.Limits.SERVER;
         private final Map<String, Set<String>> grants = new HashMap<>();
         private final Map<String, Set<String>> destructive = new HashMap<>();
 
@@ -151,6 +152,12 @@ public final class JdbcServer implements AutoCloseable {
             return this;
         }
 
+        /** Shorter cursor times, for tests only. */
+        Builder limits(ReadCursor.Limits times) {
+            limits = times;
+            return this;
+        }
+
         /** Start serving the configured tables. Close the returned server before closing its member. */
         public JdbcServer start() throws IOException {
             boolean anonymous = readers.containsKey(LOCAL);
@@ -169,7 +176,8 @@ public final class JdbcServer implements AutoCloseable {
                             "DROP and TRUNCATE require explicit write access to the same tables");
                 }
             });
-            return new JdbcServer(node, address, tls, maxRows, Map.copyOf(readers), discover, grants, destructive);
+            return new JdbcServer(
+                    node, address, tls, maxRows, Map.copyOf(readers), discover, grants, destructive, limits);
         }
     }
 
@@ -181,7 +189,8 @@ public final class JdbcServer implements AutoCloseable {
             Map<String, Reader> readers,
             boolean discover,
             Map<String, Set<String>> grants,
-            Map<String, Set<String>> destructive)
+            Map<String, Set<String>> destructive,
+            ReadCursor.Limits limits)
             throws IOException {
         var maps = SqlMaps.of(node);
         readers.forEach((name, reader) -> {
@@ -194,7 +203,8 @@ public final class JdbcServer implements AutoCloseable {
                             new MapCatalog(node, maps, Set.copyOf(selected), discover),
                             writes,
                             destructive.getOrDefault(name, Set.of()),
-                            maxRows));
+                            maxRows,
+                            limits));
         });
         if (tls == null) {
             http = HttpServer.create(address, 32);
@@ -218,7 +228,10 @@ public final class JdbcServer implements AutoCloseable {
         http.setExecutor(task -> Thread.ofVirtual().name("legio-jdbc").start(task));
         http.start();
         cleaner.scheduleWithFixedDelay(
-                () -> endpoints.values().forEach(e -> e.meta.purge(System.nanoTime())), 15, 15, TimeUnit.SECONDS);
+                () -> endpoints.values().forEach(e -> e.meta.purge(System.nanoTime())),
+                limits.idle() / 4,
+                limits.idle() / 4,
+                TimeUnit.NANOSECONDS);
     }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -266,8 +279,8 @@ public final class JdbcServer implements AutoCloseable {
         private final ProtobufTranslationImpl wire = new ReadProtobuf();
         private final ProtobufHandler handler;
 
-        Endpoint(MapCatalog catalog, Set<String> writes, Set<String> destructive, int limit) {
-            meta = new ReadMeta(catalog.node(), catalog, limit, writes, destructive);
+        Endpoint(MapCatalog catalog, Set<String> writes, Set<String> destructive, int limit, ReadCursor.Limits limits) {
+            meta = new ReadMeta(catalog.node(), catalog, limit, writes, destructive, limits);
             handler = new ProtobufHandler(new LocalService(meta), wire, NoopMetricsSystem.getInstance());
         }
 

@@ -26,6 +26,7 @@ import io.fginc.legio.workflow.yaml.internal.Folder;
 import io.fginc.legio.workflow.yaml.internal.Type;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -173,6 +174,51 @@ class WorkflowFileRunTest {
         expected.forEach((city, sum) -> lines.add((city.contains(",") ? "\"" + city + "\"" : city) + "," + sum));
         lines.subList(1, lines.size()).sort(null);
         assertEquals(lines, read("rapports/2026-12-31"));
+    }
+
+    /// A report is replaced by a run that fails, then by one that succeeds.
+    @Test
+    void keepsTheEarlierReportUntilTheNextOneIsWritten() throws Exception {
+        write("ventes.csv", List.of("montant,nombre", "10,5", "7,0"));
+        for (String type : List.of("CsvWriter", "ParquetWriter")) {
+            String file = """
+                    format: 1
+                    workflow: %s
+                    steps:
+                      lignes: { type: CsvReader, path: ventes.csv, columns: { montant: long, nombre: long } }
+                      calcul: { type: Apply, from: lignes, columns: { resultat: %s } }
+                      sortie: { type: %s, from: calcul, folder: rapport-%s, overwrite: true }
+                    """;
+            var folder = files.resolve("rapport-" + type);
+            var first = run(file.formatted("premier-" + type, "montant + nombre", type, type));
+            assertEquals(WorkflowStatus.State.SUCCEEDED, first.state(), first.toString());
+            var report = content(folder);
+            assertEquals(2, report.size(), report.keySet().toString());
+
+            var failed = run(file.formatted("rate-" + type, "montant / nombre", type, type));
+            assertEquals(WorkflowStatus.State.FAILED, failed.state(), failed.toString());
+            assertEquals(report, content(folder));
+
+            var last = run(file.formatted("dernier-" + type, "montant - nombre", type, type));
+            assertEquals(WorkflowStatus.State.SUCCEEDED, last.state(), last.toString());
+            assertEquals(report.keySet(), content(folder).keySet());
+            assertFalse(report.equals(content(folder)));
+        }
+        assertEquals(List.of("montant,nombre,resultat", "10,5,5", "7,0,7"), read("rapport-CsvWriter"));
+    }
+
+    /// What a reader sees in a folder, by file name.
+    private static Map<String, String> content(Path folder) throws IOException {
+        var content = new TreeMap<String, String>();
+        try (var listed = Files.list(folder)) {
+            for (Path file : listed.toList()) {
+                String name = file.getFileName().toString();
+                if (!name.startsWith(".")) {
+                    content.put(name, new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1));
+                }
+            }
+        }
+        return content;
     }
 
     /// Two branches of one file, whose rows are read once. Equal rows stay as many as they were.
@@ -509,7 +555,8 @@ class WorkflowFileRunTest {
                             + " jour DATE, ref UUID, vu TIMESTAMP)");
             sql.execute(
                     "INSERT INTO commandes SELECT x, CASE MOD(x, 3) WHEN 0 THEN 'Lyon' WHEN 1 THEN 'Lille' END, x * 0.25,"
-                            + " 0.5, MOD(x, 2) = 0, DATE '2026-12-31', RANDOM_UUID(), NOW() FROM SYSTEM_RANGE(-50, 949)");
+                            + " 0.5, MOD(x, 2) = 0, CASE x WHEN -50 THEN DATE '0001-01-01' ELSE DATE '2026-12-31' END,"
+                            + " RANDOM_UUID(), NOW() FROM SYSTEM_RANGE(-50, 949)");
             sql.execute("CREATE TABLE totaux (ville VARCHAR(40), prix DECIMAL(20, 2), nombre INT, jour DATE)");
             var status = run("""
                     format: 1
@@ -527,11 +574,11 @@ class WorkflowFileRunTest {
                         type: Aggregate
                         from: payees.filter_on
                         groupBy: [ville]
-                        agg: { prix: sum, nombre: { column: id, aggregate: count }, jour: max }
+                        agg: { prix: sum, nombre: { column: id, aggregate: count }, jour: min }
                       sortie: { type: JdbcWriter, from: totaux, database: ventes, table: totaux }
                     """);
             assertEquals(WorkflowStatus.State.SUCCEEDED, status.state(), status.toString());
-            String all = " (SELECT ville, SUM(prix), COUNT(id), MAX(jour) FROM commandes WHERE payee GROUP BY ville)";
+            String all = " (SELECT ville, SUM(prix), COUNT(id), MIN(jour) FROM commandes WHERE payee GROUP BY ville)";
             for (String missing : List.of("SELECT * FROM totaux EXCEPT" + all, all + " EXCEPT SELECT * FROM totaux")) {
                 assertFalse(sql.executeQuery(missing).next(), missing);
             }

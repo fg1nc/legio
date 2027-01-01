@@ -137,7 +137,8 @@ coupure ou de SQLState `40003`, vérifiez les lignes restantes et le catalogue a
 | Appels HTTP en traitement | 32 par service |
 | Requête Protobuf et texte SQL | 1 Mio et 65 536 caractères |
 | Sessions, statements et curseurs | 64 sessions par lecteur, 64 statements par session et 16 curseurs actifs par lecteur |
-| Inactivité | 15 minutes par session et 60 secondes par curseur, nettoyage toutes les 15 secondes |
+| Inactivité du client | 15 minutes par session et 60 secondes par curseur, nettoyage toutes les 15 secondes |
+| Attente des lignes par appel | 15 secondes, puis une page courte ou vide et le pilote redemande la suite |
 | Résultat SQL | 100 000 lignes par défaut, dépassement signalé par une erreur |
 | Métadonnées | 20 000 lignes par réponse |
 | Page et file de lecture | chacune au plus 128 lignes et environ 1 Mio de valeurs |
@@ -146,7 +147,14 @@ Le moteur calcule les partitions avant de parcourir les résultats. Ces limites 
 JDBC et la file de lecture sur le membre, sans limiter la mémoire totale du calcul distribué.
 Une ligne trop volumineuse échoue. Une erreur peut survenir après la livraison de premières pages.
 Fermer le statement interrompt le parcours et demande l’annulation du calcul. Les tâches déjà lancées
-peuvent encore se terminer. Le délai d’inactivité ne constitue pas un délai global d’exécution.
+peuvent encore se terminer.
+
+Une requête peut calculer aussi longtemps que nécessaire, avant la première ligne comme entre deux pages.
+Le délai d’inactivité court seulement quand le client ne demande plus rien. Son curseur, son calcul et sa
+place sont alors libérés. Pendant le calcul, le pilote Legio et le pilote Avatica standard redemandent la
+suite sans intervention de l’application. Un proxy devant le service doit laisser plus de 15 secondes à une
+réponse. Pour borner la durée d’une lecture, utilisez `Statement.setQueryTimeout` avec le
+[pilote Legio](../legio-jdbc/README.md#lectures-longues).
 
 ## Vérification
 

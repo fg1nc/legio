@@ -54,7 +54,7 @@ import org.slf4j.LoggerFactory;
  * @param location  the directory: a path, or a URI such as {@code legio:/tree/dir}
  * @param delimiter between fields, {@code ,} by default
  * @param header    whether each file starts with the column names
- * @param overwrite whether the files of an earlier write in the directory are deleted first
+ * @param overwrite whether to replace the files of an earlier write in the directory, see {@link #overwriting()}
  * @param escapeFormulas whether to prefix potential spreadsheet formulas, see {@link #forSpreadsheet()}
  */
 public record CsvSink(String location, char delimiter, boolean header, boolean overwrite, boolean escapeFormulas)
@@ -92,7 +92,7 @@ public record CsvSink(String location, char delimiter, boolean header, boolean o
     /// @param location the directory: a path, or a URI such as `legio:/tree/dir`
     /// @param delimiter between fields, `,` by default
     /// @param header whether each file starts with the column names
-    /// @param overwrite whether the files of an earlier write in the directory are deleted first
+    /// @param overwrite whether to replace the files of an earlier write in the directory, see [#overwriting()]
     public CsvSink(String location, char delimiter, boolean header, boolean overwrite) {
         this(location, delimiter, header, overwrite, false);
     }
@@ -102,7 +102,7 @@ public record CsvSink(String location, char delimiter, boolean header, boolean o
     /// @param location the directory: a path, or a URI such as `legio:/tree/dir`
     /// @param delimiter between fields, `,` by default
     /// @param header whether each file starts with the column names
-    /// @param overwrite whether the files of an earlier write in the directory are deleted first
+    /// @param overwrite whether to replace the files of an earlier write in the directory, see [#overwriting()]
     /// @param escapeFormulas whether to prefix potential spreadsheet formulas, see [#forSpreadsheet()]
     public CsvSink {
         Objects.requireNonNull(location, "location");
@@ -132,7 +132,11 @@ public record CsvSink(String location, char delimiter, boolean header, boolean o
         return new CsvSink(location, delimiter, header, overwrite, escapeFormulas);
     }
 
-    /// {@return the same sink, deleting the files of an earlier write in the directory first}
+    /// The same sink, replacing the files of an earlier write in the directory. They stay, with their
+    /// `_SUCCESS`, until every new partition is written: a write that fails before its commit changes nothing.
+    /// The commit then removes them and shows the new files, without `_SUCCESS` in between.
+    ///
+    /// @return a sink that replaces an earlier write
     public CsvSink overwriting() {
         return new CsvSink(location, delimiter, header, true, escapeFormulas);
     }

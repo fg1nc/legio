@@ -24,7 +24,8 @@ orders.write(JdbcSink.into(db, "big_orders"));
   un mot de passe lu sur le membre (`url(url, user, variable)` lit une variable d'environnement).
 - **Lecture.** `table(db, nom)` ou `query(db, sql)` ; `partitionedBy(colonne, min, max, n)` découpe en
   `n` plages (la première prend aussi les `NULL`, les bornes extrêmes sont ouvertes). Les dates SQL arrivent en
-  `java.time`.
+  `java.time`, telles qu'elles sont dans la base : `0001-01-01` reste `0001-01-01`. Un ancien pilote qui ne sait pas
+  donner un `LocalDate` peut décaler de quelques jours une date d'avant 1901 : le journal du membre le signale.
 - **Annulation.** Annuler le job arrête aussi la requête en cours dans la base, puis ferme la connexion.
 - **Colonnes.** `JdbcSource.table(db, "orders").columns("id", "amount")` ne demande que ces colonnes à la base, plus
   celles qu’un filtre doit retester. Le nom exact est cherché d’abord, sinon sans tenir compte de la casse.

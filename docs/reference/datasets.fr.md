@@ -288,9 +288,13 @@ La garantie est **un seul effet visible pour une destination qui respecte le con
 | `JdbcSink` | Les lignes apparaissent partition par partition, chacune dans une transaction. L’export est complet quand `write` rend la main. | Les lignes de la table de suivi pour cet identifiant. Gardez-les tant que l’export peut être relancé. |
 
 Un répertoire montre un export à la fois. Sans `overwriting()`, un second export est refusé. Avec, le
-second remplace le premier, et relancer le premier ne le fait pas revenir. Les exports préparés dans un répertoire avant
+second remplace le premier, et relancer le premier ne le fait pas revenir. Les fichiers du premier restent, avec
+`_SUCCESS`, jusqu’à ce que le second ait écrit tous les siens : un job qui échoue avant ne change rien. Le second les
+retire ensuite, puis montre ses fichiers. Pendant ce court moment, il manque des fichiers et `_SUCCESS` est absent, mais ceux
+des deux exports ne sont jamais là ensemble. Si l’appelant s’arrête à ce moment, relancez l’export avec son identifiant pour
+le terminer. Pendant l’écriture du second, le disque contient les deux. Les exports préparés dans un répertoire avant
 qu’un autre s’y termine sont refusés, même relancés : donnez-leur un nouvel identifiant. N’exécutez pas deux exports en
-même temps dans un répertoire avec `overwriting()` : l’un des deux peut échouer.
+même temps dans un répertoire avec `overwriting()` : l’un des deux, ou les deux, peuvent échouer.
 
 Votre propre destination participe quand elle rend `true` dans `DataSink.repeatable()`. Ses méthodes `prepare`, `write` et `commit` doivent
 alors accepter d’être rappelées avec le même identifiant, après un arrêt à n’importe quel moment. La Javadoc de `DataSink`

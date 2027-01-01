@@ -1,6 +1,5 @@
 package io.fginc.legio.jdbc.server;
 
-import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Row;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
@@ -9,6 +8,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import org.apache.calcite.avatica.Meta.Frame;
 import org.apache.calcite.avatica.remote.AvaticaRuntimeException;
 
@@ -18,14 +19,25 @@ import org.apache.calcite.avatica.remote.AvaticaRuntimeException;
  * waits for the client. A slow client cannot cause a second scan or an unbounded queue.
  */
 final class ReadCursor implements AutoCloseable {
-    private static final long TIMEOUT = TimeUnit.SECONDS.toNanos(60);
     private static final int PAGE_ROWS = 128;
     // A conservative payload budget, not the exact encoded size of a protobuf message.
     private static final int PAGE_BYTES = 1 << 20;
 
+    /**
+     * Times of a cursor, in nanoseconds.
+     *
+     * @param idle how long a cursor lives without a request from its client, 60 seconds on a server
+     * @param answer how long one request waits for rows before it answers without any, 15 seconds on a server.
+     *     It stays well under {@code idle} and under the read timeout of the driver and of the usual proxies.
+     */
+    record Limits(long idle, long answer) {
+        static final Limits SERVER = new Limits(TimeUnit.SECONDS.toNanos(60), TimeUnit.SECONDS.toNanos(15));
+    }
+
     private record Entry(List<Object> values, int bytes) {}
 
     private final Semaphore slots;
+    private final Limits limits;
     private final int serverLimit;
     private final long clientLimit;
     private final ArrayDeque<Entry> pending = new ArrayDeque<>();
@@ -33,21 +45,25 @@ final class ReadCursor implements AutoCloseable {
     private long produced;
     private long delivered;
     private long lastActivity = System.nanoTime();
+    // A request of the client is being answered: the idle time does not run. The one that opens the cursor
+    // also takes its first page.
+    private boolean requested = true;
     private CompletableFuture<Boolean> job;
     private boolean closed;
     private boolean finished;
     private AvaticaRuntimeException failure;
 
-    ReadCursor(Semaphore slots, int serverLimit, long clientLimit) {
+    ReadCursor(Semaphore slots, Limits limits, int serverLimit, long clientLimit) {
+        this.limits = limits;
         this.slots = slots;
         this.serverLimit = serverLimit;
         this.clientLimit = clientLimit;
         if (!slots.tryAcquire()) throw ReadMeta.error("53000", "Too many active JDBC cursors");
     }
 
-    void start(Dataset<Row> rows) {
-        // The visitor may run before visitWhileAsync returns.
-        var future = rows.visitWhileAsync(this::accept);
+    /** Starts the traversal, {@code rows::visitWhileAsync} for a Dataset. Its visitor may run before it returns. */
+    void start(Function<Predicate<Row>, CompletableFuture<Boolean>> traversal) {
+        var future = traversal.apply(this::accept);
         synchronized (this) {
             if (!closed) {
                 job = future;
@@ -81,7 +97,12 @@ final class ReadCursor implements AutoCloseable {
             values.add(value instanceof LocalDate date ? Math.toIntExact(date.toEpochDay()) : value);
         }
         while (!closed && (pending.size() >= PAGE_ROWS || buffered + bytes > PAGE_BYTES)) {
-            awaitProgress();
+            long now = System.nanoTime();
+            if (expired(now)) {
+                failure = ReadMeta.error("HYT00", "JDBC cursor timed out");
+                throw failure;
+            }
+            pause(requested ? limits.idle() : limits.idle() - (now - lastActivity));
         }
         if (closed) return false;
         buffered += (int) bytes;
@@ -91,33 +112,44 @@ final class ReadCursor implements AutoCloseable {
         return produced != clientLimit;
     }
 
-    private void awaitProgress() {
-        long left = TIMEOUT - (System.nanoTime() - lastActivity);
-        if (left <= 0) {
-            failure = ReadMeta.error("HYT00", "JDBC cursor timed out");
-            throw failure;
-        }
+    private void pause(long nanos) {
         try {
-            TimeUnit.NANOSECONDS.timedWait(this, left);
+            TimeUnit.NANOSECONDS.timedWait(this, nanos);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw ReadMeta.error("57014", "JDBC request interrupted");
         }
     }
 
-    synchronized Frame fetch(long offset, int requested) {
+    /**
+     * The next rows, at most one page. A page that is not {@code done} can be short or empty: the query has
+     * given no more within {@link Limits#answer}, and the client asks again from the same offset. Avatica
+     * clients do so on their own.
+     */
+    synchronized Frame fetch(long offset, int rows) {
         if (offset != delivered) throw ReadMeta.error("24000", "Unexpected JDBC cursor offset");
         if (expired(System.nanoTime())) throw ReadMeta.error("HYT00", "JDBC cursor timed out");
-        lastActivity = System.nanoTime();
-        int n = requested < 0 ? PAGE_ROWS : Math.min(PAGE_ROWS, requested);
+        requested = true;
+        try {
+            return page(offset, rows);
+        } finally {
+            requested = false;
+            lastActivity = System.nanoTime();
+        }
+    }
+
+    private Frame page(long offset, int rows) {
+        long start = System.nanoTime();
+        int n = rows < 0 ? PAGE_ROWS : Math.min(PAGE_ROWS, rows);
         var page = new ArrayList<Object>(n);
         int bytes = 0;
         while (page.size() < n) {
             if (closed) throw ReadMeta.error("24000", "Closed JDBC cursor");
             if (failure != null) throw failure;
             if (pending.isEmpty()) {
-                if (finished) break;
-                awaitProgress();
+                long left = limits.answer() - (System.nanoTime() - start);
+                if (finished || left <= 0) break;
+                pause(left);
                 continue;
             }
             if (bytes + pending.getFirst().bytes() > PAGE_BYTES) break;
@@ -128,12 +160,11 @@ final class ReadCursor implements AutoCloseable {
             notifyAll();
         }
         delivered += page.size();
-        lastActivity = System.nanoTime();
         return new Frame(offset, finished && pending.isEmpty(), page);
     }
 
     synchronized boolean expired(long now) {
-        return now - lastActivity >= TIMEOUT;
+        return !requested && now - lastActivity >= limits.idle();
     }
 
     @Override

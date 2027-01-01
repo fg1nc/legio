@@ -58,7 +58,8 @@ public abstract class DataSinkContract {
         /// @throws Exception fails the test
         DataSink<Row> sink() throws Exception;
 
-        /// A sink writing there that replaces what another export shows, when the connector has such a mode.
+        /// A sink writing there that replaces what another export shows, when the connector has such a mode. What is
+        /// replaced must stay until the commit, and its rows must never be seen with those of the new export.
         ///
         /// @return the replacing sink, or `null` when there is no such mode: its tests are then skipped
         /// @throws Exception fails the test
@@ -285,13 +286,52 @@ public abstract class DataSinkContract {
         }
     }
 
+    @Test
+    void aReplacedExportIsShownUntilTheOtherOneIsWritten() throws Exception {
+        Assumptions.assumeTrue(destination(new Interruptions()).replacing() != null, "no replacing mode");
+        boolean stopped = true;
+        for (int effect = 1; stopped; effect++) {
+            Interruptions interruptions = new Interruptions();
+            Destination destination = destination(interruptions);
+            run(destination.sink(), ID, PARTS);
+            interruptions.stopAfter(effect);
+            stopped = stopped(() -> write(destination.replacing(), "export-2", OTHER));
+            interruptions.none();
+            assertRows(destination, "stopped after effect " + effect + ", before the commit", PARTS);
+        }
+        stopped = true;
+        for (int effect = 1; stopped; effect++) {
+            String when = "commit stopped after effect " + effect;
+            Interruptions interruptions = new Interruptions();
+            Destination destination = destination(interruptions);
+            run(destination.sink(), ID, PARTS);
+            write(destination.replacing(), "export-2", OTHER);
+            interruptions.stopAfter(effect);
+            stopped = stopped(() -> destination.replacing().commit("export-2", OTHER.size()));
+            interruptions.none();
+            List<Row> rows = destination.rows();
+            assertTrue(holds(PARTS, rows) || holds(OTHER, rows), when + ", rows of both: " + rows);
+            run(destination.replacing(), "export-2", OTHER);
+            assertRows(destination, when, OTHER);
+        }
+    }
+
+    private static boolean holds(List<List<Row>> parts, List<Row> rows) {
+        return parts.stream().flatMap(Collection::stream).toList().containsAll(rows);
+    }
+
     /** The calls of one run of an export. */
     private void run(DataSink<Row> sink, String id, List<List<Row>> parts) throws Exception {
+        write(sink, id, parts);
+        sink.commit(id, parts.size());
+    }
+
+    /** The calls of one run of an export, but its commit. */
+    private void write(DataSink<Row> sink, String id, List<List<Row>> parts) throws Exception {
         sink.prepare(id, parts.size());
         for (int p = 0; p < parts.size(); p++) {
             sink.write(id, p, parts.get(p).iterator(), task());
         }
-        sink.commit(id, parts.size());
     }
 
     private static boolean stopped(Run run) throws Exception {
