@@ -31,9 +31,9 @@ Sous Windows, le wrapper est `gradlew.bat`.
 
 ### Lanceurs dans le PATH
 
-`./gradlew devInstall` fait l'`installDist` des
-applications et les relie (liens symboliques, macOS et Linux) dans `~/.local/bin`, ou dans le
-répertoire donné par `-PbinDir=<répertoire>` ; un avertissement s'affiche s'il n'est pas dans le PATH.
+`./gradlew devInstall` lance `installDist` pour les cinq applications. Dans `~/.local/bin`
+(ou le répertoire donné par `-PbinDir=<répertoire>`), la tâche crée des liens symboliques sous
+macOS et Linux et des fichiers `.cmd` sous Windows. Elle avertit si le répertoire est absent du PATH.
 
 | Commande | Module | Rôle |
 |---|---|---|
@@ -43,12 +43,15 @@ répertoire donné par `-PbinDir=<répertoire>` ; un avertissement s'affiche s'i
 | `legio put\|get\|del\|info …` | `legio-cli` | la [ligne de commande](REFERENCE.fr.md#ligne-de-commande), en JVM (le binaire natif se construit à part) |
 | `legio-chaos <scénario> <durée> <graine>` | `legio-chaos` | scénarios de chaos ; l'image `legio-server` doit exister (`./gradlew :legio-server:jibDockerBuild`) |
 
-Les liens pointent vers le checkout où la tâche a été lancée : après un `git pull`, `./gradlew
-devInstall` (ou un simple `installDist`) suffit ; lancée depuis un autre worktree, elle repointe les
-liens vers lui. Un fichier du même nom qui n'est pas un lien n'est jamais remplacé (la tâche échoue).
-`./gradlew devUninstall` retire les liens. `./gradlew devInstall -Pnative` relie à la place les
-programmes d'une release : le binaire natif de `legio` (il faut une GraalVM, voir
-[`legio-cli`](legio-cli/README.md)), `legio-server` et `legio-console` avec leur propre Java.
+Les commandes pointent vers la copie de travail où la tâche a été lancée. Après un `git pull`,
+relancez `devInstall`. Depuis un autre worktree, la tâche redirige les commandes vers celui-ci.
+Elle refuse de remplacer un fichier étranger ou un `.cmd` modifié. `./gradlew devUninstall` retire
+uniquement les lanceurs reconnus. Réutilisez le même `-PbinDir` si vous en avez choisi un.
+
+`./gradlew devInstall -Pnative` utilise le binaire natif de `legio` (GraalVM nécessaire, voir
+[`legio-cli`](legio-cli/README.md)) et les versions de `legio-server` et `legio-console` avec leur
+propre Java. Sous Windows, ces trois commandes lancent les `.exe`. `legio-demo` et `legio-chaos`
+continuent à utiliser le JDK installé.
 
 Une fois les lanceurs installés, la section [Essayer](REFERENCE.fr.md#essayer) de la référence décrit
 la console et ses commandes.
@@ -66,8 +69,19 @@ la console et ses commandes.
 
 ### Sous Windows
 
-`devInstall` demande des liens symboliques. Les scripts de `scripts\windows\`
-compilent ce qu'il faut au premier lancement et trouvent un JDK installé si `JAVA_HOME` est vide :
+Les fichiers `.cmd` lancent les `.bat` de `installDist` depuis cmd ou PowerShell, sans droits
+administrateur ni mode développeur. Exemple dans PowerShell pour la session en cours :
+
+```powershell
+$bin = "$HOME\.local\bin"
+.\gradlew.bat devInstall "-PbinDir=$bin"
+$env:Path = "$bin;$env:Path"
+legio --version
+.\gradlew.bat devUninstall "-PbinDir=$bin"
+```
+
+Depuis le dépôt, les scripts de `scripts\windows\` compilent ce qu'il faut au premier lancement
+et trouvent un JDK installé si `JAVA_HOME` est vide.
 
 | Script | Rôle |
 |---|---|

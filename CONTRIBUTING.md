@@ -31,9 +31,9 @@ On Windows, the wrapper is `gradlew.bat`.
 
 ### Launchers in the PATH
 
-`./gradlew devInstall` runs `installDist` for the applications and links them (symbolic links, macOS
-and Linux) into `~/.local/bin`, or into the directory given by `-PbinDir=<directory>`. A warning
-is printed when that directory is not in the PATH.
+`./gradlew devInstall` runs `installDist` for all five applications. It creates symbolic links on
+macOS and Linux and `.cmd` files on Windows in `~/.local/bin` (or `-PbinDir=<directory>`).
+It warns if the directory is missing from the PATH.
 
 | Command | Module | Role |
 |---|---|---|
@@ -43,14 +43,17 @@ is printed when that directory is not in the PATH.
 | `legio put\|get\|del\|info …` | `legio-cli` | the [command line](REFERENCE.md#command-line), on the JVM (the native binary is built separately) |
 | `legio-chaos <scenario> <duration> <seed>` | `legio-chaos` | chaos scenarios; the `legio-server` image must exist (`./gradlew :legio-server:jibDockerBuild`) |
 
-The links point to the checkout where the task was run. After a `git pull`, `./gradlew devInstall`
-(or a plain `installDist`) is enough. Run from another worktree, the task points the links to that
-worktree. A file of the same name that is not a link is never replaced (the task fails).
-`./gradlew devUninstall` removes the links. `./gradlew devInstall -Pnative` links the programs of a
-release instead: the native binary of `legio` (it needs a GraalVM, see
-[`legio-cli`](legio-cli/README.md)), and `legio-server` and `legio-console` with their own Java.
+Commands point into the checkout where you ran the task. After a `git pull`, rerun `devInstall`.
+Running it from another worktree redirects the commands there. It refuses to overwrite an unrelated
+file or an edited `.cmd`. `./gradlew devUninstall` removes only recognized launchers. Use the same
+`-PbinDir` if you chose one.
 
-Once the launchers are installed, the [Essayer](REFERENCE.md#try-it) section of the reference
+`./gradlew devInstall -Pnative` uses the native `legio` binary (requires GraalVM, see
+[`legio-cli`](legio-cli/README.md)) and the builds of `legio-server` and `legio-console` with their
+own Java. On Windows these three commands run the `.exe` files. `legio-demo` and `legio-chaos`
+still use the installed JDK.
+
+Once the launchers are installed, the [Try it](REFERENCE.md#try-it) section of the reference
 describes the console and its commands.
 
 ### Run without installing
@@ -66,8 +69,19 @@ describes the console and its commands.
 
 ### On Windows
 
-`devInstall` needs symbolic links. The scripts in `scripts\windows\` compile what is needed on the
-first run and find an installed JDK when `JAVA_HOME` is empty.
+The `.cmd` files run the `installDist` batch files from cmd or PowerShell without administrator
+rights or Developer Mode. To try them in the current PowerShell session, run
+
+```powershell
+$bin = "$HOME\.local\bin"
+.\gradlew.bat devInstall "-PbinDir=$bin"
+$env:Path = "$bin;$env:Path"
+legio --version
+.\gradlew.bat devUninstall "-PbinDir=$bin"
+```
+
+From the checkout, the scripts in `scripts\windows\` compile what is needed on the first run
+and find an installed JDK when `JAVA_HOME` is empty.
 
 | Script | Role |
 |---|---|

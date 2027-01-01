@@ -443,6 +443,13 @@ pour `legio-server` et `legio-console`. Décompressez l’archive où vous voule
 | macOS arm64 | `legio-server-<version>-macos-arm64.tar.gz` | `legio-server.app/Contents/MacOS/legio-server` |
 | Linux x64, arm64 (glibc) | `legio-server-<version>-linux-<arch>.tar.gz` | `legio-server/bin/legio-server` |
 
+Sous Windows, lancez `.\legio-server\legio-cluster.bat` après extraction pour démarrer trois
+serveurs locaux, chacun dans sa fenêtre. Pour deux serveurs et la console interactive, extrayez
+aussi le ZIP de la console dans le même répertoire parent et lancez
+`.\legio-server\legio-cluster.bat 2 console`. Le script choisit un autre port multicast si
+Windows réserve le port UDP 54327 et respecte `LEGIO_MULTICAST_PORT`. Avec les `.exe` seuls,
+réglez ce port vous-même si nécessaire. Ctrl-C dans chaque fenêtre arrête le serveur.
+
 La même liste existe pour `legio-console`. Sur trois machines d'un même réseau, quel que soit leur système,
 avec la même version et le même fichier de secret :
 
