@@ -10,6 +10,7 @@ io.fginc.legio.ClusterInfo$Renderer
 io.fginc.legio.ClusterInfo$Renderer.banner(java.lang.String, io.fginc.legio.Member, java.lang.String, java.util.Optional<java.time.Instant>, java.util.Optional<java.lang.Boolean>): java.lang.String
 io.fginc.legio.ClusterInfo$Renderer.cluster(io.fginc.legio.ClusterInfo): java.lang.String
 io.fginc.legio.ClusterInfo$Renderer.find(): java.util.Optional<io.fginc.legio.ClusterInfo$Renderer>
+io.fginc.legio.ClusterInfo$Renderer.priority(): int
 io.fginc.legio.ClusterJobs
 io.fginc.legio.ClusterJobs$ExecutionEvent
 io.fginc.legio.ClusterJobs$Kind
