@@ -154,8 +154,9 @@ final class Conductors implements Conducting {
         return membership.joined() && !membership.inMaintenance();
     }
 
-    /// Whether the maps answer, so that nobody claims a workflow it could not carry on.
-    private boolean serving() {
+    /// Whether the maps answer, so that nobody claims a workflow it could not carry on, or forgets one whose
+    /// registration is only out of reach.
+    boolean serving() {
         var persistence = provider.node().persistence();
         return (persistence.phase() == PersistenceInfo.Phase.SERVING
                         || persistence.phase() == PersistenceInfo.Phase.NONE)

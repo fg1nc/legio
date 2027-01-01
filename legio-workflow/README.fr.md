@@ -313,6 +313,10 @@ Un appel coupé par un arrêt laisse le workflow inconnu de `status`, ou intact.
 refaites l’appel, depuis tout membre. Soumettre à nouveau l’identifiant le termine aussi. Ce que
 l’arrêt a coupé dans la suppression d’un gros objet part au prochain `clean`.
 
+Si un membre s’arrête au milieu d’une soumission pendant qu’un autre appel supprime le même workflow, l’identifiant peut
+rester pris par un workflow qui n’a jamais commencé. `submit` répond alors toujours `forgotten meanwhile` : appelez
+`forget`, puis soumettez à nouveau.
+
 ### Réutiliser l’identifiant
 
 L’identifiant redevient libre, pour la même définition ou pour une autre. Toutes les étapes sont recalculées :

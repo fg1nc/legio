@@ -234,8 +234,14 @@ public final class Workflows {
     private WorkflowReceipt known(Entry entry, String digest) throws InterruptedException {
         var acceptance = Acceptance.of(entry);
         acceptance.requireSame(entry, digest, objects);
-        // Its submission is maybe about to withdraw it.
-        if (entry.active() && !stands(entry)) throw forgotten(entry.id());
+        // Its submission is maybe about to withdraw it, unless its member stopped.
+        if (entry.active() && !stands(entry)) {
+            throw new JobRefusedException(
+                    entry.id(),
+                    Reason.UNAVAILABLE,
+                    "forgotten meanwhile: send it again, or forget it first if this answer stays the same",
+                    null);
+        }
         return acceptance.receipt(entry.id(), false);
     }
 
@@ -433,10 +439,16 @@ public final class Workflows {
                 // Another call forgot this one, and the identifier serves again since.
                 if (known != null && known.name().equals(current)) return true;
             }
-            // Active under a registration already over: this submission never gave a receipt.
-            if (entry.active() && !(same && asked.over())) {
-                if (asked != null) batches.reopen(asked);
-                throw new IllegalStateException("Workflow " + id + " is not over: cancel it first");
+            if (entry.active()) {
+                // A submission registers before it records. Once the maps answer, a record without its
+                // registration therefore never gave a receipt, or lost what it needs to go on.
+                boolean serving = conductors.serving();
+                boolean stands = batches.under(current).lasts();
+                if (stands || !serving) {
+                    if (asked != null) batches.reopen(asked);
+                    if (stands) throw new IllegalStateException("Workflow " + id + " is not over: cancel it first");
+                    throw new LegioException("Workflow " + id + " cannot be read while maps are missing: call again");
+                }
             }
             deleted |= registry.forget(entry);
         }
