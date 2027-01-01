@@ -160,7 +160,7 @@ class ExpirySweepSimulationTest {
             long lag = a.memberApi().expiryLag().toMillis();
             assertTrue(lag >= 8_000, "the lag grows with the round: " + lag);
 
-            sim.runFor(Duration.ofSeconds(30));
+            sim.runFor(Duration.ofSeconds(23));
             assertEquals(stay, live(stores, PARTITIONS, "large"), "only the entries that stay are left");
             assertEquals(0, removed(stores, PARTITIONS, "large"));
             lag = a.memberApi().expiryLag().toMillis();
