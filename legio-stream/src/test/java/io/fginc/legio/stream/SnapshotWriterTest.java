@@ -102,10 +102,18 @@ class SnapshotWriterTest {
         int pieces = MOST * 3;
         AtomicInteger begun = new AtomicInteger();
         AtomicInteger most = new AtomicInteger();
+        CountDownLatch ahead = new CountDownLatch(1); // the store starts once the writer waits for it, or has finished
         SnapshotWriter writer = new SnapshotWriter(
-                new Threads(),
+                new Threads() {
+                    @Override
+                    public <T> T await(CompletableFuture<T> future, Duration timeout)
+                            throws ExecutionException, TimeoutException, InterruptedException {
+                        ahead.countDown();
+                        return super.await(future, timeout);
+                    }
+                },
                 (index, piece) -> {
-                    Thread.yield();
+                    awaitLatch(ahead);
                     most.accumulateAndGet(begun.get() - index, Math::max);
                 },
                 () -> true,
@@ -115,6 +123,7 @@ class SnapshotWriterTest {
             begun.incrementAndGet();
             writer.write(block);
         }
+        ahead.countDown();
         assertEquals(pieces, writer.acknowledge().get());
         // Waiting, in the store, and the two the writer has in hand.
         int bound = MOST + SnapshotWriter.WRITERS + 2;
@@ -165,13 +174,7 @@ class SnapshotWriterTest {
                         return super.await(future, timeout);
                     }
                 },
-                (index, piece) -> {
-                    try {
-                        never.await();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                },
+                (index, piece) -> awaitLatch(never),
                 open::get,
                 MOST);
         for (int i = 0; i < MOST * 3; i++) {
@@ -196,6 +199,14 @@ class SnapshotWriterTest {
                         return stored.get(index);
                     })
                     .readAllBytes());
+        }
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
