@@ -53,6 +53,8 @@ final class Conductors implements Conducting {
 
     private final WorkflowProvider provider;
     private final Map<String, Conductor> running = new ConcurrentHashMap<>();
+    /// Calls in progress that record a workflow under this member, then launch it. By workflow.
+    private final Map<String, Integer> launching = new ConcurrentHashMap<>();
     private volatile boolean closed;
 
     /// Last revision seen of the workflows others conduct, and since when. For the thread that scans.
@@ -171,9 +173,22 @@ final class Conductors implements Conducting {
         }
     }
 
+    /// To call before the registry records a workflow under this member, so that [#scan] does not take it for one
+    /// this member left behind. Then always [#launched].
+    void launching(String id) {
+        launching.merge(id, 1, Integer::sum);
+    }
+
+    /// The call launched the workflow, or gave up: the next scan then takes over what was recorded.
+    void launched(String id) {
+        launching.computeIfPresent(id, (same, calls) -> calls == 1 ? null : calls - 1);
+    }
+
     private void inspect(String id) {
         var entry = provider.mandates().read(id);
         if (entry == null || !entry.active()) return;
+        // In this order, and once the record is read: a call launches before it leaves the first map.
+        if (launching.containsKey(id) || running.containsKey(id)) return;
         var cause = abandoned(entry);
         if (cause == null) return;
         var progress = Progress.decode(entry.checkpoint());
