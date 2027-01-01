@@ -3,6 +3,8 @@ package io.fginc.legio.internal.data;
 import io.fginc.legio.MapConfig;
 import io.fginc.legio.MapStoreConfig;
 import io.fginc.legio.Member;
+import io.fginc.legio.api.LegioException;
+import io.fginc.legio.api.UnknownOutcomeException;
 import io.fginc.legio.internal.data.DataMessages.Backup;
 import io.fginc.legio.internal.data.DataMessages.FlushRequest;
 import io.fginc.legio.internal.data.DataMessages.FlushResponse;
@@ -18,7 +20,9 @@ import io.fginc.legio.internal.time.Scheduler;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.Message;
 import io.fginc.legio.spi.PartitionStore;
+import io.fginc.legio.spi.StoreFullException;
 import io.fginc.legio.spi.Versioned;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -33,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -236,6 +241,64 @@ final class WriteBehind {
         Queued index = current(p);
         if (index != null) index.put(map, ByteBuffer.wrap(key), next.firstMillis());
         return entry;
+    }
+
+    /**
+     * Queues {@code written}, then has {@code keep} store it in the map: both, or neither. In this order, whatever
+     * the map keeps is on its way to the external store, even if the member stops in between. Caller holds the lock.
+     *
+     * @param keep   stores the write in the map; {@code null} when done, else why it could not
+     * @param queued receives the queue entry to replicate, once the map keeps the write
+     * @return {@code null} when both are done, else why, with the map and the queue as they were
+     * @throws UncheckedIOException when a disk refuses either; same state
+     * @throws UnknownOutcomeException when the map could not keep the write, nor the queue drop it: the external
+     *     store will get it
+     */
+    String keep(
+            int p,
+            String map,
+            byte[] key,
+            Versioned written,
+            long nowMillis,
+            Supplier<String> keep,
+            Consumer<Versioned> queued) {
+        Versioned before = store.get(p, queueOf(map), key);
+        Versioned entry;
+        try {
+            entry = enqueue(p, map, key, written, nowMillis);
+        } catch (StoreFullException e) {
+            return "no room to queue it for the MapStore: " + e.getMessage();
+        }
+        String refusal;
+        try {
+            refusal = keep.get();
+        } catch (RuntimeException e) {
+            takeBack(p, map, key, before, e);
+            throw e;
+        }
+        if (refusal == null) queued.accept(entry);
+        else takeBack(p, map, key, before, new LegioException(refusal));
+        return refusal;
+    }
+
+    /** Puts the queue entry of the key back to {@code before}, {@code cause} having kept the write out of the map. */
+    private void takeBack(int p, String map, byte[] key, Versioned before, RuntimeException cause) {
+        try {
+            if (before == null) store.remove(p, queueOf(map), key);
+            else store.put(p, queueOf(map), key, before);
+        } catch (UncheckedIOException | StoreFullException e) {
+            cause.addSuppressed(e);
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "A write that map " + map + " could not keep stays queued for its MapStore, which will get it: "
+                            + e.getMessage());
+            throw new UnknownOutcomeException(
+                    "Unknown outcome of a write to " + map + ": the map could not keep it (" + cause.getMessage()
+                            + "), and it could not be taken off the queue of the MapStore, which will get it",
+                    cause);
+        }
+        Queued index = current(p);
+        if (index != null && (before == null || before.removed())) index.remove(map, ByteBuffer.wrap(key));
     }
 
     /**
