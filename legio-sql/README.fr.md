@@ -96,13 +96,14 @@ requête, quand il est connu.
 | Comparaisons | `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN (liste)`, `IS [NOT] DISTINCT FROM` |
 | Logique | `AND`, `OR`, `NOT`, `IS [NOT] NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE` |
 | Agrégats | `COUNT(*)`, `COUNT(x)`, `SUM(x)`, `AVG(x)`, `MIN(x)`, `MAX(x)`, avec ou sans `GROUP BY`, et dans `HAVING` |
-| Calcul | `+`, `-`, `*`, `/`, signe, `CASE`, `COALESCE`, `CAST` vers un type plus large |
+| Calcul | `+`, `-`, `*`, `/`, signe, `CASE`, `COALESCE`, `NULLIF`, `CAST` vers un type plus large |
 | Littéraux | nombres, texte, booléens, `DATE '2026-12-24'` |
 
 **Refusé :** jointures sans égalité (`CROSS JOIN`, virgule), `USING` et `NATURAL`, sous-requêtes, `DISTINCT` (dans un
 agrégat aussi), `FILTER`, `ROLLUP`, `CUBE` et `GROUPING SETS`, les autres agrégats, `ORDER BY`, `LIMIT`, `UNION`,
-`WITH`, fonctions de fenêtre, modulo, `LIKE`, `||` et les autres fonctions, conversion d’un texte, conversion qui réduit la précision, heures et horodatages, paramètres `?`,
-écritures et DDL. Une requête dépasse la limite au-delà de 100 000 caractères ou de 64 niveaux d’expressions
+`WITH`, fonctions de fenêtre, modulo, `LIKE`, `||` et les autres fonctions, conversion d’un texte, conversion qui réduit la
+précision, heures et horodatages, écritures et DDL. Un paramètre `?` est refusé si la requête arrive sans ses valeurs :
+donnez-les avec `query(texte, paramètres)`. Une requête dépasse la limite au-delà de 100 000 caractères ou de 64 niveaux d’expressions
 imbriquées.
 
 Un mot réservé du SQL (`day`, `value`, `next`, `measure`…) s’écrit entre guillemets doubles : `SELECT "day" FROM t`.

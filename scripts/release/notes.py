@@ -1,6 +1,6 @@
 """The release notes of a version, read from the changelog: python3 -B scripts/release/notes.py <version>
 
-The release page is in French, so it takes docs/CHANGELOG.fr.md. GitHub reads the relative links of a
+The release page is in English, so it takes docs/CHANGELOG.md. GitHub reads the relative links of a
 release from the root of the repository: the links of the changelog are rewritten from there. Prints
 nothing when the changelog has no section for the version.
 """
@@ -9,9 +9,9 @@ import re
 import sys
 from pathlib import Path
 
-CHANGELOG = "docs/CHANGELOG.fr.md"
+CHANGELOG = "docs/CHANGELOG.md"
 # The same notes in the other language: tag.py asks for both.
-CHANGELOGS = (CHANGELOG, "docs/CHANGELOG.md")
+CHANGELOGS = (CHANGELOG, "docs/CHANGELOG.fr.md")
 
 
 def section(text, version):

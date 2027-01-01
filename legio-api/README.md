@@ -27,7 +27,7 @@ class Capitales {
 Use the same version for the three artifacts. Closing a client
 stops its HTTP exchanges. Closing a member makes it leave the cluster.
 
-### Command output
+## Command output
 
 The three classes `ComputeLines`, `MapLines` and `ServiceLines` are in
 `io.fginc.legio.operations` of [legio-operations-api](../legio-operations-api/README.md).

@@ -264,7 +264,6 @@ of the workflow: they survive a full stop and disappear with that state.
   `dropped` counts the lost events. Consecutive failures with the same cause count as one.
 - **Precision.** The times are those of the member that drives, and never go backward. A wait or a failure is written
   with the next decision, at most three seconds later: losing the driver between the two erases it.
-
 - **Before 0.11.0.** A workflow submitted with 0.10.0 is still readable. Its missing dates are `null`, because that
   version did not record them.
 

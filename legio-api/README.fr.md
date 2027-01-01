@@ -27,7 +27,7 @@ class Capitales {
 Utilisez la même version pour les trois artefacts. La fermeture d’un client
 arrête ses échanges HTTP. La fermeture d’un membre le fait quitter le cluster.
 
-### Rendus de commandes
+## Rendus de commandes
 
 Les trois classes `ComputeLines`, `MapLines` et `ServiceLines` se trouvent dans
 `io.fginc.legio.operations` de [legio-operations-api](../legio-operations-api/README.fr.md).
@@ -209,7 +209,7 @@ dans la [référence](../docs/reference/cluster.fr.md#comptes-à-rebours).
 
 Déployer la classe sur le cluster et configurer des identifiants de membres stables.
 Le membre qui accepte la demande peut relire et contrôler le calcul. Un membre de
-données doit disposer d’une sauvegarde et d’un autre membre de données. Le reçu
+données doit disposer d’une copie de secours et d’un autre membre de données. Le reçu
 confirme la prise en charge par le cluster. Le client peut alors se fermer.
 
 ```java

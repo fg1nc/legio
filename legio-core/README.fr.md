@@ -19,7 +19,7 @@ et activez les services correspondants.
 ## Utilisation
 
 ```kotlin
-// build.gradle.kts : dépôt GitHub Packages et version, voir « Dépendance Gradle et publication » de REFERENCE.md
+// build.gradle.kts : dépôt GitHub Packages et version, voir « Dépendance Gradle et publication » de docs/REFERENCE.fr.md
 dependencies { implementation("io.fginc.legio:legio:$legioVersion") }
 ```
 
@@ -116,8 +116,8 @@ règle la même chose par code (le cœur ne lit aucune propriété système). Le
 | `LEGIO_BIND_ADDRESS` | `127.0.0.1` sans secret ni TLS, sinon `0.0.0.0` | Adresse d'écoute du transport TCP ; sans secret ni TLS, hors boucle locale, le nœud refuse de démarrer sauf `LEGIO_INSECURE=true` |
 | `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Groupe et port de la découverte multicast |
 
-Le [tableau complet](../docs/reference/configuration.fr.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
-secret de cluster, versions du protocole…) est dans REFERENCE.md. Les réglages par map
+Le [tableau complet](../docs/reference/configuration.fr.md#configuration) couvre aussi la détection de pannes, les fichiers, le chiffrement, TLS,
+le secret de cluster et les versions du protocole. Les réglages par map
 (`MapConfig`, expiration, taille maximale) et par arborescence (`FileTreeConfig`) se font par code.
 
 ## Développer le module
@@ -142,7 +142,7 @@ La campagne complète demande 1 à 1 000 et 1 000 graines nouvelles tirées de l
 test (`Seeds.seeds(n)`, `Seeds.seeds(n, plafond)`) suivent les mêmes réglages. Le nombre de tests JUnit n'est pas le
 nombre de graines, car les essais d'un scénario s'exécutent dans la même méthode.
 
-Ces quatre régressions ont chacune leur propre test dans le rapport de la CI courte. Elles restent
+Ces quatre régressions ont chacune leur propre test dans le rapport de `simTest`. Elles restent
 présentes même si la plage demandée est plus petite. Depuis la racine du dépôt, cette commande les rejoue seules.
 
 ```bash

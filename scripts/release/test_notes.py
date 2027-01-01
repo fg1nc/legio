@@ -13,12 +13,12 @@ class NotesTest(unittest.TestCase):
         self.assertEqual("Notes.", section("## 1.1.0\r\n\r\nNotes.\r\n", "1.1.0"))
 
     def test_links_are_read_from_the_root(self):
-        for link, expected in (("guides/upgrade.fr.md", "docs/guides/upgrade.fr.md"),
-                               ("../legio-sql/README.fr.md#sources", "legio-sql/README.fr.md#sources"),
-                               ("#0100", "docs/CHANGELOG.fr.md#0100"),
+        for link, expected in (("guides/upgrade.md", "docs/guides/upgrade.md"),
+                               ("../legio-sql/README.md#sources", "legio-sql/README.md#sources"),
+                               ("#0100", "docs/CHANGELOG.md#0100"),
                                ("https://example.org/a", "https://example.org/a")):
             with self.subTest(link=link):
-                self.assertEqual(f"Voir [a\nb]({expected}).", from_root(f"Voir [a\nb]({link})."))
+                self.assertEqual(f"See [a\nb]({expected}).", from_root(f"See [a\nb]({link})."))
 
 
 if __name__ == "__main__":

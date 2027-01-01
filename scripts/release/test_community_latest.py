@@ -8,7 +8,7 @@ from community_latest import IMAGE, stable_image, verify
 def release(version, **options):
     return dict(tag_name="v" + version, draft=options.get("draft", False),
                 prerelease=options.get("prerelease", False),
-                body=f"Image Linux amd64 et arm64 · {IMAGE}:{version}@sha256:" + "a" * 64)
+                body=f"Linux image amd64 and arm64 · {IMAGE}:{version}@sha256:" + "a" * 64)
 
 
 class LatestTest(unittest.TestCase):

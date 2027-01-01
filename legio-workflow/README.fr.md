@@ -260,7 +260,6 @@ du workflow : ils survivent à un arrêt complet et disparaissent avec lui.
   `dropped` compte les événements perdus. Des échecs de même cause qui se suivent n’en font qu’un.
 - **Précision.** Les heures sont celles du membre qui conduit, et ne reculent jamais. Une attente ou un échec est écrit
   avec la décision suivante, trois secondes plus tard au plus : la perte du conducteur entre les deux l’efface.
-
 - **Avant la 0.11.0.** Un workflow soumis avec la 0.10.0 reste lisible. Ses dates manquantes sont `null`, car cette version ne
   les notait pas.
 

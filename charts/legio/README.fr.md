@@ -19,17 +19,17 @@ image=registry.example.com/legio-server
 tag=$(git rev-parse --short HEAD)
 ./gradlew :legio-server:jib --image="$image:$tag"
 kubectl create secret generic legio-cluster --from-literal=secret="$(openssl rand -base64 32)"
-helm install grille charts/legio \
+helm install grid charts/legio \
   --set image.repository="$image" --set-string image.tag="$tag" \
   --set security.clusterSecret.secretName=legio-cluster
-kubectl rollout status statefulset/grille-legio
+kubectl rollout status statefulset/grid-legio
 ```
 
 Les notes affichées après l'installation donnent l'adresse de l'API et les variables pour qu'une
 application embarquée rejoigne le cluster.
 
 ```bash
-kubectl port-forward service/grille-legio 8080:8080
+kubectl port-forward service/grid-legio 8080:8080
 curl localhost:8080/members
 curl -X PUT --data monde localhost:8080/maps/demo/bonjour
 curl localhost:8080/maps/demo/bonjour
@@ -39,7 +39,7 @@ curl localhost:8080/maps/demo/bonjour
 
 | Ressource | Nom | Rôle |
 |---|---|---|
-| StatefulSet | `<release>-legio` | Pods aux noms stables (`grille-legio-0`, `-1`…), démarrés en parallèle (`podManagementPolicy: Parallel`) |
+| StatefulSet | `<release>-legio` | Pods aux noms stables (`grid-legio-0`, `-1`…), démarrés en parallèle (`podManagementPolicy: Parallel`) |
 | Service headless | `<release>-legio-headless` | Découverte : le nom résout vers l'IP de **chaque** pod, prêt ou non (`publishNotReadyAddresses`) ; c'est le `LEGIO_SEEDS` de chaque nœud |
 | Service | `<release>-legio` | API HTTP (`/maps`, `/members`, `/health`), répartie sur les pods prêts |
 | PodDisruptionBudget | `<release>-legio` | Un drain de nœud ne retire qu'un pod à la fois (`maxUnavailable: 1`) |
@@ -138,7 +138,7 @@ L'image embarque le module `legio-offheap` (Java 25).
 > (8 Gio : `1600m`).
 
 ```bash
-helm install grille charts/legio --set 'offHeap.maps={sessions,cache-*}' \
+helm install grid charts/legio --set 'offHeap.maps={sessions,cache-*}' \
   --set offHeap.maxBytes=1600m --set resources.limits.memory=8Gi --set resources.requests.memory=8Gi
 ```
 
@@ -161,7 +161,7 @@ Sans volume persistant, il garderait son identité mais perdrait ses blocs ; le 
 donc qu'avec ce volume.
 
 ```bash
-helm install grille charts/legio --set files.store=disk \
+helm install grid charts/legio --set files.store=disk \
   --set files.persistence.size=100Gi --set files.persistence.storageClassName=ssd \
   --set files.maxBytes=90g
 ```
@@ -190,10 +190,10 @@ Désignez trois pods comme votants fixes. Un autre pod peut alors
 ```yaml
 extraEnv:
   - name: LEGIO_CP_VOTERS
-    value: grille-legio-0,grille-legio-1,grille-legio-2
+    value: grid-legio-0,grid-legio-1,grid-legio-2
 ```
 
-Remplacez `grille` par le nom de votre release. Gardez toujours ces trois pods. Une application qui rejoint
+Remplacez `grid` par le nom de votre release. Gardez toujours ces trois pods. Une application qui rejoint
 le cluster comme membre déclare la même liste.
 
 ## Maps persistantes
@@ -207,7 +207,7 @@ perte d'écriture confirmée. Les pods démarrent en parallèle (`podManagementP
 se retrouvent sans attendre `pod-0`.
 
 ```bash
-helm install grille charts/legio --set 'persistence.maps={orders,session-*}' \
+helm install grid charts/legio --set 'persistence.maps={orders,session-*}' \
   --set persistence.size=50Gi --set persistence.storageClassName=ssd
 ```
 
@@ -432,4 +432,4 @@ Kubernetes n'est contacté.
 
 - **Maps en mémoire par défaut** : seules les maps de `persistence.maps` survivent à l'arrêt de tous
   les pods en même temps ; les autres sont perdues.
-- Le hook HTTP preStop attend SAFE au plus `preStopTimeoutSeconds` (30 s par défaut, de 1 à 300, strictement inférieur à `terminationGracePeriodSeconds`). Kubernetes poursuit ensuite l’arrêt même en cas d’échec. La sonde de disponibilité continue de refuser un rapport incomplet ou dégradé. Garder plus de pods que de sauvegardes. Le nom du pod sert d’identité stable.
+- Le hook HTTP preStop attend SAFE au plus `preStopTimeoutSeconds` (30 s par défaut, de 1 à 300, strictement inférieur à `terminationGracePeriodSeconds`). Kubernetes poursuit ensuite l’arrêt même en cas d’échec. La sonde de disponibilité continue de refuser un rapport incomplet ou dégradé. Garder plus de pods que de copies de secours. Le nom du pod sert d’identité stable.

@@ -173,6 +173,7 @@ means that no usable link is announced, in particular after a start without `--u
 | | SQL Studio | [Queries on Parquet files](#sql-studio) |
 | | Lancer (Launch) | `fill`, `total`, `top`, `where`, `nodes`, with the tasks of the console |
 | | Applications | Deployed applications (can be removed) |
+| **Workflows** | | [Runs](../docs/guides/workflows.md#see-the-run): graph, timeline, what took time, comparison of two workflows, step-by-step replay |
 | **Journal** | | [History of the service](../docs/guides/incidents.md) and changes observed by the page |
 
 The **Terminal** button, at the bottom of the menu, opens the shell commands on any page with the
@@ -413,9 +414,9 @@ A small table can be copied to each member, or both tables redistributed by key.
 
 | Choice | Effect |
 |---|---|
-| Choix automatique (Automatic choice, the default) | Copies a table estimated at 16 MiB at most, like [`legio-sql`](../legio-sql/README.md#joins) |
-| Copier la petite table (Copy the small table) | Copies up to 64 MiB. Each member keeps the copy on its heap during the query |
-| Redistribuer les deux tables (Redistribute both tables) | Never copies |
+| choix automatique (automatic choice, the default) | Copies a table estimated at 16 MiB at most, like [`legio-sql`](../legio-sql/README.md#joins) |
+| copier la petite table (copy the small table) | Copies up to 64 MiB. Each member keeps the copy on its heap during the query |
+| redistribuer les deux tables (redistribute both tables) | Never copies |
 
 A map, a JDBC table or the result of another join are never copied: the page then says that the copy is impossible.
 
@@ -636,7 +637,6 @@ then returns at most the last 100 matching lines since the previous read
 The console gives the dates of the oldest ordinary and WARN/ERROR lines available,
 as well as the members that are unavailable, without a buffer or without authorized access. The buffer disappears
 on restart. This command works without an OTLP collector.
-
 
 In **Journal → Logs** of `legio-console --ui`, choose the minimum level, the member prefix
 and the domain. The refresh every three seconds is optional and stops while

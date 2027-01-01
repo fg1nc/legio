@@ -19,17 +19,17 @@ image=registry.example.com/legio-server
 tag=$(git rev-parse --short HEAD)
 ./gradlew :legio-server:jib --image="$image:$tag"
 kubectl create secret generic legio-cluster --from-literal=secret="$(openssl rand -base64 32)"
-helm install grille charts/legio \
+helm install grid charts/legio \
   --set image.repository="$image" --set-string image.tag="$tag" \
   --set security.clusterSecret.secretName=legio-cluster
-kubectl rollout status statefulset/grille-legio
+kubectl rollout status statefulset/grid-legio
 ```
 
 The notes displayed after the installation give the address of the API and the variables that an
 embedded application needs to join the cluster.
 
 ```bash
-kubectl port-forward service/grille-legio 8080:8080
+kubectl port-forward service/grid-legio 8080:8080
 curl localhost:8080/members
 curl -X PUT --data world localhost:8080/maps/demo/hello
 curl localhost:8080/maps/demo/hello
@@ -39,7 +39,7 @@ curl localhost:8080/maps/demo/hello
 
 | Resource | Name | Role |
 |---|---|---|
-| StatefulSet | `<release>-legio` | Pods with stable names (`grille-legio-0`, `-1`…), started in parallel (`podManagementPolicy: Parallel`) |
+| StatefulSet | `<release>-legio` | Pods with stable names (`grid-legio-0`, `-1`…), started in parallel (`podManagementPolicy: Parallel`) |
 | Headless Service | `<release>-legio-headless` | Discovery: the name resolves to the IP of **every** pod, ready or not (`publishNotReadyAddresses`); it is the `LEGIO_SEEDS` of each node |
 | Service | `<release>-legio` | HTTP API (`/maps`, `/members`, `/health`), spread over the ready pods |
 | PodDisruptionBudget | `<release>-legio` | A node drain removes only one pod at a time (`maxUnavailable: 1`) |
@@ -137,7 +137,7 @@ The image includes the `legio-offheap` module (Java 25).
 > (8 GiB: `1600m`).
 
 ```bash
-helm install grille charts/legio --set 'offHeap.maps={sessions,cache-*}' \
+helm install grid charts/legio --set 'offHeap.maps={sessions,cache-*}' \
   --set offHeap.maxBytes=1600m --set resources.limits.memory=8Gi --set resources.requests.memory=8Gi
 ```
 
@@ -160,7 +160,7 @@ Without a persistent volume, it would keep its identity but lose its blocks, so 
 only with this volume.
 
 ```bash
-helm install grille charts/legio --set files.store=disk \
+helm install grid charts/legio --set files.store=disk \
   --set files.persistence.size=100Gi --set files.persistence.storageClassName=ssd \
   --set files.maxBytes=90g
 ```
@@ -189,10 +189,10 @@ Name three pods as fixed voters. Another pod can then
 ```yaml
 extraEnv:
   - name: LEGIO_CP_VOTERS
-    value: grille-legio-0,grille-legio-1,grille-legio-2
+    value: grid-legio-0,grid-legio-1,grid-legio-2
 ```
 
-Replace `grille` with the name of your release. Always keep these three pods. An application that joins
+Replace `grid` with the name of your release. Always keep these three pods. An application that joins
 the cluster as a member declares the same list.
 
 ## Persistent maps
@@ -206,7 +206,7 @@ losing any confirmed write. The pods start in parallel (`podManagementPolicy: Pa
 find each other without waiting for `pod-0`.
 
 ```bash
-helm install grille charts/legio --set 'persistence.maps={orders,session-*}' \
+helm install grid charts/legio --set 'persistence.maps={orders,session-*}' \
   --set persistence.size=50Gi --set persistence.storageClassName=ssd
 ```
 

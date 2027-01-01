@@ -161,7 +161,7 @@ try (var cursor = batch.cursor(node, credits, 1000)) {
 ```
 
 `estimatedRemaining()` estime la durée des prochains appels à `nextPage()`, hors pauses
-du lecteur. Elle multiplie les indices restants par le débit observé depuis la première
+du lecteur. Elle multiplie les indices restants par le temps moyen par indice depuis la première
 page : le temps passé dans `nextPage()` divisé par les indices livrés. Les pages servies
 depuis la mémoire et celles qui attendent un paquet se compensent, quelle que soit la
 taille des pages. Pour un lot régulier, elle reste à moins de 15 % du temps réel après
@@ -181,7 +181,7 @@ Entre deux lectures, seuls les paquets déjà soumis peuvent finir. La taille
 des pages limite le nombre d’objets en plus du budget des paquets sérialisés.
 Ne conservez pas les anciennes pages si vous souhaitez borner la mémoire.
 
-Dans **Observatory → Tâches**, sélectionnez le lot correspondant à `jobId()`.
+Dans **Calculs → Tâches**, dans Observatory, sélectionnez le lot correspondant à `jobId()`.
 Chaque membre indique les indices traités, les erreurs par index et le débit moyen
 en indices par seconde de calcul, sérialisation comprise. Ces mesures portent sur
 les paquets terminés sur le membre, qui peuvent précéder la lecture par le client.

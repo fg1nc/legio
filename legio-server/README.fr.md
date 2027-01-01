@@ -618,7 +618,6 @@ d’erreur disque. L’en-tête `X-Legio-Log-File-Drops` indique le nombre de re
 depuis le démarrage. La [console](../legio-console/README.fr.md) peut lire les alertes conservées
 après redémarrage. Un membre arrêté reste inaccessible.
 
-
 ## Voir aussi
 
 [README racine](../README.fr.md) · [ARCHITECTURE.md](../docs/ARCHITECTURE.fr.md) (console web, clients HTTP v1) ·

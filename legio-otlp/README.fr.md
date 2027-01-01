@@ -132,7 +132,6 @@ Seul le protocole `http/protobuf` est pris en charge, pas gRPC (port 4317).
 - N'utilisez pas en même temps l'agent Java d'OpenTelemetry : les logs arriveraient deux fois.
 - Les logs peuvent citer des noms de maps ou des adresses. Utilisez HTTPS hors d'un réseau de confiance.
 
-
 ### Essai avec l’agent Java seul
 
 Lors d’un essai antérieur à la bêta publique, avec `legio-server` sous JDK 25 et sans module

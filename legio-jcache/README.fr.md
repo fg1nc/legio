@@ -87,7 +87,7 @@ Dans la JVM qui appelle. La politique d'expiration, le chargeur, l'écrivain, le
 
 ## Garanties en cas de panne
 
-- **Pas de perte.** Les entrées ont les copies de sauvegarde de leur map (une par défaut). Un membre
+- **Pas de perte.** Les entrées ont les copies de secours de leur map (une par défaut). Un membre
   qui tombe ne perd aucune entrée confirmée.
 - **Échecs.** Un échec de Legio sort en `CacheException`, avec l'exception Legio en cause.
 - **Issue inconnue.** Si la réponse d'une écriture se perd (un membre tombe à ce moment-là), la

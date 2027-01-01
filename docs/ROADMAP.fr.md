@@ -15,7 +15,7 @@ Chaque version renvoie à son jalon GitHub, où les issues indiquent l’avancem
 
 | Version | Objectif |
 | --- | --- |
-| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Traiter les modifications des maps en continu, reprendre un flux à partir d’un point de sauvegarde, consulter l’historique des workflows et [lire et écrire par JDBC](https://github.com/fg1nc/legio/issues/248). |
+| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Traiter les modifications des maps en continu, reprendre un flux à partir d’un point de sauvegarde, décrire un workflow dans un [fichier YAML](https://github.com/fg1nc/legio/issues/241), consulter l’historique des workflows et [lire et écrire par JDBC](https://github.com/fg1nc/legio/issues/248). |
 | [0.12.0](https://github.com/fg1nc/legio/milestone/4) | Sauvegarder les maps sans interrompre les écritures et restaurer les arborescences de fichiers. |
 | [0.13.0](https://github.com/fg1nc/legio/milestone/5) | Expliquer les plans SQL et traiter des jeux de données qui dépassent la mémoire d’un membre. |
 | [0.14.0](https://github.com/fg1nc/legio/milestone/6) | Connecter les utilisateurs avec OIDC, gérer la rotation des clés et signer les artefacts. |
@@ -42,7 +42,7 @@ Un opérateur pourra comparer deux exécutions et revoir un incident sans relanc
 Un lecteur interrompu devra pouvoir reprendre la collecte dans la fenêtre de conservation locale.
 
 La suite du [programme Workflow](https://github.com/fg1nc/legio/issues/2) reste sans version cible.
-Le [fichier YAML](https://github.com/fg1nc/legio/issues/241) précède les
+Après le fichier YAML de la 0.11.0 viendront les
 [étapes SQL](https://github.com/fg1nc/legio/issues/242), puis
 [l’éditeur](https://github.com/fg1nc/legio/issues/243).
 La [planification](https://github.com/fg1nc/legio/issues/244) peut avancer en parallèle dès les workflows Java.

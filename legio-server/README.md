@@ -618,7 +618,6 @@ a disk error. The `X-Legio-Log-File-Drops` header gives the number of rejections
 since startup. The [console](../legio-console/README.md) can read the alerts kept
 after a restart. A stopped member stays unreachable.
 
-
 ## See also
 
 [Root README](../README.md) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) (web console, HTTP clients v1) ·

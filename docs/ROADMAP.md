@@ -15,7 +15,7 @@ Each version links to its GitHub milestone, where the issues show the progress.
 
 | Version | Goal |
 | --- | --- |
-| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Process map changes continuously, resume a stream from a savepoint, consult the history of workflows and [read and write over JDBC](https://github.com/fg1nc/legio/issues/248). |
+| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Process map changes continuously, resume a stream from a savepoint, describe a workflow in a [YAML file](https://github.com/fg1nc/legio/issues/241), consult the history of workflows and [read and write over JDBC](https://github.com/fg1nc/legio/issues/248). |
 | [0.12.0](https://github.com/fg1nc/legio/milestone/4) | Back up the maps without interrupting writes and restore file trees. |
 | [0.13.0](https://github.com/fg1nc/legio/milestone/5) | Explain SQL plans and process datasets that exceed the memory of one member. |
 | [0.14.0](https://github.com/fg1nc/legio/milestone/6) | Sign users in with OIDC, manage key rotation and sign the artifacts. |
@@ -42,7 +42,7 @@ An operator will be able to compare two runs and review an incident without reru
 An interrupted reader will have to be able to resume the collection within the local retention window.
 
 The rest of the [Workflow program](https://github.com/fg1nc/legio/issues/2) has no target version yet.
-The [YAML file](https://github.com/fg1nc/legio/issues/241) comes before the
+After the YAML file of 0.11.0 come the
 [SQL steps](https://github.com/fg1nc/legio/issues/242), then
 [the editor](https://github.com/fg1nc/legio/issues/243).
 [Scheduling](https://github.com/fg1nc/legio/issues/244) can progress in parallel, starting with Java workflows.
