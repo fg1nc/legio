@@ -132,7 +132,7 @@ class Clock:
 
 
 def run(command, log, seconds, cwd=None):
-    """Exit code of `command`, whose output goes to `log`. Nothing it started survives this call."""
+    """Exit code of `command`, whose output goes to `log`. Past the limit, it is killed with its children."""
     with open(log, "ab") as output:
         process = subprocess.Popen([str(part) for part in command], cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
                                    stderr=subprocess.STDOUT, start_new_session=True)
@@ -142,7 +142,9 @@ def run(command, log, seconds, cwd=None):
             raise NotMeasured(f"{command[0]} took more than {seconds / 60:.0f} minutes, see {log}") from None
         finally:
             if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)  # its own session: this process and its children only
+                # Its own session: this process and its children only. A Gradle daemon leaves it, and stops by itself
+                # when its client is gone.
+                os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
 
 
