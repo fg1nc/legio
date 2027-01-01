@@ -67,7 +67,7 @@ class StreamRescaleTest {
                 assertEquals(1234, in.readLong());
                 assertEquals(1, in.readInt());
                 assertEquals(0, in.readInt());
-                assertNull(readNullable(in));
+                assertFalse(in.readBoolean());
                 assertEquals(0, in.remaining());
             }
         }
@@ -79,7 +79,7 @@ class StreamRescaleTest {
         var plan = KEYS.then(PROCESS);
         var original = process(new ArrayList<>());
         for (int k = 0; k < 100; k++) original.element(INTS.toBytes(k), k * 2, 1);
-        List<byte[]> images = List.of(snapshot(null, null, original.snapshot(), 0));
+        List<byte[]> images = List.of(snapshot(null, null, bytes(original::snapshot), 0));
         for (int size : List.of(5, 3, 1)) {
             var next = new ArrayList<byte[]>();
             var seen = new HashSet<Integer>();
@@ -88,7 +88,7 @@ class StreamRescaleTest {
                 next.add(result);
                 var fired = new ArrayList<Integer>();
                 var restored = process(fired);
-                restored.restore(keyed(result, 0));
+                restored.restore(new BoundedInput(keyed(result, 0)));
                 restored.watermark(41);
                 assertTrue(fired.isEmpty());
                 restored.watermark(42);
@@ -130,7 +130,7 @@ class StreamRescaleTest {
                 w.element(key, 4, 45, 0);
             }
             w.advance(i == 0 ? 11 : 17);
-            images.add(snapshot(null, null, w.snapshot(), 1));
+            images.add(snapshot(null, null, bytes(w::snapshot), 1));
         }
         var seen = new HashSet<Object>();
         for (int i = 0; i < 3; i++) {
@@ -139,7 +139,7 @@ class StreamRescaleTest {
             assertEquals(11, ByteBuffer.wrap(state).getLong());
             var emitted = new ArrayList<Object>();
             var restored = window(sessions, emitted);
-            restored.restore(state);
+            restored.restore(new BoundedInput(state));
             for (int k = 0; k < 40; k++) {
                 var key = INTS.toBytes(k);
                 if (StreamRescale.route(key, 3) == i) restored.element(key, 8, 38, 0);
@@ -189,10 +189,10 @@ class StreamRescaleTest {
         var proc = process(new ArrayList<>());
         var key = INTS.toBytes(0);
         proc.element(key, 0, 1);
-        byte[] entry = snapshot(null, null, proc.snapshot(), 0);
+        byte[] entry = snapshot(null, null, bytes(proc::snapshot), 0);
         var plan = KEYS.then(PROCESS);
         assertThrows(IOException.class, () -> StreamRescale.restore(plan, 1, 0, 1, List.of(entry, entry)));
-        byte[] corrupted = proc.snapshot();
+        byte[] corrupted = bytes(proc::snapshot);
         corrupted[corrupted.length - 1] = 3;
         assertThrows(
                 IOException.class,
@@ -202,7 +202,7 @@ class StreamRescaleTest {
     private static byte[] snapshot(String split, byte[] position, byte[] state, int sinks) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
-            out.writeInt(2);
+            out.writeInt(StreamSubtask.VERSION);
             out.writeInt(split == null ? 0 : 1);
             if (split != null) {
                 out.writeUTF(split);
@@ -216,20 +216,30 @@ class StreamRescaleTest {
                 out.writeLong(1);
                 writeNullable(out, new byte[] {4, 5});
             }
-            writeNullable(out, state);
+            out.writeBoolean(state != null);
+            if (state != null) out.write(state);
         }
+        return bytes.toByteArray();
+    }
+
+    private interface Writing {
+        void to(DataOutputStream out) throws IOException;
+    }
+
+    private static byte[] bytes(Writing snapshot) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        snapshot.to(new DataOutputStream(bytes));
         return bytes.toByteArray();
     }
 
     private static byte[] keyed(byte[] snapshot, int sinks) throws IOException {
         try (var in = new BoundedInput(snapshot)) {
-            assertEquals(2, in.readInt());
+            assertEquals(StreamSubtask.VERSION, in.readInt());
             assertEquals(0, in.readInt());
             assertEquals(sinks, in.readInt());
             for (int i = 0; i < sinks; i++) assertEquals(0, in.readInt());
-            byte[] result = readNullable(in);
-            assertEquals(0, in.remaining());
-            return result;
+            assertTrue(in.readBoolean());
+            return in.readAllBytes();
         }
     }
 }

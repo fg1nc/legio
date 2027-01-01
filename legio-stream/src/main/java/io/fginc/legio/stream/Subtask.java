@@ -5,6 +5,7 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.stream.Events.Event;
 import io.fginc.legio.stream.api.StreamRuntime;
 import io.fginc.legio.stream.api.SubtaskId;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p><b>Barriers.</b> Once the barrier of a checkpoint came on an input, that input waits (its
  * batches stay in the inbox, its sender runs out of credit) until the barrier came on every input.
- * The subtask then takes its snapshot, hands it to {@link Checkpoints#acknowledge}, sends the barrier
+ * The subtask then takes its snapshot, hands it to {@link Checkpoints#snapshot}, sends the barrier
  * downstream and takes its inputs again. A source subtask asks {@link Checkpoints#barrier} between
  * two polls instead.
  *
@@ -279,7 +280,7 @@ final class Subtask {
                 if (finalCheckpoint == Checkpoints.NONE) {
                     finalCheckpoint = checkpoint;
                 }
-                acknowledge(checkpoint, logic.snapshot(checkpoint));
+                acknowledge(checkpoint, snapshot(checkpoint));
             }
             service.scheduler().sleep(POLL);
         }
@@ -294,7 +295,7 @@ final class Subtask {
             control();
             long checkpoint = checkpoints().barrier(id);
             if (checkpoint != Checkpoints.NONE) {
-                byte[] state = logic.snapshot(checkpoint);
+                SnapshotWriter state = snapshot(checkpoint);
                 broadcast(Event.barrier(checkpoint));
                 flushAll();
                 acknowledge(checkpoint, state);
@@ -449,7 +450,7 @@ final class Subtask {
         aligning = Checkpoints.NONE;
         // A stopped subtask does not acknowledge; one whose stop was lost is told apart by its generation.
         checkStopped();
-        byte[] state = logic.snapshot(checkpoint);
+        SnapshotWriter state = snapshot(checkpoint);
         acknowledge(checkpoint, state);
         broadcast(Event.barrier(checkpoint));
         flushAll();
@@ -527,10 +528,17 @@ final class Subtask {
         }
     }
 
-    private void acknowledge(long checkpoint, byte[] state) {
+    /** Writes the state at checkpoint {@code checkpoint}, which counts once {@linkplain #acknowledge acknowledged}. */
+    private SnapshotWriter snapshot(long checkpoint) throws Exception {
+        SnapshotWriter state = checkpoints().snapshot(id, checkpoint, this::open);
+        logic.snapshot(checkpoint, state);
+        return state;
+    }
+
+    private void acknowledge(long checkpoint, SnapshotWriter state) throws IOException {
         acknowledged.add(checkpoint);
         lastAcknowledged = Math.max(lastAcknowledged, checkpoint);
-        checkpoints().acknowledge(id, checkpoint, state);
+        state.acknowledge();
     }
 
     private void timers(Output out) throws Exception {

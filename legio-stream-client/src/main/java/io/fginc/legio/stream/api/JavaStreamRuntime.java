@@ -8,6 +8,8 @@ import io.fginc.legio.TaskContext;
 import io.fginc.legio.api.LegioException;
 import io.fginc.legio.spi.Clock;
 import io.fginc.legio.spi.Serializer;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -57,13 +59,13 @@ final class JavaStreamRuntime implements StreamRuntime, TaskContext {
     }
 
     @Override
-    public Logic open(SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, byte[] state)
+    public Logic open(SubtaskId id, byte[] plan, int[] parallelism, List<byte[]> splits, long checkpoint, InputStream state)
             throws Exception {
         StreamPlan decoded = decode(plan);
         if (state == null && decoded.seed() != null) {
             var saved = StreamSavepoint.fromBytes(decoded.seed());
-            state = StreamRescale.restore(
-                    decoded, id.operator(), id.index(), parallelism[id.operator()], saved.snapshots(id.operator()));
+            state = new ByteArrayInputStream(StreamRescale.restore(
+                    decoded, id.operator(), id.index(), parallelism[id.operator()], saved.snapshots(id.operator())));
         }
         return new StreamSubtask(this, id, decoded, parallelism, splits, checkpoint, state);
     }

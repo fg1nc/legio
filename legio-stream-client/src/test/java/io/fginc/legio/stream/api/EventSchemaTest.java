@@ -10,6 +10,7 @@ import io.fginc.legio.stream.api.DeadLetters.Failure;
 import io.fginc.legio.stream.api.EventSchema.Event;
 import io.fginc.legio.stream.api.EventSchema.Rejected;
 import java.nio.ByteBuffer;
+import java.io.OutputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,7 +70,7 @@ class EventSchemaTest {
                 @Override
                 public void idle() {}
             });
-            logic.snapshot(1);
+            logic.snapshot(1, OutputStream.nullOutputStream());
             logic.complete(1);
         }
     }
