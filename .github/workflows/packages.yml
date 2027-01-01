@@ -130,10 +130,30 @@ jobs:
           try {
             .\extracted\legio-server\legio-cluster.bat 2
             if ($LASTEXITCODE) { throw 'Cluster script failed' }
-            $nodes = @(Get-Process legio-server | Where-Object Path -eq $server)
-            if ($nodes.Count -ne 2) { throw 'Expected two packaged servers' }
+            # A packaged launcher can spawn another process. Check the two nodes through their APIs.
+            function Get-LegioMembers($port) {
+              $body = Invoke-RestMethod "http://127.0.0.1:$port/members" -NoProxy -TimeoutSec 3
+              $body.Trim() -split '\r?\n' | Sort-Object -Unique
+            }
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              try {
+                $first = @(Get-LegioMembers 8080)
+                $second = @(Get-LegioMembers 8081)
+                Write-Host "8080 [$first] 8081 [$second]"
+                if ($first.Count -eq 2 -and $second.Count -eq 2 -and !(Compare-Object $first $second)) {
+                  return
+                }
+              } catch {
+                Write-Host $_.Exception.Message
+              }
+              Start-Sleep -Seconds 2
+            } while ((Get-Date) -lt $deadline)
+            throw 'The packaged servers did not agree on two cluster members'
           } finally {
-            Get-Process legio-server -ErrorAction SilentlyContinue | Where-Object Path -eq $server | Stop-Process
+            $processes = Get-Process legio-server -ErrorAction SilentlyContinue | Where-Object Path -eq $server
+            $processes | Format-Table Id, Path
+            $processes | Stop-Process
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
