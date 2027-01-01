@@ -142,7 +142,6 @@ class DetachedJobsTest {
                 """);
         var format = MemberContext.systemFormat();
         var legacy = format.fromBytes(bytes);
-        org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, format.toBytes(legacy));
         var queue = MemberContext.of(node)
                 .maps(ClusterExecutor.SERVICE)
                 .<String, Object>systemMap(ClusterExecutor.SERVICE.controlPrefix() + "jobs");

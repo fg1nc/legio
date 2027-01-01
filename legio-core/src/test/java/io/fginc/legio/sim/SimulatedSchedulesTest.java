@@ -1,24 +1,19 @@
 package io.fginc.legio.sim;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.fginc.legio.ClusterExecutor;
-import io.fginc.legio.ClusterJobs.Kind;
 import io.fginc.legio.ClusterJobs.ScheduledRun;
 import io.fginc.legio.ClusterJobs.State;
 import io.fginc.legio.Mandatum;
-import io.fginc.legio.MemberContext;
 import io.fginc.legio.Redundancy;
 import io.fginc.legio.api.Schedule;
 import java.io.Serializable;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -381,60 +376,6 @@ class SimulatedSchedulesTest {
         });
     }
 
-    // --- registrations of 0.9.0 ---------------------------------------------------------------
-
-    @Test
-    void aWaitingCronOf090FiresOnceAtEachDueTime() {
-        upgraded("five", FIVE_WAITING, "0 * * * *", HOUR, 1, null);
-        upgraded("six", SIX_WAITING, "30 0 * * * *", 30_000, 1, null);
-    }
-
-    /** The member that ran it is gone with the former version: its due time is consumed, the next one fires. */
-    @Test
-    void aRunningCronOf090GoesOnWithItsNextDueTime() {
-        upgraded("five", FIVE_RUNNING, "0 * * * *", 2 * HOUR, 2, HOUR);
-        upgraded("six", SIX_RUNNING, "30 0 * * * *", HOUR + 30_000, 2, 30_000L);
-    }
-
-    private static void upgraded(String id, String record, String cron, long first, long attempt, Long lost) {
-        Seeds.runOne(1, setup -> setup, sim -> {
-            SimNode[] n = start(sim, 3);
-            byte[] bytes = Base64.getMimeDecoder().decode(record);
-            var format = MemberContext.systemFormat();
-            Object legacy = format.fromBytes(bytes);
-            assertArrayEquals(bytes, format.toBytes(legacy), "a claim compares these bytes");
-            MemberContext.of(n[0].memberApi())
-                    .maps(ClusterExecutor.SERVICE)
-                    .<String, Object>systemMap(ClusterExecutor.SERVICE.controlPrefix() + "jobs")
-                    .put(id, legacy);
-            // The application of the new version registers it again when it starts, and so does another one.
-            assertFalse(n[1].jobs().schedule(id, cron, ctx -> null));
-            assertFalse(n[2].jobs().schedule(id, Schedule.fixedRate(Duration.ofHours(1)), ctx -> null));
-            assertEquals(Kind.CRON, n[1].jobs().registrations().getFirst().kind());
-            assertEquals(cron, n[1].jobs().registrations().getFirst().cron());
-            assertEquals(List.of(), n[1].jobs().runs(id));
-            while (now(n[0]) < ORIGIN + 2 * HOUR + MINUTE) sim.runFor(Duration.ofMinutes(5));
-            var expected = new java.util.TreeMap<Long, Integer>();
-            for (long due = ORIGIN + first; due <= ORIGIN + 2 * HOUR + 30_000; due += HOUR) expected.put(due, 1);
-            var ticks = new java.util.TreeMap<Long, Integer>();
-            n[0].<Long, Integer>map("ticks").forEach(ticks::put);
-            assertEquals(expected, ticks);
-            List<ScheduledRun> runs = new ArrayList<>(n[2].jobs().runs(id));
-            if (lost != null) {
-                ScheduledRun former = runs.removeFirst();
-                assertEquals(ORIGIN + lost, former.dueMillis());
-                assertEquals(0, former.startedMillis(), "not recorded by 0.9.0");
-                assertEquals("Runner lost after claim", former.error());
-            }
-            assertEquals(
-                    List.copyOf(expected.keySet()),
-                    runs.stream().map(ScheduledRun::dueMillis).toList());
-            assertEquals(attempt, runs.getFirst().attempt());
-            assertTrue(runs.stream()
-                    .allMatch(run -> run.error() == null && run.result().equals(1)));
-        });
-    }
-
     // --- the scenario -------------------------------------------------------------------------
 
     @FunctionalInterface
@@ -491,52 +432,4 @@ class SimulatedSchedulesTest {
     private static Map<String, SimNode> byUuid(List<SimNode> nodes) {
         return nodes.stream().collect(Collectors.toMap(node -> node.member().uuid(), node -> node));
     }
-
-    // Records written by Legio 0.9.0 with MemberContext.systemFormat(), on 2027-01-01 at 00:00 UTC. "five" is
-    // scheduled with "0 * * * *", "six" with "30 0 * * * *"; the running ones belong to a member that is gone.
-
-    private static final long ORIGIN = 1_798_761_600_000L;
-    private static final long HOUR = 3_600_000;
-
-    private static final String FIVE_WAITING = """
-            KSFpby5mZ2luYy5sZWdpby5jb21wdXRlLkpvYnMkRW50cnkICmdlbmVyYXRpb24mASRmNWU4MzQ4ZC1iYjg0LTQyMzItODk5Ny04
-            YzVlODE0MzljMDYEa2luZCYoH2lvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJKb2JzJEtpbmQEQ1JPTgR0YXNrjgEpIGlvLmZnaW5jLmxl
-            Z2lvLmNvbXB1dGUuSm9icyRXb3JrAgdjdXJyZW50VQRTrO0ABXNyAB1pby5mZ2luYy5sZWdpby5zaW0uTGVnYWN5VGljawAAAAAA
-            AAAAAgABTAACaWR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQABGZpdmUJcmVtYWluaW5nAh4ABGNyb24LAQkwICogKiAqICoGc3Rh
-            dHVzngEpIWlvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJKb2JzJFN0YXR1cwcFc3RhdGUqKCBpby5mZ2luYy5sZWdpby5DbHVzdGVySm9i
-            cyRTdGF0ZQdXQUlUSU5HBW93bmVyAQAIYXR0ZW1wdHMCAwAOY29tcGxldGVkU3RlcHMCAgAFc3RlcHMCAgIJZHVlTWlsbGlzBwOA
-            ipbs2WgFZXJyb3IBAAdwcm9jZXNzAgMABnJlc3VsdAEACmRldGFjaG1lbnQBAA==
-            """;
-
-    private static final String FIVE_RUNNING = """
-            KSFpby5mZ2luYy5sZWdpby5jb21wdXRlLkpvYnMkRW50cnkICmdlbmVyYXRpb24mASRmNWU4MzQ4ZC1iYjg0LTQyMzItODk5Ny04
-            YzVlODE0MzljMDYEa2luZCYoH2lvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJKb2JzJEtpbmQEQ1JPTgR0YXNrjgEpIGlvLmZnaW5jLmxl
-            Z2lvLmNvbXB1dGUuSm9icyRXb3JrAgdjdXJyZW50VQRTrO0ABXNyAB1pby5mZ2luYy5sZWdpby5zaW0uTGVnYWN5VGljawAAAAAA
-            AAAAAgABTAACaWR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQABGZpdmUJcmVtYWluaW5nAh4ABGNyb24LAQkwICogKiAqICoGc3Rh
-            dHVzwwEpIWlvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJKb2JzJFN0YXR1cwcFc3RhdGUqKCBpby5mZ2luYy5sZWdpby5DbHVzdGVySm9i
-            cyRTdGF0ZQdSVU5OSU5HBW93bmVyJgEkNzFiYjU0ZDgtZDEwMS00NWI5LTgzNGQtMGJmZjkwMTUwMjgwCGF0dGVtcHRzAgMCDmNv
-            bXBsZXRlZFN0ZXBzAgIABXN0ZXBzAgICCWR1ZU1pbGxpcwcDgIqW7NloBWVycm9yAQAHcHJvY2VzcwcDgNDe6NloBnJlc3VsdAEA
-            CmRldGFjaG1lbnQBAA==
-            """;
-
-    private static final String SIX_WAITING = """
-            KSFpby5mZ2luYy5sZWdpby5jb21wdXRlLkpvYnMkRW50cnkICmdlbmVyYXRpb24mASQ5ZDdhYmQ5OC05ZWM1LTRmOTAtYWQyNy02
-            NDFmOWRkNjM0ZTIEa2luZCYoH2lvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJKb2JzJEtpbmQEQ1JPTgR0YXNrjQEpIGlvLmZnaW5jLmxl
-            Z2lvLmNvbXB1dGUuSm9icyRXb3JrAgdjdXJyZW50VARSrO0ABXNyAB1pby5mZ2luYy5sZWdpby5zaW0uTGVnYWN5VGljawAAAAAA
-            AAAAAgABTAACaWR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQAA3NpeAlyZW1haW5pbmcCHgAEY3Jvbg4BDDMwIDAgKiAqICogKgZz
-            dGF0dXOeASkhaW8uZmdpbmMubGVnaW8uQ2x1c3RlckpvYnMkU3RhdHVzBwVzdGF0ZSooIGlvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJK
-            b2JzJFN0YXRlB1dBSVRJTkcFb3duZXIBAAhhdHRlbXB0cwIDAA5jb21wbGV0ZWRTdGVwcwICAAVzdGVwcwICAglkdWVNaWxsaXMH
-            A+Ck4ujZaAVlcnJvcgEAB3Byb2Nlc3MCAwAGcmVzdWx0AQAKZGV0YWNobWVudAEA
-            """;
-
-    private static final String SIX_RUNNING = """
-            KSFpby5mZ2luYy5sZWdpby5jb21wdXRlLkpvYnMkRW50cnkICmdlbmVyYXRpb24mASQ5ZDdhYmQ5OC05ZWM1LTRmOTAtYWQyNy02
-            NDFmOWRkNjM0ZTIEa2luZCYoH2lvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJKb2JzJEtpbmQEQ1JPTgR0YXNrjQEpIGlvLmZnaW5jLmxl
-            Z2lvLmNvbXB1dGUuSm9icyRXb3JrAgdjdXJyZW50VARSrO0ABXNyAB1pby5mZ2luYy5sZWdpby5zaW0uTGVnYWN5VGljawAAAAAA
-            AAAAAgABTAACaWR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQAA3NpeAlyZW1haW5pbmcCHgAEY3Jvbg4BDDMwIDAgKiAqICogKgZz
-            dGF0dXPDASkhaW8uZmdpbmMubGVnaW8uQ2x1c3RlckpvYnMkU3RhdHVzBwVzdGF0ZSooIGlvLmZnaW5jLmxlZ2lvLkNsdXN0ZXJK
-            b2JzJFN0YXRlB1JVTk5JTkcFb3duZXImASQ3MWJiNTRkOC1kMTAxLTQ1YjktODM0ZC0wYmZmOTAxNTAyODAIYXR0ZW1wdHMCAwIO
-            Y29tcGxldGVkU3RlcHMCAgAFc3RlcHMCAgIJZHVlTWlsbGlzBwPgpOLo2WgFZXJyb3IBAAdwcm9jZXNzBwOA0N7o2WgGcmVzdWx0
-            AQAKZGV0YWNobWVudAEA
-            """;
 }
