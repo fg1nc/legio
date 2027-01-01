@@ -6,16 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
+import io.fginc.legio.TestPorts;
 import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.Row;
-import io.fginc.legio.TestPorts;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -57,7 +56,11 @@ class SqlMapReadTest {
                             "NULL")),
             new Keys(
                     SqlType.decimal(10, 2),
-                    List.of(new BigDecimal("-2.50"), new BigDecimal("0.00"), new BigDecimal("2.00"), new BigDecimal("2.10")),
+                    List.of(
+                            new BigDecimal("-2.50"),
+                            new BigDecimal("0.00"),
+                            new BigDecimal("2.00"),
+                            new BigDecimal("2.10")),
                     List.of("-2.5", "0", "2", "2.1000", "2.101", "2.1e0", "123456789012.5", "NULL")),
             new Keys(
                     SqlType.DOUBLE,
@@ -123,15 +126,11 @@ class SqlMapReadTest {
             }
             // Expired, and still asked for by conditions.
             Object gone = keys.values().get(1);
-            rows.put(
-                    gone,
-                    Row.of(List.of("label", "k", "n"), "gone", gone, 1),
-                    Duration.ofMillis(1));
+            rows.put(gone, Row.of(List.of("label", "k", "n"), "gone", gone, 1), Duration.ofMillis(1));
             TestCluster.await("expired", () -> rows.get(gone) == null);
             SqlSchema pair = SqlSchema.of(new SqlColumn("k", keys.type()), new SqlColumn("n", SqlType.INTEGER));
             keyed = keyed.withMap(name, schema, name, "k").withMapEntries("e_" + name, pair, "e_" + name);
-            full = full.withMap(name, schema, name)
-                    .withTable("e_" + name, pair, entries("e_" + name));
+            full = full.withMap(name, schema, name).withTable("e_" + name, pair, entries("e_" + name));
         }
     }
 
@@ -274,7 +273,8 @@ class SqlMapReadTest {
         }
         assertEquals(3000, sql.query("SELECT * FROM t").rows(5000).count());
         assertThrows(
-                IllegalArgumentException.class, () -> sql.query("SELECT * FROM t").rows(0));
+                IllegalArgumentException.class,
+                () -> sql.query("SELECT * FROM t").rows(0));
     }
 
     private static LegioSql numbers(String map, int count) {
@@ -291,18 +291,22 @@ class SqlMapReadTest {
     @Test
     void aTaskStopsAfterTheRowsAsked() {
         LegioSql sql = numbers("stopped", 2000);
-        // The last entry of a partition that has several.
-        List<Integer> last = Datasets.on(node)
-                .<Integer, Row>fromMap("stopped")
-                .keys()
-                .mapPartitions(new LastOfSeveral())
-                .collect();
-        node.memberMap("stopped").put(last.getFirst(), "not a row");
+        node.memberMap("stopped").put(notFirst("stopped"), "not a row");
         assertThrows(
                 RuntimeException.class,
                 () -> sql.query("SELECT id FROM t").rows().collect());
         assertEquals(
                 1, sql.query("SELECT id FROM t").rows(1).take(1).size(), "the entry after the first one is not read");
+    }
+
+    /** A key that is not the first of its partition. */
+    private static Integer notFirst(String map) {
+        return Datasets.on(node)
+                .<Integer, Row>fromMap(map)
+                .keys()
+                .mapPartitions(new LastOfSeveral())
+                .collect()
+                .getFirst();
     }
 
     private record LastOfSeveral() implements Dataset.PartitionFunction<Integer, Integer> {
@@ -317,7 +321,8 @@ class SqlMapReadTest {
     @Test
     void aFailureIsNotHiddenByTheRowsAsked() {
         LegioMap<Integer, Row> map = node.memberMap("zeros");
-        map.putAll(Map.of(1, Row.of(List.of("id", "n"), 1, 5), 2, Row.of(List.of("id", "n"), 2, 0)));
+        IntStream.range(0, 2000).forEach(i -> map.put(i, Row.of(List.of("id", "n"), i, 5)));
+        map.put(notFirst("zeros"), Row.of(List.of("id", "n"), -1, 0));
         LegioSql sql = LegioSql.on(Datasets.on(node))
                 .withMap(
                         "t",

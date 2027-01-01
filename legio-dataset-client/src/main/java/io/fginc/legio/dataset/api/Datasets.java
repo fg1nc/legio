@@ -222,7 +222,7 @@ public final class Datasets {
 
     /// The entries of map `mapName` that have one of `keys`, in the partitions [#fromMap(String)] gives them.
     /// The members read these keys alone, whatever the size of the map. A key that is absent, or given
-    /// twice, adds nothing. Like the other, it does not count as a use of the entry for its idle time.
+    /// twice, adds nothing. Like a read of the whole map, it does not extend the idle time of an entry.
     ///
     /// ```java
     /// var two = datasets.<String, Integer>fromMap("scores", List.of("ana", "luc")).collectAsMap();

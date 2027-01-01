@@ -192,8 +192,8 @@ final class StagePlanner {
                         List.of(new JobPlan.MapInput(map, keys)),
                         new StagePipeline.Entries(),
                         null,
-                        (keys == null ? "" : keys.size() + (keys.size() == 1 ? " key of " : " keys of ")) + "map '" + map
-                                + "'");
+                        (keys == null ? "" : keys.size() + (keys.size() == 1 ? " key of " : " keys of ")) + "map '"
+                                + map + "'");
             case DatasetPlan.SliceSource(List<List<byte[]>> slices) ->
                 new Read(
                         List.of(new JobPlan.SliceInput(slices)),

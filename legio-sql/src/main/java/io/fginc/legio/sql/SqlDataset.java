@@ -49,16 +49,16 @@ public final class SqlDataset {
         return rows;
     }
 
-    /// [#rows()] for a reader that stops after `limit` of them, such as a page of results: its first `limit` rows
-    /// are the same, and the tasks do not compute most of the others.
+    /// [#rows()] for a reader that stops after `limit` of them, such as a page of results: its first
+    /// `limit` rows are the same, and the tasks do not compute most of the others.
     ///
     /// ```java
     /// List<Row> page = result.rows(50).take(50);
     /// ```
     ///
-    /// Each task stops after `limit` rows, so there can be more in all: the reader still has to stop. A row left out is
-    /// not checked against the schema of its table. A query that groups, or computes something that can fail, such as a
-    /// division, gives all its rows: a failure is never hidden.
+    /// Each task stops after `limit` rows, so there can be more in all: the reader still has to stop. A row
+    /// left out is not checked against the schema of its table. A query that groups, or computes something
+    /// that can fail, such as a division, gives all its rows: a failure is never hidden.
     ///
     /// @param limit most rows the reader takes, at least 1
     /// @return a dataset that starts with the same rows as [#rows()]

@@ -378,8 +378,8 @@ Dans l’onglet **Fichiers**, **Interroger en SQL** prépare une requête sur le
 - **URL.** La console télécharge le fichier dans `legio:/sql-studio/` pour que les membres puissent le lire. Elle le garde
   tant que le serveur le dit inchangé et l’efface en s’arrêtant. Une console tuée laisse ses copies. La console ouvre l’URL
   depuis son réseau : une session peut donc lire un fichier Parquet que seule cette machine atteint.
-- **Limites.** Une requête à la fois, 30 secondes de calcul, 200 lignes et 1 Mio affichés. L’aperçu ne réduit pas le
-  coût d’une agrégation.
+- **Limites.** Une requête à la fois, 30 secondes de calcul, 200 lignes et 1 Mio affichés. Une requête sans
+  agrégat s’arrête dès que chaque tâche a donné assez de lignes. L’aperçu ne réduit pas le coût d’une agrégation.
 - **Lecture répartie.** Une tâche lit un groupe de lignes. Un fichier à un seul groupe est lu par un seul membre.
 - **Colonnes.** Une colonne d’un [type non pris en charge](../legio-sql/README.md#sources), comme un horodatage ou une liste, est
   signalée et absente des requêtes, `SELECT *` compris. Le résultat nomme les colonnes ainsi ignorées. Le résultat affiche le type de chaque colonne, même sans aucune ligne.

@@ -50,7 +50,7 @@ public sealed interface SqlStep {
      * @param name      what the expressions of the plan call it: its alias in the query, else {@code table}
      * @param columns   the columns the query uses, in the order of the table: the only ones asked of a Parquet file or a
      *                  database; empty for a query that only counts rows
-     * @param pushed    the conditions given to the source
+     * @param pushed    the conditions given to the source, or that give the keys to read in a map
      * @param remaining the conditions, or the part of them, that only the cluster tests
      */
     record Read(

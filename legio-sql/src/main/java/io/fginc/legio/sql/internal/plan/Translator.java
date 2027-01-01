@@ -542,12 +542,7 @@ final class Translator {
 
     /** The entries of {@code map}, those of {@code keys} only unless it is null, and which conditions chose them. */
     private KeyedDataset<Object, Object> entries(
-            String map,
-            MapKeys keys,
-            Expr condition,
-            List<Text> fields,
-            List<String> pushed,
-            List<String> remaining) {
+            String map, MapKeys keys, Expr condition, List<Text> fields, List<String> pushed, List<String> remaining) {
         for (Expr part : Text.parts(condition)) {
             (keys != null && part == keys.condition() ? pushed : remaining)
                     .add(Text.of(part, fields).sql());

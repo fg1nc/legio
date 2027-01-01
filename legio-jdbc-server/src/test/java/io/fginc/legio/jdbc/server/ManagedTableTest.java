@@ -99,6 +99,22 @@ class ManagedTableTest {
                         assertTrue(rs.next());
                         assertEquals("Paris", rs.getString(1));
                     }
+                    // The primary key alone is read: another entry, which no query can read, does not matter.
+                    b.<Long, Object>memberMap("customers").put(7L, "not a row");
+                    try (var p = c.prepareStatement("SELECT city FROM customers WHERE id=?")) {
+                        p.setLong(1, 42);
+                        try (var rs = p.executeQuery()) {
+                            assertTrue(rs.next());
+                            assertEquals("Paris", rs.getString(1));
+                            assertFalse(rs.next());
+                        }
+                    }
+                    assertThrows(SQLException.class, () -> {
+                        try (var rs = read.executeQuery("SELECT id FROM customers WHERE city='Paris'")) {
+                            while (rs.next()) {}
+                        }
+                    });
+                    data.remove(7L);
                     try (var p = c.prepareStatement("INSERT INTO customers (id,name) VALUES (?,?)")) {
                         p.setLong(1, 43);
                         p.setString(2, "A'; DELETE FROM customers");

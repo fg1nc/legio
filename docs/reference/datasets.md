@@ -46,6 +46,7 @@ long evens = Datasets.on(legio).range(0, 1_000_000, 8).filter(n -> n % 2 == 0).c
 ```
 
 - **Sources.** `fromMap(name)` reads a map where it lives (each partition on its primary),
+  `fromMap(name, keys)` reads only these keys of it, whatever its size,
   `fromCollection(elements, slices)` splits a collection, `range(start, end, slices)` numbers.
 - **Transformations.** `map`, `filter`, `flatMap`, `mapPartitions`, `keyBy`, `toKeyed`, `distinct`,
   `repartition`; on a `KeyedDataset`: `mapValues`, `filter`, `keys`, `values`, `entries`,
