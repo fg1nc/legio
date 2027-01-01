@@ -120,6 +120,91 @@ class RegistrationsTest {
         }
     }
 
+    /** The test holds the answers and moves the clock of the page: no answer here comes before the next period. */
+    @Test
+    void slowAnswersStillShowTheJobsAndTheirAge() throws Exception {
+        var executable = HeadlessBrowser.find();
+        Assumptions.assumeTrue(executable.isPresent(), "Headless browser unavailable");
+        int port = TestPorts.free(1)[0];
+        try (LegioNode node = start("jobs-slow-" + UUID.randomUUID(), new LinkCutter(), "solo", port, port);
+                var web = WebConsole.start(node, new InetSocketAddress("127.0.0.1", 0), () -> {});
+                var browser = HeadlessBrowser.start(executable.get(), Files.createTempDirectory(dir, "profile"))) {
+            await(node::isReady);
+            node.jobs().schedule("purge", "0 3 1 1 *", ctx -> null);
+            browser.navigate(web.url());
+            browser.eval("""
+                    (() => {
+                      window.sent = 0;
+                      const fetched = window.fetch, now = Date.now(), limit = AbortSignal.timeout;
+                      window.fetch = async (url, init) => {
+                        if (url !== '/api/jobs') return fetched(url, init);
+                        sent++;
+                        await new Promise(answer => {
+                          window.answer = answer;
+                          init.signal?.addEventListener('abort', answer);
+                        });
+                        return fetched(url, init);
+                      };
+                      window.later = 0;
+                      Date.now = () => now + later;
+                      AbortSignal.timeout = ms => {
+                        const controller = new AbortController();
+                        if (ms !== 10000) return limit.call(AbortSignal, ms);
+                        window.expire = () => controller.abort(new DOMException('signal timed out', 'TimeoutError'));
+                        return controller.signal;
+                      };
+                      const timer = window.setInterval;
+                      window.setInterval = (task, ms) => {
+                        if (ms !== 2000) return timer(task, ms);
+                        window.period = task;
+                        return 0;
+                      };
+                      location.hash = '#jobs';
+                    })()
+                    """);
+            String view = "document.querySelector('#view').innerText";
+            expect(browser, "sent === 1 && period && " + view + ".includes('Chargement')");
+            browser.eval("(() => { later += 6000; period(); period(); })()");
+            assertEquals("1", browser.eval("sent"), "one request at a time");
+            expect(browser, view + ".includes('Aucune réponse de la console depuis 6 s')");
+            shot(browser, "jobs-slow-0");
+            browser.eval("answer()");
+            expect(browser, view + ".includes('purge') && !" + view + ".includes('depuis')");
+
+            browser.eval("(() => { period(); later += 7000; period(); })()");
+            expect(
+                    browser,
+                    view + ".includes('Liste reçue il y a 7 s. Actualisation en cours.') && " + view
+                            + ".includes('purge')");
+            assertEquals("2", browser.eval("sent"), "one request at a time");
+            shot(browser, "jobs-slow-1");
+            browser.eval("expire()");
+            expect(
+                    browser,
+                    view + ".includes('Liste figée : aucune réponse en 10 s') && " + view + ".includes('purge')");
+            shot(browser, "jobs-slow-2");
+
+            browser.eval("period()");
+            expect(browser, "sent === 3");
+            browser.eval("answer()");
+            expect(browser, "!" + view + ".includes('Liste') && " + view + ".includes('purge')");
+
+            // The request that a command overtakes would show the job as it was before.
+            browser.eval("""
+                    (() => {
+                      window.confirm = () => true;
+                      [...document.querySelectorAll('#view button.name')].find(b => b.innerText === 'purge').click();
+                      period();
+                    })()
+                    """);
+            expect(browser, "sent === 4 && " + button("Supprimer"));
+            browser.eval(button("Supprimer") + ".click()");
+            expect(browser, "sent === 5");
+            browser.eval("answer()");
+            expect(browser, view + ".includes('Aucun calcul visible')");
+        }
+    }
+
     private static String button(String text) {
         return "[...document.querySelectorAll('aside.side button')].find(b => b.innerText === '" + text + "')";
     }
