@@ -50,7 +50,7 @@ Sur un serveur protégé, utilisez un jeton opérateur.
 
 ## Limites de collecte
 
-Le [service HTTP](../../legio-server/README.md#diagnostic-réseau) envoie la clé dans le corps
+Le [service HTTP](../../legio-server/README.fr.md#diagnostic-réseau) envoie la clé dans le corps
 de la requête. Chaque membre interrogé garde en mémoire la clé sérialisée et ses compteurs
 pendant huit secondes après la dernière demande, puis les retire au prochain entretien.
 Le suivi ne lit aucune valeur et ne prolonge pas la durée de vie de l’entrée.

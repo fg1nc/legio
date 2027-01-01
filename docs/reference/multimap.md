@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](multimap.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](multimap.fr.md)
 
 <!-- Keep in sync with multimap.fr.md. -->
 

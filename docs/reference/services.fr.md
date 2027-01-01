@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](services.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](services.md)
 
 <!-- À garder synchronisé avec services.md. -->
 
@@ -9,7 +9,7 @@ Files, ensembles, compteurs, topics, sessions CP et tâches : ce que le même co
 ## Le même code sur un membre et sur un client
 
 `io.fginc.legio.api.Legio` est le contrat commun. Le code écrit avec lui tourne sans changement sur un membre
-de données, un membre lite et [Nuntius](../../legio-nuntius/README.md), le client HTTP. Les maps ont
+de données, un membre lite et [Nuntius](../../legio-nuntius/README.fr.md), le client HTTP. Les maps ont
 [leur propre page](maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client), et la [MultiMap](multimap.fr.md) aussi.
 
 ```java
@@ -40,7 +40,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 | Ensemble : `addItemListener` | oui | oui | capacité `set-item-listener/1` |
 | Topic : `publish`, `publishAsync`, `subscribe` et `addMessageListener` à un curseur | oui | oui | oui |
 | Topic : `publishAll`, `publishAllAsync` | oui | oui | capacité `topic-publish-all/1` |
-| [LiveTopic sans historique](../../legio-collections/README.md#topic-sans-historique) | avec `LiveTopic.SERVICE` | avec `LiveTopic.SERVICE` | non |
+| [LiveTopic sans historique](../../legio-collections/README.fr.md#topic-sans-historique) | avec `LiveTopic.SERVICE` | avec `LiveTopic.SERVICE` | non |
 | [RingBuffer](ring-buffer.fr.md) : `add`, `read`, `readOne`, `bounds` | oui | oui | capacité `ringbuffer/1` |
 | [List](list.fr.md) : `add`, `get`, `set`, `remove`, `size`, `page` | oui | oui | capacité `list/1` |
 | `watch`, `nextId` | oui | oui | oui |
@@ -78,7 +78,7 @@ try (LegioFeed<UUID> feed = orders.subscribe()) {
 }
 ```
 
-- Les codecs sont ceux des [maps typées](../../legio-api/README.md#maps-typées). Ils s'exécutent dans la JVM appelante.
+- Les codecs sont ceux des [maps typées](../../legio-api/README.fr.md#maps-typées). Ils s'exécutent dans la JVM appelante.
 - Dans un ensemble, des éléments égaux doivent toujours donner le même texte. `values()` lève une `IllegalArgumentException`
   si l'ensemble contient un texte que le codec aurait écrit autrement.
 - `poll` retire l'élément avant que le codec le lise. Si le codec échoue, son exception parvient à l'appelant et
@@ -92,7 +92,7 @@ Chaque membre a une copie de chaque compteur. Un changement s'applique à une co
 **Toute valeur rendue est le total d'une copie à cet instant, jamais le total du cluster.**
 `getAndAdd` change et lit sa copie en une seule étape, mais deux membres peuvent rendre le même nombre au même moment.
 Ne l'utilisez pas pour distribuer des identifiants ni pour faire respecter une limite : `nextId()` et les compteurs CP d'une
-[session](../../legio-api/README.md#sessions-cp) servent à cela. Le total est un entier signé de 64 bits, qui repart de l'autre borne en cas de dépassement.
+[session](../../legio-api/README.fr.md#sessions-cp) servent à cela. Le total est un entier signé de 64 bits, qui repart de l'autre borne en cas de dépassement.
 
 Un client qui change de serveur peut lire une copie en retard : le total recule, et ses propres changements semblent perdus.
 Une session de compteur évite cela.

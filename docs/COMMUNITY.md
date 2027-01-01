@@ -28,7 +28,7 @@ Four guarantees come with this rule.
 
 ## Features delivered
 
-The [public beta 0.10.0](../CHANGELOG.md#0100) includes the following features.
+The [public beta 0.10.0](CHANGELOG.md#0100) includes the following features.
 
 | Feature | Community | Modules |
 | --- | :---: | --- |
@@ -109,9 +109,9 @@ Every module is in Community. `./gradlew check` fails if a new module is missing
 
 ## Limits
 
-These are the limits of Community today. The [roadmap](../ROADMAP.md) (in French) says which ones are due to go, such as
+These are the limits of Community today. The [roadmap](ROADMAP.md) (in French) says which ones are due to go, such as
 the refused writes during a backup. The audit archive and the administration of several clusters belong to Enterprise.
-See also the [known limits](../REFERENCE.md#known-limits).
+See also the [known limits](REFERENCE.md#known-limits).
 
 - **Backup.** The cluster refuses writes during the copy. Every backup is a full one.
 - **Audit.** Each server keeps the last 256 administration requests in memory and copies them to its logs.

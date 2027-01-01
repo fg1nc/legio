@@ -105,7 +105,7 @@ le réseau ne publie plus son adresse dans Observatory : les autres membres n’
 | Java ou Python 0.10.0 | 0.11.0 | Les opérations de la 0.10.0 fonctionnent |
 | Java ou Python 0.11.0 | 0.10.0 | Les opérations communes fonctionnent. En Java, une soumission de tâche durable lève `UnsupportedCapabilityException` |
 
-Le [pilote JDBC](../../legio-jdbc/README.md) nécessite un service JDBC activé sur un membre 0.11.0.
+Le [pilote JDBC](../../legio-jdbc/README.fr.md) nécessite un service JDBC activé sur un membre 0.11.0.
 Les clients HTTP Java et Python ne rejoignent pas le cluster.
 
 ## Quand les deux versions se rencontrent
@@ -128,7 +128,7 @@ Le [redémarrage un par un](rolling-restart.fr.md) de la console s’adresse à 
 
 Arrêtez les écritures et tous les membres. Avant de créer des objets propres à la 0.11.0,
 le retour sur les mêmes disques a conservé les maps persistantes et l’état CP dans
-[les essais de mise à jour](../../scripts/qualification/upgrade/README.md). Un lot commencé en 0.10.0
+[les essais de mise à jour](../../scripts/qualification/upgrade/README.fr.md). Un lot commencé en 0.10.0
 a pu y reprendre son travail.
 
 Après des écritures propres à la nouvelle version, restaurez ensemble les copies des répertoires

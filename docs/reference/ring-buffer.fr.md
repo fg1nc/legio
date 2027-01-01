@@ -1,4 +1,4 @@
-[Guides Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](ring-buffer.md)
+[Guides Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](ring-buffer.md)
 
 <!-- À garder synchronisé avec ring-buffer.md. -->
 
@@ -38,7 +38,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 Lancez `./gradlew demo -Pdemo=ring-buffer` pour voir deux lecteurs suivre le même journal, l'un d'eux trop lentement.
 
 Les types sont `io.fginc.legio.api.Legio`, `LegioRingBuffer` et `SequenceGoneException`. Les membres ont besoin
-du module [`legio-collections`](../../legio-collections/README.md), tous dans la même version. Le serveur l'embarque. Pour des
+du module [`legio-collections`](../../legio-collections/README.fr.md), tous dans la même version. Le serveur l'embarque. Pour des
 éléments autres que du texte, donnez un `Codec` :
 
 ```java
@@ -139,6 +139,6 @@ l'entrée et l'envoie à chaque sauvegarde. Un journal de 1 Mio déplace environ
 ## Par HTTP
 
 Nuntius utilise la capacité `ringbuffer/1`, que le serveur [annonce](maps.fr.md#capacités-dun-serveur). Un serveur
-qui ne l'a pas ne connaît pas les routes et ne change rien. Les [routes](../../legio-server/README.md#structures-distribuées)
+qui ne l'a pas ne connaît pas les routes et ne change rien. Les [routes](../../legio-server/README.fr.md#structures-distribuées)
 suivent les droits donnés au nom exact : `read=readings` pour `read` et `bounds`, `rw=readings` pour `add`.
 Le client Python propose les mêmes opérations avec `ring_buffer("readings", 1000)`.

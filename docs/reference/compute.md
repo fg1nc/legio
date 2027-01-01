@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](compute.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](compute.fr.md)
 
 <!-- Keep in sync with compute.fr.md. -->
 

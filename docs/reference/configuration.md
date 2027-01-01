@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](configuration.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](configuration.fr.md)
 
 <!-- Keep in sync with configuration.fr.md. -->
 
@@ -165,7 +165,7 @@ A new version of Legio is available: 0.11.0 (you have 0.10.0). https://github.co
 ## Logs
 
 `legio-server` writes its logs to standard error, one line per message (the console writes them
-to a file, see [Try it](../../REFERENCE.md#try-it)):
+to a file, see [Try it](../REFERENCE.md#try-it)):
 `2026-12-20 19:59:00.123 INFO  [main] io.fginc.legio.server.LegioServer - …`. They go through slf4j and
 Logback, configured by `legio-server/src/main/resources/logback.xml`: dimmed timestamp, colored
 level (`%highlight`: ERROR bold red, WARN red, INFO blue) and logger name in cyan.

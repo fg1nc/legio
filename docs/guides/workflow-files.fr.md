@@ -142,7 +142,7 @@ Lancez avec `-Pvalues=version=v3`. `rayons-v3/part-00000.csv` contient 14.40 pou
 
 `Lookup` complète des lignes avec une petite table. Pour croiser deux grandes tables, prenez `Join`. Pour mettre bout à bout les lignes de plusieurs fichiers, prenez `Union`.
 
-Pour lire ou écrire du Parquet au lieu du CSV, prenez `ParquetReader` et `ParquetWriter`. Pour une table d’une base, prenez `JdbcReader` et `JdbcWriter` : le fichier donne seulement le nom de la base, et [les membres gardent son adresse et son mot de passe](../../legio-workflow-yaml/README.md#donner-accès-à-une-base). Pour une map du cluster, prenez `MapReader` et `MapWriter` : la map est copiée quand vous soumettez le fichier, et le workflow lit cette copie.
+Pour lire ou écrire du Parquet au lieu du CSV, prenez `ParquetReader` et `ParquetWriter`. Pour une table d’une base, prenez `JdbcReader` et `JdbcWriter` : le fichier donne seulement le nom de la base, et [les membres gardent son adresse et son mot de passe](../../legio-workflow-yaml/README.fr.md#donner-accès-à-une-base). Pour une map du cluster, prenez `MapReader` et `MapWriter` : la map est copiée quand vous soumettez le fichier, et le workflow lit cette copie.
 
 ## 7. Le lancer sur votre cluster
 
@@ -158,7 +158,7 @@ export LEGIO_WORKFLOW_FILES=/partage/legio
 export LEGIO_HTTP_TOKEN_FILE=/run/secrets/legio-token
 ```
 
-Puis, depuis votre poste, avec [`legio`](../../legio-cli/README.md) :
+Puis, depuis votre poste, avec [`legio`](../../legio-cli/README.fr.md) :
 
 ```bash
 export LEGIO_SERVER=https://machine-1:8080 LEGIO_TOKEN_FILE=legio-token
@@ -181,4 +181,4 @@ Workflows.on(node, "objects").submit(workflow);
 
 Chaque membre a besoin du module `legio-workflow-yaml` et du répertoire des fichiers, donné par `LEGIO_WORKFLOW_FILES`. Un `legio-server` contient déjà le module. Suivez ensuite l’exécution comme pour [tout workflow](workflows.fr.md#4-soumettre-et-suivre).
 
-Toutes les étapes, leurs réglages et les formules sont décrits dans la [référence du module](../../legio-workflow-yaml/README.md).
+Toutes les étapes, leurs réglages et les formules sont décrits dans la [référence du module](../../legio-workflow-yaml/README.fr.md).

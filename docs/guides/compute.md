@@ -226,7 +226,7 @@ Plan **three data members** so that one crash suspends nothing. The *lite* membe
 - **Same identifier on both sides.** If all the copies of a job are on the suspended side, the other side does not know it and accepts a new submission under the same identifier. When the network comes back, **the most recently accepted submission is kept, the other job and its result are lost**. To avoid this, give each submission its own identifier, for example with the date or a UUID: two different computations then never replace each other. Replaying the same request on the other side can only redo the same computation.
 - **What is not guaranteed.** In the first seconds of a network partition, before it is detected, both sides can run the same step. A single result is kept when the network comes back: a success wins over a failure, then the most recent attempt wins. The external effects, however, may have happened twice. A member restarted while it is isolated forms a new cluster and accepts jobs.
 
-The precise rule is in [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
+The precise rule is in [ARCHITECTURE.md](../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
 
 ### Starting a Dataset from a step
 

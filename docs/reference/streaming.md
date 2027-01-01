@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](streaming.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](streaming.fr.md)
 
 <!-- Keep in sync with streaming.fr.md. -->
 

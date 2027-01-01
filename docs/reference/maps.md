@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](maps.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](maps.fr.md)
 
 <!-- Keep in sync with maps.fr.md. -->
 
@@ -416,7 +416,7 @@ an entry with a lifetime: about 32 bytes on the heap, and nothing more off the h
 
 ### Time to live in a replicated map
 
-A [replicated map](../../REFERENCE.md#distributed-structures) also accepts a lifetime per entry. It has no
+A [replicated map](../REFERENCE.md#distributed-structures) also accepts a lifetime per entry. It has no
 `MapConfig`: without a duration, an entry never expires.
 
 ```java
@@ -1230,7 +1230,7 @@ paris.close();
 
 ### Listen to a replicated map
 
-A [replicated map](../../REFERENCE.md#distributed-structures) has the same three forms, on a member and in the common
+A [replicated map](../REFERENCE.md#distributed-structures) has the same three forms, on a member and in the common
 contract. The predicate is a Java function on a member, a `MapPredicate` in the common contract.
 
 ```java

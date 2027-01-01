@@ -1,10 +1,10 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](files.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](files.md)
 
 <!-- À garder synchronisé avec files.md. -->
 
 # Fichiers
 
-Ajoutez [`legio-files`](../../legio-files/README.md) et activez
+Ajoutez [`legio-files`](../../legio-files/README.fr.md) et activez
 `LegioConfig.builder().service(LegioFiles.SERVICE).build()` sur les membres qui
 ouvrent des fichiers. Les membres qui stockent les blocs peuvent se limiter au
 cœur et à son API. La configuration de stockage disque s’applique sur ces derniers.
@@ -85,7 +85,7 @@ clusters, nommez-le : `legio://<cluster>/<arbre>/<chemin>`. `docs.path("q4.pdf")
   [Chiffrement](security.fr.md#chiffrement).
 ## Blocs sur disque
 
-Le stockage local `LEGIO_FILES_STORE=disk` utilise [`legio-persistence`](../../legio-persistence/README.md)
+Le stockage local `LEGIO_FILES_STORE=disk` utilise [`legio-persistence`](../../legio-persistence/README.fr.md)
 sur chaque membre de données. Le module `legio-files` fournit les opérations sur les fichiers.
 
 ```java

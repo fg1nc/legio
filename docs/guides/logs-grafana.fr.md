@@ -39,8 +39,8 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<jeton>"
 ```
 
 L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`. Avec le
-[chart Helm](../../charts/legio/README.md), passez ces variables par `extraEnv`, et le jeton depuis un `Secret`.
+[`legio-otlp`](../../legio-otlp/README.fr.md#utilisation) au dossier `drivers`. Avec le
+[chart Helm](../../charts/legio/README.fr.md), passez ces variables par `extraEnv`, et le jeton depuis un `Secret`.
 
 ## Chercher
 

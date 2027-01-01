@@ -12,7 +12,7 @@
 remplir chaque ligne. Sinon, supprimer cette section. Pour une nouvelle SPI et son implémentation,
 remplacer la colonne Réponse par deux colonnes, une pour chacune. -->
 
-[Grille de revue (§6)](https://github.com/fg1nc/legio/blob/main/docs/guidelines/modularity.md)
+[Grille de revue (§6)](https://github.com/fg1nc/legio/blob/main/docs/guidelines/modularity.fr.md)
 
 | Question | Réponse |
 |---|---|

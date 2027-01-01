@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](security.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](security.fr.md)
 
 <!-- Keep in sync with security.fr.md. -->
 

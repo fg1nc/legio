@@ -4,7 +4,7 @@
 
 # Diagnostiquer un cluster
 
-Pour observer un cluster existant sans modifier le placement des partitions, utilisez le [client HTTP `legio`](../../legio-cli/README.md) si un [serveur](../../legio-server/README.md) est déjà disponible. La console embarquée rejoint le cluster en lite par défaut. Utilisez `--data` pour héberger des partitions. Sur une console déjà ouverte, commencez par ces commandes en lecture seule.
+Pour observer un cluster existant sans modifier le placement des partitions, utilisez le [client HTTP `legio`](../../legio-cli/README.fr.md) si un [serveur](../../legio-server/README.fr.md) est déjà disponible. La console embarquée rejoint le cluster en lite par défaut. Utilisez `--data` pour héberger des partitions. Sur une console déjà ouverte, commencez par ces commandes en lecture seule.
 
 ```text
 members
@@ -54,11 +54,11 @@ legio --server https://noeud.example.org doctor --json
 
 Un code de sortie `5` signale une anomalie détectée. Un rapport `INCOMPLETE` indique que certains
 contrôles sont indisponibles. Lisez tout de même `checks.copies.status` et les autres
-[contrôles disponibles](../../legio-cli/README.md#diagnostic-avec-doctor).
+[contrôles disponibles](../../legio-cli/README.fr.md#diagnostic-avec-doctor).
 Pour reproduire le passage d’un état dégradé à un état sain sans serveur existant, lancez
 `./gradlew demo -Pdemo=doctor` à la racine du dépôt.
 
-Si les réponses ralentissent, comparez les [métriques TCP](../../legio-metrics/README.md)
+Si les réponses ralentissent, comparez les [métriques TCP](../../legio-metrics/README.fr.md)
 sur le même intervalle. Le rapport entre les accroissements de `legio_tcp_request_seconds_total`
 et de `legio_tcp_responses_total` donne le temps moyen des requêtes ayant reçu une réponse,
 file d’attente et traitement distant compris. Sans réponse, cette moyenne est indéfinie.
@@ -70,4 +70,4 @@ file d’attente et traitement distant compris. Sans réponse, cette moyenne est
 3. Vérifier séparément l’adresse d’écoute et les droits de l’API HTTP. Ne déduire aucune protection du serveur HTTP à partir de la seule configuration du transport entre membres.
 4. Avant la première mise en service, observer une perte de membre sur une plateforme d’essai, vérifier le retour à `SAFE` et [restaurer une sauvegarde](persistence.fr.md) sur une cible vierge.
 
-[Indicateurs JMX et Prometheus](../../legio-metrics/README.md) · [Déploiement Kubernetes](../../charts/legio/README.md) · [Retour au guide](../README.fr.md)
+[Indicateurs JMX et Prometheus](../../legio-metrics/README.fr.md) · [Déploiement Kubernetes](../../charts/legio/README.fr.md) · [Retour au guide](../README.fr.md)

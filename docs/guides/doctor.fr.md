@@ -39,4 +39,4 @@ la collecte. Les autres résultats restent consultables. Aucun contrôle ne lanc
 de réparation ou de maintenance.
 
 Les liens de la fenêtre ouvrent le guide embarqué, disponible hors ligne.
-Voir aussi [la commande et ses codes de sortie](../../legio-cli/README.md#diagnostic-avec-doctor).
+Voir aussi [la commande et ses codes de sortie](../../legio-cli/README.fr.md#diagnostic-avec-doctor).

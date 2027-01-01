@@ -38,7 +38,7 @@ The server includes Calcite. Enable [JDBC](../../legio-server/README.md#jdbc) to
 ## Java application
 
 Start from the core. It is enough for partitioned maps, their replication and atomic operations on a key.
-Configure the [Maven repository and the Legio version](../../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project: the public repository `https://maven.getlegio.dev`, with no token, or GitHub Packages.
+Configure the [Maven repository and the Legio version](../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project: the public repository `https://maven.getlegio.dev`, with no token, or GitHub Packages.
 
 ```kotlin
 dependencies {
@@ -189,4 +189,4 @@ public class Ventes {
 The encryption, local cache, PEM certificate, managed member and off-heap storage modules block
 startup if they are configured but missing. Legio does not continue silently without them.
 
-[Module reference](../../REFERENCE.md#modules) · [Member roles](../reference/member-capabilities.md#facades-and-contracts) · [Java modules (JPMS)](../../REFERENCE.md#java-modules)
+[Module reference](../REFERENCE.md#modules) · [Member roles](../reference/member-capabilities.md#facades-and-contracts) · [Java modules (JPMS)](../REFERENCE.md#java-modules)

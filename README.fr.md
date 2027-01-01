@@ -11,7 +11,7 @@
 entre plusieurs serveurs, en conserve des copies sur d’autres membres et exécute vos calculs au plus
 près des données. Le cœur fonctionne avec un JDK 25, sans dépendance externe.
 
-**[Lire la documentation →](https://docs.getlegio.dev/)** · [English](README.md) · [Exemples](docs/examples/demos.fr.md) · [Feuille de route](ROADMAP.md)
+**[Lire la documentation →](https://docs.getlegio.dev/)** · [English](README.md) · [Exemples](docs/examples/demos.fr.md) · [Feuille de route](docs/ROADMAP.fr.md)
 
 ![Legio Observatory, la console web servie par chaque serveur](docs/images/observatory-clair.jpg)
 
@@ -56,7 +56,7 @@ lancez `docker compose -f quickstart.yaml down`.
 <summary>Sans Docker</summary>
 
 Téléchargez et décompressez [legio-server et legio-console 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0).
-Java est inclus. Placez les [lanceurs de votre système](REFERENCE.fr.md#paquets-avec-java-inclus)
+Java est inclus. Placez les [lanceurs de votre système](docs/REFERENCE.fr.md#paquets-avec-java-inclus)
 dans le `PATH` ou utilisez leur chemin complet.
 
 Lancez chaque commande dans un terminal distinct. Attendez que le premier serveur soit prêt
@@ -76,16 +76,16 @@ renvoie aussi `monde`.
 
 ## Utiliser Legio depuis Java
 
-Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC](legio-jdbc/README.md)
-en développement pour la 0.11.0. Il requiert le [service JDBC facultatif](legio-jdbc-server/README.md).
+Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC](legio-jdbc/README.fr.md)
+en développement pour la 0.11.0. Il requiert le [service JDBC facultatif](legio-jdbc-server/README.fr.md).
 Le serveur peut également autoriser les écritures par clé primaire sur les tables gérées.
 
 En 0.10.0, une application accède au cluster de deux façons.
 
 | Usage | Point d’entrée | Java | Dépendance |
 | --- | --- | --- | --- |
-| Rejoindre le cluster comme membre | [`LegioNode.start()`](legio-core/README.md) | 25+ | `io.fginc.legio:legio` |
-| Contacter un serveur par HTTP sans rejoindre le cluster | [`Nuntius.connect(uri, token)`](legio-nuntius/README.md) | 17+ | `io.fginc.legio:legio-nuntius` |
+| Rejoindre le cluster comme membre | [`LegioNode.start()`](legio-core/README.fr.md) | 25+ | `io.fginc.legio:legio` |
+| Contacter un serveur par HTTP sans rejoindre le cluster | [`Nuntius.connect(uri, token)`](legio-nuntius/README.fr.md) | 17+ | `io.fginc.legio:legio-nuntius` |
 
 Une fois le cluster de démarrage lancé, le client HTTP demande un JDK 17 ou plus récent et trois
 fichiers dans un dossier vide. La version 0.10.0 vient du
@@ -155,7 +155,7 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 
 <a id="dépendance-gradle-et-publication"></a>
 
-[Autres dépôts Maven et publication](REFERENCE.fr.md#dépendance-gradle-et-publication)
+[Autres dépôts Maven et publication](docs/REFERENCE.fr.md#dépendance-gradle-et-publication)
 
 ## Ce que vous obtenez
 
@@ -176,13 +176,13 @@ Lancez `mvn compile exec:java -Dexec.mainClass=Demo`.
 | lancer les démos | [Exemples](docs/examples/demos.fr.md) |
 | choisir les modules de mon application | [Modules](docs/guides/modules.fr.md) |
 | distribuer un calcul | [Calcul et streaming](docs/guides/compute.fr.md) |
-| déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.fr.md) et le [chart Helm](charts/legio/README.md) |
-| retrouver une option ou une commande | [Référence](REFERENCE.fr.md) |
-| comprendre la conception | [Architecture](ARCHITECTURE.md) |
-| voir ce qui a changé et ce qui arrive | [Journal des versions](CHANGELOG.md) et [feuille de route](ROADMAP.md) |
+| déployer sur Kubernetes | [Kubernetes](docs/guides/kubernetes.fr.md) et le [chart Helm](charts/legio/README.fr.md) |
+| retrouver une option ou une commande | [Référence](docs/REFERENCE.fr.md) |
+| comprendre la conception | [Architecture](docs/ARCHITECTURE.fr.md) |
+| voir ce qui a changé et ce qui arrive | [Journal des versions](docs/CHANGELOG.fr.md) et [feuille de route](docs/ROADMAP.fr.md) |
 | savoir ce qui est gratuit et ce qui est payant | [Legio Community](docs/COMMUNITY.fr.md) |
-| construire depuis les sources et contribuer | [Contribuer](CONTRIBUTING.fr.md) |
-| signaler un problème de sécurité | [Politique de sécurité](SECURITY.fr.md) |
+| construire depuis les sources et contribuer | [Contribuer](docs/CONTRIBUTING.fr.md) |
+| signaler un problème de sécurité | [Politique de sécurité](docs/SECURITY.fr.md) |
 
 Legio est publié sous [licence Apache 2.0](LICENSE). Il est écrit en grande partie avec des agents d’IA :
-[comment, et ce que vous pouvez vérifier](CONTRIBUTING.fr.md#comment-legio-est-écrit).
+[comment, et ce que vous pouvez vérifier](docs/CONTRIBUTING.fr.md#comment-legio-est-écrit).

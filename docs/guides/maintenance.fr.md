@@ -244,7 +244,7 @@ docker update --memory 8g --memory-swap 8g <conteneur>
 docker restart -t 60 <conteneur>
 ```
 
-Avec le [chart Helm](../../charts/legio/README.md), changez `resources.requests.memory` et `resources.limits.memory`.
+Avec le [chart Helm](../../charts/legio/README.fr.md), changez `resources.requests.memory` et `resources.limits.memory`.
 
 ## Comprendre un refus
 

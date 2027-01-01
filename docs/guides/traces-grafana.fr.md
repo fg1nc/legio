@@ -39,7 +39,7 @@ export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4318/v1/traces
 ```
 
 L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`.
+[`legio-otlp`](../../legio-otlp/README.fr.md#utilisation) au dossier `drivers`.
 
 ## Choisir combien d'opérations envoyer
 
@@ -52,7 +52,7 @@ export OTEL_TRACES_SAMPLER=always_on        # toutes, pour un essai
 export OTEL_TRACES_SAMPLER=traceidratio OTEL_TRACES_SAMPLER_ARG=0.01     # sans écouter l'appelant
 ```
 
-Le [coût mesuré](../../legio-otlp/README.md#coût-des-traces) reste sous le dixième de microseconde par opération avec
+Le [coût mesuré](../../legio-otlp/README.fr.md#coût-des-traces) reste sous le dixième de microseconde par opération avec
 le réglage par défaut.
 
 ## Chercher

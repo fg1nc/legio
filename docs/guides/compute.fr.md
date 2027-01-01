@@ -198,7 +198,7 @@ Le détachement protège le calcul contre la déconnexion du client. Si tous les
 2. Après le redémarrage, attendez que toutes les partitions soient disponibles. Un lot en cours repart après le dernier segment validé, sous le même UUID d’exécution. Un lot en pause reste en pause.
 3. Si le journal signale un objet manquant, restaurez cet objet puis appelez `DurableBatches.resume(node)`.
 
-Consultez la [configuration d’un lot durable](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées) pour les paramètres Java et les conditions de reprise.
+Consultez la [configuration d’un lot durable](https://github.com/fg1nc/legio/blob/main/legio-batch/README.fr.md#figer-le-code-et-les-entrées) pour les paramètres Java et les conditions de reprise.
 
 ### Suivre ses calculs dans la console
 
@@ -226,7 +226,7 @@ Prévoyez **trois membres de données** pour qu’une panne ne suspende rien. Le
 - **Même identifiant des deux côtés.** Si toutes les copies d’un job se trouvent du côté suspendu, l’autre côté ne le connaît pas et accepte une nouvelle soumission sous le même identifiant. Au retour du réseau, **la soumission la plus récemment acceptée est gardée, l’autre job et son résultat sont perdus**. Pour l’éviter, donnez un identifiant propre à chaque soumission, par exemple avec la date ou un UUID : deux calculs différents ne se remplacent alors jamais. Rejouer la même demande de l’autre côté peut seulement refaire le même calcul.
 - **Ce qui n’est pas garanti.** Les premières secondes d’une coupure, avant sa détection, les deux côtés peuvent exécuter la même étape. Un seul résultat est conservé au retour : un succès l’emporte sur un échec, puis la tentative la plus récente. Les effets externes, eux, peuvent avoir eu lieu deux fois. Un membre redémarré alors qu’il est isolé forme un nouveau cluster et accepte des jobs.
 
-La règle précise est dans [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
+La règle précise est dans [ARCHITECTURE.md](../ARCHITECTURE.fr.md#9-calcul-distribué-jalon-4).
 
 ### Lancer un Dataset depuis une étape
 
@@ -337,7 +337,7 @@ Depuis la racine du dépôt, essayez ensuite les [démos distribuées](../exampl
 
 La première soumet un calcul depuis un membre léger. La deuxième suit un job en cours. Les deux dernières montrent le traitement des événements tardifs et la reprise à partir d’un point de contrôle.
 
-Une tâche peut être réexécutée après une panne. Évitez les effets externes non idempotents dans les transformations. Une reprise avec validation unique des sorties dépend du protocole de la destination. La démo utilise une destination transactionnelle. Le [connecteur Kafka](../../legio-stream-kafka/README.md) peut livrer un même message plusieurs fois en sortie.
+Une tâche peut être réexécutée après une panne. Évitez les effets externes non idempotents dans les transformations. Une reprise avec validation unique des sorties dépend du protocole de la destination. La démo utilise une destination transactionnelle. Le [connecteur Kafka](../../legio-stream-kafka/README.fr.md) peut livrer un même message plusieurs fois en sortie.
 
 ## Partager les créneaux entre applications
 
@@ -441,7 +441,7 @@ en reprend un dans le même quota. L’attente peut donc dépasser le délai don
 `get`. Attendez chaque future séparément : `CompletableFuture.allOf(...).join()` garde
 le créneau, et la tâche attend sans fin si ses sous-tâches en ont besoin.
 
-Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.md#distribution-adaptative)
+Avant d’envoyer un paquet, un [lot adaptatif](../../legio-batch/README.fr.md#distribution-adaptative)
 vérifie qu’un créneau est libre et que le quota de son application n’est pas atteint.
 Sinon, il s’adresse à un autre membre.
 

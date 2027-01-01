@@ -12,7 +12,7 @@ serveur de licence et sans connexion à un service de Legio.
 > Ce dont une équipe a besoin sur un cluster est dans Community. Ce que demande une organisation (plusieurs équipes,
 > plusieurs sites, des auditeurs) relève de Legio Enterprise.
 
-Legio Enterprise est une offre commerciale : des [extensions](../legio-server/README.md#extensions) facultatives, tenues hors
+Legio Enterprise est une offre commerciale : des [extensions](../legio-server/README.fr.md#extensions) facultatives, tenues hors
 de ce dépôt. Community montre l’état du moment et s’ouvre aux outils standard, comme Prometheus et Grafana. Enterprise
 conserve et centralise dans la durée.
 
@@ -28,7 +28,7 @@ Quatre garanties accompagnent cette règle.
 
 ## Fonctions livrées
 
-La [bêta publique 0.10.0](../CHANGELOG.md#0100) inclut les fonctions suivantes.
+La [bêta publique 0.10.0](CHANGELOG.fr.md#0100) inclut les fonctions suivantes.
 
 | Fonction | Community | Modules |
 | --- | :---: | --- |
@@ -109,9 +109,9 @@ Tous les modules sont dans Community. `./gradlew check` échoue si un nouveau mo
 
 ## Limites
 
-Ce sont les limites de Community aujourd’hui. La [feuille de route](../ROADMAP.md) dit lesquelles doivent disparaître, comme
+Ce sont les limites de Community aujourd’hui. La [feuille de route](ROADMAP.fr.md) dit lesquelles doivent disparaître, comme
 le refus des écritures pendant une sauvegarde. L’archive d’audit et l’administration de plusieurs clusters relèvent
-d’Enterprise. Voir aussi les [limites connues](../REFERENCE.fr.md#limites-connues).
+d’Enterprise. Voir aussi les [limites connues](REFERENCE.fr.md#limites-connues).
 
 - **Sauvegarde.** Le cluster refuse les écritures pendant la copie. Chaque sauvegarde est complète.
 - **Audit.** Chaque serveur garde les 256 dernières demandes d’administration en mémoire et les copie dans ses logs.

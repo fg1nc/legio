@@ -42,7 +42,7 @@ circule entre membres pour ce diagnostic.
 L’API Java `LegioNode.jvmInfo(uuid, generation)` est disponible pour les membres
 du cluster, y compris les applications embarquées sans serveur HTTP. Les membres
 du cluster doivent donc être de confiance. Sur le membre interrogé, installez
-[`legio-metrics`](../../legio-metrics/README.md) et conservez `java.management` dans les images
+[`legio-metrics`](../../legio-metrics/README.fr.md) et conservez `java.management` dans les images
 Java personnalisées. Le serveur et la console embarquent déjà ce fournisseur.
 Un pair sans fournisseur ou d’une version antérieure qui ignore cette requête apparaît
 sans mesure. Une demande Java sans fournisseur échoue sans affecter les opérations de map.

@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](ring-buffer.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](ring-buffer.fr.md)
 
 <!-- Keep in sync with ring-buffer.fr.md. -->
 

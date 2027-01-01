@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](member-capabilities.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](member-capabilities.fr.md)
 
 <!-- Keep in sync with member-capabilities.fr.md. -->
 
