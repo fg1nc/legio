@@ -68,6 +68,38 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
+/** What an element without an id is, to find it again once redrawn: data-key, else its link or its name, and its row. */
+function landmark(el) {
+  const row = el.closest("tr, li");
+  return [el.localName, el.closest("aside") ? "aside" : "", row ? row.id || row.firstElementChild?.textContent : "",
+    el === row ? "" : el.getAttribute("data-key") ?? el.getAttribute("href") ?? el.getAttribute("aria-label") ?? el.textContent].join("\n");
+}
+
+/**
+ * The focus of the keyboard around a redraw: call it before root is redrawn, then call the function it returns. The element in
+ * use is found again by its id, else by its landmark and its rank among equal ones. A button whose text changes needs an id or
+ * a data-key. When nothing surely replaces the element, nothing is focused: a key never acts on another row.
+ */
+function heldFocus(root) {
+  const held = document.activeElement;
+  if (!held || held === root || !root.contains(held)) return () => {};
+  const caret = held.matches("input:not([type]), [type=search]") && held.selectionStart;
+  const mark = !held.id && landmark(held);
+  const alike = () => [...root.querySelectorAll(held.localName)].filter(el => !el.id && landmark(el) === mark);
+  const before = mark ? alike() : [];
+  return () => {
+    if (document.activeElement === held) return;
+    let next;
+    if (held.id) next = root.querySelector("#" + CSS.escape(held.id));
+    else {
+      const after = alike();
+      if (after.length === before.length || held.hasAttribute("href")) next = after[Math.min(before.indexOf(held), after.length - 1)];
+    }
+    next?.focus({ preventScroll: true });
+    if (typeof caret === "number") next?.setSelectionRange?.(caret, caret);
+  };
+}
+
 /**
  * The element to show in place of shown: next, a new version of the same page or panel. When the field in use, found by its
  * id, is at the same place in both, shown stays and takes everything around the field from next. The field never leaves the
@@ -110,38 +142,6 @@ function graft(shown, next) {
     if (typeof caret === "number") field.setSelectionRange(caret, caret);
   }
   return shown;
-}
-
-/** What an element without an id is, to find it again once redrawn: data-key, else its link or its name, and its row. */
-function landmark(el) {
-  const row = el.closest("tr, li");
-  return [el.localName, el.closest("aside") ? "aside" : "", row ? row.id || row.firstElementChild?.textContent : "",
-    el === row ? "" : el.getAttribute("data-key") ?? el.getAttribute("href") ?? el.getAttribute("aria-label") ?? el.textContent].join("\n");
-}
-
-/**
- * The focus of the keyboard around a redraw: call it before root is redrawn, then call the function it returns. The element in
- * use is found again by its id, else by its landmark and its rank among equal ones. A button whose text changes needs an id or
- * a data-key. When nothing surely replaces the element, nothing is focused: a key never acts on another row.
- */
-function heldFocus(root) {
-  const held = document.activeElement;
-  if (!held || held === root || !root.contains(held)) return () => {};
-  const caret = held.matches("input:not([type]), [type=search]") && held.selectionStart;
-  const mark = !held.id && landmark(held);
-  const alike = () => [...root.querySelectorAll(held.localName)].filter(el => !el.id && landmark(el) === mark);
-  const before = mark ? alike() : [];
-  return () => {
-    if (document.activeElement === held) return;
-    let next;
-    if (held.id) next = root.querySelector("#" + CSS.escape(held.id));
-    else {
-      const after = alike();
-      if (after.length === before.length || held.hasAttribute("href")) next = after[Math.min(before.indexOf(held), after.length - 1)];
-    }
-    next?.focus({ preventScroll: true });
-    if (typeof caret === "number") next?.setSelectionRange?.(caret, caret);
-  };
 }
 
 async function getJson(url, init) {
