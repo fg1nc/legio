@@ -222,13 +222,24 @@ same certificate, or another one (`LEGIO_HTTP_TLS_KEYSTORE`, or `LEGIO_HTTP_TLS_
 know; `LEGIO_HTTP_TLS=false` leaves it in HTTP. The presence of `LEGIO_HTTP_TOKEN` or of `LEGIO_HTTP_CLIENTS` requires
 `Authorization: Bearer <jeton>` (compared in constant time, otherwise 401) on all routes except
 `/health/live`, `/health/ready` and `/health/safe/…`, left open for the probes. A token
-has at least 16 characters (the server refuses to start otherwise): nothing throttles the
-attempts, only the length protects; draw it at random (`openssl rand -hex 32`). A token
+has at least 16 characters (the server refuses to start otherwise). Draw it at random (`openssl rand -hex 32`). A token
 variable or its file that is present but empty also stops the server, instead of serving the API without a
 token. Before any authentication, a request must arrive in full within
 `LEGIO_HTTP_REQUEST_TIMEOUT` seconds and the server keeps at most `LEGIO_HTTP_MAX_CONNECTIONS`
 connections: connections left half-open can no longer exhaust the descriptors of the process,
 which are shared with the cluster port.
+
+**Repeated sign-in failures.** After ten consecutive 401 responses from one peer, the server
+returns [429](https://www.rfc-editor.org/rfc/rfc6585#section-4) before checking credentials on
+any protected route. Wait the number of seconds in `Retry-After` before trying again. The delay
+starts at one second and doubles on each further 401, up to 30 seconds. A 429 does not extend it.
+Successful authentication (even when access then returns 403) or one minute without a new 401
+resets the count. Health probes stay open.
+
+Each server remembers up to 4,096 addresses in memory, evicting the oldest failure first.
+The address comes from the connection. Clients behind the same proxy share the delay, even
+with a valid token. Apply per-client limits at the proxy too. Forwarded headers do not change
+the address used by Legio.
 
 **Without a token**, the API has no access control; yet it refuses what a browser
 could relay for another site: a `Host` that does not name the server (IP address,
@@ -362,3 +373,21 @@ it can only be changed by stopping the whole cluster.
 
 With [Trusted Nodes](../guides/trusted-nodes.md), the certificate is the identity approved by the authority of the
 profile: it is not reloaded, and a new identity is obtained by invitation.
+
+### Assess a banking deployment
+
+Start with synthetic data on an isolated network. Record the version and the following evidence
+before deciding which data the cluster may handle.
+
+| Control | Evidence to collect |
+| --- | --- |
+| Access | Check [member approval and revocation](../guides/trusted-nodes.md), mTLS between members and HTTPS for clients. Separate operator, application and monitoring credentials. Replace a token on every server and verify the old token is refused everywhere. |
+| Storage | Include journals, snapshots, temporary files and backups in the encrypted storage inventory. Rehearse [restoration](../guides/persistence.md) after rotating keys. Map value encryption covers only the selected data. |
+| Audit | Forward the [administration log](../guides/audit.md) off each member. Retrieve a refused change and its identity after a restart. Check retention and who can alter the archive. |
+| Distribution | Record the origin and digest of each archive. Require a verified publisher signature if your policy calls for one. |
+| Recovery | Measure data loss and time to restore in a separate environment. Zone placement alone gives no guarantee of replication between independent sites. |
+
+Track [OIDC](https://github.com/fg1nc/legio/issues/33) and [encryption at rest, key rotation
+and artifact signing](https://github.com/fg1nc/legio/issues/20) separately. These roadmap items
+cannot serve as evidence for a 0.11 deployment. If a required control has no verified equivalent,
+keep the workload out of production.

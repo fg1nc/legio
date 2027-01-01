@@ -31,6 +31,7 @@ import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -70,7 +71,7 @@ final class SqlQueries implements SqlStudio {
     private final ParquetTables tables;
     private final SqlMaps maps;
     private final JdbcTables databases;
-    private final Duration timeout;
+    private final Executor timeout;
     private final SqlDownloads downloads;
     /** The last query, null before the first. */
     private Query last;
@@ -84,6 +85,15 @@ final class SqlQueries implements SqlStudio {
     }
 
     SqlQueries(LegioNode legio, JdbcTables databases, int maxLookups, Duration timeout, long maxDownload) {
+        this(
+                legio,
+                databases,
+                maxLookups,
+                CompletableFuture.delayedExecutor(timeout.toMillis(), TimeUnit.MILLISECONDS),
+                maxDownload);
+    }
+
+    SqlQueries(LegioNode legio, JdbcTables databases, int maxLookups, Executor timeout, long maxDownload) {
         this.legio = legio;
         this.tables = new ParquetTables(legio, maxLookups);
         this.maps = SqlMaps.of(legio);
@@ -577,7 +587,7 @@ final class SqlQueries implements SqlStudio {
         }
 
         /** @param measure given the id of the job once it is done, when the query has joins: it calls {@link #compare} */
-        void start(DatasetJob.Handle<Boolean> handle, Duration timeout, Consumer<String> measure) {
+        void start(DatasetJob.Handle<Boolean> handle, Executor timeout, Consumer<String> measure) {
             boolean stopped;
             synchronized (this) {
                 job = handle;
@@ -596,8 +606,7 @@ final class SqlQueries implements SqlStudio {
                 else if (cause instanceof CancellationException) end("cancelled", null);
                 else end("failed", message(failure));
             });
-            CompletableFuture.delayedExecutor(timeout.toMillis(), TimeUnit.MILLISECONDS)
-                    .execute(() -> stop("timeout"));
+            timeout.execute(() -> stop("timeout"));
         }
 
         /** Keeps a row; false once there are enough. */

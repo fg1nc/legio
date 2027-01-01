@@ -222,13 +222,24 @@ même certificat, ou un autre (`LEGIO_HTTP_TLS_KEYSTORE`, ou `LEGIO_HTTP_TLS_CER
 connaissent ; `LEGIO_HTTP_TLS=false` la laisse en HTTP. La présence de `LEGIO_HTTP_TOKEN` ou de `LEGIO_HTTP_CLIENTS` exige
 `Authorization: Bearer <jeton>` (comparé en temps constant, sinon 401) sur toutes les routes sauf
 `/health/live`, `/health/ready` et `/health/safe/…`, laissées ouvertes pour les sondes. Un jeton
-compte au moins 16 caractères (le serveur refuse de démarrer sinon) : aucun frein ne ralentit les
-essais, seule la longueur protège ; tirez-le au hasard (`openssl rand -hex 32`). Une variable de
+compte au moins 16 caractères (le serveur refuse de démarrer sinon). Tirez-le au hasard (`openssl rand -hex 32`). Une variable de
 jeton ou son fichier présents mais vides arrêtent aussi le serveur, au lieu de servir l'API sans
 jeton. Avant toute authentification, une requête doit arriver en entier dans
 `LEGIO_HTTP_REQUEST_TIMEOUT` secondes et le serveur garde au plus `LEGIO_HTTP_MAX_CONNECTIONS`
 connexions : des connexions laissées à moitié ne peuvent plus épuiser les descripteurs du processus,
 partagés avec le port de cluster.
+
+**Échecs d’authentification répétés.** Après dix réponses 401 consécutives pour une même
+adresse, le serveur répond [429](https://www.rfc-editor.org/rfc/rfc6585#section-4) avant de
+vérifier les identifiants sur toutes les routes protégées. Attendez le nombre de secondes indiqué
+par `Retry-After`. Le délai commence à une seconde et double à chaque nouveau 401, jusqu’à
+30 secondes. Un 429 ne le prolonge pas. Une authentification réussie (même suivie
+d’un refus 403) ou une minute sans nouveau 401 remet le compteur à zéro. Les sondes restent accessibles.
+
+Chaque serveur garde en mémoire jusqu’à 4 096 adresses et retire en premier celle dont le
+dernier échec est le plus ancien. L’adresse est celle de la connexion. Les clients derrière
+un même proxy partagent le délai, même avec un jeton valide. Limitez aussi les tentatives
+par client sur le proxy. Les en-têtes de transfert ne changent pas l’adresse retenue par Legio.
 
 **Sans jeton**, l'API n'a pas de contrôle d'accès ; elle refuse pourtant ce qu'un navigateur
 pourrait relayer pour un autre site : un `Host` qui ne nomme pas le serveur (adresse IP,
@@ -362,3 +373,21 @@ il ne se change qu'en arrêtant tout le cluster.
 
 Avec [Trusted Nodes](../guides/trusted-nodes.fr.md), le certificat est l'identité approuvée par l'autorité du
 profil : il n'est pas rechargé, une nouvelle identité s'obtient par invitation.
+
+### Évaluer un déploiement bancaire
+
+Commencez sur un réseau isolé avec des données fictives. Consignez la version et les preuves
+suivantes avant de décider quelles données confier au cluster.
+
+| Contrôle | Preuve à recueillir |
+| --- | --- |
+| Accès | Vérifiez [l’approbation et la révocation des membres](../guides/trusted-nodes.fr.md), le mTLS entre membres et HTTPS côté client. Séparez les jetons d’exploitation, d’application et de supervision. Remplacez un jeton sur chaque serveur et vérifiez le refus de l’ancien partout. |
+| Stockage | Inventoriez les volumes chiffrés qui hébergent les journaux, les instantanés, les fichiers temporaires et les sauvegardes. Testez la [restauration](../guides/persistence.fr.md) après rotation des clés. Le chiffrement des valeurs de map ne couvre que les données sélectionnées. |
+| Audit | Centralisez le [journal d’administration](../guides/audit.fr.md) hors des membres. Retrouvez une modification refusée et son auteur après redémarrage. Vérifiez la durée de conservation et les droits de modification de l’archive. |
+| Distribution | Relevez l’origine et l’empreinte de chaque archive. Vérifiez la signature de l’éditeur si votre politique l’exige. |
+| Reprise | Mesurez les pertes et le temps de restauration dans un environnement séparé. Le placement par zone ne garantit aucune réplication entre sites indépendants. |
+
+Suivez séparément [OIDC](https://github.com/fg1nc/legio/issues/33) et le [chiffrement au repos,
+la rotation et la signature des artefacts](https://github.com/fg1nc/legio/issues/20). Ces objectifs
+de la feuille de route ne constituent pas des preuves pour la 0.11. Si un contrôle obligatoire
+reste sans équivalent vérifié, gardez le traitement hors production.

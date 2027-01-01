@@ -14,6 +14,8 @@ info:
     valent true ou false et les instants et durées suivent ISO 8601.
     Une écriture interrompue peut avoir pris effet. Ne pas la rejouer automatiquement.
     Accès anonyme uniquement sur un serveur sans authentification configurée.
+    Après dix échecs consécutifs (401) depuis la même adresse sur un serveur,
+    ses routes protégées répondent 429 avec Retry-After en secondes (1 à 30).
 security:
   - bearer: []
   - {}

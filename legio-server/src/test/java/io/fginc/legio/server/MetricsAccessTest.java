@@ -310,6 +310,8 @@ class MetricsAccessTest {
         var all = new ArrayList<>(routes());
         all.add(new Route("GET", "/metrics", true));
         for (Route route : all) {
+            // Start each route with a successful sign-in, so we test the challenge before backoff.
+            assertEquals(200, send("GET", "/members", OPERATOR).statusCode());
             for (String token : new String[] {null, "test-metrics-credentia", METRICS + "x", ""}) {
                 var refused = send(route.method(), route.path(), token);
                 assertEquals(401, refused.statusCode(), route + " " + token);

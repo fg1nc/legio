@@ -21,6 +21,9 @@
 
 ### Flux, reprise et exploitation
 
+- Après dix échecs d’authentification HTTP consécutifs, le serveur répond 429 pendant
+  1 à 30 secondes. Respectez `Retry-After`. Les clients derrière un même proxy
+  [partagent ce délai](docs/reference/security.fr.md).
 - [La capture CDC](legio-stream-client/README.md#suivre-les-mutations-dune-map) suit une map ou une table
   JDBC par partition. Plusieurs membres peuvent appeler `autoCapture` pour assurer la relève.
   Après un `RESET`, reconstruisez la partition jusqu’à `READY`. Une interruption peut faire perdre
@@ -60,6 +63,8 @@
 
 ### Corrections
 
+- Si une lecture JDBC est annulée pendant la connexion, la tâche peut se terminer sans
+  attendre le pilote. Dès son arrivée, la connexion est fermée sans lancer la requête. (#51)
 - **Membre démarré seul.** Un membre dont les adresses de départ ne répondaient pas démarrait seul, puis retrouvait
   le cluster et reprenait des partitions vides : environ la moitié des valeurs n’étaient plus lisibles, alors que la
   redondance était annoncée `SAFE`. Les deux côtés échangent maintenant leurs copies avant de servir. (#191)
