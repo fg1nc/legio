@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -734,6 +735,32 @@ class DurablePartitionStoreTest {
         int attempted;
         /** The last step before a successful {@link MapJournal#syncDirty}. */
         int synced;
+        /** By partition, the last step of a group whose sync ended. */
+        final int[] confirmed = new int[PARTITIONS];
+
+        private final List<Group> waiting = new ArrayList<>();
+
+        private record Group(int partition, int step, CompletableFuture<Void> sync) {}
+
+        /** Notes the groups confirmed since the last call. */
+        void confirm() {
+            waiting.removeIf(g -> {
+                if (!g.sync().isDone()) return false;
+                if (!g.sync().isCompletedExceptionally())
+                    confirmed[g.partition()] = Math.max(confirmed[g.partition()], g.step());
+                return true;
+            });
+        }
+    }
+
+    /** How a workload makes its changes, and when it takes them as confirmed. */
+    private enum Writes {
+        /** Each on its own: confirmed when the call returns. */
+        ALONE,
+        /** In groups: confirmed when their shared sync ends. */
+        GROUPED,
+        /** In groups, wrongly confirmed when the call returns. */
+        GROUPED_UNCONFIRMED
     }
 
     /** A change made to the store and, first, to a model that never fails. */
@@ -746,7 +773,7 @@ class DurablePartitionStoreTest {
      * the call (or its batch) returned; the state after each step comes from the model. Snapshots
      * run at random points.
      */
-    private static Run workload(MapJournal store, Deque<Runnable> tasks, long seed) {
+    private static Run workload(MapJournal store, Deque<Runnable> tasks, long seed, Writes writes) {
         SplittableRandom random = new SplittableRandom(seed);
         InMemoryPartitionStore model = new InMemoryPartitionStore(PARTITIONS);
         Run run = new Run();
@@ -764,7 +791,7 @@ class DurablePartitionStoreTest {
                 int roll = random.nextInt(100);
                 if (roll < 15) {
                     int size = 2 + random.nextInt(4);
-                    store.inBatch(p, () -> {
+                    write(store, p, run, writes, () -> {
                         for (int i = 0; i < size; i++) {
                             byte[] k = key("k" + random.nextInt(12));
                             Versioned v = value("b" + clock[0], clock[0]++);
@@ -819,17 +846,30 @@ class DurablePartitionStoreTest {
                     change.apply(model);
                     run.states.add(state(model));
                     run.attempted = run.states.size() - 1;
-                    change.apply(store);
+                    if (roll < 85 && writes != Writes.ALONE) write(store, p, run, writes, () -> change.apply(store));
+                    else change.apply(store);
                     run.acknowledged = run.states.size() - 1;
                 }
                 while (!tasks.isEmpty() && random.nextInt(3) > 0) {
                     tasks.poll().run();
                 }
+                run.confirm();
             }
         } catch (UncheckedIOException crashed) {
             // the disk is gone: the process stops here
         }
+        run.confirm();
         return run;
+    }
+
+    private static void write(MapJournal store, int p, Run run, Writes writes, Runnable changes) {
+        if (writes == Writes.ALONE) {
+            store.inBatch(p, changes);
+            return;
+        }
+        CompletableFuture<Void> sync = store.inGroup(p, null, null, changes);
+        if (sync == null || writes == Writes.GROUPED_UNCONFIRMED) sync = CompletableFuture.completedFuture(null);
+        run.waiting.add(new Run.Group(p, run.states.size() - 1, sync));
     }
 
     /**
@@ -839,6 +879,10 @@ class DurablePartitionStoreTest {
      * acknowledged lost, nothing invented, no partial value.
      */
     private static int crashEverywhere(Sync sync, int seeds, boolean deleteJournals) throws IOException {
+        return crashEverywhere(sync, seeds, deleteJournals, Writes.ALONE);
+    }
+
+    private static int crashEverywhere(Sync sync, int seeds, boolean deleteJournals, Writes writes) throws IOException {
         Logger quiet = Logger.getLogger(MapJournal.class.getName());
         Level level = quiet.getLevel();
         quiet.setLevel(Level.OFF);
@@ -852,7 +896,7 @@ class DurablePartitionStoreTest {
                     try (MapJournal store = open(disk, DIR, sync, 300, tasks)) {
                         store.recover();
                         long before = disk.changes();
-                        workload(store, tasks, seed);
+                        workload(store, tasks, seed, writes);
                         operations = disk.changes() - before;
                     }
                 }
@@ -864,7 +908,7 @@ class DurablePartitionStoreTest {
                     try (MapJournal store = open(disk, DIR, sync, 300, tasks)) {
                         store.recover();
                         disk.failAfter(crashAt);
-                        run = workload(store, tasks, seed);
+                        run = workload(store, tasks, seed, writes);
                     }
                     disk.powerLoss(new SplittableRandom(seed * 1_000_003 + crashAt));
                     if (deleteJournals) {
@@ -878,13 +922,15 @@ class DurablePartitionStoreTest {
                         MapJournal.Recovery recovery = store.recover();
                         Map<String, String> recovered = state(store);
                         boolean found;
-                        if (sync == Sync.INTERVAL) {
+                        if (sync == Sync.INTERVAL || writes != Writes.ALONE) {
                             // each partition has its own journal: each holds the state after some
                             // step between the last sync and the step being made
                             found = true;
                             for (int p = 0; p < PARTITIONS; p++) {
                                 boolean partition = false;
-                                for (int i = run.synced; i <= run.attempted && !partition; i++) {
+                                for (int i = Math.max(run.synced, run.confirmed[p]);
+                                        i <= run.attempted && !partition;
+                                        i++) {
                                     partition = only(run.states.get(i), p).equals(only(recovered, p));
                                 }
                                 found &= partition;
@@ -897,7 +943,7 @@ class DurablePartitionStoreTest {
                         }
                         if (!found || !recovery.damaged().isEmpty()) {
                             violations++;
-                            if (sync != Sync.NONE && !deleteJournals) {
+                            if (sync != Sync.NONE && !deleteJournals && writes != Writes.GROUPED_UNCONFIRMED) {
                                 throw new AssertionError("seed " + seed + ", crash at disk operation " + crashAt
                                         + ": recovered " + recovered + "\nacknowledged step " + run.acknowledged
                                         + ": " + run.states.get(run.acknowledged) + "\nattempted step "
@@ -925,6 +971,18 @@ class DurablePartitionStoreTest {
     @Test
     void nothingAcknowledgedIsLostWhereverTheProcessDiesAndThePowerGoes() throws IOException {
         assertEquals(0, crashEverywhere(Sync.ALWAYS, 30, false));
+    }
+
+    /** The disk fails for good at each of its operations, syncs shared by several groups included. */
+    @Test
+    void nothingConfirmedToAGroupIsLostWhereverTheProcessDiesAndThePowerGoes() throws IOException {
+        assertEquals(0, crashEverywhere(Sync.ALWAYS, 30, false, Writes.GROUPED));
+    }
+
+    /** Counter-proof: a group is not on the disk before its sync ends. */
+    @Test
+    void aGroupConfirmedBeforeItsSyncIsLost() throws IOException {
+        assertTrue(crashEverywhere(Sync.ALWAYS, 5, false, Writes.GROUPED_UNCONFIRMED) > 0);
     }
 
     @Test

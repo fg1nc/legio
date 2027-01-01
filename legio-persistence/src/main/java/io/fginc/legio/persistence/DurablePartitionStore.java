@@ -950,8 +950,9 @@ final class DurablePartitionStore implements MapJournal {
     /**
      * Syncs the journals changed since their last sync, several at once, then the directories of
      * the journals created meanwhile: what {@link Sync#INTERVAL} runs every interval, and a graceful
-     * stop once. With {@link Sync#ALWAYS}, syncs what the groups still wait for, one journal after the other. Changes go on meanwhile: those of a journal being synced wait in memory, and are
-     * written to it as soon as its sync ends, so that no writer stalls behind a sync.
+     * stop once. Changes go on meanwhile: those of a journal being synced wait in memory, and are
+     * written to it as soon as its sync ends, so that no writer stalls behind a sync. With
+     * {@link Sync#ALWAYS}, syncs what the groups still wait for, one journal after the other.
      *
      * @return whether every change made before the call is now on the disk. A failed sync is logged,
      *     and the store refuses every later change of a persistent map ({@link #failure()})

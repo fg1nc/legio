@@ -55,6 +55,9 @@ public final class SimScheduler {
             Instant.parse("2027-01-01T00:00:00Z").toEpochMilli();
 
     private final RandomGenerator random;
+    /** Longest time the work of a node on its disk waits before it runs. */
+    private final Duration diskTime;
+
     private final Thread driver = Thread.currentThread();
     private final Semaphore driverTurn = new Semaphore(0);
     private final PriorityQueue<Event> timeline = new PriorityQueue<>();
@@ -68,9 +71,14 @@ public final class SimScheduler {
     private Throwable failure;
     private boolean stalled;
 
-    /** {@code random} decides the order of tasks ready at the same time. */
     SimScheduler(RandomGenerator random) {
+        this(random, Duration.ZERO);
+    }
+
+    /** {@code random} decides the order of tasks ready at the same time; {@code diskTime}: see {@link Simulation.Builder#diskTime}. */
+    SimScheduler(RandomGenerator random, Duration diskTime) {
         this.random = random;
+        this.diskTime = diskTime;
     }
 
     /** Reads virtual time: {@code nanos} from 0, {@code millis} from 1 January 2027. */
@@ -435,6 +443,11 @@ public final class SimScheduler {
 
         @Override
         public void execute(String taskName, Runnable task) {
+            if (diskTime.isPositive() && taskName.equals("persistence")) {
+                Duration wait = Duration.ofNanos(random.nextLong(diskTime.toNanos()));
+                at(this, wait, "disk", () -> spawn(this, taskName, task));
+                return;
+            }
             spawn(this, taskName, task);
         }
 
