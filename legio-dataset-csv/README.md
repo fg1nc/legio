@@ -35,6 +35,9 @@ sales.write(CsvSink.to("/shared/out").overwriting());
   l'écrase pas. Les fichiers prennent leur nom à la validation, une fois toutes les partitions écrites :
   une tâche attardée d'une écriture précédente ne glisse jamais son fichier dans la suivante. Un
   répertoire qui contient déjà une écriture est refusé, sauf `overwriting()`.
+- **Remplacement.** Avec `overwriting()`, les fichiers précédents restent lisibles jusqu'à ce que toutes les nouvelles
+  partitions soient écrites : un job qui échoue ou est annulé avant ne change rien. La validation retire ensuite les
+  anciens fichiers, puis montre les nouveaux. Pendant ce court moment, il en manque et `_SUCCESS` est absent.
 - **Export relancé.** `sales.write("ventes-2026-03-31", CsvSink.to(...))` se relance avec le même identifiant après
   un arrêt à n'importe quel moment, même entre deux renommages : les fichiers manquants sont ajoutés, et un
   export terminé ne change plus. `_SUCCESS` est un fichier texte qui nomme l'export affiché et les 1 000

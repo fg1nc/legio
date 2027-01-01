@@ -9,7 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,6 +23,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -43,9 +49,15 @@ import java.util.stream.Stream;
  * writes prepared meanwhile are refused, now and when run again, and their hidden files deleted. The
  * lines of {@code _SUCCESS} are the memory of the directory, latest first: the write whose files it
  * shows, then the {@value #REMEMBERED} at most before it, each {@code <id> <partitions> <extension>
- * written} or {@code replaced}. While the files of a finished write are being replaced, its
- * {@code _SUCCESS} is a hidden {@code .earlier.<uuid>}. Two writes at the same time in one directory
- * are not supported when one {@linkplain #prepare overwrites}: one of them may fail.
+ * written} or {@code replaced}.
+ *
+ * <p><b>Overwriting.</b> {@link #prepare} only notes, in {@code .overwrites.<writeId>.<uuid>}, what the write may
+ * replace: a reader sees the earlier files until every new one is written. {@link #finish}, once it
+ * has the directory, puts {@code _SUCCESS} aside as a hidden {@code .earlier.<uuid>}, then removes the earlier
+ * files, each through a hidden {@code .gone.<uuid>}, and only then leaves {@code .commit.<writeId>} and shows its own.
+ * In between, the directory shows a part of one write, without {@code _SUCCESS}, and never files of both.
+ * Anything that appeared since {@link #prepare} is refused, not replaced. Two writes at the same time in
+ * one directory are not supported when one overwrites: one of them, or both, may fail.
  *
  * <p>Names starting with {@code .} or {@code _} are not data.
  */
@@ -56,6 +68,8 @@ public final class PartFiles {
 
     private static final String SUCCESS = "_SUCCESS";
     private static final String EARLIER = ".earlier.";
+    private static final String OVERWRITES = ".overwrites.";
+    private static final String GONE = ".gone.";
     private static final String COMMITTING = ".committing.";
     private static final String COMMIT = ".commit.";
     private static final String ID = "([A-Za-z0-9_-]{1,128})";
@@ -102,10 +116,11 @@ public final class PartFiles {
     }
 
     /**
-     * Creates {@code directory} if needed and announces write {@code writeId} there. Makes sure the
-     * directory shows no file of another write: deleted when {@code overwrite}, refused otherwise.
-     * Called again for the same write, keeps what it has written so far, shown or not.
+     * Creates {@code directory} if needed and announces write {@code writeId} there. When the directory
+     * shows files of another write, they are refused, or stay until {@link #finish} replaces them if
+     * {@code overwrite}. Called again for the same write, keeps what it has written so far, shown or not.
      *
+     * @throws IOException when {@code overwrite} and a directory has the name of a file to replace
      * @throws IllegalStateException when the directory shows the files of another write and
      *     {@code overwrite} is false; when {@code writeId} was prepared here with another number of
      *     partitions or another extension; when another write finished here since it was prepared
@@ -131,7 +146,7 @@ public final class PartFiles {
                     throw new IllegalStateException(directory + " already holds " + others.size()
                             + " files of an earlier write: choose another directory, or overwrite");
                 }
-                replace(directory, others);
+                overwriteLater(directory, now, write, others);
             }
         }
         Path claim = claim(directory, write);
@@ -147,22 +162,92 @@ public final class PartFiles {
         }
     }
 
-    /** Deletes the files another write shows, after putting aside what the directory remembers. */
-    private static void replace(Path directory, List<Path> others) throws IOException {
+    /** Notes that the commit of {@code write} may replace {@code others}. */
+    private static void overwriteLater(Path directory, Listing now, Write write, List<Path> others) throws IOException {
+        for (Path p : others) {
+            if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Only files can be overwritten, and this is a directory: " + p);
+            }
+        }
+        List<String> names =
+                others.stream().map(p -> p.getFileName().toString()).toList();
+        if (!now.overwrites(write.id).containsAll(names)) {
+            Files.writeString(
+                    directory.resolve(OVERWRITES + write.id + "." + UUID.randomUUID()), String.join("\n", names));
+        }
+    }
+
+    /**
+     * Removes the files another write shows, after putting aside what the directory remembers. Leaves those of
+     * {@code write}: another run of it may be showing them at the same time, under the same names.
+     */
+    private static void replace(Path directory, Write write, List<Path> others) throws IOException {
         Path success = directory.resolve(SUCCESS);
         if (others.contains(success)) {
-            Files.move(success, directory.resolve(EARLIER + UUID.randomUUID()));
+            Path earlier = directory.resolve(EARLIER + UUID.randomUUID());
+            if (moved(success, earlier) && remembered(earlier).containsKey(write.id)) {
+                // Finished just before this move: give it back. Until then, no run cleans the directory.
+                show(directory, earlier, success);
+                return;
+            }
         }
-        // The marks of the other commits go last: until then, that write is known to be cut short.
+        Map<Path, Path> staged = new HashMap<>();
+        for (int p = 0; p < write.partitions; p++) {
+            staged.put(directory.resolve(name(p, write.extension)), written(directory, write.id, p, write.extension));
+        }
         for (Path p : others) {
-            if (!isMark(p)) {
+            if (staged.containsKey(p)) {
+                if (!remove(directory, p, staged.get(p))) {
+                    return;
+                }
+            } else if (!isMark(p) && !p.equals(success)) {
                 Files.deleteIfExists(p);
             }
         }
+        // The marks of the other commits go last: until then, that write is known to be cut short.
         for (Path p : others) {
             if (isMark(p)) {
                 Files.deleteIfExists(p);
             }
+        }
+    }
+
+    /**
+     * Deletes {@code shown}, which has the name that {@code staged} will take.
+     *
+     * @return {@code false} when another run has already renamed {@code staged}: {@code shown} then stays
+     */
+    private static boolean remove(Path directory, Path shown, Path staged) throws IOException {
+        Path gone = directory.resolve(GONE + UUID.randomUUID());
+        try {
+            Object ours = key(staged);
+            if (moved(shown, gone)) {
+                // Renamed just before this move, which then took it. Without keys, the name alone tells.
+                if (ours == null ? !exists(staged) : ours.equals(key(gone))) {
+                    show(directory, gone, shown);
+                    return false;
+                }
+                Files.deleteIfExists(gone);
+            }
+            return true;
+        } catch (NoSuchFileException e) {
+            return false;
+        }
+    }
+
+    /** What identifies a file whatever its name; {@code null} where the file system has nothing of the kind. */
+    private static Object key(Path file) throws IOException {
+        return Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                .fileKey();
+    }
+
+    /** Renames {@code from} to {@code to}; {@code false} when {@code from} is no longer there. */
+    private static boolean moved(Path from, Path to) throws IOException {
+        try {
+            Files.move(from, to);
+            return true;
+        } catch (NoSuchFileException e) {
+            return false;
         }
     }
 
@@ -205,9 +290,10 @@ public final class PartFiles {
     }
 
     /**
-     * Shows the {@code partitions} files of write {@code writeId} under their names, marks the write
-     * finished, and deletes the hidden files left by failed attempts and by the other writes, which can
-     * no longer finish here. Called again after a stop, does what is left; nothing once finished.
+     * Shows the {@code partitions} files of write {@code writeId} under their names, in place of those that
+     * {@link #prepare} found if it was told to overwrite. Marks the write finished, and deletes the hidden
+     * files left by failed attempts and by the other writes prepared before, which can no longer finish
+     * here. Called again after a stop, does what is left; nothing once finished.
      *
      * @throws IOException when a partition of the write has no file, when the write was not prepared
      *     with these arguments, or when the directory shows the files of another write
@@ -222,21 +308,14 @@ public final class PartFiles {
             throw new IOException("Write " + writeId + " of " + partitions + " " + extension
                     + " partitions was not prepared in " + directory);
         }
-        for (int p = 0; p < partitions; p++) {
-            // In this order: a file goes from the first name to the second.
-            if (!exists(written(directory, writeId, p, extension))
-                    && !(now.commits.contains(writeId) && exists(directory.resolve(name(p, extension))))) {
-                if (finished(directory, Listing.of(directory), write)) {
-                    return;
-                }
-                throw new IOException("Partition " + p + " of write " + writeId + " has no file in " + directory);
-            }
-        }
-        if (!now.commits.contains(writeId) && !take(directory, write)) {
+        if (!take(directory, write)) {
             return;
         }
         for (int p = 0; p < partitions; p++) {
-            show(written(directory, writeId, p, extension), directory.resolve(name(p, extension)));
+            // Gone when another run finished the write, or when another write replaces this one.
+            if (exists(directory.resolve(COMMIT + writeId))) {
+                show(directory, written(directory, writeId, p, extension), directory.resolve(name(p, extension)));
+            }
         }
         now = Listing.of(directory);
         if (finished(directory, now, write)) {
@@ -254,36 +333,87 @@ public final class PartFiles {
         }
         Path success = directory.resolve(SUCCESS + "." + UUID.randomUUID() + ".tmp");
         Files.writeString(success, now.memory(write));
-        if (!commit(success, directory.resolve(SUCCESS)) && !finished(directory, Listing.of(directory), write)) {
+        if (!show(directory, success, directory.resolve(SUCCESS))
+                && !finished(directory, Listing.of(directory), write)) {
             throw new IOException("Another write finished in " + directory + " during the commit of write " + writeId);
         }
-        clean(directory);
+        clean(directory, Listing.of(directory), write);
     }
 
     /**
-     * Takes {@code directory} for {@code write}: its files, and no other's, can then be shown.
+     * Takes {@code directory} for {@code write}: its files, and no other's, can then be shown. Replaces those
+     * the write may overwrite.
      *
      * @return {@code false} when another run of the write finished it meanwhile
-     * @throws IOException when the directory shows the files of another write, or another write may be taking it
+     * @throws IOException when a partition has no file, when the directory shows files the write may not
+     *     overwrite, or when another write may be taking it
      */
     private static boolean take(Path directory, Write write) throws IOException {
-        Path commit = directory.resolve(COMMIT + write.id);
         // Of two writes here at the same time, at least one sees the file of the other. Each run deletes only
         // its own: another run of this write may go by what it saw.
         Path committing = directory.resolve(COMMITTING + write.id + "." + UUID.randomUUID());
         try {
-            refuseOthers(directory, Listing.of(directory), write, commit);
+            toReplace(directory, Listing.of(directory), write);
             Files.createFile(committing);
-            refuseOthers(directory, Listing.of(directory), write, commit);
-        } catch (FileAlreadyExistsException refused) {
+            Listing now = Listing.of(directory);
+            if (finished(directory, now, write)) {
+                Files.deleteIfExists(committing);
+                return false;
+            }
+            List<Path> others = toReplace(directory, now, write);
+            if (!others.isEmpty()) {
+                replace(directory, write, others);
+                // A write that came since gives up on seeing this one, unless it may replace it.
+                now = Listing.of(directory);
+                Set<Path> threats = now.threats(write);
+                boolean shown = exists(directory.resolve(COMMIT + write.id));
+                refuse(
+                        directory,
+                        write,
+                        now.others(write).stream()
+                                .filter(p -> isMark(p) ? threats.contains(p) : !shown)
+                                .toList());
+            }
+        } catch (IOException refused) {
             Files.deleteIfExists(committing);
             if (finished(directory, Listing.of(directory), write)) {
                 return false;
             }
             throw refused;
         }
-        create(commit);
+        create(directory.resolve(COMMIT + write.id));
         return true;
+    }
+
+    /**
+     * What another write shows in place of {@code write}, which may replace it; nothing once a run of
+     * {@code write} has taken the directory.
+     *
+     * @throws IOException when a partition has no file, or when something else is in the way
+     */
+    private static List<Path> toReplace(Path directory, Listing now, Write write) throws IOException {
+        Path commit = directory.resolve(COMMIT + write.id);
+        for (int p = 0; p < write.partitions; p++) {
+            // In this order: a file goes from the first name to the second.
+            if (!exists(written(directory, write.id, p, write.extension))
+                    && !(exists(commit) && exists(directory.resolve(name(p, write.extension))))) {
+                throw new IOException("Partition " + p + " of write " + write.id + " has no file in " + directory);
+            }
+        }
+        if (exists(commit)) {
+            // This run goes on with a commit cut short, which another write may be about to replace.
+            refuse(directory, write, now.threats(write));
+            return List.of();
+        }
+        List<Path> others = now.others(write);
+        Set<String> known = now.overwrites(write.id);
+        refuse(
+                directory,
+                write,
+                others.stream()
+                        .filter(p -> !known.contains(p.getFileName().toString()))
+                        .toList());
+        return others;
     }
 
     /** Whether {@code write} is finished here; deletes what its commit, stopped after that, may have left. */
@@ -296,53 +426,97 @@ public final class PartFiles {
             throw new IOException(e.getMessage(), e);
         }
         if (now.memory.get(write.id).equals(now.shownWrite)) {
-            clean(directory);
+            clean(directory, now, write);
         }
         return true;
     }
 
-    /** Refuses what {@code now} shows of other writes, unless another run of this one has taken the directory. */
-    private static void refuseOthers(Path directory, Listing now, Write write, Path commit) throws IOException {
-        List<Path> others = now.others(write);
-        if (!others.isEmpty() && !exists(commit)) {
+    /** Refuses to go on when there is anything in {@code others}, which is in the way of {@code write}. */
+    private static void refuse(Path directory, Write write, Collection<Path> others) throws IOException {
+        if (!others.isEmpty()) {
             throw new FileAlreadyExistsException(
                     directory.toString(),
-                    others.getFirst().toString(),
+                    others.iterator().next().toString(),
                     "taken by another write than " + write.id + ", or holds its files");
         }
     }
 
-    /** Renames {@code written} to {@code shown}, unless an earlier or simultaneous commit of the same write did. */
-    private static void show(Path written, Path shown) throws IOException {
-        if (!exists(shown)) {
-            try {
-                Files.move(written, shown);
-                return;
-            } catch (NoSuchFileException | FileAlreadyExistsException e) {
-                if (!exists(shown)) {
-                    throw e;
-                }
+    /**
+     * Renames {@code hidden} to {@code shown}, unless an earlier or simultaneous commit of the same write did:
+     * {@code hidden} is then deleted.
+     */
+    private static boolean show(Path directory, Path hidden, Path shown) throws IOException {
+        try {
+            Files.move(hidden, shown);
+            return true;
+        } catch (NoSuchFileException e) {
+            return false;
+        } catch (FileAlreadyExistsException e) {
+            // A file renamed while others look at it may still seem to be there: only the listing tells.
+            if (!list(directory).contains(shown)) {
+                Files.move(hidden, shown, StandardCopyOption.REPLACE_EXISTING);
+                return true;
             }
+            Files.deleteIfExists(hidden);
+            return false;
         }
-        Files.deleteIfExists(written);
     }
 
-    /** Deletes the working files of a directory whose write is finished: no write prepared there can go on. */
-    private static void clean(Path directory) throws IOException {
-        for (Path p : list(directory)) {
-            String name = p.getFileName().toString();
-            if (STAGED.matcher(name).matches()
-                    || CLAIM.matcher(name).matches()
-                    || name.startsWith(EARLIER)
-                    || (name.startsWith(SUCCESS + ".") && name.endsWith(".tmp"))) {
+    /**
+     * Deletes the working files of a directory where {@code write} is finished: no write prepared before can go
+     * on. Keeps those of the writes prepared since, which may replace it.
+     */
+    private static void clean(Path directory, Listing now, Write write) throws IOException {
+        // A file that is missing may be a hidden one, which another run of this write is about to give back.
+        Set<Path> there = new HashSet<>(list(directory));
+        if (!there.contains(directory.resolve(SUCCESS))) {
+            return;
+        }
+        for (int p = 0; p < write.partitions; p++) {
+            if (!there.contains(directory.resolve(name(p, write.extension)))) {
+                return;
+            }
+        }
+        Set<String> underWay = now.claims.stream()
+                .map(Write::id)
+                .filter(id -> !now.memory.containsKey(id))
+                .collect(Collectors.toSet());
+        List<Path> left = now.files.stream()
+                .filter(p -> isWorking(p) && !underWay.contains(owner(p)))
+                .toList();
+        for (Path p : left) {
+            if (!isMark(p)) {
                 Files.deleteIfExists(p);
             }
         }
-        for (Path p : list(directory)) {
+        for (Path p : left) {
             if (isMark(p)) {
                 Files.deleteIfExists(p);
             }
         }
+    }
+
+    /** Whether {@code p} is a hidden file of a write under way. */
+    private static boolean isWorking(Path p) {
+        String name = p.getFileName().toString();
+        return !owner(p).isEmpty()
+                || name.startsWith(EARLIER)
+                || name.startsWith(GONE)
+                || (name.startsWith(SUCCESS + ".") && name.endsWith(".tmp"));
+    }
+
+    /** The id of the write that made hidden file {@code p}; empty when its name does not tell. */
+    private static String owner(Path p) {
+        String name = p.getFileName().toString();
+        Matcher staged = STAGED.matcher(name);
+        if (staged.matches()) {
+            return staged.group(2);
+        }
+        Matcher claim = CLAIM.matcher(name);
+        if (claim.matches()) {
+            return claim.group(1);
+        }
+        return isMark(p) || name.startsWith(OVERWRITES) ? name.split("\\.", 4)[2] : "";
     }
 
     /** Whether {@code p} says that a write takes, or took, the directory. */
@@ -386,16 +560,7 @@ public final class PartFiles {
     /** The writes {@code file} lists, by id, latest first; none when it is missing or was not made by a commit here. */
     private static Map<String, Finished> remembered(Path file) throws IOException {
         Map<String, Finished> writes = new LinkedHashMap<>();
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-            return writes;
-        }
-        String text;
-        try {
-            text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        } catch (NoSuchFileException e) {
-            return writes; // put aside meanwhile by an overwriting write
-        }
-        text.lines().forEach(line -> {
+        lines(file).forEach(line -> {
             Matcher m = LINE.matcher(line);
             if (m.matches()) {
                 Write write = new Write(m.group(1), Integer.parseInt(m.group(2)), m.group(3));
@@ -405,12 +570,27 @@ public final class PartFiles {
         return writes;
     }
 
+    /** The lines of {@code file}; none when it is missing. */
+    private static List<String> lines(Path file) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            return List.of();
+        }
+        try {
+            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8)
+                    .lines()
+                    .toList();
+        } catch (NoSuchFileException e) {
+            return List.of(); // put aside or deleted meanwhile by another write
+        }
+    }
+
     /**
      * What a directory says of its writes.
      *
      * @param files      its files
      * @param claims     the writes announced by {@link #prepare}
      * @param commits    the ids of the writes that took the directory to show their files
+     * @param overwrites what each write may replace, by id: the names {@link #prepare} saw
      * @param shownWrite the finished write whose files the directory shows; {@code null} if none is known
      * @param memory     the finished and refused writes, by id, latest first
      */
@@ -418,6 +598,7 @@ public final class PartFiles {
             List<Path> files,
             Set<Write> claims,
             Set<String> commits,
+            Map<String, Set<String>> overwrites,
             Finished shownWrite,
             Map<String, Finished> memory) {
 
@@ -425,7 +606,14 @@ public final class PartFiles {
             List<Path> files = list(directory);
             Set<Write> claims = new LinkedHashSet<>();
             Set<String> commits = new LinkedHashSet<>();
-            Map<String, Finished> memory = remembered(directory.resolve(SUCCESS));
+            Map<String, Set<String>> overwrites = new HashMap<>();
+            Path success = directory.resolve(SUCCESS);
+            Map<String, Finished> memory = remembered(success);
+            if (!memory.isEmpty()
+                    && !files.contains(success)
+                    && !list(directory).contains(success)) {
+                memory.clear(); // put aside: it may still be read for a while under its former name
+            }
             Finished shownWrite =
                     memory.isEmpty() ? null : memory.values().iterator().next();
             for (Path p : files) {
@@ -435,11 +623,13 @@ public final class PartFiles {
                     claims.add(new Write(m.group(1), Integer.parseInt(m.group(3)), m.group(2)));
                 } else if (name.startsWith(COMMIT)) {
                     commits.add(name.substring(COMMIT.length()));
+                } else if (name.startsWith(OVERWRITES)) {
+                    overwrites.computeIfAbsent(owner(p), id -> new HashSet<>()).addAll(lines(p));
                 } else if (name.startsWith(EARLIER)) {
                     remembered(p).forEach(memory::putIfAbsent);
                 }
             }
-            return new Listing(files, claims, commits, shownWrite, memory);
+            return new Listing(files, claims, commits, overwrites, shownWrite, memory);
         }
 
         /**
@@ -483,12 +673,27 @@ public final class PartFiles {
                     .filter(p -> {
                         String name = p.getFileName().toString();
                         if (isMark(p)) {
-                            String id = name.split("\\.", 4)[2];
+                            String id = owner(p);
                             return !id.equals(write.id) && !memory.containsKey(id);
                         }
                         return (name.startsWith("part-") && name.endsWith(write.extension)) || name.equals(SUCCESS);
                     })
                     .toList();
+        }
+
+        /** The names of what {@code id} may replace. */
+        Set<String> overwrites(String id) {
+            return overwrites.getOrDefault(id, Set.of());
+        }
+
+        /** The marks of the writes that may replace {@code write} as soon as its commit starts. */
+        Set<Path> threats(Write write) {
+            return others(write).stream()
+                    .filter(p -> isMark(p)
+                            && overwrites(owner(p)).stream()
+                                    .anyMatch(name -> name.equals(COMMIT + write.id)
+                                            || name.startsWith(COMMITTING + write.id + ".")))
+                    .collect(Collectors.toSet());
         }
 
         /** The lines of {@code _SUCCESS} once {@code write} is finished: the writes prepared meanwhile are refused. */

@@ -77,6 +77,8 @@
 
 ### Corrections
 
+- **Remplacer un résultat sans le perdre.** Avec `overwrite`, CSV et Parquet gardent les anciens fichiers jusqu’à ce que
+  les nouveaux soient tous écrits. Un job qui échoue avant ne change plus rien au répertoire.
 - **Source en très nombreuses parts.** Un job échouait quand une source, ou un mélange, comptait plus de parts que le
   cluster n’a de partitions (271 par défaut) : plus de 271 fichiers CSV ou Parquet dans un dossier, par exemple.
 - **Dates anciennes d’une base.** `JdbcSource` rend les dates telles qu’elles sont dans la base : `0001-01-01` ne devient

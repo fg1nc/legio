@@ -305,7 +305,7 @@ ont les mêmes colonnes, de même type. Leur ordre peut changer : le résultat s
 | Réglage | Sens |
 | --- | --- |
 | `folder` | Le répertoire à écrire. Il reçoit `part-00000.csv`, puis `_SUCCESS` une fois complet |
-| `overwrite` | `false` par défaut : un répertoire qui contient déjà un résultat est refusé |
+| `overwrite` | `false` par défaut : un répertoire qui contient déjà un résultat est refusé. Avec `true`, ce résultat reste en place jusqu’à ce que le nouveau soit écrit, et si le calcul échoue |
 | `delimiter`, `header` | Comme pour `CsvReader` |
 
 L’ordre des lignes n’est pas garanti.

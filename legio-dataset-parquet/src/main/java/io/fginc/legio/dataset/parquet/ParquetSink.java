@@ -50,7 +50,7 @@ import org.slf4j.LoggerFactory;
  * @param schema       the columns of the files
  * @param codec        how pages are compressed
  * @param rowGroupRows the rows of each row group but the last of a file
- * @param overwrite    whether the files of an earlier write in the directory are deleted first
+ * @param overwrite    whether to replace the files of an earlier write in the directory, see {@link #overwriting()}
  */
 public record ParquetSink(
         String location, ParquetSchema schema, ParquetCodec codec, int rowGroupRows, boolean overwrite)
@@ -65,7 +65,7 @@ public record ParquetSink(
     /// @param schema the columns of the files
     /// @param codec how pages are compressed
     /// @param rowGroupRows the rows of each row group but the last of a file
-    /// @param overwrite whether the files of an earlier write in the directory are deleted first
+    /// @param overwrite whether to replace the files of an earlier write in the directory, see [#overwriting()]
     public ParquetSink {
         Objects.requireNonNull(location, "location");
         Objects.requireNonNull(schema, "schema");
@@ -101,7 +101,11 @@ public record ParquetSink(
         return new ParquetSink(location, schema, codec, rows, overwrite);
     }
 
-    /// {@return the same sink, deleting the files of an earlier write in the directory first}
+    /// The same sink, replacing the files of an earlier write in the directory. They stay, with their
+    /// `_SUCCESS`, until every new partition is written: a write that fails before its commit changes nothing.
+    /// The commit then removes them and shows the new files, without `_SUCCESS` in between.
+    ///
+    /// @return a sink that replaces an earlier write
     public ParquetSink overwriting() {
         return new ParquetSink(location, schema, codec, rowGroupRows, true);
     }

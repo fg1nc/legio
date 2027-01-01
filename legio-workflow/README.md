@@ -156,6 +156,8 @@ La garantie s’arrête là :
 - **Plusieurs exports ne forment pas une transaction.** L’un peut être visible avant l’autre.
 - **La base doit être transactionnelle**, table des marques comprise.
 - **L’ordre des lignes n’est pas gardé.**
+- **Un export qui remplace un répertoire** (`overwriting()`) laisse l’ancien résultat jusqu’à ce que le nouveau soit
+  écrit. Un calcul qui échoue ne change donc rien. Au moment du remplacement, le répertoire est vide un court instant.
 
 Rien ne lit la sortie d’un export. Pour faire suivre un export d’un calcul, faites deux workflows. Pour un très gros
 volume, déclarez plusieurs exports, chacun avec une partie des lignes.

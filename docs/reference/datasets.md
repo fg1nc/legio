@@ -288,9 +288,13 @@ The guarantee is **one visible effect for a sink that keeps the contract**, not 
 | `JdbcSink` | The rows appear partition by partition, each in one transaction. The export is complete when `write` returns. | The rows of the commit table for this id. Keep them as long as the export may run again. |
 
 A directory shows one export at a time. Without `overwriting()`, a second export is refused. With it, the
-second replaces the first, and running the first again does not bring it back. Exports prepared in a directory before
+second replaces the first, and running the first again does not bring it back. The files of the first stay, with
+`_SUCCESS`, until the second has written all of its own: a job that fails before that changes nothing. The second then
+removes them and shows its files. During that short time, files are missing and `_SUCCESS` is absent, but the files of both
+are never there together. If the caller stops at that point, run the export again with its id to finish it. While
+the second is being written, the disk holds both. Exports prepared in a directory before
 another one finished there are refused, even when run again: give them a new id. Do not run two exports at
-the same time in one directory with `overwriting()`: one of them may fail.
+the same time in one directory with `overwriting()`: one of them, or both, may fail.
 
 Your own sink takes part when it returns `true` from `DataSink.repeatable()`. Its `prepare`, `write` and `commit` must
 then accept to be called again with the same id, after a stop at any point. The Javadoc of `DataSink`

@@ -50,7 +50,8 @@ long n = Datasets.on(legio)
   porte ses statistiques (min, max, nombre de `null`). `ParquetSink` écrit un fichier
   `part-0000N.parquet` par partition, une seule fois (fichier caché propre à l'écriture, renommé sans
   remplacement), qui prend son nom à la validation, puis `_SUCCESS` : une tâche attardée d'une
-  écriture précédente ne glisse jamais son fichier dans la suivante.
+  écriture précédente ne glisse jamais son fichier dans la suivante. Avec `overwriting()`, les fichiers précédents
+  restent jusqu'à ce que tous les nouveaux soient écrits, comme en [CSV](../legio-dataset-csv/README.md).
 - **Export relancé.** `sales.write("ventes-2026-03-31", ParquetSink.to(...))` se relance avec le même identifiant après
   un arrêt à n'importe quel moment, comme en [CSV](../legio-dataset-csv/README.md).
   [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
