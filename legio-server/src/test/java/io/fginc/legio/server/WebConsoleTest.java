@@ -236,6 +236,7 @@ class WebConsoleTest {
         assertEquals(404, get(path + "/extra").statusCode());
         assertEquals(200, get("/ui/compute-monitor.js").statusCode());
         assertEquals(200, get("/ui/durable-batches.js").statusCode());
+        assertEquals(200, get("/ui/workflow-file.js").statusCode());
         assertEquals(200, get("/ui/workflow-monitor.js").statusCode());
         assertEquals(200, get("/ui/stream-monitor.js").statusCode());
         assertTrue(get(StreamsApi.PATH).body().contains("\"local\":null"));

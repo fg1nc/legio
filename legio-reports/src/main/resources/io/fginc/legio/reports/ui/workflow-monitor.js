@@ -1,6 +1,7 @@
 // The durable workflows: the list, the steps of one on a time line, two side by side, and the replay on screen of what
 // was recorded. Nothing here starts or changes a workflow. Both web applications supply their own authenticated request.
-// Routes: #workflows, #workflows/<workflow>[/<step>], #workflows/<workflow>/vs/<reference>.
+// Routes: #workflows, #workflows/<workflow>[/<step>], #workflows/<workflow>/vs/<reference>. A workflow described in a
+// file has the steps of this file, and #workflows/<workflow>/[<step>]/file shows it.
 "use strict";
 const workflowMonitor = (() => {
   const PAGE = 20;
@@ -16,10 +17,19 @@ const workflowMonitor = (() => {
     DESTINATION: "la destination de l’export ne répondait pas" };
   const GONE = { LEFT: "avait quitté le cluster", MAINTENANCE: "était en maintenance", SILENT: "ne donnait plus signe",
     RESTARTED: "avait redémarré" };
-  const FILTERS = [["", "Tous", () => true], ["run", "En cours", w => running(w)], ["bad", "Échoués", w => w.state === "FAILED"],
+  const FILTERS = [["", "Toutes les exécutions", () => true], ["run", "En cours", w => running(w)], ["bad", "Échoués", w => w.state === "FAILED"],
     ["take", "Avec reprise", w => w.takeovers > 0]];
 
-  let list, listError, filter = "", first = 0;
+  /** The steps without a time of their own are out of the time line. */
+  const timed = w => w.steps.filter(s => !s.light);
+  /** Runs shown under their file, before the older ones are asked for. */
+  const RECENT = 3;
+
+  /** The filter is null until someone picks one, "file" for the runs under their file. */
+  let list, listError, filter = null, first = 0;
+  /** The files with all their runs shown, and whether the values are put in the file read. */
+  const unfolded = new Set();
+  let filled = true;
   /** What the open page shows, by identifier: a workflow, or { error }. Forgotten when another page opens. */
   let opened = "", known = new Map();
   const chosen = new Set();
@@ -40,6 +50,7 @@ const workflowMonitor = (() => {
 
   /** The steps that set the duration: from the last one that ended, back through the last one each waited for. */
   function critical(w) {
+    if (w.path) return w.path;
     const path = [];
     const last = names => names.map(n => step(w, n)).filter(s => s?.startedAt != null)
       .sort((a, b) => until(w, b) - until(w, a))[0];
@@ -118,16 +129,24 @@ const workflowMonitor = (() => {
   }
   const conductors = w => !w.submitter || w.submitter === w.conductor ? who(w, w.conductor) : [who(w, w.submitter), ", puis ", who(w, w.conductor)];
 
+  /** The steps as the page shows them: those of the file when there is one. */
+  const told = w => workflowFile.told(w, critical(w));
+
   const href = (...parts) => "#workflows/" + parts.map(encodeURIComponent).join("/");
   const journalHref = (from, to) => "#events/" + encodeURIComponent(`from=${from}&to=${to + 1}`);
 
+  const inFile = () => route().args[2] === "file";
+  const address = (w, name, file) => file ? href(w.id, name ?? "", "file") : name ? href(w.id, name) : href(w.id);
+
   /** Opens or closes a step without moving the page: a new address, but no hashchange, which would scroll to the top. */
-  function open(w, name) {
-    window.history.pushState(null, "", name ? href(w.id, name) : href(w.id));
+  function open(w, name, file = inFile()) {
+    window.history.pushState(null, "", address(w, name, file));
     render();
   }
-  const stepLink = (w, name) => h("a", { class: "mono", href: href(w.id, name),
-    onclick: e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); open(w, name); } }, name);
+  /** A link that opens a step in the file or in the graph. */
+  const opens = (w, name, file, attrs, ...content) => h("a", { ...attrs, href: address(w, name, file),
+    onclick: e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); e.stopPropagation(); open(w, name, file); } }, content);
+  const stepLink = (w, name) => opens(w, name, false, { class: "mono" }, name);
 
   /** As h, for the shapes of the graph. */
   function svg(tag, attrs, ...children) {
@@ -194,11 +213,47 @@ const workflowMonitor = (() => {
       h("td", { class: "num" }, w.takeovers ? num(w.takeovers) : "—"));
   }
 
+  /** The name a file gives to its runs, with each parameter apart. */
+  const template = name => name.split(/(\$\{[^}]*\})/).map(part => part.startsWith("${") ? h("em", {}, part) : part);
+
+  /** The workflows under the file they come from, the latest first. Those without a file come last, together. */
+  function files() {
+    const groups = new Map();
+    for (const w of [...list.workflows].sort((a, b) => b.acceptedAt - a.acceptedAt)) {
+      const name = w.file?.name ?? "";
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(w);
+    }
+    return [...groups].sort(([a], [b]) => !a - !b).map(([name, runs]) => {
+      const [last] = runs, length = w => end({ ...w, now: list.now }) - w.acceptedAt, all = unfolded.has(name);
+      const ended = runs.filter(w => !running(w) && isDated(w)), bars = ended.slice(0, 12).reverse(), most = Math.max(1, ...bars.map(length));
+      const sizes = ended.filter(w => w.state === "SUCCEEDED").map(length).sort((a, b) => a - b);
+      return h("article", { class: "wf-file" },
+        h("header", {}, h("div", {}, h("h2", { class: name && "mono" }, name ? template(name) : "Sans fichier"),
+            h("small", {}, name ? plural(last.file.steps, "étape", "étapes") + " · " + plural(runs.length, "exécution", "exécutions") : "Écrits en Java, ou gardés par une version plus ancienne")),
+          name ? h("div", { class: "wf-spark", role: "img", "aria-label": "Durée des dernières exécutions" }, bars.length > 1 && bars.map(w =>
+            h("i", { class: w.state === "SUCCEEDED" ? null : "bad", title: `${dated(w.acceptedAt)} · ${span(length(w))}`, style: `height:${Math.max(6, 100 * length(w) / most)}%` }))) : h("span"),
+          name ? h("div", {}, h("small", {}, "Durée habituelle"), sizes.length ? span(sizes[Math.floor(sizes.length / 2)]) : "—") : h("span"),
+          name ? h("a", { class: "button", href: address(last, null, true) }, "Voir le fichier") : h("span", { class: "muted" }, "Pas de fichier")),
+        runs.slice(0, all ? runs.length : RECENT).map(w => {
+          const given = w.file?.values.filter(v => v.given) ?? [];
+          return h("a", { class: "wf-run", href: href(w.id), title: w.id },
+            h("div", { class: "wf-values" }, !name ? w.id : given.length ? given.map(v => h("div", {}, h("span", {}, v.name), " ", v.text)) : h("span", {}, "sans paramètre")),
+            badge(STATE[w.state]), h("span", { class: "muted wf-more" }, dated(w.acceptedAt)), h("span", { class: "num" }, isDated(w) ? span(length(w)) : "—"),
+            h("span", { class: "muted wf-more" }, "conduit par ", who(w, w.conductor)));
+        }),
+        runs.length > RECENT && h("div", { class: "wf-older" }, h("button", { type: "button", class: "link", id: "wf-older-" + name, "aria-expanded": String(all),
+          onclick: () => { if (all) unfolded.delete(name); else unfolded.add(name); render(); } },
+          all ? "Ne montrer que les dernières" : plural(runs.length - RECENT, "exécution plus ancienne", "exécutions plus anciennes"))));
+    });
+  }
+
   function viewList() {
     if (!list) return h("div", { class: "empty" }, listError ? "Suivi des workflows indisponible." : "Chargement…");
     if (!list.workflows.length) return [
       listError && h("div", { class: "notice" }, "Le suivi ne répond plus."), h("div", { class: "empty" }, "Aucun workflow durable.")];
-    const rows = list.workflows.filter(FILTERS.find(([id]) => id === filter)[2]);
+    const described = list.workflows.some(w => w.file), shown = filter ?? (described ? "file" : "");
+    const rows = shown === "file" ? [] : list.workflows.filter(FILTERS.find(([id]) => id === shown)[2]);
     for (const id of chosen) if (!list.workflows.some(w => w.id === id)) chosen.delete(id);
     first = first < rows.length ? first : 0;
     // The latest accepted is the one examined, the other its reference.
@@ -206,14 +261,16 @@ const workflowMonitor = (() => {
     const move = by => () => { first += by; render(); };
     return [
       listError && h("div", { class: "notice" }, "Le suivi ne répond plus : ces chiffres sont les derniers reçus."),
-      h("div", { class: "toolbar" }, h("div", { class: "chips" }, FILTERS.map(([id, text, test]) =>
-        h("button", { type: "button", class: "chip", id: "wf-filter-" + id, "aria-pressed": String(filter === id),
+      h("div", { class: "toolbar" }, h("div", { class: "chips" }, described && h("button", { type: "button", class: "chip", id: "wf-filter-file",
+          "aria-pressed": String(shown === "file"), onclick: () => { filter = "file"; render(); } }, "Par fichier"),
+        FILTERS.map(([id, text, test]) =>
+        h("button", { type: "button", class: "chip", id: "wf-filter-" + id, "aria-pressed": String(shown === id),
           onclick: () => { filter = id; first = 0; render(); } }, text, " ", h("span", { class: "muted" }, num(list.workflows.filter(test).length))))),
-        h("span", { class: "grow" }),
+        shown !== "file" && [h("span", { class: "grow" }),
         h("span", { class: "muted" }, ["Cochez deux workflows pour les comparer", "Cochez un deuxième workflow", "", "Deux workflows au plus"][Math.min(3, pair.length)]),
         h("button", { type: "button", id: "wf-compare", disabled: pair.length !== 2,
-          onclick: () => { location.hash = href(pair[0].id, "vs", pair[1].id); } }, "Comparer")),
-      rows.length ? dataTable(["", "Workflow", "État", "Étapes terminées", "Accepté", ">Durée", "Conduit par", ">Reprises"],
+          onclick: () => { location.hash = href(pair[0].id, "vs", pair[1].id); } }, "Comparer")]),
+      shown === "file" ? h("div", { class: "wf-files" }, files()) : rows.length ? dataTable(["", "Workflow", "État", "Étapes terminées", "Accepté", ">Durée", "Conduit par", ">Reprises"],
         rows.slice(first, first + PAGE).map(row)) : h("div", { class: "empty" }, "Aucun workflow dans ce filtre."),
       rows.length > PAGE && h("div", { class: "toolbar pager" },
         h("button", { type: "button", id: "wf-previous", disabled: !first, onclick: move(-PAGE) }, "Précédent"),
@@ -231,7 +288,8 @@ const workflowMonitor = (() => {
   /** Columns by depth, each step after all it reads. The inputs come first. */
   function graph(w, selected, t) {
     // Narrower beside the panel of a step.
-    const [WIDTH, INPUT, GAP] = selected ? [150, 84, 32] : [172, 110, 46], HEIGHT = 48, LINE = 14;
+    const narrow = selected && !w.file, [WIDTH, INPUT, GAP] = narrow ? [150, 84, 32] : w.file ? [172, 110, w.steps.some(s => s.read.some(r => r.output)) ? 78 : 46] : [172, 110, 46];
+    const HEIGHT = 48, LINE = 14, hosts = selected && step(w, selected).hosts || [];
     const path = critical(w), depth = new Map(), pos = new Map(), columns = [];
     const inputs = [...new Set(w.steps.flatMap(s => s.dependsOn))].filter(n => !step(w, n));
     for (const n of inputs) depth.set(n, 0);
@@ -252,26 +310,28 @@ const workflowMonitor = (() => {
       const far = depth.get(s.name) - depth.get(n) > 1;
       const d = far ? `M${x1} ${y1}C${x1 + 30} ${y1} ${x1 + 10} ${y1 + (y2 - y1) * .25} ${x1 + GAP} ${y1 + (y2 - y1) * .3}L${b.x - GAP} ${y1 + (y2 - y1) * .85}C${b.x - 14} ${y2} ${b.x - 24} ${y2} ${b.x} ${y2}`
         : `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${b.x} ${y2}`;
-      return { hot, line: svg("path", { class: "edge" + (hot ? " crit" : ""), d }) };
-    })).sort((a, b) => a.hot - b.hot).map(e => e.line);
+      const output = (s.read ?? []).filter(r => r.name === n && r.output).map(r => r.output).join(", ");
+      return { hot, line: svg("path", { class: "edge" + (hot ? " crit" : ""), d }),
+        output: output && svg("text", { class: "out", x: x1 + 8, y: y1 + (y2 - y1) * .18 + (y2 > y1 ? 13 : -5) }, cut(output, 12)) };
+    })).sort((a, b) => a.hot - b.hot);
     const nodes = w.steps.map(s => {
       const p = pos.get(s.name), now = at(w, s, t), started = s.startedAt != null && s.startedAt <= t;
-      const text = now.state === "HELD" ? "Retenue · " + HELD[now.cause]
-        : [now.state === "RUNNING" ? "En cours" : KIND[s.kind], !["RUNNING", "SUCCEEDED"].includes(now.state) && STEP[now.state][1].toLowerCase(), started && span(Math.min(until(w, s), t) - s.startedAt)].filter(Boolean).join(" · ");
+      const text = s.light ? s.type : now.state === "HELD" ? "Retenue · " + HELD[now.cause]
+        : [now.state === "RUNNING" ? "En cours" : s.type ?? KIND[s.kind], !["RUNNING", "SUCCEEDED"].includes(now.state) && STEP[now.state][1].toLowerCase(), started && span(Math.min(until(w, s), t) - s.startedAt)].filter(Boolean).join(" · ");
       const go = () => open(w, selected === s.name ? null : s.name);
-      return svg("g", { class: `node ${now.state}${selected === s.name ? " selected" : ""}`, id: "wf-node-" + s.name, transform: `translate(${p.x} ${p.y})`,
+      return svg("g", { class: `node ${now.state}${s.light ? " light" : ""}${selected === s.name ? " selected" : hosts.includes(s.name) ? " host" : ""}`, id: "wf-node-" + s.name, transform: `translate(${p.x} ${p.y})`,
         tabindex: 0, role: "button", "aria-pressed": String(selected === s.name), "aria-label": `${s.name}, ${text}`,
         onclick: go, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } },
         svg("title", {}, s.name + " · " + text),
         svg("rect", { class: "box", width: WIDTH, height: HEIGHT, rx: 6 }), svg("rect", { class: "mark", y: 8, width: 4, height: HEIGHT - 16, rx: 2 }),
-        svg("text", { class: "t", x: 14, y: 20 }, cut(s.name, selected ? 17 : 20)), svg("text", { class: "s", x: 14, y: 37 }, cut(text, selected ? 23 : 27)));
+        svg("text", { class: "t", x: 14, y: 20 }, cut(s.name, narrow ? 17 : 20)), svg("text", { class: "s", x: 14, y: 37 }, cut(text, narrow ? 23 : 27)));
     });
     const sources = inputs.map(n => { const p = pos.get(n);
       return svg("g", { class: "input", transform: `translate(${p.x} ${p.y + 10})` }, svg("title", {}, "Entrée figée " + n),
-        svg("rect", { width: INPUT, height: HEIGHT - 20, rx: 14 }), svg("text", { x: INPUT / 2, y: 18, "text-anchor": "middle" }, cut(n, selected ? 11 : 15))); });
+        svg("rect", { width: INPUT, height: HEIGHT - 20, rx: 14 }), svg("text", { x: INPUT / 2, y: 18, "text-anchor": "middle" }, cut(n, narrow ? 11 : 15))); });
     const width = Math.max(...[...pos.values()].map(p => p.x + p.w)) + 14, height = LINE + rows * (HEIGHT + LINE);
     return h("div", { class: "wf-graph table-scroll" },
-      svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "group", "aria-label": "Dépendances des étapes" }, edges, sources, nodes));
+      svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "group", "aria-label": "Dépendances des étapes" }, edges.map(e => e.line), sources, nodes, edges.map(e => e.output).filter(Boolean)));
   }
 
   // ---------------------------------------------------------------- time line
@@ -302,7 +362,7 @@ const workflowMonitor = (() => {
     }
     const line = s => {
       const waiting = s.state === "SUCCEEDED" || s.state === "FAILED" ? "aucune date enregistrée" : s.state === "BLOCKED" ? "bloquée : une étape qu’elle lit a échoué" : s.state === "CANCELLED" ? "annulée avant de commencer"
-        : "attend " + s.dependsOn.filter(n => step(w, n) && step(w, n).state !== "SUCCEEDED").join(" et ");
+        : "attend " + (s.after ?? s.dependsOn).filter(n => step(w, n) && step(w, n).state !== "SUCCEEDED").join(" et ");
       return h("button", { type: "button", id: "wf-line-" + s.name, "aria-pressed": String(selected === s.name),
         class: "wf-line" + (path.includes(s.name) ? " crit" : "") + (selected === s.name ? " selected" : ""), onclick: () => open(w, selected === s.name ? null : s.name) },
         h("span", { class: "n", title: s.name }, s.name),
@@ -318,7 +378,7 @@ const workflowMonitor = (() => {
       h("div", { class: "wf-line" }, h("span"), h("div", { class: "wf-track wf-axis" }, marks.map(([v, text]) => h("span", { style: `left:${x(v)}%` }, text))), h("span")),
       h("div", { class: "wf-over" }, marks.map(([v]) => h("i", { class: "wf-grid", style: `left:${x(v)}%` }))),
       h("div", { class: "wf-over wf-gaps" }, gaps.map(e => h("i", { class: "wf-gap", style: place(e.from, e.until) }))),
-      w.steps.map(line),
+      timed(w).map(line),
       t < end(w) && h("div", { class: "wf-over wf-gaps" }, h("i", { class: "wf-future", style: `left:${x(t)}%` }), h("i", { class: "wf-now", style: `left:${x(t)}%` })));
   }
 
@@ -361,19 +421,86 @@ const workflowMonitor = (() => {
 
   const legend = (cls, text) => h("span", {}, h("i", { class: cls }), text);
 
+  const graphSection = (w, selected, t) => h("section", {}, h("div", { class: "wf-head" }, h("h2", {}, w.file ? "Étapes" : "Dépendances"),
+    h("span", { class: "note" }, "Trait épais : le chemin critique, celui qui fixe la durée")), graph(w, selected, t));
+  const timeSection = (w, selected, t) => h("section", {}, h("div", { class: "wf-head" }, h("h2", {}, "Chronologie"), h("div", { class: "wf-key" }, legend("k-run", "avance"), legend("k-wait", "retenue"),
+    legend("k-fail", "tentative en échec"), legend("k-gap", "personne ne conduit"), legend("k-crit", "chemin critique"))), timeline(w, selected, t));
+
+  /** The run of a file: its values, then either the graph of its steps or the file itself. */
+  function fileDetail(w, selected) {
+    const t = replay ? replay.t : end(w), file = !replay && inFile(), found = reasons(w);
+    const tab = (id, text, on) => opens(w, selected, on, { id, role: "tab", "aria-selected": String(file === on) }, text);
+    return [
+      facts([["Accepté", dated(w.acceptedAt)], [running(w) ? "En cours depuis" : "Durée", isDated(w) ? span(end(w) - w.acceptedAt) : "—"],
+        ...w.file.values.map(v => [v.name, [h("span", { class: "mono" }, v.text), !v.given && h("span", { class: "muted" }, " (par défaut)")]]), ["Conduit par", conductors(w)]]),
+      !replay && h("div", { class: "wf-tabs", role: "tablist", "aria-label": "Workflow" }, tab("wf-tab-graph", "Graphe", false), tab("wf-tab-file", "Fichier", true)),
+      ...file ? [fileSection(w, selected)] : [graphSection(w, selected, t),
+        h("div", { class: selected ? "wf-below" : "wf-page" }, timeSection(w, selected, t), selected && stepCard(w, selected)),
+        (found.length > 0 || w.dropped > 0) && whySection(w, found)],
+    ];
+  }
+
   function detail(w, selected) {
+    if (w.file) return fileDetail(w, selected);
     const t = replay ? replay.t : end(w), found = reasons(w);
     const late = found.filter(r => r.effect === "late" && r.event.kind !== "FAILURE").reduce((sum, r) => sum + r.millis, 0);
     return [
       facts([["Accepté", dated(w.acceptedAt)], [running(w) ? "En cours depuis" : "Durée", isDated(w) ? span(end(w) - w.acceptedAt) : "—"],
         ["Étapes terminées", `${num(w.steps.filter(s => at(w, s, t).state === "SUCCEEDED").length)} sur ${num(w.steps.length)}`], ["Conduit par", conductors(w)],
         ["Temps perdu sur le chemin critique", late ? span(late) : "aucun", "Attentes et absences de conducteur qui ont retardé la fin"]]),
-      h("section", {}, h("div", { class: "wf-head" }, h("h2", {}, "Dépendances"), h("span", { class: "note" }, "Trait épais : le chemin critique, celui qui fixe la durée")),
-        graph(w, selected, t)),
-      h("section", {}, h("div", { class: "wf-head" }, h("h2", {}, "Chronologie"), h("div", { class: "wf-key" }, legend("k-run", "avance"), legend("k-wait", "retenue"),
-        legend("k-fail", "tentative en échec"), legend("k-gap", "personne ne conduit"), legend("k-crit", "chemin critique"))), timeline(w, selected, t)),
-      whySection(w, found),
+      graphSection(w, selected, t), timeSection(w, selected, t), whySection(w, found),
     ];
+  }
+
+  // ---------------------------------------------------------------- file
+
+  /** The rows a step produced or wrote, once known. */
+  const rowsOf = s => s.usage?.done == null ? null : s.kind === "EXPORT" ? plural(s.usage.done, "ligne écrite", "lignes écrites")
+    : s.dependsOn.length ? plural(s.usage.done, "ligne produite", "lignes produites") : plural(s.usage.done, "ligne lue", "lignes lues");
+
+  /** Where a step without a time of its own is computed. */
+  const hostsOf = (w, s, file) => s.hosts.map((n, i) => [i > 0 && (i + 1 < s.hosts.length ? ", " : " et "), opens(w, n, file, { class: "mono" }, n)]);
+
+  /** What a step did, beside its lines. */
+  function margin(w, s) {
+    if (s.light) return h("small", {}, s.hosts.length ? ["Calculée dans ", hostsOf(w, s, true)] : "Copie de la map, faite à la soumission");
+    const now = at(w, s, end(w)), size = Math.max(1, end(w) - w.acceptedAt), rows = now.state === "SUCCEEDED" && rowsOf(s);
+    return [h("div", { class: "row" }, rows ? h("span", {}, rows) : badge(STEP[now.state]), h("b", {}, s.startedAt == null ? "—" : span(until(w, s) - s.startedAt))),
+      s.startedAt != null && h("div", { class: "wf-when" }, h("i", { class: s.state, style: `left:${100 * (s.startedAt - w.acceptedAt) / size}%;width:${100 * (until(w, s) - s.startedAt) / size}%` }))];
+  }
+
+  function fileSection(w, selected) {
+    const choice = (on, text) => h("button", { type: "button", id: on ? "wf-filled" : "wf-written", "aria-pressed": String(filled === on), onclick: () => { filled = on; render(); } }, text);
+    const line = name => ([number, text]) => h("div", { class: "wf-code" }, h("i", { "aria-hidden": "true" }, number),
+      h("span", {}, workflowFile.parts(text, w.file, filled, name).map(([cls, part, parameter]) => cls ? h("span", { class: "y-" + cls, title: parameter }, part) : part), !text && " "));
+    let first = true;
+    return h("section", {}, h("div", { class: "wf-head" }, h("h2", { class: "mono" }, template(w.file.name)),
+        h("div", { class: "toolbar" }, w.file.values.length > 0 && h("div", { class: "seg", role: "group", "aria-label": "Valeurs" }, choice(true, "Avec les valeurs"), choice(false, "Tel qu’écrit")),
+          navigator.clipboard && h("button", { type: "button", id: "wf-copy", title: "Copie le fichier tel qu’il a été écrit", onclick: async e => {
+            const button = e.currentTarget;
+            try { await navigator.clipboard.writeText(w.file.text); button.textContent = "Copié"; } catch { button.textContent = "Copie refusée"; }
+          } }, "Copier"))),
+      h("div", { class: "wf-blocks" }, workflowFile.blocks(w.file).map(b => {
+        const s = b.step && step(w, b.step), values = !s && first && w.file.values;
+        first = false;
+        return h("div", { class: "wf-block" + (s ? " go" : "") + (s && b.step === selected ? " selected" : ""), id: s && "wf-block-" + b.step,
+          onclick: s && (() => { if (!String(window.getSelection?.() ?? "")) open(w, b.step === selected ? null : b.step, true); }) },
+          h("div", { class: "wf-lines" }, b.lines.map(line(b.step))),
+          h("div", { class: "wf-margin" }, s ? [margin(w, s), opens(w, b.step, false, { class: "wf-see" }, "Voir dans le graphe")]
+            : values && values.map(v => h("div", { class: "row" }, h("span", {}, v.name), h("b", { class: "mono" }, v.text)))));
+      })));
+  }
+
+  /** What a step of the file did, under the graph. */
+  function stepCard(w, name) {
+    const s = step(w, name), target = workflowFile.place(w.file, s);
+    const where = target && h("dl", {}, h("dt", {}, s.dependsOn.length ? "Écrit dans" : "Lit"), h("dd", { class: "mono" }, target[1]));
+    return h("aside", { class: "wf-card", "aria-label": "Étape " + name }, h("div", { class: "wf-head" }, h("h3", { class: "mono" }, name),
+        h("button", { type: "button", id: "wf-close", class: "link", onclick: () => open(w, null) }, "Fermer")),
+      h("p", { class: "muted" }, s.type),
+      s.light ? [h("p", {}, s.hosts.length ? ["Cette étape n’a pas de durée à elle : ses lignes passent directement dans ", hostsOf(w, s, false), "."]
+        : "Cette étape n’a pas de durée à elle : la map a été copiée quand le workflow a été soumis."), where] : [where, stepFacts(w, name)],
+      !replay && h("p", {}, opens(w, name, true, {}, "Voir dans le fichier")));
   }
 
   // ---------------------------------------------------------------- replay
@@ -397,7 +524,7 @@ const workflowMonitor = (() => {
   function saying(w, t) {
     const gap = w.events.find(e => e.kind === "TAKEOVER" && e.from <= t && t < e.until);
     if (gap) return ["Personne ne conduit : ", who(w, former(w, gap)), " ", GONE[gap.cause]];
-    const states = w.steps.map(s => ({ name: s.name, ...at(w, s, t) })), of = state => states.filter(s => s.state === state);
+    const states = timed(w).map(s => ({ name: s.name, ...at(w, s, t) })), of = state => states.filter(s => s.state === state);
     const failed = of("FAILED"), held = of("HELD"), run = of("RUNNING");
     const parts = [failed.length && `${failed.map(s => s.name).join(", ")} ${failed.length > 1 ? "ont" : "a"} échoué`,
       ...held.map(s => `${s.name} est retenue (${HELD[s.cause]})`),
@@ -429,8 +556,9 @@ const workflowMonitor = (() => {
 
   function start(w) {
     // A copy: a workflow in progress goes on behind the replay.
-    replay = { w: structuredClone(w), t: w.acceptedAt, speed: speeds(w)[1], timer: null };
-    render();
+    const { owner, ...facts } = w; // no function can be copied
+    replay = { w: { ...structuredClone(facts), owner }, t: w.acceptedAt, speed: speeds(w)[1], timer: null };
+    if (inFile()) open(w, null, false); else render();
   }
   function stop() {
     clearInterval(replay?.timer);
@@ -483,39 +611,43 @@ const workflowMonitor = (() => {
   // ---------------------------------------------------------------- one step
 
   function stepPanel(w, name) {
+    const panel = sidePanel(name, () => open(w, null), stepFacts(w, name));
+    panel.dataset.key = w.id + "/" + name;
+    return panel;
+  }
+
+  function stepFacts(w, name) {
     const s = step(w, name), t = replay ? replay.t : end(w), now = at(w, s, t), u = s.usage, last = until(w, s), events = eventsOf(w, name);
     const field = (label, ...value) => [h("dt", {}, label), h("dd", {}, value)];
-    const before = s.dependsOn.map(n => step(w, n)).filter(p => p?.endedAt != null).sort((a, b) => b.endedAt - a.endedAt)[0];
+    const before = (s.after ?? s.dependsOn).map(n => step(w, n)).filter(p => p?.endedAt != null).sort((a, b) => b.endedAt - a.endedAt)[0];
     const held = events.filter(e => e.kind === "WAIT").reduce((sum, e) => sum + until(w, e) - e.from, 0);
     const readers = w.steps.filter(o => o.dependsOn.includes(name)).map(o => o.name);
     const taken = s.startedAt == null ? [] : w.events.filter(e => e.kind === "TAKEOVER" && e.until > s.startedAt && e.from < last);
     const story = s.startedAt == null ? [] : [
-      [s.startedAt, "Peut commencer", before ? before.name + " vient de finir" : "elle ne lit que des entrées figées"],
+      [s.startedAt, "Peut commencer", before ? before.name + " vient de finir" : s.after ? "elle n’attend aucune autre étape" : "elle ne lit que des entrées figées"],
       ...events.map(e => e.kind === "WAIT" ? [e.from, "Retenue " + span(until(w, e) - e.from), WAITS[e.cause]]
         : e.count > 1 ? [e.from, plural(e.count, "tentative", "tentatives") + " en échec", [e.error && e.error + ", ", "la dernière à " + clock(e.until)]]
         : [e.from, `Tentative ${num(e.attempt)} en échec`, e.error]),
       ...taken.map(e => [e.until, ["Reprise par ", who(w, e.member)], [who(w, former(w, e)), " ", GONE[e.cause]]]),
       s.endedAt != null && [s.endedAt, STEP[s.state][1]]].filter(Boolean).sort((a, b) => a[0] - b[0]);
     const recent = u?.job && Date.now() - last < 600000;
-    const panel = sidePanel(name, () => open(w, null),
+    return [
       h("div", {}, badge(STEP[now.state]), " ", h("span", { class: "muted" }, [KIND[s.kind], now.cause && HELD[now.cause], critical(w).includes(name) && "sur le chemin critique"].filter(Boolean).join(" · "))),
       h("dl", {}, field("Début", s.startedAt == null ? "pas commencée" : clock(s.startedAt)),
         s.startedAt != null && [field("Fin", s.endedAt == null ? "—" : clock(s.endedAt)), field("Durée", span(last - s.startedAt)), held > 0 && field("dont retenue", span(held)),
           field("Conduite par", [conductorAt(w, s.startedAt), ...taken.map(e => e.member)].filter((m, i, all) => m !== all[i - 1]).map((m, i) => [i > 0 && ", puis ", who(w, m)]))],
-        field("Tentatives", s.attempts ? num(s.attempts) : "—"), field("Lit", s.dependsOn.join(", ")), field("Lue par", readers.join(", ") || "aucune étape")),
+        field("Tentatives", s.attempts ? num(s.attempts) : "—"), s.dependsOn.length > 0 && field("Lit", s.dependsOn.join(", ")), field("Lue par", readers.join(", ") || "aucune étape")),
       story.length > 0 && h("section", {}, h("h3", {}, "Déroulé"), h("ol", { class: "wf-story" }, story.map(([t, title, more]) =>
         h("li", {}, h("time", {}, clock(t)), h("div", {}, title, more && h("small", {}, more)))))),
       u && h("section", {}, h("h3", {}, "Consommation"),
         h("dl", {}, s.kind === "BATCH" ? [field("Indices calculés", `${num(u.done)} sur ${num(u.total)}`), field("Indices en échec", num(u.failed))]
-          : [u.done != null && field(s.kind === "EXPORT" ? "Lignes écrites" : "Entrées produites", num(u.done)),
+          : [u.done != null && field(s.kind === "EXPORT" ? "Lignes écrites" : s.type ? "Lignes produites" : "Entrées produites", num(u.done)),
             u.tasks != null && field("Tâches", num(u.tasks), u.retries > 0 && `, ${plural(u.retries, "relancée", "relancées")}`),
             u.stageMillis != null && field("Temps passé dans les phases", span(u.stageMillis)),
             u.shuffledBytes > 0 && field("Échangé entre phases", bytes(u.shuffledBytes)), u.receivedBytes > 0 && field("Reçu d’autres membres", bytes(u.receivedBytes))]),
         s.kind !== "BATCH" && h("p", { class: "note" }, "Chiffres de la dernière tentative.", recent && [" ", h("a", { href: "#datasets/" + encodeURIComponent(u.job) }, "Voir son job"), ", gardé dix minutes."])),
       s.kind === "BATCH" && s.child && h("a", { href: "#batches/" + encodeURIComponent(s.child) }, "Ouvrir le lot"),
-      s.startedAt != null && around(w, s, last));
-    panel.dataset.key = w.id + "/" + name;
-    return panel;
+      s.startedAt != null && around(w, s, last)];
   }
 
   /** What the cluster went through while a step ran. */
@@ -579,7 +711,7 @@ const workflowMonitor = (() => {
 
   // ---------------------------------------------------------------- pages
 
-  const crumbs = (w, title) => h("div", { class: "crumbs" }, h("a", { href: "#workflows" }, "Workflows"), h("span", { class: "sep" }, "/"),
+  const crumbs = (w, title) => h("div", { class: "crumbs" }, h("a", { href: "#workflows" }, "Workflows"), h("span", { class: "sep" }, "/"), !title && w.file && [h("span", { class: "mono" }, template(w.file.name)), h("span", { class: "sep" }, "/")],
     h("h2", { class: title ? null : "mono" }, title ?? w.id), !title && w.state && badge(STATE[w.state]));
 
   function missing(id) {
@@ -596,11 +728,12 @@ const workflowMonitor = (() => {
     if (absent) return page(null, crumbs({ id }), h("div", { class: "empty" }, missing(absent)));
     if (ids.length === 2) return page(h("button", { type: "button", id: "wf-swap", onclick: () => { location.hash = href(ids[1], "vs", ids[0]); } }, "Inverser"),
       crumbs(null, "Comparaison"), compare(known.get(ids[0]), known.get(ids[1])));
-    const w = replay ? replay.w : known.get(id), selected = step(w, name) && name, panel = selected && stepPanel(w, selected);
+    const w = replay ? replay.w : told(known.get(id)), asked = name && (w.owner?.(name) ?? name), selected = step(w, asked) && asked;
+    const panel = selected && !w.file && stepPanel(w, selected);
     if (replay) return [replayed(w, selected), panel];
     if (!isDated(w)) return [page(null, crumbs(w), h("div", { class: "notice" }, "Ce workflow s’est terminé avec une version de Legio qui n’enregistrait pas l’historique : ses étapes ne sont pas datées."),
       detail(w, selected)), panel];
-    return [page([!running(w) && h("button", { type: "button", id: "wf-with", onclick: () => { chosen.clear(); chosen.add(id); location.hash = "#workflows"; } }, "Comparer…"),
+    return [page([!running(w) && h("button", { type: "button", id: "wf-with", onclick: () => { chosen.clear(); chosen.add(id); filter = ""; location.hash = "#workflows"; } }, "Comparer…"),
       h("button", { type: "button", class: "main", id: "wf-replay", onclick: () => start(w) }, "Rejouer à l’écran")],
       crumbs(w), w.error && h("div", { class: "notice" }, w.error === "Unknown workflow" ? "Ce workflow vient d’être effacé." : "Le suivi ne répond plus : ces faits sont les derniers reçus."),
       detail(w, selected)), panel];
