@@ -745,7 +745,7 @@ async function refreshJobs() {
     await tasks;
     pollingJobs = false;
   }
-  if (["datasets", "tasks"].includes(route().view) && !document.activeElement?.matches(".job-search input")) render();
+  if (["datasets", "tasks"].includes(route().view)) render();
 }
 
 async function refreshDurable() {

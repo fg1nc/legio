@@ -665,18 +665,21 @@ const observatory = (() => {
 
   /**
    * Shows a view and its detail on the right: an element, or [element, aside]. Without an aside, the
-   * selected member's. An element already in place is left alone, with its focus and scroll position.
+   * selected member's. An element already in place is left alone, with its focus and scroll position, and so is the
+   * field in use when the view is drawn again (see graft).
    */
   function mount(view) {
-    const [content, own] = [view].flat();
-    const panel = own || inspector();
+    let [content, own] = [view].flat();
+    let panel = own || inspector();
     const main = document.getElementById("view"), body = document.getElementById("body");
     const old = body.querySelector(":scope > aside");
-    const kept = content.parentNode === main;
     const active = document.activeElement;
     const focus = body.contains(active) && active.id, caret = focus && active.matches("input:not([type]), [type=search]") && active.selectionStart;
     const top = main.scrollTop, scrolls = [...main.querySelectorAll(".table-scroll")].map(el => el.scrollLeft);
-    if (!kept) for (const canvas of main.querySelectorAll("canvas")) sizing.unobserve(canvas);
+    if (content.parentNode !== main) for (const canvas of main.querySelectorAll("canvas")) sizing.unobserve(canvas);
+    content = graft(main.lastElementChild, content);
+    panel = graft(old, panel);
+    const kept = content.parentNode === main;
     for (const child of [...main.childNodes]) if (child !== content) child.remove();
     if (state.info && state.infoError) main.prepend(h("div", { class: "notice", role: "alert" },
       "Données figées depuis " + clock(lastUpdate) + " · " + state.infoError));

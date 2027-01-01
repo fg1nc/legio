@@ -732,6 +732,98 @@ class WebConsoleTest {
     }
 
     @Test
+    void bothPagesKeepRefreshingAroundTheFieldInUse(@TempDir Path dir) throws Exception {
+        var executable = HeadlessBrowser.find();
+        Assumptions.assumeTrue(executable.isPresent(), "Headless browser unavailable");
+        var node = started.getFirst();
+        var rows = node.<String, String>memberMap("field-in-use");
+        rows.put("k0", "v");
+        try (var browser = HeadlessBrowser.start(executable.get(), dir.resolve("profile"));
+                var server = io.fginc.legio.server.HttpApi.local(node)) {
+            browser.navigate(web().url());
+            String local = "http://127.0.0.1:" + server.port();
+            for (String root : List.of(local, base(web()))) {
+                // A list keeps the focus once a value is chosen, and stays open while the page is drawn again.
+                browser.navigate(root + "/#cluster");
+                browser.await("!!document.querySelector('#measure')", "true"::equals);
+                browser.eval("""
+                        (() => {
+                          const measure = document.querySelector('#measure');
+                          measure.value = 'read.rate';
+                          measure.dispatchEvent(new Event('change'));
+                          document.querySelector('#traffic-filter').click();
+                        })()
+                        """);
+                use(browser, "#traffic-source");
+                browser.eval("""
+                        (() => {
+                          window.field.value = 'http';
+                          window.field.dispatchEvent(new Event('change'));
+                        })()
+                        """);
+                String entries = "document.querySelectorAll('.kpis b')[3].textContent";
+                String before = browser.eval(entries);
+                rows.put(UUID.randomUUID().toString(), "v");
+                browser.await(entries, text -> !text.equals(before));
+                assertEquals("true http", browser.eval(inUse("window.field.value")));
+
+                // The text and the caret stay, and the typing goes on.
+                browser.navigate(root + "/#partitions");
+                browser.await("!!document.querySelector('#partition-id')", "true"::equals);
+                use(browser, "#partition-id");
+                browser.call("Input.insertText", "{\"text\":\"20\"}");
+                browser.eval("window.field.setSelectionRange(1, 1)");
+                redrawn(browser, ".pgrid");
+                browser.call("Input.insertText", "{\"text\":\"1\"}");
+                browser.await("document.querySelector('.pgrid .cell:only-child')?.id", "partition-210"::equals);
+                assertEquals(
+                        "true 210 2", browser.eval(inUse("window.field.value + ' ' + window.field.selectionStart")));
+
+                browser.navigate(root + "/#datasets");
+                browser.await("!!document.querySelector('.job-search')", "true"::equals);
+                use(browser, ".job-search input");
+                browser.call("Input.insertText", "{\"text\":\"draft\"}");
+                var job = Datasets.on(node).range(0, 100, 2).countTracked();
+                assertEquals(100L, job.result().get(15, TimeUnit.SECONDS));
+                browser.await(
+                        "[...document.querySelectorAll('.job-name a')].some(a => a.title === '" + job.id() + "')",
+                        "true"::equals);
+                assertEquals("true draft", browser.eval(inUse("window.field.value")));
+            }
+
+            browser.navigate(local + "/#maps/field-in-use");
+            browser.await("!!document.querySelector('.map-entries tbody')", "true"::equals);
+            use(browser, ".map-entries input");
+            browser.call("Input.insertText", "{\"text\":\"k\"}");
+            redrawn(browser, ".conf");
+            assertEquals("true k", browser.eval(inUse("window.field.value")));
+
+            browser.navigate(local + "/#streams");
+            browser.await("!!document.querySelector('main .toolbar input')", "true"::equals);
+            use(browser, "main .toolbar input");
+            browser.call("Input.insertText", "{\"text\":\"orders\"}");
+            redrawn(browser, "main section p");
+            assertEquals("true orders", browser.eval(inUse("window.field.value")));
+        }
+    }
+
+    /** Puts the focus in the field that selector finds and remembers it. */
+    private static void use(HeadlessBrowser browser, String selector) {
+        browser.eval("(window.field = document.querySelector('" + selector + "')).focus()");
+    }
+
+    /** Whether the page still shows the remembered field, focused, then the value of expression. */
+    private static String inUse(String expression) {
+        return "(document.activeElement === window.field) + ' ' + " + expression;
+    }
+
+    /** Waits until the page has replaced the element that selector finds. */
+    private static void redrawn(HeadlessBrowser browser, String selector) throws InterruptedException {
+        browser.eval("window.drawn = document.querySelector('" + selector + "')");
+        browser.await("window.drawn.isConnected", "false"::equals);
+    }
+
+    @Test
     void serverLinksBackToTheLiteConsoleSession(@TempDir Path dir) throws Exception {
         Optional<Path> executable = HeadlessBrowser.find();
         Assumptions.assumeTrue(executable.isPresent(), "no Chrome, Chromium or Edge found");
