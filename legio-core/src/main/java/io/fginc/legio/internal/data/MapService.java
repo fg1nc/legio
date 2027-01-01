@@ -197,7 +197,9 @@ public final class MapService implements Maps, LocalPartitions {
     private long expiryEntries;
 
     private long expiryLastEntries;
-    /** Time to the next run. */
+    /** When the last run began, and the time it asked for before the next one. */
+    private long expiryRanAt;
+
     private long expiryPauseMillis;
     /** Runs left before the entries to examine are counted again. */
     private long expiryRuns;
@@ -232,7 +234,7 @@ public final class MapService implements Maps, LocalPartitions {
      */
     static final long BACKUP_EXPIRY_DELAY_MILLIS = 60_000;
 
-    /** Entries {@link #expire()} examines per run. */
+    /** Entries {@link #expire()} examines per run, up to ten times as many when it comes late. */
     static final int EXPIRY_BUDGET = 10_000;
 
     /** Entries {@link #expire()} examines per hold of a partition lock. */
@@ -3756,6 +3758,10 @@ public final class MapService implements Maps, LocalPartitions {
         if (expiryRoundBegan == 0) {
             expiryRoundBegan = now;
         }
+        // A run that comes late, on a busy machine, makes up for the delay: the round keeps its length.
+        long late = EXPIRY_BUDGET * (now - expiryRanAt) / Math.max(1, expiryPauseMillis);
+        int budget = (int) Math.clamp(late, EXPIRY_BUDGET, 10L * EXPIRY_BUDGET);
+        expiryRanAt = now;
         long runs = expiryRuns;
         expiryRuns = 0; // a run that fails has the next one count again
         if (runs == 0) { // about every second, however close the runs are
@@ -3778,9 +3784,9 @@ public final class MapService implements Maps, LocalPartitions {
         }
         int examined = 0;
         int visited = 0;
-        while (examined < EXPIRY_BUDGET && visited < count) {
+        while (examined < budget && visited < count) {
             int p = expiryPartition;
-            int limit = Math.min(EXPIRY_CHUNK, EXPIRY_BUDGET - examined);
+            int limit = Math.min(EXPIRY_CHUNK, budget - examined);
             List<Dropped> dropped = new ArrayList<>(0);
             long[] epoch = {0};
             int seen = partitions.withLock(p, () -> {

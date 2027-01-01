@@ -140,7 +140,10 @@ class ExpirySweepSimulationTest {
         }
     }
 
-    /** A million entries that stay, a hundred that expire: the purge still reaches these within one round. */
+    /**
+     * A million entries that stay, a hundred that expire halfway through a round of the purge: those it
+     * has already passed go in the next round, no more than a round after their end.
+     */
     @Test
     void aFewExpiredEntriesOfALargeMapGoWithinOneRound() {
         List<PartitionStore> stores = new CopyOnWriteArrayList<>();
@@ -154,17 +157,19 @@ class ExpirySweepSimulationTest {
                 store.put(k % PARTITIONS, "large", key(k), value);
             }
             var large = a.<String, String>map("large");
-            for (int k = 0; k < 100; k++) large.set("short-" + k, "short", Duration.ofSeconds(1));
+            for (int k = 0; k < 100; k++) large.set("short-" + k, "short", Duration.ofSeconds(15));
 
             sim.runFor(Duration.ofSeconds(10));
             long lag = a.memberApi().expiryLag().toMillis();
             assertTrue(lag >= 8_000, "the lag grows with the round: " + lag);
 
-            sim.runFor(Duration.ofSeconds(23));
+            sim.runFor(Duration.ofSeconds(24));
+            lag = a.memberApi().expiryLag().toMillis();
+            assertTrue(lag >= 25_000 && lag <= ROUND_MILLIS, "lag after a whole round: " + lag);
+
+            sim.runFor(Duration.ofMillis(15_000 + ROUND_MILLIS).minusSeconds(34));
             assertEquals(stay, live(stores, PARTITIONS, "large"), "only the entries that stay are left");
             assertEquals(0, removed(stores, PARTITIONS, "large"));
-            lag = a.memberApi().expiryLag().toMillis();
-            assertTrue(lag >= 25_000 && lag <= ROUND_MILLIS, "lag of the purge: " + lag);
         }
     }
 
