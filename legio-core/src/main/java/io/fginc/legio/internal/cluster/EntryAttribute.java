@@ -26,4 +26,14 @@ public final class EntryAttribute {
     public static String process(MemberRecord record) {
         return Majority.process(record);
     }
+
+    /** Whether {@code later} names a later process of the same member as {@code earlier}. */
+    public static boolean restarted(String earlier, String later) {
+        int generation = earlier.indexOf('.') + 1;
+        if (!later.startsWith(earlier.substring(0, generation))) {
+            return false;
+        }
+        int longer = later.length() - earlier.length();
+        return longer != 0 ? longer > 0 : later.compareTo(earlier) > 0;
+    }
 }

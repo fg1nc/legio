@@ -54,6 +54,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -722,8 +723,9 @@ public final class PartitionService implements MembershipListener {
         PartitionTable before = currentView.members().isEmpty()
                 ? PartitionTable.of(previous.dataMembers(), slots.length, config.backupCount(), List.of(), topologies)
                 : table;
-        noteOutsiders(currentView, view);
+        noteArrivals(currentView, view);
         currentView = view;
+        settleUnsure();
         boolean opened = evaluateRestart();
         if (!config.baselineDelay().isZero()) {
             reservations.keySet().removeIf(view::contains);
@@ -860,7 +862,7 @@ public final class PartitionService implements MembershipListener {
         Topology topology = TopologyAttribute.of(record).orElse(null);
         String uuid = record.uuid();
         Origin origin = new Origin(EntryAttribute.process(record), EntryAttribute.of(record));
-        boolean tells = !origin.equals(origins.put(uuid, origin));
+        boolean news = !origin.equals(origins.put(uuid, origin));
         if (record.state() == MemberState.DEAD || record.state() == MemberState.LEFT) {
             departed.add(uuid);
         } else {
@@ -900,16 +902,18 @@ public final class PartitionService implements MembershipListener {
             }
             placementChanged = true;
         }
-        if (tells && currentView.contains(uuid) && !isSelf(record.member()) && enteredApart(origin)) {
-            // It never left this view, which therefore does not change: a restart sooner than its death was
-            // declared, or a join whose answer was lost.
-            outsiders.add(uuid);
-            placementChanged = true;
+        boolean metOutsider = false;
+        if (news && currentView.contains(uuid) && !isSelf(record.member())) {
+            if (origin.entry().isPresent()) {
+                unsure.add(uuid);
+            }
+            metOutsider = settleUnsure();
         }
         boolean placed = (placementChanged
                                 && !record.member().lite()
                                 && (currentView.contains(uuid) || reservations.containsKey(uuid))
-                        || selfTurned)
+                        || selfTurned
+                        || metOutsider)
                 && !currentView.members().isEmpty();
         if (placed) {
             if (frozen) {
@@ -1022,62 +1026,107 @@ public final class PartitionService implements MembershipListener {
     private final Map<String, Long> settling = new HashMap<>();
 
     /**
-     * Tells, among the members that come into the view, the {@link #outsiders} from those that joined
-     * this side, empty: these entered through a member of it, or through one that did. Before this
-     * node's own first view it holds nothing, and pulls everything anyway. Caller holds this.
+     * Members of the view that have just told how they entered their cluster, as they came into it or, if
+     * it counted them already, later: they restarted sooner than their death was declared, or the answer to
+     * their join was lost. {@link #settleUnsure} tells whether they served apart. Guarded by this.
      */
-    private void noteOutsiders(ClusterView before, ClusterView view) {
+    private final Set<String> unsure = new HashSet<>();
+
+    /**
+     * Notes the members that come into the view: a process met before is back from a network cut, hence an
+     * {@link #outsiders outsider}; the others are {@link #unsure}, unless they are still joining, empty.
+     * Before this node's own first view it holds nothing, and pulls everything anyway. Caller holds this.
+     */
+    private void noteArrivals(ClusterView before, ClusterView view) {
         outsiders.removeIf(uuid -> !view.contains(uuid));
         settling.keySet().removeIf(uuid -> !view.contains(uuid));
         if (!before.members().isEmpty()) {
             before.members().forEach(m -> processOf(m).ifPresent(met::add));
-            Set<String> ours = ours();
-            List<Member> apart = new ArrayList<>(view.members());
-            apart.removeIf(m -> before.contains(m.uuid()) || entryOf(m).isEmpty());
-            boolean found = true;
-            while (found) {
-                found = false;
-                for (var it = apart.iterator(); it.hasNext(); ) {
-                    Member m = it.next();
-                    String process = processOf(m).orElseThrow();
-                    if (!met.contains(process) && ours.contains(entryOf(m).orElseThrow())) {
-                        ours.add(process);
-                        it.remove();
-                        found = true;
-                    }
+            for (Member m : view.members()) {
+                Origin origin = origins.get(m.uuid());
+                if (!before.contains(m.uuid()) && origin != null && origin.entry().isPresent()) {
+                    (met.contains(origin.process()) ? outsiders : unsure).add(m.uuid());
                 }
             }
-            apart.forEach(m -> outsiders.add(m.uuid()));
         }
         view.members().forEach(m -> processOf(m).ifPresent(met::add));
     }
 
-    /** The processes of this node's side: those of its view but the outsiders, even pulled lately. */
+    /**
+     * Tells the {@link #outsiders} among the {@link #unsure} from those that joined this side, empty:
+     * these entered through a member of it, or through one that did. One that names a process whose own
+     * news is still to come waits for it, as in a rolling restart. Whether it found an outsider. Caller
+     * holds this.
+     */
+    private boolean settleUnsure() {
+        unsure.removeIf(uuid -> !currentView.contains(uuid)
+                || origins.get(uuid).entry().isEmpty());
+        if (unsure.isEmpty()) {
+            return false;
+        }
+        Set<String> ours = ours();
+        unsure.removeAll(enteredThrough(ours::contains));
+        Set<String> waiting = enteredThrough(this::newsToCome);
+        boolean found = outsiders.addAll(
+                unsure.stream().filter(uuid -> !waiting.contains(uuid)).toList());
+        unsure.retainAll(waiting);
+        return found;
+    }
+
+    /** The {@link #unsure} that entered through a process {@code which} holds for, or through one that did. */
+    private Set<String> enteredThrough(Predicate<String> which) {
+        Set<String> through = new HashSet<>();
+        Set<String> processes = new HashSet<>();
+        boolean found = true;
+        while (found) {
+            found = false;
+            for (String uuid : unsure) {
+                Origin origin = origins.get(uuid);
+                String entry = origin.entry().orElseThrow();
+                if (!through.contains(uuid) && (processes.contains(entry) || which.test(entry))) {
+                    through.add(uuid);
+                    processes.add(origin.process());
+                    found = true;
+                }
+            }
+        }
+        return through;
+    }
+
+    /** Whether {@code process} is a later one of a member of the view than this node knows, or still joins. */
+    private boolean newsToCome(String process) {
+        return currentView.members().stream()
+                .map(m -> origins.get(m.uuid()))
+                .filter(Objects::nonNull)
+                .anyMatch(known -> EntryAttribute.restarted(known.process(), process)
+                        || known.process().equals(process) && known.entry().isEmpty());
+    }
+
+    /**
+     * The processes of this node's side: those of its view, and the earlier ones it knew of them, but for
+     * the outsiders, even pulled lately, and the members still {@link #unsure} or joining.
+     */
     private Set<String> ours() {
         long now = clock.nanos();
         settling.values().removeIf(until -> now - until >= 0);
         Set<String> ours = new HashSet<>();
         for (Member m : currentView.members()) {
-            if (!outsiders.contains(m.uuid()) && !settling.containsKey(m.uuid())) {
-                processOf(m).ifPresent(ours::add);
+            Origin origin = origins.get(m.uuid());
+            if (origin == null || outsiders.contains(m.uuid()) || settling.containsKey(m.uuid())) {
+                continue;
+            }
+            met.stream()
+                    .filter(earlier -> EntryAttribute.restarted(earlier, origin.process()))
+                    .forEach(ours::add);
+            if (!unsure.contains(m.uuid()) && origin.entry().isPresent()) {
+                ours.add(origin.process());
             }
         }
         return ours;
     }
 
-    /** Whether a member of the view says that it entered its cluster through none of this side. */
-    private boolean enteredApart(Origin origin) {
-        return origin.entry()
-                .filter(entry -> entry.equals(origin.process()) || !ours().contains(entry))
-                .isPresent();
-    }
-
     private Optional<String> processOf(Member m) {
         return Optional.ofNullable(origins.get(m.uuid())).map(Origin::process);
-    }
-
-    private Optional<String> entryOf(Member m) {
-        return Optional.ofNullable(origins.get(m.uuid())).flatMap(Origin::entry);
     }
 
     /** Members whose latest record is dead or left. Guarded by this. */
