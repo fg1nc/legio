@@ -3285,7 +3285,10 @@ et fait attendre les threads par le `ServiceScheduler`.
   la machine annule la prise si elle a eu lieu, ou fait refuser (`STALE`) la commande si elle arrive
   après. Le client compte ce que tient sa session à l'arrivée de la réponse, avant que le thread ne
   reparte, et ne le décompte qu'au rendu ou à l'annulation : il ne ferme jamais comme inactive une
-  session qui tient encore quelque chose.
+  session qui tient encore quelque chose. Une commande compte dans sa session dès qu'elle reçoit sa
+  séquence, sous le même moniteur que la lecture de la session ; si celle-ci vient de finir, la commande
+  n'est pas envoyée et prend la suivante. Une prise accordée dans une session que le client sait finie
+  n'est rendue à personne : la commande recommence, comme après `EXPIRED`.
 - **Attente.** Un `LOCK` ou un `SEMAPHORE_ACQUIRE` qui ne peut pas être accordé entre dans la file
   du verrou ou du sémaphore, dans la machine à états, et répond `QUEUED` (réponse gardée sous sa
   séquence). Ce qui libère (rendu, expiration ou fermeture de session, annulation, initialisation, ajout de permis)
@@ -3317,7 +3320,7 @@ Tests : `CpStructuresStateMachineTest` (machine pure : jetons, réentrance, expi
 rejeux, instantanés, rejeu d'un journal aléatoire, secrets, annulation, files d'attente),
 `CpStructuresTest` (client sur un faux groupe : réponses perdues, majorité absente, détenteur coupé,
 sessions inactives fermées, une commande par attente, ordre d'arrivée), `CpStructuresFailuresTest` (prises abandonnées : réponse perdue, thread interrompu, commit
-lent, rejeu après expiration), `CpAtomicLongTest` (valeurs avant et après, réponses perdues,
+lent, rejeu après expiration), `CpSessionEndTest` (session fermée ou expirée pendant qu'une commande est en route), `CpAtomicLongTest` (valeurs avant et après, réponses perdues,
 résultats inconnus, conflits de fonctions, borne et threads des appels asynchrones),
 `SimulatedCpAtomicLongTest` (vrai Raft : leader tué après l'application et avant la réponse, chute
 du leader sous des changements concurrents, majorité absente),
