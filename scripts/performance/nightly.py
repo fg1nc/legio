@@ -192,7 +192,8 @@ def measure(options, builds, output, clock):
             stopped = f"the machine never got quiet in {wait // 60} minutes"
             break
         if code:
-            raise NotMeasured(f"JMH failed, see {name}.log")
+            stopped = f"JMH failed, see {name}.log"
+            break
         runs.append((side, scores(Path(f"{name}.json").read_text())))
     return runs, stopped
 
